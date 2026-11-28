@@ -53,8 +53,25 @@ public sealed class FileVaultPanel : ContentView
     public View? TitleDragRegion => _titleDrag;
     private readonly Label _gateTitle = new() { FontSize = 20, FontAttributes = FontAttributes.Bold, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Label _gateHint = new() { FontSize = 13, HorizontalTextAlignment = TextAlignment.Center };
+    private readonly Label _gateRequirements = new()
+    {
+        FontSize = 12,
+        HorizontalTextAlignment = TextAlignment.Center,
+        LineBreakMode = LineBreakMode.WordWrap,
+        IsVisible = false
+    };
     private readonly SecurePasswordBox _gatePassword = new() { HeightRequest = 40 };
     private readonly SecurePasswordBox _gateConfirm = new() { HeightRequest = 40 };
+    private readonly VerticalStackLayout _gateStrengthHost = new() { Spacing = 6, IsVisible = false };
+    private readonly BoxView _gateStrengthWeakFill = new() { Color = Color.FromArgb("#EF4444"), HorizontalOptions = LayoutOptions.Start, WidthRequest = 0 };
+    private readonly BoxView _gateStrengthMediumFill = new() { Color = Color.FromArgb("#F59E0B"), HorizontalOptions = LayoutOptions.Start, WidthRequest = 0 };
+    private readonly BoxView _gateStrengthStrongFill = new() { Color = Color.FromArgb("#22C55E"), HorizontalOptions = LayoutOptions.Start, WidthRequest = 0 };
+    private readonly Border _gateStrengthWeakTrack = new();
+    private readonly Border _gateStrengthMediumTrack = new();
+    private readonly Border _gateStrengthStrongTrack = new();
+    private readonly Label _gateStrengthWeakLabel = new() { FontSize = 11, HorizontalTextAlignment = TextAlignment.Center };
+    private readonly Label _gateStrengthMediumLabel = new() { FontSize = 11, HorizontalTextAlignment = TextAlignment.Center };
+    private readonly Label _gateStrengthStrongLabel = new() { FontSize = 11, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Button _gateAction = new();
     private readonly Label _gateError = new() { FontSize = 12, TextColor = Color.FromArgb("#EF4444"), HorizontalTextAlignment = TextAlignment.Center };
     private readonly Stack<string?> _backStack = new();
@@ -223,6 +240,13 @@ public sealed class FileVaultPanel : ContentView
         _gatePassword.HidePasswordTip = Loc.T("Sec.HidePassword");
         _gateConfirm.ShowPasswordTip = Loc.T("Sec.ShowPassword");
         _gateConfirm.HidePasswordTip = Loc.T("Sec.HidePassword");
+        _gateRequirements.Text = Loc.T("Tool.FileVault.PasswordRequirements");
+        _gateStrengthWeakLabel.Text = Loc.T("Tool.FileVault.StrengthWeak");
+        _gateStrengthMediumLabel.Text = Loc.T("Tool.FileVault.StrengthMedium");
+        _gateStrengthStrongLabel.Text = Loc.T("Tool.FileVault.StrengthStrong");
+        BuildGateStrengthMeter();
+        _gatePassword.PasswordChanged += (_, _) => UpdateGateStrength();
+        _gateConfirm.PasswordChanged += (_, _) => UpdateGateStrength();
         StylePrimary(_gateAction);
         _gateAction.Clicked += async (_, _) =>
         {
@@ -240,7 +264,11 @@ public sealed class FileVaultPanel : ContentView
                 Spacing = 10,
                 Padding = 24,
                 MaximumWidthRequest = 380,
-                Children = { _gateTitle, _gateHint, _gatePassword, _gateConfirm, _gateAction, _gateError }
+                Children =
+                {
+                    _gateTitle, _gateHint, _gateRequirements, _gatePassword, _gateConfirm,
+                    _gateStrengthHost, _gateAction, _gateError
+                }
             }
         };
 
@@ -406,6 +434,10 @@ public sealed class FileVaultPanel : ContentView
             _searchBox.PlaceholderColor = Color.FromArgb(colors.Muted);
             _gateTitle.TextColor = Color.FromArgb(colors.Text);
             _gateHint.TextColor = Color.FromArgb(colors.Muted);
+            _gateRequirements.TextColor = Color.FromArgb(colors.Muted);
+            _gateStrengthWeakLabel.TextColor = Color.FromArgb(colors.Muted);
+            _gateStrengthMediumLabel.TextColor = Color.FromArgb(colors.Muted);
+            _gateStrengthStrongLabel.TextColor = Color.FromArgb(colors.Muted);
             _status.TextColor = Color.FromArgb(colors.Muted);
             var text = Color.FromArgb(colors.Text);
             var muted = Color.FromArgb(colors.Muted);
@@ -646,8 +678,9 @@ public sealed class FileVaultPanel : ContentView
             }
             else
             {
-                ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.NoVaultPrompt"), true, true);
+                ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.NoVaultPrompt"), true, false);
                 _gateAction.Text = Loc.T("Tool.FileVault.Enable");
+                UpdateGateStrength();
             }
             return;
         }
@@ -713,14 +746,111 @@ public sealed class FileVaultPanel : ContentView
         _explorerHost.IsVisible = false;
         _gateTitle.Text = title;
         _gateHint.Text = hint;
+        _gateRequirements.IsVisible = needsConfirm;
+        _gateStrengthHost.IsVisible = needsConfirm;
         _gateConfirm.IsVisible = needsConfirm;
         _gateAction.IsEnabled = enabled;
+        if (needsConfirm) UpdateGateStrength();
     }
 
     private void HideGate()
     {
         _gateHost.IsVisible = false;
         _explorerHost.IsVisible = true;
+    }
+
+    private void BuildGateStrengthMeter()
+    {
+        _gateStrengthWeakTrack.HeightRequest = 8;
+        _gateStrengthWeakTrack.BackgroundColor = Color.FromArgb("#2A2F3A");
+        _gateStrengthWeakTrack.StrokeThickness = 0;
+        _gateStrengthWeakTrack.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+        {
+            CornerRadius = new CornerRadius(4, 0, 0, 4)
+        };
+        _gateStrengthWeakTrack.Content = _gateStrengthWeakFill;
+
+        _gateStrengthMediumTrack.HeightRequest = 8;
+        _gateStrengthMediumTrack.BackgroundColor = Color.FromArgb("#2A2F3A");
+        _gateStrengthMediumTrack.StrokeThickness = 0;
+        _gateStrengthMediumTrack.Content = _gateStrengthMediumFill;
+
+        _gateStrengthStrongTrack.HeightRequest = 8;
+        _gateStrengthStrongTrack.BackgroundColor = Color.FromArgb("#2A2F3A");
+        _gateStrengthStrongTrack.StrokeThickness = 0;
+        _gateStrengthStrongTrack.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+        {
+            CornerRadius = new CornerRadius(0, 4, 4, 0)
+        };
+        _gateStrengthStrongTrack.Content = _gateStrengthStrongFill;
+
+        var bars = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitionCollection
+            {
+                new(GridLength.Star),
+                new(new GridLength(4)),
+                new(GridLength.Star),
+                new(new GridLength(4)),
+                new(GridLength.Star)
+            },
+            HeightRequest = 8
+        };
+        bars.Add(_gateStrengthWeakTrack, 0);
+        bars.Add(_gateStrengthMediumTrack, 2);
+        bars.Add(_gateStrengthStrongTrack, 4);
+        bars.SizeChanged += (_, _) =>
+            UpdateGateStrengthFills(VaultPasswordPolicy.ComputeScore(_gatePassword.Password));
+
+        var labels = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitionCollection
+            {
+                new(GridLength.Star),
+                new(GridLength.Star),
+                new(GridLength.Star)
+            }
+        };
+        labels.Add(_gateStrengthWeakLabel, 0);
+        labels.Add(_gateStrengthMediumLabel, 1);
+        labels.Add(_gateStrengthStrongLabel, 2);
+
+        _gateStrengthHost.Children.Add(bars);
+        _gateStrengthHost.Children.Add(labels);
+    }
+
+    private void UpdateGateStrength()
+    {
+        if (!_gateNeedsConfirm) return;
+
+        var pwd = _gatePassword.Password ?? "";
+        var score = VaultPasswordPolicy.ComputeScore(pwd);
+        UpdateGateStrengthFills(score);
+
+        var level = VaultPasswordPolicy.GetLevel(score);
+        _gateStrengthWeakLabel.Opacity = level == VaultPasswordPolicy.StrengthLevel.Weak ? 1 : 0.55;
+        _gateStrengthMediumLabel.Opacity = level == VaultPasswordPolicy.StrengthLevel.Medium ? 1 : 0.55;
+        _gateStrengthStrongLabel.Opacity = level == VaultPasswordPolicy.StrengthLevel.Strong ? 1 : 0.55;
+
+        var confirm = _gateConfirm.Password ?? "";
+        _gateAction.IsEnabled = VaultPasswordPolicy.IsAcceptable(pwd)
+                                && confirm.Length > 0
+                                && pwd == confirm;
+    }
+
+    private void UpdateGateStrengthFills(int score)
+    {
+        VaultPasswordPolicy.GetSegmentFills(score, out var weak, out var medium, out var strong);
+        SetMauiSegmentFill(_gateStrengthWeakTrack, _gateStrengthWeakFill, weak);
+        SetMauiSegmentFill(_gateStrengthMediumTrack, _gateStrengthMediumFill, medium);
+        SetMauiSegmentFill(_gateStrengthStrongTrack, _gateStrengthStrongFill, strong);
+    }
+
+    private static void SetMauiSegmentFill(Border track, BoxView fill, double ratio)
+    {
+        var w = track.Width;
+        if (w <= 0) return;
+        fill.WidthRequest = Math.Max(0, w * Math.Clamp(ratio, 0, 1));
     }
 
     private async Task GateActionAsync()

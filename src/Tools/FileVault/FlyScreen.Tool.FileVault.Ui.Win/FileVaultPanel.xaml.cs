@@ -67,6 +67,10 @@ public partial class FileVaultPanel : UserControl
         };
         AllowDrop = false;
         ApplyLabels();
+        GatePassword.PasswordChanged += (_, _) => UpdateGateStrength();
+        GatePasswordConfirm.PasswordChanged += (_, _) => UpdateGateStrength();
+        GateStrengthHost.SizeChanged += (_, _) =>
+            UpdateGateStrengthFills(VaultPasswordPolicy.ComputeScore(GatePassword.Password));
         if (_service != null)
         {
             _ = _service.EnsureDefaultRoot();
@@ -241,6 +245,10 @@ public partial class FileVaultPanel : UserControl
         GatePassword.HidePasswordTip = Loc.T("Sec.HidePassword");
         GatePasswordConfirm.ShowPasswordTip = Loc.T("Sec.ShowPassword");
         GatePasswordConfirm.HidePasswordTip = Loc.T("Sec.HidePassword");
+        GateRequirements.Text = Loc.T("Tool.FileVault.PasswordRequirements");
+        GateStrengthWeakLabel.Text = Loc.T("Tool.FileVault.StrengthWeak");
+        GateStrengthMediumLabel.Text = Loc.T("Tool.FileVault.StrengthMedium");
+        GateStrengthStrongLabel.Text = Loc.T("Tool.FileVault.StrengthStrong");
     }
 
     private void TabCloseBtn_Click(object sender, RoutedEventArgs e) => CloseHostWindow();
@@ -309,8 +317,9 @@ public partial class FileVaultPanel : UserControl
             else
             {
                 ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.NoVaultPrompt"),
-                    needsConfirm: true, actionEnabled: true);
+                    needsConfirm: true, actionEnabled: false);
                 GateActionBtn.Content = Loc.T("Tool.FileVault.Enable");
+                UpdateGateStrength();
             }
             return;
         }
@@ -354,8 +363,11 @@ public partial class FileVaultPanel : UserControl
         NavRow.Visibility = Visibility.Collapsed;
         GateTitle.Text = title;
         GateHint.Text = hint;
+        GateRequirements.Visibility = needsConfirm ? Visibility.Visible : Visibility.Collapsed;
+        GateStrengthHost.Visibility = needsConfirm ? Visibility.Visible : Visibility.Collapsed;
         GatePasswordConfirm.Visibility = needsConfirm ? Visibility.Visible : Visibility.Collapsed;
         GateActionBtn.IsEnabled = actionEnabled;
+        if (needsConfirm) UpdateGateStrength();
         Dispatcher.BeginInvoke(() => GatePassword.FocusInput(), System.Windows.Threading.DispatcherPriority.Input);
     }
 
@@ -364,6 +376,41 @@ public partial class FileVaultPanel : UserControl
         GateHost.Visibility = Visibility.Collapsed;
         ExplorerHost.Visibility = Visibility.Visible;
         NavRow.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateGateStrength()
+    {
+        if (!_gateNeedsConfirm) return;
+
+        var pwd = GatePassword.Password ?? "";
+        var score = VaultPasswordPolicy.ComputeScore(pwd);
+        UpdateGateStrengthFills(score);
+
+        var level = VaultPasswordPolicy.GetLevel(score);
+        GateStrengthWeakLabel.Opacity = level == VaultPasswordPolicy.StrengthLevel.Weak ? 1 : 0.55;
+        GateStrengthMediumLabel.Opacity = level == VaultPasswordPolicy.StrengthLevel.Medium ? 1 : 0.55;
+        GateStrengthStrongLabel.Opacity = level == VaultPasswordPolicy.StrengthLevel.Strong ? 1 : 0.55;
+
+        var confirm = GatePasswordConfirm.Password ?? "";
+        GateActionBtn.IsEnabled = VaultPasswordPolicy.IsAcceptable(pwd)
+                                  && confirm.Length > 0
+                                  && pwd == confirm;
+    }
+
+    private void UpdateGateStrengthFills(int score)
+    {
+        VaultPasswordPolicy.GetSegmentFills(score, out var weak, out var medium, out var strong);
+        SetSegmentFill(GateStrengthWeakFill, weak);
+        SetSegmentFill(GateStrengthMediumFill, medium);
+        SetSegmentFill(GateStrengthStrongFill, strong);
+    }
+
+    private static void SetSegmentFill(FrameworkElement fill, double ratio)
+    {
+        if (fill.Parent is not FrameworkElement track) return;
+        var w = track.ActualWidth;
+        if (w <= 0) return;
+        fill.Width = Math.Max(0, w * Math.Clamp(ratio, 0, 1));
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
