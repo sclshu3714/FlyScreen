@@ -4,7 +4,9 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
+using FlyScreen.Ui.Avalonia;
 
 namespace FlyScreen.DesktopUi.Tools.Ui;
 
@@ -106,13 +108,15 @@ internal static class GenericToolUninstallDialog
                             break;
 
                         case "password":
-                            var pwd = new TextBox
+                            var pwd = new SecurePasswordBox
                             {
-                                PasswordChar = '•',
-                                Watermark = field.Label,
-                                Text = values.TryGetValue(field.Id, out var pv) ? pv : ""
+                                Height = 36,
+                                Placeholder = field.Label,
+                                Password = values.TryGetValue(field.Id, out var pv) ? pv : "",
+                                ShowPasswordTip = Loc.T("Sec.ShowPassword"),
+                                HidePasswordTip = Loc.T("Sec.HidePassword")
                             };
-                            pwd.TextChanged += (_, _) => values[field.Id] = pwd.Text ?? "";
+                            pwd.PasswordChanged += (_, _) => values[field.Id] = pwd.Password ?? "";
                             fieldHost.Children.Add(pwd);
                             break;
 

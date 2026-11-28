@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
+using FlyScreen.Ui.Wpf;
 using Microsoft.Win32;
 
 namespace FlyScreen.Uninstaller.Controls;
@@ -84,7 +86,13 @@ public sealed class ToolUninstallSchemaPanel : StackPanel
                     break;
 
                 case "password":
-                    var pwd = new PasswordBox { Height = 28 };
+                    var pwd = new SecurePasswordBox
+                    {
+                        Height = 36,
+                        Placeholder = field.Label,
+                        ShowPasswordTip = Loc.T("Sec.ShowPassword"),
+                        HidePasswordTip = Loc.T("Sec.HidePassword")
+                    };
                     if (_values.TryGetValue(field.Id, out var pv))
                         pwd.Password = pv;
                     pwd.PasswordChanged += (_, _) => _values[field.Id] = pwd.Password;

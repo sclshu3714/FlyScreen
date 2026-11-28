@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="..\FlyScreen.Setup.Common\FlyScreen.Setup.Common.csproj" />
     <ProjectReference Include="..\..\src\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
+    <ProjectReference Include="..\..\src\Controls\FlyScreen.Ui.Wpf\FlyScreen.Ui.Wpf.csproj" />
   </ItemGroup>
 
   <Import Project="..\..\build\FlyScreen.Version.targets" Condition="Exists('..\..\build\FlyScreen.Version.targets')" />

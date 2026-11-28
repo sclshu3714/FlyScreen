@@ -1,5 +1,7 @@
+using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
 using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Theme;
 using Microsoft.Maui.Controls.Shapes;
 #if WINDOWS
 using FlyScreen.AppMaui.Platforms.Windows;
@@ -47,6 +49,17 @@ internal static class GenericToolUninstallDialog
                         break;
                     }
                     case "password":
+                    {
+                        if (values.ContainsKey(field.Id) && !string.IsNullOrEmpty(values[field.Id]))
+                            break;
+                        var input = await ShowSecurePasswordDialogAsync(page, schema, field)
+                            .ConfigureAwait(true);
+                        if (input == null)
+                            return ToolUninstallAnswers.Cancel();
+                        values[field.Id] = input;
+                        progressed = true;
+                        break;
+                    }
                     case "confirm":
                     {
                         if (values.ContainsKey(field.Id) && !string.IsNullOrEmpty(values[field.Id]))
@@ -83,6 +96,138 @@ internal static class GenericToolUninstallDialog
         }
 
         return ToolUninstallAnswers.Cancel();
+    }
+
+    /// <summary>
+    /// 居中卡片弹窗：使用 <see cref="SecurePasswordBox"/> 输入卸载主密码。
+    /// 返回 null=取消。
+    /// </summary>
+    private static async Task<string?> ShowSecurePasswordDialogAsync(
+        Page host, ToolUninstallUiSchema schema, ToolUninstallUiField field)
+    {
+        var tcs = new TaskCompletionSource<string?>();
+        var closing = false;
+
+        var pwd = new SecurePasswordBox
+        {
+            HeightRequest = 40,
+            Placeholder = field.Label,
+            ShowPasswordTip = Loc.T("Sec.ShowPassword"),
+            HidePasswordTip = Loc.T("Sec.HidePassword")
+        };
+
+        try
+        {
+            var themeId = string.IsNullOrWhiteSpace(MauiDialogShell.ActiveThemeId)
+                ? ThemePalette.LightName
+                : MauiDialogShell.ActiveThemeId;
+            var colors = ThemePalette.ForDialog(themeId, maui: true);
+            pwd.ApplyTheme(
+                Color.FromArgb(colors.Text),
+                Color.FromArgb(colors.Muted),
+                Color.FromArgb(colors.Line),
+                Color.FromArgb(colors.CardBg));
+        }
+        catch { /* ignore theme */ }
+
+        var hint = new Label
+        {
+            Text = field.Label,
+            FontSize = 13,
+            LineBreakMode = LineBreakMode.WordWrap
+        };
+
+        var body = new VerticalStackLayout
+        {
+            Spacing = 10,
+            Padding = new Thickness(20, 16, 20, 8),
+            Children = { hint, pwd }
+        };
+
+        var ok = new Button { Text = "确定" };
+        var cancel = new Button { Text = "取消" };
+        if (Application.Current?.Resources.TryGetValue("DlgPrimaryBtn", out var primaryStyle) == true
+            && primaryStyle is Style ps)
+            ok.Style = ps;
+        if (Application.Current?.Resources.TryGetValue("DlgNormalBtn", out var normalStyle) == true
+            && normalStyle is Style ns)
+            cancel.Style = ns;
+
+        var footer = new HorizontalStackLayout
+        {
+            Spacing = 0,
+            HorizontalOptions = LayoutOptions.End,
+            Children = { cancel, ok }
+        };
+
+        var shell = new MauiDialogShell
+        {
+            Title = string.IsNullOrWhiteSpace(schema.Title) ? field.Label : schema.Title,
+            ShowClose = true,
+            SizeMode = MauiDialogSize.Form,
+            Body = body,
+            Footer = footer
+        };
+
+        var dialogPage = new ContentPage
+        {
+            Title = shell.Title,
+            BackgroundColor = Colors.Transparent,
+            Content = shell
+        };
+        Helpers.MauiThemeService.PrepareOverlayPage(dialogPage);
+
+        void ApplyShellSize()
+        {
+            var w = dialogPage.Width > 1 ? dialogPage.Width : 480;
+            var h = dialogPage.Height > 1 ? dialogPage.Height : 360;
+            shell.ApplyHostSize(w, h);
+        }
+        dialogPage.SizeChanged += (_, _) => ApplyShellSize();
+        dialogPage.Appearing += (_, _) => ApplyShellSize();
+
+        async Task CloseAsync(string? result)
+        {
+            if (closing) return;
+            closing = true;
+            tcs.TrySetResult(result);
+            try
+            {
+                if (host.Navigation.ModalStack.Contains(dialogPage))
+                    await host.Navigation.PopModalAsync(animated: true).ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+        }
+
+        shell.CloseRequested += async (_, _) => await CloseAsync(null).ConfigureAwait(true);
+        ok.Clicked += async (_, _) =>
+        {
+            var text = pwd.Password ?? "";
+            if (field.Required && string.IsNullOrEmpty(text))
+                return;
+            await CloseAsync(text).ConfigureAwait(true);
+        };
+        cancel.Clicked += async (_, _) => await CloseAsync(null).ConfigureAwait(true);
+        dialogPage.Disappearing += (_, _) =>
+        {
+            if (!closing)
+                tcs.TrySetResult(null);
+        };
+
+        try
+        {
+            await host.Navigation.PushModalAsync(dialogPage, animated: true).ConfigureAwait(true);
+            ApplyShellSize();
+            return await tcs.Task.ConfigureAwait(true);
+        }
+        catch
+        {
+            return await host.DisplayPromptAsync(
+                schema.Title,
+                field.Label,
+                "确定", "取消",
+                keyboard: Keyboard.Default).ConfigureAwait(true);
+        }
     }
 
     /// <summary>

@@ -1,6 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
+using FlyScreen.Ui.Theme.Wpf;
+using FlyScreen.Ui.Wpf;
 using Microsoft.Win32;
 using Button = System.Windows.Controls.Button;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
@@ -109,7 +112,14 @@ internal static class GenericToolUninstallDialog
                     }
                     case "password":
                     {
-                        var box = new PasswordBox { Margin = new Thickness(0, 0, 0, 4) };
+                        var box = new SecurePasswordBox
+                        {
+                            Height = 36,
+                            Margin = new Thickness(0, 0, 0, 4),
+                            Placeholder = field.Label,
+                            ShowPasswordTip = Loc.T("Sec.ShowPassword"),
+                            HidePasswordTip = Loc.T("Sec.HidePassword")
+                        };
                         if (values.TryGetValue(field.Id, out var pv))
                             box.Password = pv;
                         box.PasswordChanged += (_, _) => values[field.Id] = box.Password;
@@ -209,8 +219,8 @@ internal static class GenericToolUninstallDialog
             // 同步 password 控件
             foreach (var field in schema.Fields)
             {
-                if (controls.TryGetValue(field.Id, out var el) && el is PasswordBox pb)
-                    values[field.Id] = pb.Password;
+                if (controls.TryGetValue(field.Id, out var el) && el is SecurePasswordBox spb)
+                    values[field.Id] = spb.Password;
             }
             var missing = ToolUninstallUiEvaluator.ValidateRequired(schema, values);
             if (missing != null)
@@ -225,6 +235,7 @@ internal static class GenericToolUninstallDialog
         buttons.Children.Add(ok);
         root.Children.Add(buttons);
         win.Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        WpfDialogTheme.ApplyTo(win);
 
         win.ShowDialog();
         return result;
