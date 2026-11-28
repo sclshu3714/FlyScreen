@@ -44,6 +44,7 @@ public sealed class FileVaultPanel : UserControl
     private readonly FlyPathBreadcrumbBar _pathBar = new();
     private readonly Border _explorerHost;
     private readonly Border _gateHost;
+    private readonly Border _gateCard;
     private readonly Border _searchHost = new();
     private readonly TextBox _searchBox = new()
     {
@@ -223,17 +224,16 @@ public sealed class FileVaultPanel : UserControl
         BuildGateStrengthMeter();
         _gatePassword.PasswordChanged += (_, _) => UpdateGateStrength();
         _gateConfirm.PasswordChanged += (_, _) => UpdateGateStrength();
-        _gateHost = new Border
+        _gateCard = new Border
         {
-            Margin = new Thickness(8, 0),
-            BorderThickness = new Thickness(0),
-            IsVisible = false,
+            Width = 400,
+            Padding = new Thickness(28, 28, 28, 24),
+            CornerRadius = new CornerRadius(12),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
             Child = new StackPanel
             {
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Width = 360,
-                Margin = new Thickness(24),
                 Spacing = 10,
                 Children =
                 {
@@ -241,6 +241,14 @@ public sealed class FileVaultPanel : UserControl
                     _gateStrengthHost, _gateAction, _gateError
                 }
             }
+        };
+        _gateHost = new Border
+        {
+            Margin = new Thickness(8, 0),
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            IsVisible = false,
+            Child = _gateCard
         };
 
         var tabClose = new Button
@@ -474,7 +482,9 @@ public sealed class FileVaultPanel : UserControl
             }
             _explorerHost.Background = cardBg;
             _explorerHost.BorderBrush = line;
-            _gateHost.Background = cardBg;
+            _gateHost.Background = Brushes.Transparent;
+            _gateCard.Background = cardBg;
+            _gateCard.BorderBrush = line;
             _searchHost.Background = cardBg;
             _searchHost.BorderBrush = line;
             _status.Foreground = muted;

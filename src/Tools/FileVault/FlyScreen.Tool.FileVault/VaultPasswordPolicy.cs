@@ -70,33 +70,49 @@ public static class VaultPasswordPolicy
             else run = 1;
         }
 
-        // 长度：约 0–32（8→16，12→24，16+→32）
-        var score = Math.Min(32, len * 2);
+        var classCount = (hasLower ? 1 : 0) + (hasUpper ? 1 : 0) + (hasDigit ? 1 : 0) + (hasSpecial ? 1 : 0);
+        var meets = classCount == 4 && len >= MinLength;
 
-        // 字符类：0–40（四类齐全拿满）
-        if (hasLower) score += 10;
-        if (hasUpper) score += 10;
-        if (hasDigit) score += 10;
-        if (hasSpecial) score += 10;
+        // 满足硬性要求给较高基数，使「四类齐全 + 足够长度」能自然过 80
+        var score = meets ? 52 : Math.Min(28, len * 3);
 
-        // 多样性：0–18
-        score += (int)Math.Round(18.0 * unique.Count / Math.Max(len, 1));
+        // 字符类（未达标时仍可逐步加分）
+        if (!meets)
+        {
+            if (hasLower) score += 8;
+            if (hasUpper) score += 8;
+            if (hasDigit) score += 8;
+            if (hasSpecial) score += 8;
+        }
 
-        // 加分：更长 / 更多数字与特殊字符
-        if (len >= 12) score += 5;
-        if (len >= 16) score += 5;
-        if (digitCount >= 2) score += 3;
-        if (specialCount >= 2) score += 5;
+        // 长度：超出 8 位后稳步加分（11 位约 +12，14 位约 +20）
+        if (len > MinLength)
+            score += Math.Min(24, (len - MinLength) * 4);
 
-        // 扣分：重复串、简单序列、常见词
-        if (unique.Count == 1) score = Math.Min(score, 15);
-        if (maxRun >= 3) score -= 10;
-        if (maxRun >= 5) score -= 10;
-        if (HasSequentialRun(password, 3)) score -= 12;
-        if (ContainsCommonPattern(password)) score -= 20;
+        // 多样性：独特字符越多越好（上限 20）
+        score += Math.Min(20, unique.Count * 2);
 
-        // 未满足硬性要求时封顶在弱档，避免「缺一类仍显示中/强」
-        if (!MeetsRequirements(password))
+        // 数字/特殊字符数量小加分
+        if (digitCount >= 2) score += 4;
+        if (digitCount >= 4) score += 4;
+        if (specialCount >= 2) score += 4;
+
+        // 轻量扣分：只惩罚真正糟糕的形态，避免误伤正常口令
+        if (unique.Count <= 2) score = Math.Min(score, 25);
+        if (maxRun >= 4) score -= 8;
+        if (maxRun >= 6) score -= 10;
+
+        // 连续序列：≥4 才扣；嵌在混合口令中只轻扣
+        if (HasSequentialRun(password, 4))
+            score -= meets ? 6 : 12;
+
+        // 常见弱口令片段：整串命中重扣，仅包含则轻扣
+        if (IsEntirelyCommonPattern(password))
+            score = Math.Min(score, 20);
+        else if (ContainsCommonPattern(password))
+            score -= meets ? 4 : 12;
+
+        if (!meets)
             score = Math.Min(score, 60);
 
         return Math.Clamp(score, 0, 100);
@@ -178,17 +194,29 @@ public static class VaultPasswordPolicy
     private static bool ContainsCommonPattern(string password)
     {
         var lower = password.ToLowerInvariant();
-        ReadOnlySpan<string> patterns =
-        [
-            "password", "passwd", "123456", "qwerty", "abc123", "letmein",
-            "admin", "welcome", "iloveyou", "monkey", "dragon", "master",
-            "flyscreen", "保险箱"
-        ];
-        foreach (var p in patterns)
+        foreach (var p in CommonPatterns)
         {
             if (lower.Contains(p, StringComparison.Ordinal))
                 return true;
         }
         return false;
     }
+
+    private static bool IsEntirelyCommonPattern(string password)
+    {
+        var lower = password.ToLowerInvariant();
+        foreach (var p in CommonPatterns)
+        {
+            if (lower.Equals(p, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static readonly string[] CommonPatterns =
+    [
+        "password", "passwd", "123456", "qwerty", "abc123", "letmein",
+        "admin", "welcome", "iloveyou", "monkey", "dragon", "master",
+        "flyscreen", "保险箱"
+    ];
 }

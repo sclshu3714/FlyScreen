@@ -397,61 +397,66 @@
       </Grid>
     </Border>
 
-    <!-- 首次启用 / 每次进入解锁 -->
+    <!-- 首次启用 / 每次进入解锁：外层透明，表单区卡片 -->
     <!-- 不盖 TitleTabBar：锁定时仍可拖窗 / 自绘窗控 -->
     <Border x:Name="GateHost" Grid.Row="1" Grid.RowSpan="3"
-            Background="{DynamicResource CardBg}" Visibility="Collapsed">
-      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360" Margin="24">
-        <TextBlock x:Name="GateTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
-                   Foreground="{DynamicResource Text}" Margin="0,0,0,10"/>
-        <TextBlock x:Name="GateHint" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
-                   Foreground="{DynamicResource Muted}" Margin="0,0,0,10"/>
-        <TextBlock x:Name="GateRequirements" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
-                   Foreground="{DynamicResource Muted}" Margin="0,0,0,14" Visibility="Collapsed"/>
-        <ui:SecurePasswordBox x:Name="GatePassword" Height="36" Margin="0,0,0,10"/>
-        <ui:SecurePasswordBox x:Name="GatePasswordConfirm" Height="36" Margin="0,0,0,12"/>
-        <!-- 弱 / 中 / 强 三段胶囊强度条（创建保险箱时显示） -->
-        <StackPanel x:Name="GateStrengthHost" Margin="0,0,0,12" Visibility="Collapsed">
-          <Grid Height="8">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="4"/>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="4"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="#2A2F3A" CornerRadius="4,0,0,4" ClipToBounds="True">
-              <Border x:Name="GateStrengthWeakFill" HorizontalAlignment="Left" Width="0"
-                      Background="#EF4444" CornerRadius="4,0,0,4"/>
-            </Border>
-            <Border Grid.Column="2" Background="#2A2F3A" ClipToBounds="True">
-              <Border x:Name="GateStrengthMediumFill" HorizontalAlignment="Left" Width="0"
-                      Background="#F59E0B"/>
-            </Border>
-            <Border Grid.Column="4" Background="#2A2F3A" CornerRadius="0,4,4,0" ClipToBounds="True">
-              <Border x:Name="GateStrengthStrongFill" HorizontalAlignment="Left" Width="0"
-                      Background="#22C55E" CornerRadius="0,4,4,0"/>
-            </Border>
-          </Grid>
-          <Grid Margin="0,6,0,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <TextBlock x:Name="GateStrengthWeakLabel" Grid.Column="0" FontSize="11"
-                       Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="GateStrengthMediumLabel" Grid.Column="1" FontSize="11"
-                       Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="GateStrengthStrongLabel" Grid.Column="2" FontSize="11"
-                       Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
-          </Grid>
+            Background="Transparent" Visibility="Collapsed">
+      <Border x:Name="GateCard" VerticalAlignment="Center" HorizontalAlignment="Center"
+              Width="400" Margin="24" Padding="28,28,28,24"
+              Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
+              BorderThickness="1" CornerRadius="12">
+        <StackPanel>
+          <TextBlock x:Name="GateTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
+                     Foreground="{DynamicResource Text}" Margin="0,0,0,10"/>
+          <TextBlock x:Name="GateHint" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
+                     Foreground="{DynamicResource Muted}" Margin="0,0,0,10"/>
+          <TextBlock x:Name="GateRequirements" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
+                     Foreground="{DynamicResource Muted}" Margin="0,0,0,14" Visibility="Collapsed"/>
+          <ui:SecurePasswordBox x:Name="GatePassword" Height="36" Margin="0,0,0,10"/>
+          <ui:SecurePasswordBox x:Name="GatePasswordConfirm" Height="36" Margin="0,0,0,12"/>
+          <!-- 弱 / 中 / 强 三段胶囊强度条（创建保险箱时显示） -->
+          <StackPanel x:Name="GateStrengthHost" Margin="0,0,0,12" Visibility="Collapsed">
+            <Grid Height="8">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Border Grid.Column="0" Background="#2A2F3A" CornerRadius="4,0,0,4" ClipToBounds="True">
+                <Border x:Name="GateStrengthWeakFill" HorizontalAlignment="Left" Width="0"
+                        Background="#EF4444" CornerRadius="4,0,0,4"/>
+              </Border>
+              <Border Grid.Column="2" Background="#2A2F3A" ClipToBounds="True">
+                <Border x:Name="GateStrengthMediumFill" HorizontalAlignment="Left" Width="0"
+                        Background="#F59E0B"/>
+              </Border>
+              <Border Grid.Column="4" Background="#2A2F3A" CornerRadius="0,4,4,0" ClipToBounds="True">
+                <Border x:Name="GateStrengthStrongFill" HorizontalAlignment="Left" Width="0"
+                        Background="#22C55E" CornerRadius="0,4,4,0"/>
+              </Border>
+            </Grid>
+            <Grid Margin="0,6,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock x:Name="GateStrengthWeakLabel" Grid.Column="0" FontSize="11"
+                         Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+              <TextBlock x:Name="GateStrengthMediumLabel" Grid.Column="1" FontSize="11"
+                         Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+              <TextBlock x:Name="GateStrengthStrongLabel" Grid.Column="2" FontSize="11"
+                         Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+            </Grid>
+          </StackPanel>
+          <Button x:Name="GateActionBtn" Style="{StaticResource ExplorerPrimaryBtn}"
+                  HorizontalAlignment="Stretch" Click="GateActionBtn_Click"/>
+          <TextBlock x:Name="GateError" Foreground="#EF4444" FontSize="12" TextWrapping="Wrap"
+                     Margin="0,12,0,0" TextAlignment="Center"/>
         </StackPanel>
-        <Button x:Name="GateActionBtn" Style="{StaticResource ExplorerPrimaryBtn}"
-                HorizontalAlignment="Stretch" Click="GateActionBtn_Click"/>
-        <TextBlock x:Name="GateError" Foreground="#EF4444" FontSize="12" TextWrapping="Wrap"
-                   Margin="0,12,0,0" TextAlignment="Center"/>
-      </StackPanel>
+      </Border>
     </Border>
 
     <Border Grid.Row="4" Padding="12,6" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">

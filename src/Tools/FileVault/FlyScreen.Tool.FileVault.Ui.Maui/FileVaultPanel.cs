@@ -31,6 +31,7 @@ public sealed class FileVaultPanel : ContentView
     private readonly ScrollView _iconScroll = new() { IsVisible = false };
     private readonly Border _explorerHost;
     private readonly Border _gateHost;
+    private readonly Border _gateCard;
     private readonly Grid _root = new();
     private Border? _ctxMenu;
     private BoxView? _ctxScrim;
@@ -253,23 +254,30 @@ public sealed class FileVaultPanel : ContentView
             try { await GateActionAsync(); }
             catch (Exception ex) { _gateError.Text = ex.Message; }
         };
-        _gateHost = new Border
+        _gateCard = new Border
         {
-            StrokeThickness = 0,
-            IsVisible = false,
+            StrokeThickness = 1,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+            Padding = new Thickness(28, 28, 28, 24),
+            MaximumWidthRequest = 400,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
             Content = new VerticalStackLayout
             {
-                VerticalOptions = LayoutOptions.Center,
-                HorizontalOptions = LayoutOptions.Center,
                 Spacing = 10,
-                Padding = 24,
-                MaximumWidthRequest = 380,
                 Children =
                 {
                     _gateTitle, _gateHint, _gateRequirements, _gatePassword, _gateConfirm,
                     _gateStrengthHost, _gateAction, _gateError
                 }
             }
+        };
+        _gateHost = new Border
+        {
+            StrokeThickness = 0,
+            BackgroundColor = Colors.Transparent,
+            IsVisible = false,
+            Content = _gateCard
         };
 
         void CloseVault()
@@ -427,7 +435,9 @@ public sealed class FileVaultPanel : ContentView
                 caption.BackgroundColor = BackgroundColor;
             _explorerHost.BackgroundColor = Color.FromArgb(colors.CardBg);
             _explorerHost.Stroke = Color.FromArgb(colors.Line);
-            _gateHost.BackgroundColor = Color.FromArgb(colors.CardBg);
+            _gateHost.BackgroundColor = Colors.Transparent;
+            _gateCard.BackgroundColor = Color.FromArgb(colors.CardBg);
+            _gateCard.Stroke = Color.FromArgb(colors.Line);
             _searchHost.Stroke = Color.FromArgb(colors.Line);
             _searchHost.BackgroundColor = Color.FromArgb(colors.CardBg);
             _searchBox.TextColor = Color.FromArgb(colors.Text);
