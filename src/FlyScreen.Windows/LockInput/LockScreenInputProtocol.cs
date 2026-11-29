@@ -7,6 +7,8 @@ namespace FlyScreen.LockInput;
 public static class LockScreenInputProtocol
 {
     public const string PipeName = "FlyScreen.LockInputHelper";
+    /// <summary>抓屏/桌面查询专用管道，与键鼠注入分离，避免 JPEG 应答堵住鼠标。</summary>
+    public const string MediaPipeName = "FlyScreen.LockInputHelper.Media";
     public const string ServiceName = "FlyScreenLockInputHelper";
     public const string ExeName = "FlyScreen.LockInputHelper.exe";
     public const string BinName = "FlyScreen.LockInputHelper.bin";

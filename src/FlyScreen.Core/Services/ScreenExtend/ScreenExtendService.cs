@@ -41,6 +41,12 @@ public sealed class ScreenExtendService : IDisposable
     private int _audioPending;
     private bool _disposed;
 
+    // 回控注入：收包线程只入队；移动只保留最新坐标，避免 UAC/管道慢注入时堆积数秒延迟
+    private readonly object _reverseInjectGate = new();
+    private ScreenExtendInputPayload? _pendingReverseMove;
+    private readonly Queue<ScreenExtendInputPayload> _pendingReverseOther = new();
+    private int _reverseInjectQueued;
+
     public ScreenExtendService(ConnectionManager connections)
     {
         _connections = connections ?? throw new ArgumentNullException(nameof(connections));
@@ -1012,7 +1018,82 @@ public sealed class ScreenExtendService : IDisposable
             if (!string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase)) return;
         }
 
-        try { ReverseInputReceived?.Invoke(input); } catch { /* ignore */ }
+        // 切勿在 RecvLoop 上同步注入：安全桌面管道注入慢时会把绝对坐标堆成数秒「拖影」
+        EnqueueReverseInput(input);
+    }
+
+    private void EnqueueReverseInput(ScreenExtendInputPayload input)
+    {
+        lock (_reverseInjectGate)
+        {
+            if (input.Kind == ScreenExtendInputPayload.KindMove)
+                _pendingReverseMove = input; // 只保留最新
+            else
+                _pendingReverseOther.Enqueue(input);
+        }
+
+        if (Interlocked.CompareExchange(ref _reverseInjectQueued, 1, 0) != 0)
+            return;
+        ThreadPool.UnsafeQueueUserWorkItem(static s => ((ScreenExtendService)s!).DrainReverseInput(), this);
+    }
+
+    private void DrainReverseInput()
+    {
+        try
+        {
+            while (true)
+            {
+                ScreenExtendInputPayload? move = null;
+                List<ScreenExtendInputPayload>? others = null;
+                lock (_reverseInjectGate)
+                {
+                    move = _pendingReverseMove;
+                    _pendingReverseMove = null;
+                    if (_pendingReverseOther.Count > 0)
+                    {
+                        others = new List<ScreenExtendInputPayload>(_pendingReverseOther.Count);
+                        while (_pendingReverseOther.Count > 0)
+                            others.Add(_pendingReverseOther.Dequeue());
+                    }
+                }
+
+                if (move == null && (others == null || others.Count == 0))
+                {
+                    Interlocked.Exchange(ref _reverseInjectQueued, 0);
+                    // 双检，防止清空标志与入队竞态丢事件
+                    lock (_reverseInjectGate)
+                    {
+                        if (_pendingReverseMove != null || _pendingReverseOther.Count > 0)
+                        {
+                            if (Interlocked.CompareExchange(ref _reverseInjectQueued, 1, 0) == 0)
+                                continue;
+                        }
+                    }
+
+                    return;
+                }
+
+                // 先落到最新坐标，再处理点击/滚轮/按键，保证落点正确
+                if (move != null)
+                {
+                    try { ReverseInputReceived?.Invoke(move); }
+                    catch { /* ignore */ }
+                }
+
+                if (others != null)
+                {
+                    foreach (var item in others)
+                    {
+                        try { ReverseInputReceived?.Invoke(item); }
+                        catch { /* ignore */ }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _reverseInjectQueued, 0);
+        }
     }
 
     private void OnPeerLinkChanged(string peer, bool outbound, bool inbound)

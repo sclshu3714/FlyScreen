@@ -12,6 +12,27 @@ internal static class PipeServer
 
     public static void Run(CancellationToken ct)
     {
+        // 注入与媒体分管道并行，避免 JPEG 抓屏堵住键鼠
+        var input = new Thread(() => RunPipe(LockScreenInputProtocol.PipeName, ct))
+        {
+            IsBackground = true,
+            Name = "FlyScreen.LockInput.Pipe.Input"
+        };
+        var media = new Thread(() => RunPipe(LockScreenInputProtocol.MediaPipeName, ct))
+        {
+            IsBackground = true,
+            Name = "FlyScreen.LockInput.Pipe.Media"
+        };
+        input.Start();
+        media.Start();
+        try { ct.WaitHandle.WaitOne(); }
+        catch { /* ignore */ }
+        try { input.Join(2000); } catch { /* ignore */ }
+        try { media.Join(2000); } catch { /* ignore */ }
+    }
+
+    private static void RunPipe(string pipeName, CancellationToken ct)
+    {
         while (!ct.IsCancellationRequested)
         {
             NamedPipeServerStream? server = null;
@@ -19,7 +40,7 @@ internal static class PipeServer
             {
                 // LocalSystem 创建的管道默认 ACL 可能拒交互用户；显式放行 Authenticated Users
                 server = NamedPipeServerStreamAcl.Create(
-                    LockScreenInputProtocol.PipeName,
+                    pipeName,
                     PipeDirection.InOut,
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte,

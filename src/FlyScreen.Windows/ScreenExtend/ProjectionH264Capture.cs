@@ -20,6 +20,8 @@ public sealed class ProjectionH264Capture : IDisposable
     private int _fps = 30;
     private double _sizeEma;
     private int _adaptTicks;
+    private bool _usingHelper;
+    private long _nextHelperCaptureMs;
     private bool _disposed;
 
     public static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(6, 2);
@@ -46,9 +48,28 @@ public sealed class ProjectionH264Capture : IDisposable
     {
         if (_disposed) return null;
 
-        // 锁屏安全桌面：DXGI/用户态抓不到，回落 JPEG 助手
-        if (SecureDesktopState.ShouldUseHelper)
-            return CaptureJpegFallback(monitor, jpegQualityTier, maxEdge);
+        // 锁屏/UAC 安全桌面：DXGI/用户态抓不到，回落 JPEG 助手
+        var useHelper = SecureDesktopState.ShouldUseHelper;
+        if (useHelper != _usingHelper)
+        {
+            _usingHelper = useHelper;
+            // 进出安全桌面后旧 DXGI duplication / H.264 会话均失效，必须重建，否则会卡在 UAC 前最后一帧
+            _dxgi.Close();
+            _encoder.Close();
+            SecureDesktopState.Invalidate();
+        }
+
+        if (useHelper)
+        {
+            // 安全桌面 JPEG 路径很重；限 10fps + 降质，把助手 CPU/管道留给键鼠
+            var now = Environment.TickCount64;
+            if (now < _nextHelperCaptureMs)
+                return null;
+            _nextHelperCaptureMs = now + 100;
+            var helperTier = jpegQualityTier >= 95 ? 70 : Math.Min(jpegQualityTier, 70);
+            var helperEdge = maxEdge <= 0 ? 1280 : Math.Min(maxEdge, 1280);
+            return CaptureJpegFallback(monitor, helperTier, helperEdge);
+        }
 
         fps = Math.Clamp(fps, 1, 120);
         var outW = monitor.Width;

@@ -89,6 +89,9 @@ public sealed class DxgiDesktopDuplicator : IDisposable
         return false;
     }
 
+    // DXGI_ERROR_WAIT_TIMEOUT：无新帧，属正常；其余失败（含 ACCESS_LOST）须重建 duplication。
+    private const int DxgiErrorWaitTimeout = unchecked((int)0x887A0027);
+
     /// <summary>抓一帧。超时/无更新返回 null（可复用上一帧策略由调用方决定）。</summary>
     public Frame? TryCapture(int timeoutMs = 16)
     {
@@ -100,7 +103,12 @@ public sealed class DxgiDesktopDuplicator : IDisposable
             var result = _duplication.AcquireNextFrame((uint)Math.Max(0, timeoutMs), out var frameInfo,
                 out var resource);
             if (result.Failure)
+            {
+                // UAC/锁屏切桌面后常返回 ACCESS_LOST 且不抛异常；若不 Close，会永远卡在旧 duplication。
+                if (result.Code != DxgiErrorWaitTimeout)
+                    Close();
                 return null;
+            }
 
             try
             {

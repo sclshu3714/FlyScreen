@@ -10,6 +10,7 @@ public static class SecureDesktopState
     private static long _nextProbeMs;
     private static bool _secure;
     private static string? _name;
+    private static int _probeRunning;
 
     /// <summary>最近一次探测到的输入桌面名。</summary>
     public static string? LastDesktopName
@@ -38,20 +39,41 @@ public static class SecureDesktopState
                 return false;
 
             var now = Environment.TickCount64;
+            bool secure;
+            bool due;
             lock (Gate)
             {
-                if (now < _nextProbeMs)
-                    return _secure;
-
-                _nextProbeMs = now + 300;
-                if (LockScreenInputClient.TryQueryDesktop(out var name, out var secure))
-                {
-                    _name = name;
-                    _secure = secure;
-                }
-
-                return _secure;
+                secure = _secure;
+                due = now >= _nextProbeMs;
+                if (due)
+                    _nextProbeMs = now + 400;
             }
+
+            if (!due)
+                return secure;
+
+            // 仅一个探测者同步查询（锁外），其它调用方立刻返回缓存，避免鼠标被 desktop 查询堵住
+            if (Interlocked.CompareExchange(ref _probeRunning, 1, 0) != 0)
+                return secure;
+
+            try
+            {
+                if (LockScreenInputClient.TryQueryDesktop(out var name, out var nextSecure))
+                {
+                    lock (Gate)
+                    {
+                        _name = name;
+                        _secure = nextSecure;
+                        return nextSecure;
+                    }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _probeRunning, 0);
+            }
+
+            return secure;
         }
     }
 

@@ -11,6 +11,8 @@ public static class ScreenCaptureJpeg
 {
     public readonly record struct Frame(byte[] Jpeg, int Width, int Height);
 
+    private static long _nextHelperCaptureMs;
+
     /// <param name="maxEdge">输出长边上限；≤0 表示不缩小（按监视器原始分辨率）。</param>
     public static Frame? Capture(MonitorRect monitor, long jpegQuality = 90L, int maxEdge = 0)
     {
@@ -22,8 +24,14 @@ public static class ScreenCaptureJpeg
         var drawCursor = !ProjectionHostCursor.SuppressCapturedCursor;
         if (SecureDesktopState.ShouldUseHelper)
         {
+            var now = Environment.TickCount64;
+            if (now < _nextHelperCaptureMs)
+                return null;
+            _nextHelperCaptureMs = now + 100; // 与 H.264 回落一致，约 10fps
+            var q = Math.Min(jpegQuality, 70L);
+            var edge = maxEdge <= 0 ? 1280 : Math.Min(maxEdge, 1280);
             if (LockScreenInputClient.TryCaptureJpeg(
-                    monitor.Left, monitor.Top, w, h, jpegQuality, maxEdge, drawCursor, out var helperFrame))
+                    monitor.Left, monitor.Top, w, h, q, edge, drawCursor, out var helperFrame))
                 return helperFrame;
             // 助手失败时不要回落用户态抓屏（会得到黑屏/Default 桌面）
             return null;

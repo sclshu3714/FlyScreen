@@ -11,6 +11,9 @@ public static class SecureDesktopInjector
 {
     private static readonly IntPtr InjectMarker = new(0xF15C);
     private static readonly object Gate = new();
+    [ThreadStatic] private static string? _attachedDesktopName;
+    [ThreadStatic] private static long _attachedCheckTick;
+    private const int AttachRecheckMs = 80;
 
     public static void MoveAbsoluteNormalized(double nx, double ny)
     {
@@ -136,42 +139,60 @@ public static class SecureDesktopInjector
             return true;
         });
 
-    /// <summary>切到当前输入桌面（优先 OpenInputDesktop / Winlogon）执行；供抓屏复用。</summary>
+    /// <summary>
+    /// 切到当前输入桌面（优先 OpenInputDesktop / Winlogon）执行；供抓屏复用。
+    /// 成功后线程保持在目标桌面（不再切回），后续注入/抓屏可跳过重复 SetThreadDesktop。
+    /// 桌面切换用短锁；action 在锁外执行，避免抓屏 BitBlt 堵住另一线程的键鼠注入。
+    /// </summary>
     public static T? RunOnInputDesktop<T>(Func<T?> action)
     {
+        EnsureAttachedToInputDesktop();
+        return action();
+    }
+
+    private static void EnsureAttachedToInputDesktop()
+    {
+        var now = Environment.TickCount64;
+        // 短时内已对齐过则跳过 OpenInputDesktop（每次移动都开桌面句柄是 UAC 下拖影主因之一）
+        var expected = SecureDesktopState.LastDesktopName;
+        if (_attachedDesktopName != null
+            && now - _attachedCheckTick < AttachRecheckMs
+            && (expected == null
+                || string.Equals(expected, _attachedDesktopName, StringComparison.OrdinalIgnoreCase)))
+            return;
+
         lock (Gate)
         {
+            now = Environment.TickCount64;
+            expected = SecureDesktopState.LastDesktopName;
+            if (_attachedDesktopName != null
+                && now - _attachedCheckTick < AttachRecheckMs
+                && (expected == null
+                    || string.Equals(expected, _attachedDesktopName, StringComparison.OrdinalIgnoreCase)))
+                return;
+
             var desktop = OpenInputDesktop(0, false, DesktopGenericAll);
             if (desktop == IntPtr.Zero)
                 desktop = OpenDesktopW("Winlogon", 0, false, DesktopGenericAll);
             if (desktop == IntPtr.Zero)
                 desktop = OpenDesktopW("Default", 0, false, DesktopGenericAll);
+            if (desktop == IntPtr.Zero)
+                return;
 
-            var old = IntPtr.Zero;
             try
             {
-                if (desktop != IntPtr.Zero)
+                var targetName = QueryDesktopName(desktop);
+                if (!string.Equals(targetName, _attachedDesktopName, StringComparison.OrdinalIgnoreCase))
                 {
-                    old = GetThreadDesktop(GetCurrentThreadId());
-                    if (!SetThreadDesktop(desktop) && old != IntPtr.Zero)
-                    {
-                        // 切桌面失败仍尝试执行（可能已在目标桌面）
-                    }
+                    if (SetThreadDesktop(desktop))
+                        _attachedDesktopName = targetName;
                 }
 
-                return action();
+                _attachedCheckTick = Environment.TickCount64;
             }
             finally
             {
-                if (old != IntPtr.Zero)
-                {
-                    try { SetThreadDesktop(old); } catch { /* ignore */ }
-                }
-
-                if (desktop != IntPtr.Zero)
-                {
-                    try { CloseDesktop(desktop); } catch { /* ignore */ }
-                }
+                try { CloseDesktop(desktop); } catch { /* ignore */ }
             }
         }
     }
@@ -180,6 +201,11 @@ public static class SecureDesktopInjector
     public static string? QueryCurrentDesktopName()
     {
         var h = GetThreadDesktop(GetCurrentThreadId());
+        return QueryDesktopName(h);
+    }
+
+    private static string? QueryDesktopName(IntPtr h)
+    {
         if (h == IntPtr.Zero) return null;
         var buf = new char[256];
         if (!GetUserObjectInformation(h, UoiName, buf, buf.Length * 2, out var needed) || needed <= 2)

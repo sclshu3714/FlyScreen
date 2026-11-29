@@ -4,41 +4,95 @@ using FlyScreen.ScreenExtend;
 
 namespace FlyScreen.LockInput;
 
-/// <summary>用户态 → 锁屏助手命名管道客户端（InOut：注入单向，desktop/capture 带应答）。</summary>
+/// <summary>
+/// 用户态 → 锁屏助手命名管道客户端。
+/// 键鼠走注入管道（只写）；desktop/capture 走媒体管道（请求/应答），避免抓屏堵住鼠标。
+/// </summary>
 public static class LockScreenInputClient
 {
-    private static readonly object Gate = new();
-    private static NamedPipeClientStream? _pipe;
-    private static StreamWriter? _writer;
-    private static StreamReader? _reader;
+    private static readonly object InputGate = new();
+    private static readonly object MediaGate = new();
+    private static NamedPipeClientStream? _inputPipe;
+    private static StreamWriter? _inputWriter;
+    private static StreamReader? _inputReader; // 仅旧助手无独立媒体管道时，请求回落到注入管道
+    private static NamedPipeClientStream? _mediaPipe;
+    private static StreamWriter? _mediaWriter;
+    private static StreamReader? _mediaReader;
+    private static bool _mediaPipeKnownMissing;
+    private static long _mediaRetryAtMs;
+
+    // 绝对移动合并：管道/助手跟不上时只发最新点，消灭数秒拖影
+    private static double _pendingAbsNx;
+    private static double _pendingAbsNy;
+    private static int _absMoveDirty;
+    private static int _absMovePumpRunning;
 
     public static bool TrySend(LockScreenInputProtocol.Command cmd)
     {
         try
         {
-            lock (Gate)
+            lock (InputGate)
             {
-                EnsureConnectedUnlocked();
-                _writer!.WriteLine(LockScreenInputProtocol.Encode(cmd));
-                _writer.Flush();
+                EnsureInputConnectedUnlocked(withReader: false);
+                _inputWriter!.WriteLine(LockScreenInputProtocol.Encode(cmd));
+                _inputWriter.Flush();
             }
 
             return true;
         }
         catch
         {
-            Reset();
+            ResetInput();
             return false;
         }
     }
 
     public static bool TryMoveAbsoluteNormalized(double nx, double ny)
-        => TrySend(new LockScreenInputProtocol.Command
+    {
+        Volatile.Write(ref _pendingAbsNx, Math.Clamp(nx, 0, 1));
+        Volatile.Write(ref _pendingAbsNy, Math.Clamp(ny, 0, 1));
+        Interlocked.Exchange(ref _absMoveDirty, 1);
+        EnsureAbsMovePump();
+        return true;
+    }
+
+    private static void EnsureAbsMovePump()
+    {
+        if (Interlocked.CompareExchange(ref _absMovePumpRunning, 1, 0) != 0)
+            return;
+
+        ThreadPool.UnsafeQueueUserWorkItem(static _ =>
         {
-            Op = "moveAbs",
-            Nx = Math.Clamp(nx, 0, 1),
-            Ny = Math.Clamp(ny, 0, 1)
-        });
+            try
+            {
+                while (true)
+                {
+                    if (Interlocked.Exchange(ref _absMoveDirty, 0) == 0)
+                    {
+                        Thread.Sleep(2);
+                        if (Volatile.Read(ref _absMoveDirty) == 0)
+                            break;
+                        continue;
+                    }
+
+                    var nx = Volatile.Read(ref _pendingAbsNx);
+                    var ny = Volatile.Read(ref _pendingAbsNy);
+                    TrySend(new LockScreenInputProtocol.Command
+                    {
+                        Op = "moveAbs",
+                        Nx = nx,
+                        Ny = ny
+                    });
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _absMovePumpRunning, 0);
+                if (Volatile.Read(ref _absMoveDirty) != 0)
+                    EnsureAbsMovePump();
+            }
+        }, null);
+    }
 
     public static bool TryMoveRelative(int dx, int dy)
         => TrySend(new LockScreenInputProtocol.Command { Op = "moveRel", Dx = dx, Dy = dy });
@@ -121,16 +175,26 @@ public static class LockScreenInputClient
 
     private static LockScreenInputProtocol.Response? TryRequest(LockScreenInputProtocol.Command cmd)
     {
+        if (!_mediaPipeKnownMissing || Environment.TickCount64 >= _mediaRetryAtMs)
+        {
+            var media = TryRequestMedia(cmd);
+            if (media != null)
+                return media;
+        }
+
+        return TryRequestInputFallback(cmd);
+    }
+
+    private static LockScreenInputProtocol.Response? TryRequestMedia(LockScreenInputProtocol.Command cmd)
+    {
         try
         {
-            lock (Gate)
+            lock (MediaGate)
             {
-                EnsureConnectedUnlocked();
-                _writer!.WriteLine(LockScreenInputProtocol.Encode(cmd));
-                _writer.Flush();
-
-                // 抓屏应答可能较大；ReadLine 阻塞直到助手写完一行
-                var line = _reader!.ReadLine();
+                EnsureMediaConnectedUnlocked();
+                _mediaWriter!.WriteLine(LockScreenInputProtocol.Encode(cmd));
+                _mediaWriter.Flush();
+                var line = _mediaReader!.ReadLine();
                 if (string.IsNullOrWhiteSpace(line))
                     return null;
                 return LockScreenInputProtocol.DecodeResponse(line);
@@ -138,44 +202,118 @@ public static class LockScreenInputClient
         }
         catch
         {
-            Reset();
+            ResetMedia();
+            _mediaPipeKnownMissing = true;
+            _mediaRetryAtMs = Environment.TickCount64 + 15_000;
             return null;
         }
     }
 
-    private static void EnsureConnectedUnlocked()
+    private static LockScreenInputProtocol.Response? TryRequestInputFallback(LockScreenInputProtocol.Command cmd)
     {
-        if (_pipe is { IsConnected: true } && _writer != null && _reader != null)
+        try
+        {
+            lock (InputGate)
+            {
+                EnsureInputConnectedUnlocked(withReader: true);
+                _inputWriter!.WriteLine(LockScreenInputProtocol.Encode(cmd));
+                _inputWriter.Flush();
+                var line = _inputReader!.ReadLine();
+                if (string.IsNullOrWhiteSpace(line))
+                    return null;
+                return LockScreenInputProtocol.DecodeResponse(line);
+            }
+        }
+        catch
+        {
+            ResetInput();
+            return null;
+        }
+    }
+
+    private static void EnsureInputConnectedUnlocked(bool withReader)
+    {
+        if (_inputPipe is { IsConnected: true } && _inputWriter != null
+            && (!withReader || _inputReader != null))
             return;
 
-        ResetUnlocked();
-        _pipe = new NamedPipeClientStream(
+        ResetInputUnlocked();
+        _inputPipe = new NamedPipeClientStream(
             ".",
             LockScreenInputProtocol.PipeName,
             PipeDirection.InOut,
             PipeOptions.Asynchronous);
-        _pipe.Connect(800);
+        _inputPipe.Connect(800);
         var encoding = new UTF8Encoding(false);
-        _writer = new StreamWriter(_pipe, encoding, bufferSize: 64 * 1024, leaveOpen: true)
+        _inputWriter = new StreamWriter(_inputPipe, encoding, bufferSize: 64 * 1024, leaveOpen: true)
         {
             AutoFlush = true
         };
-        _reader = new StreamReader(_pipe, encoding, detectEncodingFromByteOrderMarks: false,
+        if (withReader)
+        {
+            _inputReader = new StreamReader(_inputPipe, encoding, detectEncodingFromByteOrderMarks: false,
+                bufferSize: 1024 * 1024, leaveOpen: true);
+        }
+    }
+
+    private static void EnsureMediaConnectedUnlocked()
+    {
+        if (_mediaPipe is { IsConnected: true } && _mediaWriter != null && _mediaReader != null)
+            return;
+
+        ResetMediaUnlocked();
+        _mediaPipe = new NamedPipeClientStream(
+            ".",
+            LockScreenInputProtocol.MediaPipeName,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous);
+        _mediaPipe.Connect(400);
+        var encoding = new UTF8Encoding(false);
+        _mediaWriter = new StreamWriter(_mediaPipe, encoding, bufferSize: 64 * 1024, leaveOpen: true)
+        {
+            AutoFlush = true
+        };
+        _mediaReader = new StreamReader(_mediaPipe, encoding, detectEncodingFromByteOrderMarks: false,
             bufferSize: 1024 * 1024, leaveOpen: true);
+        _mediaPipeKnownMissing = false;
+        _mediaRetryAtMs = 0;
     }
 
     public static void Reset()
     {
-        lock (Gate) ResetUnlocked();
+        ResetInput();
+        ResetMedia();
+        _mediaPipeKnownMissing = false;
+        _mediaRetryAtMs = 0;
     }
 
-    private static void ResetUnlocked()
+    private static void ResetInput()
     {
-        try { _writer?.Dispose(); } catch { /* ignore */ }
-        try { _reader?.Dispose(); } catch { /* ignore */ }
-        try { _pipe?.Dispose(); } catch { /* ignore */ }
-        _writer = null;
-        _reader = null;
-        _pipe = null;
+        lock (InputGate) ResetInputUnlocked();
+    }
+
+    private static void ResetMedia()
+    {
+        lock (MediaGate) ResetMediaUnlocked();
+    }
+
+    private static void ResetInputUnlocked()
+    {
+        try { _inputWriter?.Dispose(); } catch { /* ignore */ }
+        try { _inputReader?.Dispose(); } catch { /* ignore */ }
+        try { _inputPipe?.Dispose(); } catch { /* ignore */ }
+        _inputWriter = null;
+        _inputReader = null;
+        _inputPipe = null;
+    }
+
+    private static void ResetMediaUnlocked()
+    {
+        try { _mediaWriter?.Dispose(); } catch { /* ignore */ }
+        try { _mediaReader?.Dispose(); } catch { /* ignore */ }
+        try { _mediaPipe?.Dispose(); } catch { /* ignore */ }
+        _mediaWriter = null;
+        _mediaReader = null;
+        _mediaPipe = null;
     }
 }
