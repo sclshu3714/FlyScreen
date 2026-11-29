@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.DesktopUi;
@@ -74,11 +75,14 @@ public sealed class ScreenExtendDesktopController : IDisposable
         });
     }
 
-    private void OnFrame(ReadOnlyMemory<byte> jpeg, int w, int h, long capturedUnixMs, string peer)
+    private void OnFrame(ReadOnlyMemory<byte> body, int w, int h, long capturedUnixMs, string peer,
+        ScreenExtendVideoCodec codec)
     {
         if (string.IsNullOrWhiteSpace(peer)) return;
+        // Desktop（Mac/Linux）当前仅软解 JPEG；收到 H.264 时丢弃（协商不会选 H.264）。
+        if (codec != ScreenExtendVideoCodec.Jpeg) return;
         var slot = _framesByPeer.GetOrAdd(peer.Trim(), _ => new LatestFrameSlot());
-        if (!slot.Offer(jpeg, w, h, capturedUnixMs, peer.Trim())) return;
+        if (!slot.Offer(body, w, h, capturedUnixMs, peer.Trim(), codec)) return;
         KickDecode();
     }
 
