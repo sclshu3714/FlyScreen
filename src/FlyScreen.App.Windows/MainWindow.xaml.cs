@@ -623,7 +623,9 @@ public partial class MainWindow : Window
                 Name = string.IsNullOrWhiteSpace(name) ? "" : name,
                 Enabled = !string.IsNullOrWhiteSpace(name),
                 IsLocal = isLocal,
-                StatusText = isLocal ? Loc.T("Slot.Local") : Loc.T("Slot.Disconnected")
+                StatusText = isLocal
+                    ? Loc.T("Slot.Local")
+                    : (string.IsNullOrWhiteSpace(name) ? Loc.T("Slot.Disconnected") : Loc.T("Slot.RetryConnect"))
             });
         }
 
@@ -655,6 +657,40 @@ public partial class MainWindow : Window
         if (slot == null || !slot.HasActiveRemote) return;
         OpenRemoteShadowMenu(fe, slot);
         e.Handled = true;
+    }
+
+    private void SlotRetryConnect_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        => e.Handled = true; // 仅拦截该按钮区域，避免拖拽/选中整卡；不触发全局刷新
+
+    private void SlotRetryConnect_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is FrameworkElement fe)
+            fe.ToolTip = Loc.T("Slot.RetryConnectTip");
+    }
+
+    private void SlotRetryConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe) return;
+        var slot = ResolveMachineSlot(fe);
+        if (slot == null || !slot.ShowRetryConnect) return;
+        _ = RetrySlotConnectAsync(slot);
+        e.Handled = true;
+    }
+
+    /// <summary>仅重试该布局槽位对端，不影响其它设备的自动连接与「刷新连接」。</summary>
+    private async Task RetrySlotConnectAsync(MachineSlot slot)
+    {
+        var name = slot.Name?.Trim() ?? "";
+        if (string.IsNullOrEmpty(name)) return;
+        StatusText.Text = string.Format(Loc.T("Status.RetryingPeer"), name);
+        try
+        {
+            await _host.Connections.RetryOutboundAsync(name).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = string.Format(Loc.T("Status.RetryPeerFail"), name, ex.Message);
+        }
     }
 
     private static MachineSlot? ResolveMachineSlot(FrameworkElement fe)
@@ -4035,62 +4071,62 @@ public partial class MainWindow : Window
             ToolsCatalogHost.Visibility = Visibility.Collapsed;
             ToolsWorkspaceHost.Visibility = Visibility.Visible;
             var activeId = ws.ActiveToolId;
-            if (!string.IsNullOrEmpty(activeId))
+            if (string.IsNullOrEmpty(activeId))
+                return;
+
+            ToolService.Instance.RefreshToolUiContributors();
+            object? content = null;
+            try
             {
-                object? content = null;
-                try
+                content = ToolService.Instance.CreateWorkspaceContent(activeId);
+            }
+            catch (Exception ex)
+            {
+                content = new System.Windows.Controls.TextBlock
                 {
-                    content = ToolService.Instance.CreateWorkspaceContent(activeId);
-                }
-                catch (Exception ex)
+                    Text = Loc.T("Tool.Workspace.LoadFailed", ex.Message),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(8),
+                    FontSize = 13,
+                    Foreground = TryFindResource("Muted") as System.Windows.Media.Brush
+                                 ?? System.Windows.Media.Brushes.Gray
+                };
+            }
+
+            if (content == null)
+            {
+                content = new System.Windows.Controls.TextBlock
                 {
-                    content = new System.Windows.Controls.TextBlock
-                    {
-                        Text = Loc.T("Tool.Workspace.LoadFailed", ex.Message),
-                        TextWrapping = TextWrapping.Wrap,
-                        Margin = new Thickness(8),
-                        FontSize = 13,
-                        Foreground = (System.Windows.Media.Brush)FindResource("Muted")
-                    };
+                    Text = Loc.T("Tool.Workspace.NoUi"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(8),
+                    FontSize = 13,
+                    Foreground = TryFindResource("Muted") as System.Windows.Media.Brush
+                                 ?? System.Windows.Media.Brushes.Gray
+                };
+            }
+
+            if (ToolsWorkspaceHost.Content == null
+                || ToolsWorkspaceHost.Content.GetType() != content.GetType())
+            {
+                ToolsWorkspaceHost.Content = content;
+            }
+
+            _toolsWorkspaceContentToolId = activeId;
+
+            // 工具控件常自带一份 WpfTheme；打开后再同步色板，避免滚动条仍用浅色令牌
+            if (ToolsWorkspaceHost.Content is FrameworkElement toolRoot)
+            {
+                void SyncToolTheme(object? _, RoutedEventArgs __)
+                {
+                    toolRoot.Loaded -= SyncToolTheme;
+                    ThemeService.SyncSubtree(toolRoot);
                 }
 
-                if (content == null)
-                {
-                    content = new System.Windows.Controls.TextBlock
-                    {
-                        Text = Loc.T("Tool.Workspace.NoUi"),
-                        TextWrapping = TextWrapping.Wrap,
-                        Margin = new Thickness(8),
-                        FontSize = 13,
-                        Foreground = (System.Windows.Media.Brush)FindResource("Muted")
-                    };
-                }
-
-                if (ToolsWorkspaceHost.Content == null
-                    || ToolsWorkspaceHost.Content.GetType() != content.GetType())
-                {
-                    ToolsWorkspaceHost.Content = content;
-                    _toolsWorkspaceContentToolId = activeId;
-                }
+                if (toolRoot.IsLoaded)
+                    ThemeService.SyncSubtree(toolRoot);
                 else
-                {
-                    _toolsWorkspaceContentToolId = activeId;
-                }
-
-                // 工具控件常自带一份 WpfTheme；打开后再同步色板，避免滚动条仍用浅色令牌
-                if (ToolsWorkspaceHost.Content is FrameworkElement toolRoot)
-                {
-                    void SyncToolTheme(object? _, RoutedEventArgs __)
-                    {
-                        toolRoot.Loaded -= SyncToolTheme;
-                        ThemeService.SyncSubtree(toolRoot);
-                    }
-
-                    if (toolRoot.IsLoaded)
-                        ThemeService.SyncSubtree(toolRoot);
-                    else
-                        toolRoot.Loaded += SyncToolTheme;
-                }
+                    toolRoot.Loaded += SyncToolTheme;
             }
         }
     }

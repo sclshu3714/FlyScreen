@@ -35,10 +35,17 @@ public sealed class ScreenExtendService : IDisposable
     private Guid _hostSessionId;
     private bool _hostAudioSync;
     private bool _hostRemoteControl;
+    private ScreenExtendVideoCodec _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
     private int _frameSeq;
     private int _audioSeq;
     private int _audioPending;
     private bool _disposed;
+
+    // 回控注入：收包线程只入队；移动只保留最新坐标，避免 UAC/管道慢注入时堆积数秒延迟
+    private readonly object _reverseInjectGate = new();
+    private ScreenExtendInputPayload? _pendingReverseMove;
+    private readonly Queue<ScreenExtendInputPayload> _pendingReverseOther = new();
+    private int _reverseInjectQueued;
 
     public ScreenExtendService(ConnectionManager connections)
     {
@@ -56,6 +63,10 @@ public sealed class ScreenExtendService : IDisposable
     public Func<string, ScreenExtendOfferPayload, bool>? ShouldAcceptOffer { get; set; }
     public Func<(int Width, int Height, int ScalePercent)>? GetSinkDisplayInfo { get; set; }
     public Func<(int Width, int Height)>? GetSinkDisplaySize { get; set; }
+    /// <summary>从机本机可解码编码。缺省仅 JPEG。</summary>
+    public Func<ScreenExtendVideoCodecFlags>? GetSinkVideoCodecs { get; set; }
+    /// <summary>主机本机可发送编码。缺省仅 JPEG。</summary>
+    public Func<ScreenExtendVideoCodecFlags>? GetHostVideoCodecs { get; set; }
 
     public int PeerSinkWidth { get; private set; }
     public int PeerSinkHeight { get; private set; }
@@ -63,14 +74,16 @@ public sealed class ScreenExtendService : IDisposable
 
     public bool AudioSync { get; private set; }
     public bool RemoteControl { get; private set; }
+    /// <summary>Host 会话协商后的发送编码。</summary>
+    public ScreenExtendVideoCodec HostVideoCodec => _hostVideoCodec;
 
     public event Action? HostSessionReady;
     /// <summary>从机侧：某路会话已建立（peer）。</summary>
     public event Action<string>? SinkSessionReady;
     /// <summary>某路结束；peer 为空表示 Host 结束或全部清空。</summary>
     public event Action<string?>? SessionEnded;
-    /// <summary>从机收到一帧（含 peer）。</summary>
-    public event Action<ReadOnlyMemory<byte>, int, int, long, string>? FrameReceived;
+    /// <summary>从机收到一帧（载荷、宽、高、采集 UTC ms、peer、编码）。</summary>
+    public event Action<ReadOnlyMemory<byte>, int, int, long, string, ScreenExtendVideoCodec>? FrameReceived;
     /// <summary>从机收到一块 PCM（含 peer）。</summary>
     public event Action<byte[], int, int, string>? AudioReceived;
     public event Action<ScreenExtendInputPayload>? ReverseInputReceived;
@@ -380,10 +393,21 @@ public sealed class ScreenExtendService : IDisposable
             _hostSessionId = sessionId;
             _hostAudioSync = audioSync;
             _hostRemoteControl = remoteControl;
+            _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
             _frameSeq = 0;
             _audioSeq = 0;
             SyncPublic_NoLock();
         }
+
+        var hostCaps = ScreenExtendVideoCodecFlags.Jpeg;
+        try
+        {
+            var caps = GetHostVideoCodecs?.Invoke() ?? ScreenExtendVideoCodecFlags.Jpeg;
+            if (caps == ScreenExtendVideoCodecFlags.None)
+                caps = ScreenExtendVideoCodecFlags.Jpeg;
+            hostCaps = caps | ScreenExtendVideoCodecFlags.Jpeg;
+        }
+        catch { /* jpeg only */ }
 
         var offer = new ScreenExtendOfferPayload
         {
@@ -392,7 +416,8 @@ public sealed class ScreenExtendService : IDisposable
             PreferredHeight = preferredHeight,
             Fps = fps,
             AudioSync = audioSync,
-            RemoteControl = remoteControl
+            RemoteControl = remoteControl,
+            VideoCodecs = (int)hostCaps
         };
 
         TaskCompletionSource<bool>? acceptTcs = null;
@@ -530,10 +555,14 @@ public sealed class ScreenExtendService : IDisposable
     }
 
     public Task SendFrameAsync(ReadOnlyMemory<byte> jpeg, int width, int height, CancellationToken ct = default)
-        => SendFrameAsync(jpeg, width, height, capturedUnixMs: 0, ct);
+        => SendFrameAsync(jpeg, width, height, capturedUnixMs: 0, ScreenExtendVideoCodec.Jpeg, ct);
 
-    public Task SendFrameAsync(ReadOnlyMemory<byte> jpeg, int width, int height, long capturedUnixMs,
+    public Task SendFrameAsync(ReadOnlyMemory<byte> body, int width, int height, long capturedUnixMs,
         CancellationToken ct = default)
+        => SendFrameAsync(body, width, height, capturedUnixMs, ScreenExtendVideoCodec.Jpeg, ct);
+
+    public Task SendFrameAsync(ReadOnlyMemory<byte> body, int width, int height, long capturedUnixMs,
+        ScreenExtendVideoCodec codec, CancellationToken ct = default)
     {
         string? peer;
         Guid sid;
@@ -546,7 +575,7 @@ public sealed class ScreenExtendService : IDisposable
             seq = ++_frameSeq;
         }
 
-        var payload = ScreenExtendFrameCodec.Encode(sid, width, height, seq, jpeg.Span, capturedUnixMs);
+        var payload = ScreenExtendFrameCodec.Encode(sid, width, height, seq, body.Span, capturedUnixMs, codec);
         try
         {
             if (!_connections.SendLatest(peer!, MessageType.ScreenExtendFrame, payload)
@@ -794,12 +823,30 @@ public sealed class ScreenExtendService : IDisposable
         }
         catch { /* keep offer preferred */ }
 
+        var sinkCaps = ScreenExtendVideoCodecFlags.Jpeg;
+        try
+        {
+            var caps = GetSinkVideoCodecs?.Invoke() ?? ScreenExtendVideoCodecFlags.Jpeg;
+            if (caps == ScreenExtendVideoCodecFlags.None)
+                caps = ScreenExtendVideoCodecFlags.Jpeg;
+            sinkCaps = caps | ScreenExtendVideoCodecFlags.Jpeg;
+        }
+        catch { /* jpeg only */ }
+
+        var hostCaps = (ScreenExtendVideoCodecFlags)offer.VideoCodecs;
+        if (hostCaps == ScreenExtendVideoCodecFlags.None)
+            hostCaps = ScreenExtendVideoCodecFlags.Jpeg;
+        var negotiated = hostCaps & sinkCaps;
+        if (negotiated == ScreenExtendVideoCodecFlags.None)
+            negotiated = ScreenExtendVideoCodecFlags.Jpeg;
+
         var acc = new ScreenExtendAcceptPayload
         {
             SessionId = offer.SessionId,
             SinkWidth = sinkW,
             SinkHeight = sinkH,
-            SinkScalePercent = sinkScale
+            SinkScalePercent = sinkScale,
+            VideoCodecs = (int)negotiated
         };
         try
         {
@@ -851,9 +898,18 @@ public sealed class ScreenExtendService : IDisposable
                 PeerSinkScalePercent = acc.SinkScalePercent;
         }
 
+        var sinkCaps = (ScreenExtendVideoCodecFlags)acc.VideoCodecs;
+        if (sinkCaps == ScreenExtendVideoCodecFlags.None)
+            sinkCaps = ScreenExtendVideoCodecFlags.Jpeg;
+        var codec = (sinkCaps & ScreenExtendVideoCodecFlags.H264) != 0
+            ? ScreenExtendVideoCodec.H264
+            : ScreenExtendVideoCodec.Jpeg;
+        lock (_gate)
+            _hostVideoCodec = codec;
+
         Publish($"投影：{peer} 已接受（{PeerSinkWidth}x{PeerSinkHeight}"
                 + (PeerSinkScalePercent > 0 ? $" @{PeerSinkScalePercent}%" : "")
-                + "），开始推流");
+                + $"，{codec}），开始推流");
         try { HostSessionReady?.Invoke(); } catch { /* ignore */ }
     }
 
@@ -918,9 +974,9 @@ public sealed class ScreenExtendService : IDisposable
         }
 
         if (!ScreenExtendFrameCodec.TryDecode(payload, out var sid, out var w, out var h, out var seq,
-                out var capturedUnixMs, out var jpeg))
+                out var capturedUnixMs, out var body, out var codec))
             return;
-        if (sid != session.SessionId || jpeg.Length == 0) return;
+        if (sid != session.SessionId || body.Length == 0) return;
 
         var first = false;
         lock (_gate)
@@ -931,9 +987,10 @@ public sealed class ScreenExtendService : IDisposable
         }
 
         if (first)
-            Publish($"投影：正在接收 {peer} 画面 {w}x{h}");
+            Publish($"投影：正在接收 {peer} 画面 {w}x{h}（{codec}）");
 
-        try { FrameReceived?.Invoke(jpeg.ToArray(), w, h, capturedUnixMs, peer); } catch { /* ignore */ }
+        try { FrameReceived?.Invoke(body.ToArray(), w, h, capturedUnixMs, peer, codec); }
+        catch { /* ignore */ }
     }
 
     private void HandleAudio(string peer, byte[] payload)
@@ -961,7 +1018,82 @@ public sealed class ScreenExtendService : IDisposable
             if (!string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase)) return;
         }
 
-        try { ReverseInputReceived?.Invoke(input); } catch { /* ignore */ }
+        // 切勿在 RecvLoop 上同步注入：安全桌面管道注入慢时会把绝对坐标堆成数秒「拖影」
+        EnqueueReverseInput(input);
+    }
+
+    private void EnqueueReverseInput(ScreenExtendInputPayload input)
+    {
+        lock (_reverseInjectGate)
+        {
+            if (input.Kind == ScreenExtendInputPayload.KindMove)
+                _pendingReverseMove = input; // 只保留最新
+            else
+                _pendingReverseOther.Enqueue(input);
+        }
+
+        if (Interlocked.CompareExchange(ref _reverseInjectQueued, 1, 0) != 0)
+            return;
+        ThreadPool.UnsafeQueueUserWorkItem(static s => ((ScreenExtendService)s!).DrainReverseInput(), this);
+    }
+
+    private void DrainReverseInput()
+    {
+        try
+        {
+            while (true)
+            {
+                ScreenExtendInputPayload? move = null;
+                List<ScreenExtendInputPayload>? others = null;
+                lock (_reverseInjectGate)
+                {
+                    move = _pendingReverseMove;
+                    _pendingReverseMove = null;
+                    if (_pendingReverseOther.Count > 0)
+                    {
+                        others = new List<ScreenExtendInputPayload>(_pendingReverseOther.Count);
+                        while (_pendingReverseOther.Count > 0)
+                            others.Add(_pendingReverseOther.Dequeue());
+                    }
+                }
+
+                if (move == null && (others == null || others.Count == 0))
+                {
+                    Interlocked.Exchange(ref _reverseInjectQueued, 0);
+                    // 双检，防止清空标志与入队竞态丢事件
+                    lock (_reverseInjectGate)
+                    {
+                        if (_pendingReverseMove != null || _pendingReverseOther.Count > 0)
+                        {
+                            if (Interlocked.CompareExchange(ref _reverseInjectQueued, 1, 0) == 0)
+                                continue;
+                        }
+                    }
+
+                    return;
+                }
+
+                // 先落到最新坐标，再处理点击/滚轮/按键，保证落点正确
+                if (move != null)
+                {
+                    try { ReverseInputReceived?.Invoke(move); }
+                    catch { /* ignore */ }
+                }
+
+                if (others != null)
+                {
+                    foreach (var item in others)
+                    {
+                        try { ReverseInputReceived?.Invoke(item); }
+                        catch { /* ignore */ }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _reverseInjectQueued, 0);
+        }
     }
 
     private void OnPeerLinkChanged(string peer, bool outbound, bool inbound)
@@ -1086,6 +1218,7 @@ public sealed class ScreenExtendService : IDisposable
         _hostSessionId = Guid.Empty;
         _hostAudioSync = false;
         _hostRemoteControl = false;
+        _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
         _frameSeq = 0;
         _audioSeq = 0;
         PeerSinkWidth = 0;

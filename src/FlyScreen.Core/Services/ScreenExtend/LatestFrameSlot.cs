@@ -1,3 +1,5 @@
+using FlyScreen.Services.Network;
+
 namespace FlyScreen.Services.ScreenExtend;
 
 /// <summary>
@@ -7,26 +9,28 @@ namespace FlyScreen.Services.ScreenExtend;
 public sealed class LatestFrameSlot
 {
     private readonly object _gate = new();
-    private byte[]? _jpeg;
+    private byte[]? _body;
     private int _width;
     private int _height;
     private long _capturedUnixMs;
     private string _peer = "";
+    private ScreenExtendVideoCodec _codec = ScreenExtendVideoCodec.Jpeg;
     private int _gen;
     private bool _posted;
 
     /// <summary>写入最新帧。返回 true 时调用方需要安排一次 UI 呈现。</summary>
-    public bool Offer(ReadOnlyMemory<byte> jpeg, int width, int height, long capturedUnixMs = 0,
-        string peer = "")
+    public bool Offer(ReadOnlyMemory<byte> body, int width, int height, long capturedUnixMs = 0,
+        string peer = "", ScreenExtendVideoCodec codec = ScreenExtendVideoCodec.Jpeg)
     {
-        if (jpeg.Length == 0 || width <= 0 || height <= 0) return false;
+        if (body.Length == 0 || width <= 0 || height <= 0) return false;
         lock (_gate)
         {
-            _jpeg = jpeg.ToArray();
+            _body = body.ToArray();
             _width = width;
             _height = height;
             _capturedUnixMs = capturedUnixMs;
             _peer = peer ?? "";
+            _codec = codec;
             _gen++;
             if (_posted) return false;
             _posted = true;
@@ -35,37 +39,43 @@ public sealed class LatestFrameSlot
     }
 
     /// <summary>取出当前最新帧。没有待显示的帧时返回 false。</summary>
-    public bool TryTake(out byte[] jpeg, out int width, out int height, out int generation)
-        => TryTake(out jpeg, out width, out height, out _, out generation, out _);
+    public bool TryTake(out byte[] body, out int width, out int height, out int generation)
+        => TryTake(out body, out width, out height, out _, out generation, out _, out _);
 
-    public bool TryTake(out byte[] jpeg, out int width, out int height, out long capturedUnixMs,
+    public bool TryTake(out byte[] body, out int width, out int height, out long capturedUnixMs,
         out int generation)
-        => TryTake(out jpeg, out width, out height, out capturedUnixMs, out generation, out _);
+        => TryTake(out body, out width, out height, out capturedUnixMs, out generation, out _, out _);
 
-    public bool TryTake(out byte[] jpeg, out int width, out int height, out long capturedUnixMs,
+    public bool TryTake(out byte[] body, out int width, out int height, out long capturedUnixMs,
         out int generation, out string peer)
+        => TryTake(out body, out width, out height, out capturedUnixMs, out generation, out peer, out _);
+
+    public bool TryTake(out byte[] body, out int width, out int height, out long capturedUnixMs,
+        out int generation, out string peer, out ScreenExtendVideoCodec codec)
     {
         lock (_gate)
         {
             _posted = false;
-            if (_jpeg == null)
+            if (_body == null)
             {
-                jpeg = [];
+                body = [];
                 width = 0;
                 height = 0;
                 capturedUnixMs = 0;
                 generation = 0;
                 peer = "";
+                codec = ScreenExtendVideoCodec.Jpeg;
                 return false;
             }
 
-            jpeg = _jpeg;
+            body = _body;
             width = _width;
             height = _height;
             capturedUnixMs = _capturedUnixMs;
             generation = _gen;
             peer = _peer;
-            _jpeg = null;
+            codec = _codec;
+            _body = null;
             return true;
         }
     }
@@ -75,7 +85,7 @@ public sealed class LatestFrameSlot
     {
         get
         {
-            lock (_gate) return _jpeg != null;
+            lock (_gate) return _body != null;
         }
     }
 
@@ -90,9 +100,10 @@ public sealed class LatestFrameSlot
     {
         lock (_gate)
         {
-            _jpeg = null;
+            _body = null;
             _peer = "";
             _posted = false;
+            _codec = ScreenExtendVideoCodec.Jpeg;
             _gen++;
         }
     }

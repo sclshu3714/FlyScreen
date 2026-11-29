@@ -159,7 +159,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         PlatformLabel.Text = _host.PlatformBanner;
         WireHostOnce();
         EnsureNetworkBreadcrumb();
-        EndpointList.ItemsSource = _endpoints;
+        BindEndpointList();
         DeviceInventoryList.ItemsSource = _deviceInventory;
         if (ConnectionEndpointStore.EnsureFromBindings(_host.Settings) > 0)
             _host.Settings.Save();
@@ -619,6 +619,11 @@ public partial class MainPage : ContentPage, IWallpaperHost
         // Unloaded 会反订阅；再次显示时补回
         if (!_hostWired && _uiPrepared)
             WireHostOnce();
+        // 工具模态（共享设备等）关闭后主页重现：按真宽恢复侧栏，避免弹层期间被误切成抽屉
+        ApplyResponsiveLayout(Width);
+#if WINDOWS
+        Platforms.Windows.MauiWindowChrome.RefreshAfterModal();
+#endif
         if (!_hostWired) return;
         _statusTimer?.Start();
         RefreshSlotStatuses();
@@ -631,6 +636,17 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private void ApplyResponsiveLayout(double width)
     {
         if (width <= 0) return;
+
+        // 模态弹层期间主页常被错误量成窄宽；若此时切抽屉，关弹窗后侧栏不会自动回来
+        try
+        {
+            if (Navigation?.ModalStack?.Count > 0)
+                return;
+        }
+        catch
+        {
+            // ignore
+        }
 
         // 手机 / 窄屏用抽屉；平板横屏与桌面用固定侧栏
         var compact = width < CompactWidthBreakpoint
@@ -1792,15 +1808,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 LineBreakMode = LineBreakMode.TailTruncation,
                 HorizontalTextAlignment = TextAlignment.Start
             });
-            text.Children.Add(new Label
-            {
-                Text = slot.ShowAsRemotePrimary ? slot.CardStatus : slot.DisplaySubtitle,
-                FontSize = 11,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = statusColor,
-                HorizontalTextAlignment = TextAlignment.Start,
-                Margin = new Thickness(0, 3, 0, 0)
-            });
+            text.Children.Add(CreateSlotStatusView(slot, statusColor, TextAlignment.Start, new Thickness(0, 3, 0, 0)));
             if (slot.ShowHostHint)
             {
                 text.Children.Add(new Label
@@ -1856,15 +1864,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 LineBreakMode = LineBreakMode.TailTruncation,
                 HorizontalTextAlignment = TextAlignment.Center
             });
-            stack.Children.Add(new Label
-            {
-                Text = slot.ShowAsRemotePrimary ? slot.CardStatus : slot.DisplaySubtitle,
-                FontSize = 11,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = statusColor,
-                HorizontalTextAlignment = TextAlignment.Center,
-                Margin = new Thickness(0, 4, 0, 0)
-            });
+            stack.Children.Add(CreateSlotStatusView(slot, statusColor, TextAlignment.Center, new Thickness(0, 4, 0, 0)));
             if (slot.ShowHostHint)
             {
                 stack.Children.Add(new Label
@@ -1922,6 +1922,59 @@ public partial class MainPage : ContentPage, IWallpaperHost
             BackgroundColor = Colors.Transparent
         };
         btn.Clicked += async (_, _) => await OpenRemoteShadowMenuAsync(slot).ConfigureAwait(true);
+        return btn;
+    }
+
+    private View CreateSlotStatusView(MachineSlot slot, Color statusColor, TextAlignment align, Thickness margin)
+    {
+        var text = slot.ShowAsRemotePrimary ? slot.CardStatus : slot.DisplaySubtitle;
+        if (!slot.ShowRetryConnect)
+        {
+            return new Label
+            {
+                Text = text,
+                FontSize = 11,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = statusColor,
+                HorizontalTextAlignment = align,
+                Margin = margin
+            };
+        }
+
+        var muted = (Color)Application.Current!.Resources["Muted"];
+        var blue = (Color)Application.Current!.Resources["Blue"];
+        var btn = new Button
+        {
+            Text = text,
+            FontSize = 11,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = muted,
+            BackgroundColor = Colors.Transparent,
+            BorderWidth = 0,
+            BorderColor = Colors.Transparent,
+            Padding = new Thickness(4, 1),
+            Margin = margin,
+            HorizontalOptions = align == TextAlignment.Center ? LayoutOptions.Center : LayoutOptions.Start
+        };
+        // 无底无边；指针进入变蓝（悬停反馈），点击仅重试该槽位
+        var pointer = new PointerGestureRecognizer();
+        pointer.PointerEntered += (_, _) => btn.TextColor = blue;
+        pointer.PointerExited += (_, _) => btn.TextColor = muted;
+        btn.GestureRecognizers.Add(pointer);
+        btn.Clicked += async (_, _) =>
+        {
+            var name = slot.Name?.Trim() ?? "";
+            if (string.IsNullOrEmpty(name)) return;
+            StatusLabel.Text = string.Format(Loc.T("Status.RetryingPeer"), name);
+            try
+            {
+                await _host.Connections.RetryOutboundAsync(name).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                StatusLabel.Text = string.Format(Loc.T("Status.RetryPeerFail"), name, ex.Message);
+            }
+        };
         return btn;
     }
 
@@ -2933,19 +2986,39 @@ public partial class MainPage : ContentPage, IWallpaperHost
             ToolsScroll.IsVisible = false;
             ToolsWorkspaceHost.IsVisible = true;
             var activeId = ws.ActiveToolId;
-            if (!string.IsNullOrEmpty(activeId)
-                && ToolService.Instance.CreateWorkspaceContent(activeId) is View content
-                && (ToolsWorkspaceHost.Content == null
-                    || ToolsWorkspaceHost.Content.GetType() != content.GetType()))
+            if (string.IsNullOrEmpty(activeId))
+                return;
+
+            // 安装/ALC 加载后补扫；避免工厂未注册时 Content 一直为 null 只剩空白
+            ToolService.Instance.RefreshToolUiContributors();
+            View? content = null;
+            try
+            {
+                content = ToolService.Instance.CreateWorkspaceContent(activeId) as View;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"创建工具工作区失败 {activeId}: {ex.Message}");
+            }
+
+            if (content == null)
+            {
+                content = new Label
+                {
+                    Text = Loc.T("Tool.Workspace.NoUi"),
+                    Margin = new Thickness(8),
+                    FontSize = 13,
+                    LineBreakMode = LineBreakMode.WordWrap
+                };
+            }
+
+            if (ToolsWorkspaceHost.Content == null
+                || ToolsWorkspaceHost.Content.GetType() != content.GetType())
             {
                 ToolsWorkspaceHost.Content = content;
-                _toolsWorkspaceContentToolId = activeId;
             }
-            else if (!string.IsNullOrEmpty(activeId)
-                     && ToolsWorkspaceHost.Content != null)
-            {
-                _toolsWorkspaceContentToolId = activeId;
-            }
+
+            _toolsWorkspaceContentToolId = activeId;
         }
     }
 
@@ -5128,6 +5201,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
 #if WINDOWS
         if (PageOptions == null) return;
         var viewport = PageOptions.Height;
+        // ScrollView 给子级无限高，* 行撑不开；用视口高度作最小高，功能卡才能填满
+        if (OptionsContentRoot != null && viewport > 1)
+            OptionsContentRoot.MinimumHeightRequest = viewport;
         var contentH = OptionsContentRoot?.Height ?? 0;
         var needScroll = PageOptions.IsVisible
                          && viewport > 1
@@ -5460,8 +5536,14 @@ public partial class MainPage : ContentPage, IWallpaperHost
         _endpoints.Clear();
         foreach (var ep in s.ConnectionEndpoints)
             _endpoints.Add(ep);
-        if (EndpointList != null)
-            EndpointList.ItemsSource = _endpoints;
+        BindEndpointList();
+    }
+
+    private void BindEndpointList()
+    {
+        if (EndpointList == null) return;
+        BindableLayout.SetItemsSource(EndpointList, null);
+        BindableLayout.SetItemsSource(EndpointList, _endpoints);
     }
 
     private void PersistEndpoints(bool saveFile = true)
@@ -5482,8 +5564,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         _endpoints.Add(new ConnectionEndpoint { Kind = ConnectionEndpoint.KindRemote });
         PersistEndpoints();
-        EndpointList.ItemsSource = null;
-        EndpointList.ItemsSource = _endpoints;
+        BindEndpointList();
         StatusLabel.Text = Loc.T("Net.EndpointAdded");
     }
 
@@ -5494,8 +5575,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (ep == null) return;
         ep.ToggleKind();
         PersistEndpoints();
-        EndpointList.ItemsSource = null;
-        EndpointList.ItemsSource = _endpoints;
+        BindEndpointList();
     }
 
     private int ReadUiTcpPort()
@@ -5557,8 +5637,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         PersistEndpoints();
         if (updateStatusBar)
             StatusLabel.Text = ok ? $"{Loc.T("Net.TestOk")}: {message}" : $"{Loc.T("Net.TestFail")}: {message}";
-        EndpointList.ItemsSource = null;
-        EndpointList.ItemsSource = _endpoints;
+        BindEndpointList();
         RefreshDiscovery();
     }
 
@@ -5569,8 +5648,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (ep == null) return;
         _endpoints.Remove(ep);
         PersistEndpoints();
-        EndpointList.ItemsSource = null;
-        EndpointList.ItemsSource = _endpoints;
+        BindEndpointList();
         RefreshDiscovery();
     }
 

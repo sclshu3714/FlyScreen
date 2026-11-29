@@ -29,16 +29,9 @@ internal static class Program
             cts.Cancel();
         };
 
-        var thread = new Thread(() => PipeServer.Run(cts.Token))
-        {
-            IsBackground = true,
-            Name = "FlyScreen.LockInput.Pipe"
-        };
-        thread.Start();
-        try { cts.Token.WaitHandle.WaitOne(); }
-        catch { /* ignore */ }
-        cts.Cancel();
-        try { thread.Join(2000); } catch { /* ignore */ }
+        // PipeServer.Run 内部已并行拉起注入/媒体两条管道并阻塞到取消
+        try { PipeServer.Run(cts.Token); }
+        catch (OperationCanceledException) { /* ignore */ }
         return 0;
     }
 }

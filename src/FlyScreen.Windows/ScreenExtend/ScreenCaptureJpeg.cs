@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using FlyScreen.LockInput;
 using FlyScreen.Native;
 
 namespace FlyScreen.ScreenExtend;
@@ -10,12 +11,31 @@ public static class ScreenCaptureJpeg
 {
     public readonly record struct Frame(byte[] Jpeg, int Width, int Height);
 
+    private static long _nextHelperCaptureMs;
+
     /// <param name="maxEdge">输出长边上限；≤0 表示不缩小（按监视器原始分辨率）。</param>
     public static Frame? Capture(MonitorRect monitor, long jpegQuality = 90L, int maxEdge = 0)
     {
         var w = monitor.Width;
         var h = monitor.Height;
         if (w <= 0 || h <= 0) return null;
+
+        // 锁屏 / UAC 安全桌面：用户态 BitBlt 只能看到 Default 黑屏，改走 SYSTEM 助手
+        var drawCursor = !ProjectionHostCursor.SuppressCapturedCursor;
+        if (SecureDesktopState.ShouldUseHelper)
+        {
+            var now = Environment.TickCount64;
+            if (now < _nextHelperCaptureMs)
+                return null;
+            _nextHelperCaptureMs = now + 100; // 与 H.264 回落一致，约 10fps
+            var q = Math.Min(jpegQuality, 70L);
+            var edge = maxEdge <= 0 ? 1280 : Math.Min(maxEdge, 1280);
+            if (LockScreenInputClient.TryCaptureJpeg(
+                    monitor.Left, monitor.Top, w, h, q, edge, drawCursor, out var helperFrame))
+                return helperFrame;
+            // 助手失败时不要回落用户态抓屏（会得到黑屏/Default 桌面）
+            return null;
+        }
 
         var scale = 1.0;
         if (maxEdge > 0)
@@ -39,7 +59,7 @@ public static class ScreenCaptureJpeg
                 return null;
 
             // BitBlt 不含光标。远程回控时不叠加，避免与观看端指针叠成两个。
-            if (!ProjectionHostCursor.SuppressCapturedCursor)
+            if (drawCursor)
                 TryDrawCursor(memDc, monitor);
 
             using var full = Image.FromHbitmap(bmp);

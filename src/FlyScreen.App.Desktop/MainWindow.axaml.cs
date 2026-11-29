@@ -995,7 +995,9 @@ public partial class MainWindow : Window
                 Name = string.IsNullOrWhiteSpace(name) ? "" : name,
                 Enabled = !string.IsNullOrWhiteSpace(name),
                 IsLocal = isLocal,
-                StatusText = isLocal ? Loc.T("Slot.Local") : Loc.T("Slot.Disconnected")
+                StatusText = isLocal
+                    ? Loc.T("Slot.Local")
+                    : (string.IsNullOrWhiteSpace(name) ? Loc.T("Slot.Disconnected") : Loc.T("Slot.RetryConnect"))
             });
         }
 
@@ -1852,21 +1854,47 @@ public partial class MainWindow : Window
             ToolsCatalogHost.IsVisible = false;
             ToolsWorkspaceHost.IsVisible = true;
             var activeId = ws.ActiveToolId;
-            if (!string.IsNullOrEmpty(activeId))
+            if (string.IsNullOrEmpty(activeId))
+                return;
+
+            ToolService.Instance.RefreshToolUiContributors();
+            TryGetThemeBrush("Muted", out var mutedBrush);
+            object? content = null;
+            try
             {
-                var content = ToolService.Instance.CreateWorkspaceContent(activeId);
-                if (content != null
-                    && (ToolsWorkspaceHost.Content == null
-                        || ToolsWorkspaceHost.Content.GetType() != content.GetType()))
-                {
-                    ToolsWorkspaceHost.Content = content;
-                    _toolsWorkspaceContentToolId = activeId;
-                }
-                else if (content != null)
-                {
-                    _toolsWorkspaceContentToolId = activeId;
-                }
+                content = ToolService.Instance.CreateWorkspaceContent(activeId);
             }
+            catch (Exception ex)
+            {
+                content = new TextBlock
+                {
+                    Text = Loc.T("Tool.Workspace.LoadFailed", ex.Message),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(8),
+                    FontSize = 13,
+                    Foreground = mutedBrush
+                };
+            }
+
+            if (content == null)
+            {
+                content = new TextBlock
+                {
+                    Text = Loc.T("Tool.Workspace.NoUi"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(8),
+                    FontSize = 13,
+                    Foreground = mutedBrush
+                };
+            }
+
+            if (ToolsWorkspaceHost.Content == null
+                || ToolsWorkspaceHost.Content.GetType() != content.GetType())
+            {
+                ToolsWorkspaceHost.Content = content;
+            }
+
+            _toolsWorkspaceContentToolId = activeId;
         }
     }
 
@@ -4313,6 +4341,23 @@ public partial class MainWindow : Window
             var ip = _host.Connections.Discovery.FindIp(name);
             if (ip != null) slot.ResolvedIp = ip;
         });
+    }
+
+    private async void SlotRetryConnect_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control c || c.DataContext is not MachineSlot slot || !slot.ShowRetryConnect)
+            return;
+        var name = slot.Name?.Trim() ?? "";
+        if (string.IsNullOrEmpty(name)) return;
+        StatusText.Text = string.Format(Loc.T("Status.RetryingPeer"), name);
+        try
+        {
+            await _host.Connections.RetryOutboundAsync(name).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = string.Format(Loc.T("Status.RetryPeerFail"), name, ex.Message);
+        }
     }
 
     private void DirectTransfer_Click(object? sender, RoutedEventArgs e)
