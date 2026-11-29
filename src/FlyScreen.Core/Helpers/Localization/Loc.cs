@@ -735,6 +735,11 @@ public static class Loc
 
         ["Slot.Local"] = "本机",
         ["Slot.Disconnected"] = "未连接",
+        ["Slot.RetryConnect"] = "↻ 未连接",
+        ["Slot.RetryConnectTip"] = "点击「↻ 未连接」重试本机布局中的该电脑（最多再试 3 次）",
+        ["Status.ConnectPaused"] = "已暂停自动连接 {0}（连续失败 {1} 次，可点「↻ 未连接」重试）",
+        ["Status.RetryingPeer"] = "正在重试连接 {0}…",
+        ["Status.RetryPeerFail"] = "重试连接 {0} 失败：{1}",
         ["Slot.Both"] = "双向已连接",
         ["Slot.OutOnly"] = "仅出站 →",
         ["Slot.InOnly"] = "仅入站 ←",
@@ -1437,6 +1442,11 @@ public static class Loc
 
         ["Slot.Local"] = "This PC",
         ["Slot.Disconnected"] = "Disconnected",
+        ["Slot.RetryConnect"] = "↻ Disconnected",
+        ["Slot.RetryConnectTip"] = "Click 「↻ Disconnected」 to retry this layout PC (up to 3 attempts)",
+        ["Status.ConnectPaused"] = "Paused auto-connect to {0} after {1} failures; click 「↻ Disconnected」 to retry",
+        ["Status.RetryingPeer"] = "Retrying connection to {0}…",
+        ["Status.RetryPeerFail"] = "Retry {0} failed: {1}",
         ["Slot.Both"] = "Connected (both)",
         ["Slot.OutOnly"] = "Outbound only →",
         ["Slot.InOnly"] = "Inbound only ←",

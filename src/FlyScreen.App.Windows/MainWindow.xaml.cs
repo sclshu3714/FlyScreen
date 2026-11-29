@@ -623,7 +623,9 @@ public partial class MainWindow : Window
                 Name = string.IsNullOrWhiteSpace(name) ? "" : name,
                 Enabled = !string.IsNullOrWhiteSpace(name),
                 IsLocal = isLocal,
-                StatusText = isLocal ? Loc.T("Slot.Local") : Loc.T("Slot.Disconnected")
+                StatusText = isLocal
+                    ? Loc.T("Slot.Local")
+                    : (string.IsNullOrWhiteSpace(name) ? Loc.T("Slot.Disconnected") : Loc.T("Slot.RetryConnect"))
             });
         }
 
@@ -655,6 +657,40 @@ public partial class MainWindow : Window
         if (slot == null || !slot.HasActiveRemote) return;
         OpenRemoteShadowMenu(fe, slot);
         e.Handled = true;
+    }
+
+    private void SlotRetryConnect_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        => e.Handled = true; // 仅拦截该按钮区域，避免拖拽/选中整卡；不触发全局刷新
+
+    private void SlotRetryConnect_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is FrameworkElement fe)
+            fe.ToolTip = Loc.T("Slot.RetryConnectTip");
+    }
+
+    private void SlotRetryConnect_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe) return;
+        var slot = ResolveMachineSlot(fe);
+        if (slot == null || !slot.ShowRetryConnect) return;
+        _ = RetrySlotConnectAsync(slot);
+        e.Handled = true;
+    }
+
+    /// <summary>仅重试该布局槽位对端，不影响其它设备的自动连接与「刷新连接」。</summary>
+    private async Task RetrySlotConnectAsync(MachineSlot slot)
+    {
+        var name = slot.Name?.Trim() ?? "";
+        if (string.IsNullOrEmpty(name)) return;
+        StatusText.Text = string.Format(Loc.T("Status.RetryingPeer"), name);
+        try
+        {
+            await _host.Connections.RetryOutboundAsync(name).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = string.Format(Loc.T("Status.RetryPeerFail"), name, ex.Message);
+        }
     }
 
     private static MachineSlot? ResolveMachineSlot(FrameworkElement fe)

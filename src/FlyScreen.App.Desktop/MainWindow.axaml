@@ -337,6 +337,30 @@
       <Setter Property="Background" Value="{DynamicResource BlueSoft}"/>
       <Setter Property="Opacity" Value="1"/>
     </Style>
+    <!-- 布局卡「↻ 未连接」：无底无边，悬停变蓝；仅重试该槽位 -->
+    <Style Selector="Button.slotRetry">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="4,1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            Foreground="{TemplateBinding Foreground}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.slotRetry:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
+    </Style>
+    <Style Selector="Button.slotRetry:pressed">
+      <Setter Property="Opacity" Value="0.75"/>
+    </Style>
   </Window.Styles>
 
   <Panel>
@@ -584,9 +608,16 @@
                                 <TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
                                            TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                            IsHitTestVisible="False"/>
-                                <TextBlock Text="{Binding CardStatus}" Foreground="{DynamicResource Success}"
-                                           FontWeight="SemiBold" FontSize="11" TextAlignment="Center"
-                                           IsHitTestVisible="False"/>
+                                <Panel HorizontalAlignment="Center">
+                                  <TextBlock Text="{Binding CardStatus}" Foreground="{DynamicResource Success}"
+                                             FontWeight="SemiBold" FontSize="11" TextAlignment="Center"
+                                             IsHitTestVisible="False"
+                                             IsVisible="{Binding ShowStatusPlain}"/>
+                                  <Button Classes="slotRetry"
+                                          Content="{Binding CardStatus}"
+                                          IsVisible="{Binding ShowRetryConnect}"
+                                          Click="SlotRetryConnect_Click"/>
+                                </Panel>
                                 <TextBlock Text="{Binding CardEdgeHint}" Foreground="{DynamicResource Blue}"
                                            FontSize="10" TextAlignment="Center"
                                            IsVisible="{Binding ShowHostHint}" IsHitTestVisible="False"/>

@@ -11,7 +11,7 @@ public sealed class MachineSlot : INotifyPropertyChanged
     private bool _isLocal;
     private bool _isSelected;
     private bool _isDropTarget;
-    private string _statusText = Loc.T("Slot.Disconnected");
+    private string _statusText = Loc.T("Slot.RetryConnect");
     private bool _outboundOk;
     private bool _inboundOk;
     private string _resolvedIp = "";
@@ -80,6 +80,8 @@ public sealed class MachineSlot : INotifyPropertyChanged
             OnPropertyChanged(nameof(DisplayName));
             OnPropertyChanged(nameof(CanRemove));
             OnPropertyChanged(nameof(IsEmpty));
+            OnPropertyChanged(nameof(ShowRetryConnect));
+            OnPropertyChanged(nameof(ShowStatusPlain));
             NotifyCardComputed();
         }
     }
@@ -108,6 +110,8 @@ public sealed class MachineSlot : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(DisplaySubtitle));
             OnPropertyChanged(nameof(CanRemove));
+            OnPropertyChanged(nameof(ShowRetryConnect));
+            OnPropertyChanged(nameof(ShowStatusPlain));
         }
     }
 
@@ -157,6 +161,13 @@ public sealed class MachineSlot : INotifyPropertyChanged
         get => _inboundOk;
         set { if (_inboundOk != value) { _inboundOk = value; OnPropertyChanged(); RefreshStatus(); } }
     }
+
+    /// <summary>未连接的布局对端：显示「↻ 未连接」可点重试。</summary>
+    public bool ShowRetryConnect =>
+        !IsLocal && !IsEmpty && !OutboundOk && !InboundOk && !ShowAsRemotePrimary;
+
+    /// <summary>与 <see cref="ShowRetryConnect"/> 互斥，供 Avalonia/绑定无需取反。</summary>
+    public bool ShowStatusPlain => !ShowRetryConnect;
 
     public string ResolvedIp
     {
@@ -282,6 +293,8 @@ public sealed class MachineSlot : INotifyPropertyChanged
             if (_showAsRemotePrimary == value) return;
             _showAsRemotePrimary = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowRetryConnect));
+            OnPropertyChanged(nameof(ShowStatusPlain));
             NotifyCardComputed();
         }
     }
@@ -330,16 +343,22 @@ public sealed class MachineSlot : INotifyPropertyChanged
         {
             StatusText = Loc.T("Slot.Local");
             OnPropertyChanged(nameof(DisplaySubtitle));
+            OnPropertyChanged(nameof(ShowRetryConnect));
+            OnPropertyChanged(nameof(ShowStatusPlain));
             return;
         }
 
         // 单 TCP 全双工：任一方向已连通即视为布局「双向」
         if (OutboundOk || InboundOk)
             StatusText = Loc.T("Slot.Both");
-        else
+        else if (IsEmpty)
             StatusText = Loc.T("Slot.Disconnected");
+        else
+            StatusText = Loc.T("Slot.RetryConnect"); // 「↻ 未连接」按钮文案
 
         OnPropertyChanged(nameof(DisplaySubtitle));
+        OnPropertyChanged(nameof(ShowRetryConnect));
+        OnPropertyChanged(nameof(ShowStatusPlain));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

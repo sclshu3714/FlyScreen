@@ -36,6 +36,42 @@
             </Grid>
         </ControlTemplate>
 
+        <!-- 布局卡「↻ 未连接」：无底无边，悬停变蓝；仅重试该槽位对端 -->
+        <Style x:Key="SlotRetryLinkBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" BorderThickness="0" Padding="{TemplateBinding Padding}">
+                            <TextBlock x:Name="Label"
+                                       Text="{TemplateBinding Content}"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       FontWeight="{TemplateBinding FontWeight}"
+                                       TextAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource Blue}"/>
+                                <Setter TargetName="Label" Property="TextDecorations" Value="{x:Static TextDecorations.Underline}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Label" Property="Opacity" Value="0.75"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 1×4 卡片内容（双击移除对端；单击选中） -->
         <!-- 影子子卡：叠在底部（不占主卡布局高度，主卡文字相对整卡居中） -->
         <DataTemplate x:Key="RemoteShadowSubCard">
@@ -107,8 +143,30 @@
                     <TextBlock Grid.Row="2" Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
                        TextAlignment="Center" TextTrimming="CharacterEllipsis"
                        ToolTip="{Binding CardTitle}"/>
-                    <TextBlock Grid.Row="3" Text="{Binding CardStatus}" Foreground="{DynamicResource Success}"
-                       FontWeight="SemiBold" FontSize="11" TextAlignment="Center" Margin="0,4,0,0"/>
+                    <Grid Grid.Row="3" Margin="0,4,0,0" HorizontalAlignment="Center">
+                        <TextBlock Text="{Binding CardStatus}" Foreground="{DynamicResource Success}"
+                                   FontWeight="SemiBold" FontSize="11" TextAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ShowRetryConnect}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Button Style="{StaticResource SlotRetryLinkBtn}"
+                                Content="{Binding CardStatus}" Tag="{Binding}"
+                                PreviewMouseLeftButtonDown="SlotRetryConnect_PreviewMouseLeftButtonDown"
+                                Click="SlotRetryConnect_Click"
+                                ToolTipOpening="SlotRetryConnect_ToolTipOpening">
+                            <Button.Visibility>
+                                <Binding Path="ShowRetryConnect" Converter="{StaticResource BoolToVis}"/>
+                            </Button.Visibility>
+                        </Button>
+                    </Grid>
                     <TextBlock Grid.Row="4" Text="{Binding CardEdgeHint}" Foreground="{DynamicResource Blue}"
                        FontSize="10" TextAlignment="Center" Margin="0,2,0,0"
                        Visibility="{Binding ShowHostHint, Converter={StaticResource BoolToVis}}"/>
@@ -147,8 +205,31 @@
                         </Grid>
                         <TextBlock Text="{Binding CardTitle}" FontSize="13" FontWeight="SemiBold"
                          TextAlignment="Left" TextTrimming="CharacterEllipsis" ToolTip="{Binding CardTitle}"/>
-                        <TextBlock Text="{Binding CardStatus}" Foreground="{DynamicResource Success}"
-                         FontWeight="SemiBold" FontSize="11" TextAlignment="Left" Margin="0,3,0,0"/>
+                        <Grid Margin="0,3,0,0" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding CardStatus}" Foreground="{DynamicResource Success}"
+                                       FontWeight="SemiBold" FontSize="11" TextAlignment="Left">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShowRetryConnect}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Button Style="{StaticResource SlotRetryLinkBtn}"
+                                    Content="{Binding CardStatus}" Tag="{Binding}"
+                                    HorizontalAlignment="Left"
+                                    PreviewMouseLeftButtonDown="SlotRetryConnect_PreviewMouseLeftButtonDown"
+                                    Click="SlotRetryConnect_Click"
+                                    ToolTipOpening="SlotRetryConnect_ToolTipOpening">
+                                <Button.Visibility>
+                                    <Binding Path="ShowRetryConnect" Converter="{StaticResource BoolToVis}"/>
+                                </Button.Visibility>
+                            </Button>
+                        </Grid>
                         <TextBlock Text="{Binding CardEdgeHint}" Foreground="{DynamicResource Blue}"
                          FontSize="10" TextAlignment="Left" Margin="0,2,0,0"
                          Visibility="{Binding ShowHostHint, Converter={StaticResource BoolToVis}}"/>

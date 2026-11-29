@@ -1808,15 +1808,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 LineBreakMode = LineBreakMode.TailTruncation,
                 HorizontalTextAlignment = TextAlignment.Start
             });
-            text.Children.Add(new Label
-            {
-                Text = slot.ShowAsRemotePrimary ? slot.CardStatus : slot.DisplaySubtitle,
-                FontSize = 11,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = statusColor,
-                HorizontalTextAlignment = TextAlignment.Start,
-                Margin = new Thickness(0, 3, 0, 0)
-            });
+            text.Children.Add(CreateSlotStatusView(slot, statusColor, TextAlignment.Start, new Thickness(0, 3, 0, 0)));
             if (slot.ShowHostHint)
             {
                 text.Children.Add(new Label
@@ -1872,15 +1864,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 LineBreakMode = LineBreakMode.TailTruncation,
                 HorizontalTextAlignment = TextAlignment.Center
             });
-            stack.Children.Add(new Label
-            {
-                Text = slot.ShowAsRemotePrimary ? slot.CardStatus : slot.DisplaySubtitle,
-                FontSize = 11,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = statusColor,
-                HorizontalTextAlignment = TextAlignment.Center,
-                Margin = new Thickness(0, 4, 0, 0)
-            });
+            stack.Children.Add(CreateSlotStatusView(slot, statusColor, TextAlignment.Center, new Thickness(0, 4, 0, 0)));
             if (slot.ShowHostHint)
             {
                 stack.Children.Add(new Label
@@ -1938,6 +1922,59 @@ public partial class MainPage : ContentPage, IWallpaperHost
             BackgroundColor = Colors.Transparent
         };
         btn.Clicked += async (_, _) => await OpenRemoteShadowMenuAsync(slot).ConfigureAwait(true);
+        return btn;
+    }
+
+    private View CreateSlotStatusView(MachineSlot slot, Color statusColor, TextAlignment align, Thickness margin)
+    {
+        var text = slot.ShowAsRemotePrimary ? slot.CardStatus : slot.DisplaySubtitle;
+        if (!slot.ShowRetryConnect)
+        {
+            return new Label
+            {
+                Text = text,
+                FontSize = 11,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = statusColor,
+                HorizontalTextAlignment = align,
+                Margin = margin
+            };
+        }
+
+        var muted = (Color)Application.Current!.Resources["Muted"];
+        var blue = (Color)Application.Current!.Resources["Blue"];
+        var btn = new Button
+        {
+            Text = text,
+            FontSize = 11,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = muted,
+            BackgroundColor = Colors.Transparent,
+            BorderWidth = 0,
+            BorderColor = Colors.Transparent,
+            Padding = new Thickness(4, 1),
+            Margin = margin,
+            HorizontalOptions = align == TextAlignment.Center ? LayoutOptions.Center : LayoutOptions.Start
+        };
+        // 无底无边；指针进入变蓝（悬停反馈），点击仅重试该槽位
+        var pointer = new PointerGestureRecognizer();
+        pointer.PointerEntered += (_, _) => btn.TextColor = blue;
+        pointer.PointerExited += (_, _) => btn.TextColor = muted;
+        btn.GestureRecognizers.Add(pointer);
+        btn.Clicked += async (_, _) =>
+        {
+            var name = slot.Name?.Trim() ?? "";
+            if (string.IsNullOrEmpty(name)) return;
+            StatusLabel.Text = string.Format(Loc.T("Status.RetryingPeer"), name);
+            try
+            {
+                await _host.Connections.RetryOutboundAsync(name).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                StatusLabel.Text = string.Format(Loc.T("Status.RetryPeerFail"), name, ex.Message);
+            }
+        };
         return btn;
     }
 

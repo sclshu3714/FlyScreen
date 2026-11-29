@@ -991,7 +991,9 @@ public partial class MainWindow : Window
                 Name = string.IsNullOrWhiteSpace(name) ? "" : name,
                 Enabled = !string.IsNullOrWhiteSpace(name),
                 IsLocal = isLocal,
-                StatusText = isLocal ? Loc.T("Slot.Local") : Loc.T("Slot.Disconnected")
+                StatusText = isLocal
+                    ? Loc.T("Slot.Local")
+                    : (string.IsNullOrWhiteSpace(name) ? Loc.T("Slot.Disconnected") : Loc.T("Slot.RetryConnect"))
             });
         }
 
@@ -4335,6 +4337,23 @@ public partial class MainWindow : Window
             var ip = _host.Connections.Discovery.FindIp(name);
             if (ip != null) slot.ResolvedIp = ip;
         });
+    }
+
+    private async void SlotRetryConnect_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control c || c.DataContext is not MachineSlot slot || !slot.ShowRetryConnect)
+            return;
+        var name = slot.Name?.Trim() ?? "";
+        if (string.IsNullOrEmpty(name)) return;
+        StatusText.Text = string.Format(Loc.T("Status.RetryingPeer"), name);
+        try
+        {
+            await _host.Connections.RetryOutboundAsync(name).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = string.Format(Loc.T("Status.RetryPeerFail"), name, ex.Message);
+        }
     }
 
     private void DirectTransfer_Click(object? sender, RoutedEventArgs e)
