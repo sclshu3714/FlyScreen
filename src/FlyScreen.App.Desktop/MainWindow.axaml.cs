@@ -936,10 +936,10 @@ public partial class MainWindow : Window
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
         var lockRunning = _host.IsLockInputHelperRunning;
-        LockInputHelperCheck.IsChecked = lockRunning;
-        if (s.LockScreenInputHelper != lockRunning)
+        LockInputHelperCheck.IsChecked = lockRunning || s.LockScreenInputHelper;
+        if (lockRunning && !s.LockScreenInputHelper)
         {
-            s.LockScreenInputHelper = lockRunning;
+            s.LockScreenInputHelper = true;
             s.Save();
         }
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
@@ -1370,7 +1370,7 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        LockInputHelperCheck.IsChecked = _host.IsLockInputHelperRunning;
+        LockInputHelperCheck.IsChecked = _host.IsLockInputHelperRunning || s.LockScreenInputHelper;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
     }
 

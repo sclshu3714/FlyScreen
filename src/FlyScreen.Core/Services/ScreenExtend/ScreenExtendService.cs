@@ -141,6 +141,11 @@ public sealed class ScreenExtendService : IDisposable
         try { HostSessionReady?.Invoke(); } catch { /* ignore */ }
     }
 
+    /// <summary>
+    /// 投影会话期间从穿边拓扑摘除的对端。
+    /// Host：仅排除当前推流目标（Sink）；本机仍可穿到布局中其它电脑。
+    /// Sink：本机全屏收流，不向任何对端发起穿边。
+    /// </summary>
     public bool IsExcludedFromEdgeCross(string? peerName)
     {
         if (!IsActive || string.IsNullOrWhiteSpace(peerName)) return false;
@@ -149,15 +154,17 @@ public sealed class ScreenExtendService : IDisposable
         return string.Equals(peerName, Peer, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 是否整机暂停 EasyMouse 贴边切换。
+    /// 仅从机全屏收流时暂停；主机即使开了远程回控也只靠
+    /// <see cref="IsExcludedFromEdgeCross"/> 摘除 Sink，避免误伤与其它布局机的穿边。
+    /// </summary>
     public bool ShouldPauseLocalEasyMouse
     {
         get
         {
             lock (_gate)
-            {
-                if (_sinks.Count > 0) return true;
-                return _hostPeer != null && _hostRemoteControl;
-            }
+                return _sinks.Count > 0;
         }
     }
 

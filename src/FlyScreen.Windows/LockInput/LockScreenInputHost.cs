@@ -8,9 +8,22 @@ public static class LockScreenInputHost
     public static void InitializeFromSettings(bool enabledInSettings)
     {
         LockScreenSession.EnsureStarted();
-        var running = LockScreenInputServiceControl.IsServiceRunning();
-        LockScreenInputBridge.HelperEnabled = enabledInSettings && running;
-        LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, LockScreenInputBridge.HelperEnabled);
+        if (enabledInSettings)
+        {
+            // 默认开启：设置已开但服务未跑时尝试安装/启动（需管理员；失败仅影响 Caps）
+            if (!LockScreenInputServiceControl.IsServiceRunning())
+                _ = Apply(true);
+            else
+            {
+                try { LockScreenInputServiceControl.ApplyServiceIdentity(); } catch { /* ignore */ }
+                LockScreenInputBridge.HelperEnabled = true;
+                LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, true);
+            }
+            return;
+        }
+
+        LockScreenInputBridge.HelperEnabled = false;
+        LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, false);
     }
 
     /// <summary>应用勾选：安装/卸载服务并更新 Caps。返回是否与期望一致。</summary>

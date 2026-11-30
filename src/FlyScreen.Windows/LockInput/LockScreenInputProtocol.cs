@@ -10,6 +10,11 @@ public static class LockScreenInputProtocol
     /// <summary>抓屏/桌面查询专用管道，与键鼠注入分离，避免 JPEG 应答堵住鼠标。</summary>
     public const string MediaPipeName = "FlyScreen.LockInputHelper.Media";
     public const string ServiceName = "FlyScreenLockInputHelper";
+    /// <summary>服务管理器中的显示名。</summary>
+    public const string ServiceDisplayName = "FlyScreen Service";
+    /// <summary>服务描述：能力说明。</summary>
+    public const string ServiceDescription =
+        "安全桌面输入助手：允许对端在本机锁屏与 UAC 安全桌面抓屏并注入键鼠";
     public const string ExeName = "FlyScreen.LockInputHelper.exe";
     public const string BinName = "FlyScreen.LockInputHelper.bin";
 

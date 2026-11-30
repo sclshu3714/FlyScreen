@@ -104,7 +104,7 @@
 - Accept 时上报本机主屏分辨率；打开 **置顶全屏** 窗，首帧前显示「等待投影画面…」。
 - 帧走 Bulk（无 bulk 时回退控制通道）；Esc / Alt+F4 / 关窗发送 `ScreenExtendStop`；进程退出尽力通知，杀进程靠断连。
 - 主机收到 Stop/断连：停采集、**恢复本机声音**（若开了声音同步）、释放虚拟副屏并恢复主屏（与本机点「停止」同等）。
-- 会话中：**禁用本机 EasyMouse 穿边**；从机从穿边拓扑摘除；穿边拖文件亦拒绝该对端（见 [edge-file-drag.md](edge-file-drag.md)）。
+- 会话中：**从机**禁用本机 EasyMouse 穿边，并从各端穿边拓扑摘除；穿边拖文件亦拒绝该对端（见 [edge-file-drag.md](edge-file-drag.md)）。**主机**仅摘除 Sink，仍可与布局中其它电脑穿边。
 - 断连视为 Stop。验证收流可不装 VDD：主机选「复制」推主屏即可。
 
 ### 5.1 声音同步
@@ -153,7 +153,7 @@
 - **仅从机全屏播放器**在激活/焦点内采集键鼠，坐标相对 Uniform 画面内容区归一化；黑边不转发；Esc 只停投影。
 - 主机把 `ScreenExtendInput` 映射到采集区后注入：**不**走穿边 `EnsureAcceptsRemoteInput`。Win/Maui-Win 注入采集监视器矩形；Android 手机 Host 走无障碍手势（需开启「玄鸟键鼠注入」）。开启「去黑边」时，回控坐标先按裁切矩形映射回全屏再注入。
 - **工具化后（见 [tools.md](tools.md) §5.5.10）：** 无障碍注入仍由**主程序**执行；投影工具只声明会话需要远程控制，MUST NOT 持有无障碍引用。
-- Host 回控会话期间与 Sink 收流一样 **暂停 EasyMouse/穿边**，避免两端键鼠互抢；Android 回控期间也不被触控板页屏蔽。
+- Host 回控走独立 `ScreenExtendInput`，**不**整机暂停 EasyMouse；仅 Sink 仍从穿边拓扑摘除，主机可继续穿到其它布局机。Android 回控期间也不被触控板页屏蔽。
 - 中途改开关需停投重开。Android Sink 全屏 JPEG 收流，远程控制开启时触控回传。Mac/Linux 可作 Sink；Host 回控：Win / Maui-Win / Mac / Linux / Android。
 
 ## 9. 非目标（本期）
@@ -168,6 +168,7 @@
 
 | 日期 | 说明 |
 |------|------|
+| 2026-11-30 | Host 投影（含回控）不再整机暂停 EasyMouse；只摘除 Sink，保留与其它布局机穿边 |
 | 2026-11-30 | 全端 H.264：`FlyScreen.H264`（OpenH264）+ Mac VideoToolbox；Win 仍 MF 硬编/软解；协商钩子 Jpeg\|H264 |
 | 2026-11-30 | Android：停用 OpenH264（探测会 SIGABRT）；Sink 改 MediaCodec 解 H.264；Host 暂 JPEG |
 | 2026-11-30 | Android Sink：改回仅 JPEG + Bitmap 原地刷新防闪/花屏；双指缩放拖移、双击复位 |
@@ -176,7 +177,7 @@
 | 2026-11-03 | 目标态：VDD 安装/修复/卸载迁工具页；投影环境修复 = 调用工具修复；感叹号 = 需修复；**未改代码** |
 | 2026-11-03 | 文档补齐声音同步 / 去黑边 / Esc 恢复声音；链到穿边拖互斥 |
 | 2026-11-02 | 投影 1 对 1 互斥：Busy Host/Sink 拒绝与中文提示；禁止接收中再发起、禁止投向忙端 |
-| 2026-11-02 | 投影弹窗远程控制：Offer.RemoteControl + ScreenExtendInput；播放器内回控；Host 暂停 EasyMouse |
+| 2026-11-02 | 投影弹窗远程控制：Offer.RemoteControl + ScreenExtendInput；播放器内回控（Host 整机暂停 EasyMouse 已于 2026-11-30 改为仅摘除 Sink） |
 | 2026-11-02 | Android 手机 Host 接入 ReverseInput：从机播放器键鼠经无障碍注入本机 |
 | 2026-11-02 | 去黑边回控：裁切画面 0..1 映射回原帧，避免指针与画面错位 |
 | 2026-10-29 | 首版；对齐产品「真扩展 + 会话摘除穿边」；启动 E1 Win/Maui-Win |

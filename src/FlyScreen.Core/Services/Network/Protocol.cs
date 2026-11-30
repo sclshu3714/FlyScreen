@@ -213,7 +213,7 @@ public static class PeerCaps
     /// <summary>可作为扩展屏从机（全屏收流）。</summary>
     public const string ScreenExtendSink = "ScreenExtendSink";
 
-    /// <summary>本机锁屏输入助手已启用：对端可在登录界面继续注入键鼠。</summary>
+    /// <summary>本机安全桌面输入助手已启用：对端可在锁屏/登录界面与 UAC 安全桌面继续注入键鼠。</summary>
     public const string LockScreenInput = "LockScreenInput";
 
     /// <summary>已安装共享设备工具（扬声器/麦克风/摄像头）。</summary>
@@ -651,7 +651,7 @@ public sealed class BehaviorSyncPayload
     public bool BlockMouseAtCorners { get; set; }
     public bool EasyMouse { get; set; } = true;
     /// <summary>
-    /// 锁屏输入助手偏好。可空：旧端未发此字段时对端不改本地服务状态。
+    /// 安全桌面输入助手偏好。可空：旧端未发此字段时对端不改本地服务状态。
     /// 各端收到后在本机 Apply（Win 装服务 / Mac·Linux 开 uinput 等）。
     /// </summary>
     public bool? LockScreenInputHelper { get; set; }

@@ -1377,10 +1377,10 @@ public partial class MainPage : ContentPage, IWallpaperHost
 #if WINDOWS
         LockInputHelperRow.IsVisible = true;
         var lockRunning = FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning();
-        LockInputHelperCheck.IsChecked = lockRunning;
-        if (s.LockScreenInputHelper != lockRunning)
+        LockInputHelperCheck.IsChecked = lockRunning || s.LockScreenInputHelper;
+        if (lockRunning && !s.LockScreenInputHelper)
         {
-            s.LockScreenInputHelper = lockRunning;
+            s.LockScreenInputHelper = true;
             s.Save();
         }
 #else

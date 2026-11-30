@@ -94,8 +94,8 @@ public sealed class AppHost : IAsyncDisposable
             }
             catch { /* ignore */ }
         };
-        // 从机期间穿边由 ShouldPauseEasyMouseForExtend 暂停，勿永久关掉 EasyMouseEnabled
-        // （否则会话异常结束时穿边会一直失效）
+        // 从机收流时由 ShouldPauseEasyMouseForExtend 暂停穿边；主机仅 IsEdgeCrossExcluded 摘除 Sink。
+        // 勿永久关掉 EasyMouseEnabled（否则会话异常结束时穿边会一直失效）
         Input.TryHandleLocalFilePasteHotkey = () => Clipboard.TryHandlePasteHotkey();
         Input.PrefetchRemoteFilesForLikelyPaste = () => Clipboard.PrefetchForLikelyPaste();
         ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, WindowsIdleInhibit.SetActive);

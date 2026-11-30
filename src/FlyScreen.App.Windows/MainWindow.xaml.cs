@@ -573,11 +573,12 @@ public partial class MainWindow : Window
             s.Save();
         }
 
+        // 以服务实况勾选；偏好为开但尚未装上时仍显示开，避免把默认开写回为关
         var lockHelper = FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning();
-        LockInputHelperCheck.IsChecked = lockHelper;
-        if (s.LockScreenInputHelper != lockHelper)
+        LockInputHelperCheck.IsChecked = lockHelper || s.LockScreenInputHelper;
+        if (lockHelper && !s.LockScreenInputHelper)
         {
-            s.LockScreenInputHelper = lockHelper;
+            s.LockScreenInputHelper = true;
             s.Save();
         }
         TcpPortBox.Text = s.TcpPort.ToString();
@@ -1475,9 +1476,10 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        // 以服务实际状态为准（对端 BehaviorSync 后可能异步 Apply）
+        // 服务已开或偏好仍为开时勾选（对端 BehaviorSync 后可能异步 Apply）
         LockInputHelperCheck.IsChecked =
-            FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning();
+            FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning()
+            || s.LockScreenInputHelper;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
         _host.Input.EasyMouseEnabled = s.EasyMouse;
         _host.Input.RefreshEdgeCrossFromSettings();
