@@ -1,6 +1,4 @@
 using System.Runtime.InteropServices;
-using FlyScreen.LockInput;
-using FlyScreen.Native;
 using SharpGen.Runtime;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -127,9 +125,9 @@ public sealed class DxgiDesktopDuplicator : IDisposable
                     if (map.DataPointer != IntPtr.Zero)
                         Marshal.Copy(map.DataPointer, bytes, 0, bytes.Length);
 
-                    // 远程回控时不叠光标；否则软件绘指针（DXGI 不含光标）
+                    // 远程回控时不叠光标；否则软件绘系统指针（DXGI 不含硬件光标）
                     if (!ProjectionHostCursor.SuppressCapturedCursor)
-                        TryOverlayCursor(bytes, stride);
+                        ProjectionCursorOverlay.TryBlendOntoBgra(bytes, _width, _height, stride, _monitor);
 
                     return new Frame(bytes, _width, _height, stride);
                 }
@@ -153,39 +151,6 @@ public sealed class DxgiDesktopDuplicator : IDisposable
         {
             return null;
         }
-    }
-
-    private void TryOverlayCursor(byte[] bgra, int stride)
-    {
-        try
-        {
-            var ci = new NativeMethods.CURSORINFO { cbSize = Marshal.SizeOf<NativeMethods.CURSORINFO>() };
-            if (!NativeMethods.GetCursorInfo(ref ci)) return;
-            if ((ci.flags & NativeMethods.CURSOR_SHOWING) == 0 || ci.hCursor == IntPtr.Zero) return;
-
-            var x = ci.ptScreenPos.X - _monitor.Left;
-            var y = ci.ptScreenPos.Y - _monitor.Top;
-            if (x < 0 || y < 0 || x >= _width || y >= _height) return;
-
-            // 简化：画 12x12 白点作指针提示（完整图标绘制成本高，回控时已抑制）
-            const int size = 12;
-            for (var dy = 0; dy < size; dy++)
-            {
-                var py = y + dy - size / 4;
-                if ((uint)py >= (uint)_height) continue;
-                for (var dx = 0; dx < size; dx++)
-                {
-                    var px = x + dx - size / 4;
-                    if ((uint)px >= (uint)_width) continue;
-                    var i = py * stride + px * 4;
-                    bgra[i] = 20;
-                    bgra[i + 1] = 20;
-                    bgra[i + 2] = 240;
-                    bgra[i + 3] = 255;
-                }
-            }
-        }
-        catch { /* ignore */ }
     }
 
     public void Close()
