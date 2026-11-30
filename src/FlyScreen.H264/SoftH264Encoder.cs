@@ -24,6 +24,8 @@ public sealed class SoftH264Encoder : IDisposable
     private static readonly Lazy<bool> Supported = new(() =>
     {
         if (OperatingSystem.IsMacOS()) return false; // H264Sharp 无 osx 原生库
+        // Android：同 Decoder，OpenH264 软编探测会崩；Host 用 MediaCodec。
+        if (OperatingSystem.IsAndroid()) return false;
         try
         {
             using var enc = new H264Encoder();

@@ -169,6 +169,8 @@
 | 日期 | 说明 |
 |------|------|
 | 2026-11-30 | 全端 H.264：`FlyScreen.H264`（OpenH264）+ Mac VideoToolbox；Win 仍 MF 硬编/软解；协商钩子 Jpeg\|H264 |
+| 2026-11-30 | Android：停用 OpenH264（探测会 SIGABRT）；Sink 改 MediaCodec 解 H.264；Host 暂 JPEG |
+| 2026-11-30 | Android Sink：改回仅 JPEG + Bitmap 原地刷新防闪/花屏；双指缩放拖移、双击复位 |
 | 2026-11-13 | Sink 多路并发 + 播放器多 Tab（+ 添加 / 关单路 / 全屏 Tab 切换）；Host 仍单路 |
 | 2026-11-03 | 目标态对齐 tools.md 1.0：投影整包独立工具；VDD 为依赖；标题栏单入口 |
 | 2026-11-03 | 目标态：VDD 安装/修复/卸载迁工具页；投影环境修复 = 调用工具修复；感叹号 = 需修复；**未改代码** |

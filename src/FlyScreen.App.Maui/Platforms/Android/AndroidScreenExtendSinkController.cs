@@ -1,6 +1,5 @@
 #if ANDROID
 using System.Collections.Concurrent;
-using FlyScreen.H264;
 using FlyScreen.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
@@ -8,15 +7,13 @@ using FlyScreen.Services.ScreenExtend;
 namespace FlyScreen.AppMaui.Platforms.Android;
 
 /// <summary>
-/// Android 投影从机：Accept Offer → 全屏页收 JPEG / H.264；可选声音由 ProjectionAudioBridge 播放。
+/// Android 投影从机：Accept Offer → 全屏页收 JPEG / H.264（MediaCodec）；可选声音由 ProjectionAudioBridge 播放。
 /// </summary>
 public sealed class AndroidScreenExtendSinkController : IDisposable
 {
     private readonly ScreenExtendService _service;
     private readonly ProjectionAudioBridge _audio;
     private readonly ConcurrentDictionary<string, LatestFrameSlot> _framesByPeer =
-        new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, PlatformH264Decoder> _h264ByPeer =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, AndroidProjectionSinkPage> _pages =
         new(StringComparer.OrdinalIgnoreCase);
@@ -28,13 +25,8 @@ public sealed class AndroidScreenExtendSinkController : IDisposable
         _service = service;
         _audio = new ProjectionAudioBridge(service, new AndroidProjectionAudio());
         _service.ShouldAcceptOffer = (_, _) => true;
-        _service.GetSinkVideoCodecs = () =>
-        {
-            var flags = ScreenExtendVideoCodecFlags.Jpeg;
-            if (PlatformH264Decoder.IsSupported)
-                flags |= ScreenExtendVideoCodecFlags.H264;
-            return flags;
-        };
+        // 暂仅 JPEG：MediaCodec YUV 色度/stride 易花屏；OpenH264 会崩。稳画优先。
+        _service.GetSinkVideoCodecs = () => ScreenExtendVideoCodecFlags.Jpeg;
         _service.GetSinkDisplayInfo = ReadPhoneDisplay;
         _service.SinkSessionReady += OnSinkReady;
         _service.SessionEnded += OnSessionEnded;
@@ -102,15 +94,10 @@ public sealed class AndroidScreenExtendSinkController : IDisposable
         {
             foreach (var key in _pages.Keys.ToArray())
                 ClosePage(key);
-            foreach (var d in _h264ByPeer.Values) d.Dispose();
-            _h264ByPeer.Clear();
             return;
         }
 
-        var keyPeer = peer.Trim();
-        if (_h264ByPeer.TryRemove(keyPeer, out var dec))
-            dec.Dispose();
-        ClosePage(keyPeer);
+        ClosePage(peer.Trim());
     }
 
     private void ClosePage(string peer)
@@ -127,7 +114,8 @@ public sealed class AndroidScreenExtendSinkController : IDisposable
         ScreenExtendVideoCodec codec)
     {
         if (_disposed || string.IsNullOrWhiteSpace(peer)) return;
-        if (codec is not (ScreenExtendVideoCodec.Jpeg or ScreenExtendVideoCodec.H264)) return;
+        // 仅收 JPEG，丢弃 H.264（避免错误色度花屏）
+        if (codec != ScreenExtendVideoCodec.Jpeg) return;
         var slot = _framesByPeer.GetOrAdd(peer.Trim(), _ => new LatestFrameSlot());
         if (!slot.Offer(body, w, h, capturedUnixMs, peer.Trim(), codec)) return;
         KickDecode();
@@ -151,34 +139,13 @@ public sealed class AndroidScreenExtendSinkController : IDisposable
                 {
                     var slot = kv.Value;
                     while (!_disposed && slot.TryTake(out var body, out var w, out var h, out _, out _, out _,
-                               out var codec))
+                               out _))
                     {
                         progressed = true;
                         if (!_pages.TryGetValue(kv.Key, out var page)) continue;
-                        if (codec == ScreenExtendVideoCodec.H264)
-                        {
-                            var dec = _h264ByPeer.GetOrAdd(kv.Key, _ => new PlatformH264Decoder());
-                            var frame = dec.Decode(body);
-                            if (frame == null) continue;
-                            var bgra = frame.Value.Bgra;
-                            var fw = frame.Value.Width;
-                            var fh = frame.Value.Height;
-                            var stride = frame.Value.Stride;
-                            MainThread.BeginInvokeOnMainThread(() =>
-                            {
-                                try { page.PresentBgra(bgra, fw, fh, stride); }
-                                catch { /* ignore */ }
-                            });
-                        }
-                        else
-                        {
-                            var copy = body.ToArray();
-                            MainThread.BeginInvokeOnMainThread(() =>
-                            {
-                                try { page.PresentJpeg(copy, w, h); }
-                                catch { /* ignore */ }
-                            });
-                        }
+                        var copy = body.ToArray();
+                        // 交给页面内部合并到主线程，避免堆积 BeginInvoke
+                        page.PresentJpeg(copy, w, h);
                     }
                 }
 
@@ -201,8 +168,6 @@ public sealed class AndroidScreenExtendSinkController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _audio.Dispose();
-        foreach (var d in _h264ByPeer.Values) d.Dispose();
-        _h264ByPeer.Clear();
         foreach (var key in _pages.Keys.ToArray())
             ClosePage(key);
     }

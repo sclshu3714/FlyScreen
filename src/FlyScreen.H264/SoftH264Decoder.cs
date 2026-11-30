@@ -15,6 +15,8 @@ public sealed class SoftH264Decoder : IDisposable
     private static readonly Lazy<bool> Supported = new(() =>
     {
         if (OperatingSystem.IsMacOS()) return false;
+        // Android：H264Sharp/OpenH264 探测与释放会打到已销毁 mutex（SIGABRT），改走平台 MediaCodec。
+        if (OperatingSystem.IsAndroid()) return false;
         try
         {
             using var dec = new H264Decoder();

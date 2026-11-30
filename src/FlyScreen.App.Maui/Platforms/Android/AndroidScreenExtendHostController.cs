@@ -1,5 +1,4 @@
 #if ANDROID
-using FlyScreen.H264;
 using FlyScreen.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
@@ -38,13 +37,8 @@ public sealed class AndroidScreenExtendHostController : IDisposable
         _disarmReverse = disarmReverse;
         _applyReverse = applyReverse;
         _audio = new ProjectionAudioBridge(service, new AndroidProjectionAudio());
-        _service.GetHostVideoCodecs = () =>
-        {
-            var flags = ScreenExtendVideoCodecFlags.Jpeg;
-            if (PlatformH264Encoder.IsSupported)
-                flags |= ScreenExtendVideoCodecFlags.H264;
-            return flags;
-        };
+        // Host 暂 JPEG：OpenH264 在 Android 上会崩；MediaCodec 编码后续补。
+        _service.GetHostVideoCodecs = () => ScreenExtendVideoCodecFlags.Jpeg;
         _service.HostSessionReady += OnHostReady;
         _service.SessionEnded += OnSessionEnded;
         _service.ReverseInputReceived += OnReverseInput;
