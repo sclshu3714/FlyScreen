@@ -14,8 +14,9 @@ namespace FlyScreen.AppMaui.Platforms.Android;
 /// 1) 悬浮小窗画指针（其他应用上层可见）
 /// 2) 未加窗成功前绝不关掉无障碍/应用内箭头（避免「能点但看不见」）
 /// 3) 电脑主动穿入时解除触控板屏蔽
-/// 4) 手机→电脑复制投影（MediaProjection Host，不做 Sink）
-/// 5) 投影远程控制：接收从机播放器 ScreenExtendInput 并注入本机
+/// 4) 手机→电脑复制投影（MediaProjection Host）
+/// 5) 电脑→手机全屏收流（JPEG Sink）
+/// 6) 投影远程控制：接收从机播放器 ScreenExtendInput 并注入本机
 /// </summary>
 public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
 {
@@ -23,6 +24,7 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
     private readonly FileTransferService _transfers;
     private readonly MauiClipboardApplySink _clipSink = new();
     private readonly AndroidScreenExtendHostController _screenExtendHost;
+    private readonly AndroidScreenExtendSinkController _screenExtendSink;
     private CancellationTokenSource? _clipCts;
     private string? _lastInlineKey;
     private string? _lastFilesKey;
@@ -49,6 +51,7 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
             ArmScreenExtendReverse,
             DisarmScreenExtendReverse,
             ApplyScreenExtendReverseInput);
+        _screenExtendSink = new AndroidScreenExtendSinkController(screenExtend);
         // 用户程序运行：WakeLock；可选「通知注入」前台通知（无子程序则不占通知）
         ProgramService.Instance.Runner.RunningCountChanged += count =>
             AndroidProgramWakeLock.SetProgramsRunning(count);

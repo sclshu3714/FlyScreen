@@ -141,6 +141,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FlyScreen.Tool.FileVault.Ui
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FlyScreen.Tool.FileVault.Ui.Maui", "src\Tools\FileVault\FlyScreen.Tool.FileVault.Ui.Maui\FlyScreen.Tool.FileVault.Ui.Maui.csproj", "{D3F3C5C0-C070-406C-BC86-CD527E428559}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FlyScreen.H264", "src\FlyScreen.H264\FlyScreen.H264.csproj", "{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -787,6 +789,18 @@ Global
 		{D3F3C5C0-C070-406C-BC86-CD527E428559}.Release|x64.Build.0 = Release|Any CPU
 		{D3F3C5C0-C070-406C-BC86-CD527E428559}.Release|x86.ActiveCfg = Release|Any CPU
 		{D3F3C5C0-C070-406C-BC86-CD527E428559}.Release|x86.Build.0 = Release|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Debug|x64.Build.0 = Debug|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Debug|x86.Build.0 = Debug|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Release|x64.ActiveCfg = Release|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Release|x64.Build.0 = Release|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Release|x86.ActiveCfg = Release|Any CPU
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -857,6 +871,7 @@ Global
 		{C9C922AB-6D0A-4D56-BFF5-D908AF3E5D42} = {E57452AA-2E1A-4E58-2014-8C557D5AD482}
 		{B827726B-5041-4DB2-850D-36D041F28A7D} = {E57452AA-2E1A-4E58-2014-8C557D5AD482}
 		{D3F3C5C0-C070-406C-BC86-CD527E428559} = {E57452AA-2E1A-4E58-2014-8C557D5AD482}
+		{0E1B35DF-FFDB-496B-B883-9F4D95CF4408} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {6C40F13E-6940-48A6-AC70-125B93699629}

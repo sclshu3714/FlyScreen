@@ -9,14 +9,16 @@ using Android.Media;
 using Android.Media.Projection;
 using Android.OS;
 using Android.Views;
+using FlyScreen.H264;
 using FlyScreen.Services;
+using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 using Image = Android.Media.Image;
 
 namespace FlyScreen.AppMaui.Platforms.Android;
 
 /// <summary>
-/// 手机投影主机：持有 MediaProjection + VirtualDisplay，把屏幕帧 JPEG 推给 ScreenExtend。
+/// 手机投影主机：持有 MediaProjection + VirtualDisplay，把屏幕帧 JPEG/H.264 推给 ScreenExtend。
 /// Android 10+ 要求 MediaProjection 绑定前台服务（mediaProjection 类型）。
 /// </summary>
 [Service(
@@ -86,6 +88,8 @@ public sealed class FlyScreenMediaProjectionService : Service
     private ScreenExtendService? _extend;
     private DisplayManager? _displayManager;
     private DisplayManager.IDisplayListener? _displayListener;
+    private PlatformH264Encoder? _h264;
+    private int[]? _argbScratch;
 
     /// <summary>启动投屏前台服务；须先经系统授权拿到 resultCode/data。</summary>
     public static Task<bool> StartAsync(
@@ -518,6 +522,9 @@ public sealed class FlyScreenMediaProjectionService : Service
         _frameBitmap = null;
         _scaledBitmap = null;
         _croppedBitmap = null;
+        try { _h264?.Dispose(); } catch { /* ignore */ }
+        _h264 = null;
+        _argbScratch = null;
     }
 
     private void OnImage(ImageReader reader, ScreenExtendService extend, int width, int height)
@@ -571,9 +578,22 @@ public sealed class FlyScreenMediaProjectionService : Service
         try
         {
             var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var jpeg = FinishJpeg(width, height, out var outW, out var outH);
+            var useH264 = extend.HostVideoCodec == ScreenExtendVideoCodec.H264
+                          && PlatformH264Encoder.IsSupported;
+            if (useH264)
+            {
+                var annexB = FinishH264(width, height, out var outW, out var outH);
+                if (annexB is { Length: > 0 })
+                {
+                    extend.SendFrameAsync(annexB, outW, outH, capturedAt, ScreenExtendVideoCodec.H264)
+                        .GetAwaiter().GetResult();
+                    return;
+                }
+            }
+
+            var jpeg = FinishJpeg(width, height, out var jw, out var jh);
             if (jpeg is { Length: > 0 })
-                extend.SendFrameAsync(jpeg, outW, outH, capturedAt).GetAwaiter().GetResult();
+                extend.SendFrameAsync(jpeg, jw, jh, capturedAt).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
@@ -583,6 +603,91 @@ public sealed class FlyScreenMediaProjectionService : Service
         {
             Interlocked.Exchange(ref _encodeBusy, 0);
         }
+    }
+
+    private byte[]? FinishH264(int width, int height, out int outW, out int outH)
+    {
+        outW = width;
+        outH = height;
+        var rgba = ExtractRgba(width, height, out outW, out outH);
+        if (rgba == null) return null;
+        outW &= ~1;
+        outH &= ~1;
+        if (outW < 16 || outH < 16) return null;
+
+        _h264 ??= new PlatformH264Encoder();
+        var br = PlatformH264Encoder.SuggestBitrate(outW, outH,
+            Math.Max(1, 1000 / Math.Max(1, _frameIntervalMs)), _jpegQuality);
+        if (!_h264.IsOpen || _h264.Width != outW || _h264.Height != outH)
+        {
+            if (!_h264.TryOpen(outW, outH, Math.Max(1, 1000 / Math.Max(1, _frameIntervalMs)), br))
+                return null;
+        }
+
+        // Android Bitmap 像素为 RGBA 内存序（CopyPixelsToBuffer）
+        return _h264.EncodeBgra(rgba, outW, outH, outW * 4, isRgba: true);
+    }
+
+    private byte[]? ExtractRgba(int width, int height, out int outW, out int outH)
+    {
+        outW = width;
+        outH = height;
+        if (_scratchBitmap == null || _scratchBitmap.IsRecycled) return null;
+
+        var bmpW = _scratchBitmap.Width;
+        Bitmap frame;
+        if (bmpW != width)
+        {
+            if (_frameBitmap == null
+                || _frameBitmap.Width != width
+                || _frameBitmap.Height != height
+                || _frameBitmap.IsRecycled)
+            {
+                _frameBitmap?.Recycle();
+                _frameBitmap = Bitmap.CreateBitmap(width, height, Bitmap.Config.Argb8888!);
+            }
+
+            if (_frameBitmap == null) return null;
+            using var canvas = new Canvas(_frameBitmap);
+            canvas.DrawBitmap(_scratchBitmap, 0, 0, null);
+            frame = _frameBitmap;
+        }
+        else
+        {
+            frame = _scratchBitmap;
+        }
+
+        var picture = ProjectionDisplayPresets.DescribeQuality(_jpegQuality);
+        Bitmap scaled;
+        if (picture.Passthrough)
+            scaled = frame;
+        else
+        {
+            var cap = _capLong > 0 ? _capLong : s_capLong;
+            if (picture.ExtraLongEdgeCap > 0)
+                cap = Math.Min(cap, picture.ExtraLongEdgeCap);
+            scaled = ScaleToLongEdge(frame, cap);
+        }
+
+        var output = ApplyCrop(scaled);
+        outW = output.Width;
+        outH = output.Height;
+        var need = outW * outH;
+        if (_argbScratch == null || _argbScratch.Length < need)
+            _argbScratch = new int[need];
+        output.GetPixels(_argbScratch, 0, outW, 0, 0, outW, outH);
+        var rgba = new byte[outW * outH * 4];
+        for (var i = 0; i < need; i++)
+        {
+            var c = _argbScratch[i];
+            var o = i * 4;
+            rgba[o] = (byte)((c >> 16) & 0xFF); // R
+            rgba[o + 1] = (byte)((c >> 8) & 0xFF); // G
+            rgba[o + 2] = (byte)(c & 0xFF); // B
+            rgba[o + 3] = (byte)((c >> 24) & 0xFF); // A
+        }
+
+        return rgba;
     }
 
     /// <summary>把 Image 像素拷进可复用位图。必须在关闭 Image 之前完成。</summary>

@@ -1,3 +1,4 @@
+using FlyScreen.H264;
 using FlyScreen.Mac.Input;
 using FlyScreen.Mac.Native;
 using FlyScreen.Services.Network;
@@ -7,7 +8,7 @@ namespace FlyScreen.Mac.ScreenExtend;
 
 /// <summary>
 /// Mac 投影主机：复制抓主屏；扩展抓第二块屏，没有就建虚拟副屏。
-/// 帧仍是 JPEG，从机不用改。
+/// 协商 H.264 时走 VideoToolbox；否则 JPEG。
 /// </summary>
 public sealed class MacProjectionHost : IDisposable
 {
@@ -21,6 +22,7 @@ public sealed class MacProjectionHost : IDisposable
     private uint _extendDisplayId;
     private CancellationTokenSource? _captureCts;
     private MacDisplayInfo? _capture;
+    private PlatformH264Encoder? _h264;
     private long _hostReadyTick;
     private int _remoteDriving;
     private bool _disposed;
@@ -161,6 +163,16 @@ public sealed class MacProjectionHost : IDisposable
         var cts = new CancellationTokenSource();
         _captureCts = cts;
         var token = cts.Token;
+        var useH264 = _service.HostVideoCodec == ScreenExtendVideoCodec.H264
+                      && PlatformH264Encoder.IsSupported;
+        if (useH264)
+            _h264 ??= new PlatformH264Encoder();
+        else
+        {
+            _h264?.Dispose();
+            _h264 = null;
+        }
+
         _ = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
@@ -185,12 +197,37 @@ public sealed class MacProjectionHost : IDisposable
                 {
                     var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     var drawCursor = Volatile.Read(ref _remoteDriving) == 0;
-                    var frame = MacScreenCapture.Capture(display.Value.Id, picture.EncodeQuality, maxEdge, drawCursor);
-                    if (frame is { Jpeg.Length: > 0 })
+                    if (useH264 && _h264 != null)
                     {
-                        await _service.SendFrameAsync(frame.Value.Jpeg, frame.Value.Width, frame.Value.Height,
-                                capturedAt, token)
-                            .ConfigureAwait(false);
+                        var raw = MacScreenCapture.CaptureBgra(display.Value.Id, maxEdge, drawCursor);
+                        if (raw is { Bgra.Length: > 0 })
+                        {
+                            var w = raw.Value.Width & ~1;
+                            var h = raw.Value.Height & ~1;
+                            var br = PlatformH264Encoder.SuggestBitrate(w, h, choice.Fps, choice.JpegQuality);
+                            if (!_h264.IsOpen || _h264.Width != w || _h264.Height != h)
+                                _h264.TryOpen(w, h, choice.Fps, br);
+                            if (_h264.IsOpen)
+                            {
+                                var annexB = _h264.EncodeBgra(raw.Value.Bgra, w, h, raw.Value.Stride);
+                                if (annexB is { Length: > 0 })
+                                {
+                                    await _service.SendFrameAsync(annexB, w, h, capturedAt,
+                                            ScreenExtendVideoCodec.H264, token)
+                                        .ConfigureAwait(false);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var frame = MacScreenCapture.Capture(display.Value.Id, picture.EncodeQuality, maxEdge, drawCursor);
+                        if (frame is { Jpeg.Length: > 0 })
+                        {
+                            await _service.SendFrameAsync(frame.Value.Jpeg, frame.Value.Width, frame.Value.Height,
+                                    capturedAt, token)
+                                .ConfigureAwait(false);
+                        }
                     }
                 }
                 catch
@@ -212,6 +249,8 @@ public sealed class MacProjectionHost : IDisposable
         _captureCts = null;
         if (cts == null) return;
         try { cts.Cancel(); } catch { /* ignore */ }
+        _h264?.Dispose();
+        _h264 = null;
     }
 
     private MacDisplayInfo? ResolveCaptureDisplay()

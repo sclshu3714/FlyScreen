@@ -4,7 +4,7 @@
 |----|------|
 | 文档版本 | 1.4 |
 | 状态 | E1 已交付；**目标态**：整包投影为独立工具 `projection`（复制+扩展）；VDD 为其依赖（文档已写，代码未迁） |
-| 范围 | **电脑↔电脑**真扩展屏；**手机→电脑复制投屏**（MediaProjection Host）；手机不作接收端 |
+| 范围 | **电脑↔电脑**真扩展屏；**手机↔电脑**：手机可 Host 复制投屏，亦可 Sink 全屏收流 |
 | 统计日 | 2026-11-03 |
 
 相关：[tools.md](tools.md)（权威：工具 `projection`、依赖 `virtual-display`、标题栏单入口）、[mtt_vdd/README.md](mtt_vdd/README.md)。
@@ -14,7 +14,7 @@
 1. **标题栏**（最小化左侧）投影按钮 → 弹窗：先选 **投影方式**（复制 / 扩展），再选 **目标**（本机真副屏 + 双向已连接电脑）。扩展且本机缺可用 MTT / 管道未就绪时显示 **环境修复**。
 2. 投影中标题栏变为「投影中」，再点即 **停止**。
 3. A **采集**（复制=主屏；扩展=副屏/VDD）经局域网推到 B；B **全屏显示**。
-4. 会话期内，B 从 **穿边拓扑摘除**。**手机不作投影目标（无 Sink）**；手机可作 Host **复制**投到电脑。Mac 可发起复制，扩展走第二块屏或 CGVirtualDisplay；Linux 只接收。Windows 扩展仍用 MTT VDD。
+4. 会话期内，B 从 **穿边拓扑摘除**。手机可作 Host（复制→电脑）或 Sink（全屏收电脑/其它端画面）。Mac / Linux 可发起复制（Mac 扩展走副屏或 CGVirtualDisplay；Linux 扩展需真副屏）。Windows 扩展仍用 MTT VDD。
 
 > 真扩展 ≠ 把所有电脑当成扩展屏。无第二输出时无法「凭空」扩展；须虚拟 IDD 或第二物理显示器。复制模式不强制 MTT。
 
@@ -35,6 +35,7 @@
 | **E1**（本期） | Win ↔ Win / Maui-Win：第二输出 + JPEG 推流 + 从机全屏 + 穿边排除 | 有 VDD 或第二物理屏时可扩展；停止后恢复穿边 |
 | **E2** | 更低延迟（可选 H.264）、分辨率/帧率协商、失败提示完善 | 延迟与带宽可配置 |
 | **E3** | Mac/Linux 从机或主机（按平台采集能力） | 能力位降级，不拖垮 Win |
+| **E3b**（进行中） | Mac CG 抓屏+箭头光标；Linux X11 / Wayland(grim·PipeWire) 可作 Host | JPEG + H.264（Win MF / 跨端 SoftH264 / Mac VideoToolbox） |
 
 ## 3. 协议（`Protocol.cs`）
 
@@ -55,7 +56,7 @@
 - `ScreenExtendHost`：可作为主机（创建/占用扩展输出并推流）
 - `ScreenExtendSink`：可作为从机（全屏收流）
 
-手机 Caps 宣告 **`ScreenExtendHost`**（复制投屏），**不**宣告 `ScreenExtendSink`。
+手机 Caps 宣告 **`ScreenExtendHost` + `ScreenExtendSink`**（复制投出 + 全屏接收）。
 
 ## 4. 主机第二输出策略（Windows）
 
@@ -133,7 +134,9 @@
 | WPF 主机/从机 UI | `FlyScreen.App.Windows`（弹窗 + 标题栏） |
 | Maui 电脑端 | `FlyScreen.App.Maui` + `Platforms/Windows` |
 | Maui 手机 Host | `Platforms/Android`：`FlyScreenMediaProjectionService` + `AndroidScreenExtendHostController` |
-| Mac / Linux UI | `FlyScreen.App.Desktop` + `FlyScreen.App.Mac`（可发起复制/扩展）/ `FlyScreen.App.Linux`（只接收） |
+| Mac / Linux UI | `FlyScreen.App.Desktop` + `FlyScreen.App.Mac`（CG 抓屏，可发起）/ `FlyScreen.App.Linux`（X11 / PipeWire-grim，可发起） |
+| Linux 采集 | `FlyScreen.Linux/ScreenExtend`：`X11ScreenCapture`、`PipeWireScreenCapture`、`LinuxProjectionHost` |
+| Mac 采集 | `FlyScreen.Mac/ScreenExtend`：`MacScreenCapture`（CG）；`MacScreenCaptureKit`（SCKit 占位，待原生桥） |
 
 ## 7. 会话互斥（Host 单路 / Sink 多路）
 
@@ -151,11 +154,12 @@
 - 主机把 `ScreenExtendInput` 映射到采集区后注入：**不**走穿边 `EnsureAcceptsRemoteInput`。Win/Maui-Win 注入采集监视器矩形；Android 手机 Host 走无障碍手势（需开启「玄鸟键鼠注入」）。开启「去黑边」时，回控坐标先按裁切矩形映射回全屏再注入。
 - **工具化后（见 [tools.md](tools.md) §5.5.10）：** 无障碍注入仍由**主程序**执行；投影工具只声明会话需要远程控制，MUST NOT 持有无障碍引用。
 - Host 回控会话期间与 Sink 收流一样 **暂停 EasyMouse/穿边**，避免两端键鼠互抢；Android 回控期间也不被触控板页屏蔽。
-- 中途改开关需停投重开。Android 无播放器 Sink（不做手机收流回控）。Mac/Linux 可作 Sink 回控采集；Host 回控：Win / Maui-Win / Android 手机。
+- 中途改开关需停投重开。Android Sink 全屏 JPEG 收流，远程控制开启时触控回传。Mac/Linux 可作 Sink；Host 回控：Win / Maui-Win / Mac / Linux / Android。
 
 ## 9. 非目标（本期）
 
-- 手机当扩展屏（Sink）、有线 USB 扩展协议、HDR。
+- 手机作「真扩展」虚拟副屏（仍仅复制 Host + 收流 Sink）、有线 USB 扩展协议、HDR。
+- Mac ScreenCaptureKit 原生桥、Linux 完整 libpipewire 拉流。
 - 设置页勾选扩展；「仅电脑屏幕 / 仅第二屏幕」作为发起方式（Internal 仅停止时系统侧使用）。
 - 投影中途动态改远程控制；用普通 `MouseMove` 冒充穿边被控。
 - 多路 Host 推流 / 链式转投（Sink 多 Tab 收流已支持）。
@@ -164,6 +168,7 @@
 
 | 日期 | 说明 |
 |------|------|
+| 2026-11-30 | 全端 H.264：`FlyScreen.H264`（OpenH264）+ Mac VideoToolbox；Win 仍 MF 硬编/软解；协商钩子 Jpeg\|H264 |
 | 2026-11-13 | Sink 多路并发 + 播放器多 Tab（+ 添加 / 关单路 / 全屏 Tab 切换）；Host 仍单路 |
 | 2026-11-03 | 目标态对齐 tools.md 1.0：投影整包独立工具；VDD 为依赖；标题栏单入口 |
 | 2026-11-03 | 目标态：VDD 安装/修复/卸载迁工具页；投影环境修复 = 调用工具修复；感叹号 = 需修复；**未改代码** |
@@ -188,3 +193,4 @@
 | 2026-10-30 | 停投：VDD 释放后 /internal 收回窗口再恢复主屏快照；帧内光标按系统尺寸绘制 |
 | 2026-10-30 | Maui-Win 关窗=隐藏托盘；手机投影入口在触控板顶栏（设置页窄屏顶栏亦有） |
 | 2026-10-30 | 手机→电脑复制投屏：`ScreenExtendHost` + MediaProjection 采集；仍拒绝作 Sink |
+| 2026-11-30 | 手机 Sink：Caps + 全屏 JPEG 收流；Linux Host（X11/grim）；跨端互投（JPEG） |

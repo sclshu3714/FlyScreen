@@ -1,4 +1,5 @@
 #if ANDROID
+using FlyScreen.H264;
 using FlyScreen.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
@@ -9,7 +10,7 @@ namespace FlyScreen.AppMaui.Platforms.Android;
 /// <summary>
 /// 手机投影主机控制器：系统授权 → 前台采集服务 → HostSessionReady 后推流。
 /// 开启远程控制时接收从机播放器 ScreenExtendInput 并注入本机。
-/// 仅「复制」；不做 Sink / 扩展副屏。
+/// 仅「复制」Host；Sink 见 <see cref="AndroidScreenExtendSinkController"/>；不做扩展副屏。
 /// </summary>
 public sealed class AndroidScreenExtendHostController : IDisposable
 {
@@ -37,6 +38,13 @@ public sealed class AndroidScreenExtendHostController : IDisposable
         _disarmReverse = disarmReverse;
         _applyReverse = applyReverse;
         _audio = new ProjectionAudioBridge(service, new AndroidProjectionAudio());
+        _service.GetHostVideoCodecs = () =>
+        {
+            var flags = ScreenExtendVideoCodecFlags.Jpeg;
+            if (PlatformH264Encoder.IsSupported)
+                flags |= ScreenExtendVideoCodecFlags.H264;
+            return flags;
+        };
         _service.HostSessionReady += OnHostReady;
         _service.SessionEnded += OnSessionEnded;
         _service.ReverseInputReceived += OnReverseInput;

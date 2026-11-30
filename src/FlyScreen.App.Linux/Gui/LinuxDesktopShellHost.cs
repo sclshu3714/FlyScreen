@@ -6,6 +6,7 @@ using FlyScreen.DesktopUi.Shell;
 using FlyScreen.Linux;
 using FlyScreen.Linux.Helpers;
 using FlyScreen.Linux.LockInput;
+using FlyScreen.Linux.ScreenExtend;
 using FlyScreen.Models;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Network;
@@ -74,7 +75,8 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
         {
             var session = _host.SessionKind.ToString();
             var inj = _host.Injector.IsAvailable ? "可用" : "不可用";
-            return $"{session} · {_host.Injector.BackendName}({inj}) · {LocalPeerIdentity.MachineName}";
+            var cap = LinuxScreenCapture.DescribeBackend();
+            return $"{session} · {_host.Injector.BackendName}({inj}) · 抓屏={cap} · {LocalPeerIdentity.MachineName}";
         }
     }
 
@@ -121,6 +123,27 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
 
     public ScreenExtendDesktopController ScreenExtendUi => _screenExtendUi;
 
+    public bool CanStartProjection => LinuxScreenCapture.CanCapture;
+
+    public (bool Ready, string Message) DescribeProjectionEnvironment(DisplayProjectionMode mode)
+    {
+        if (!LinuxScreenCapture.CanCapture)
+            return (false, "无法抓屏。X11 需要 DISPLAY；Wayland 请安装 grim（或 ffmpeg+pipewire）后再试。");
+
+        var backend = LinuxScreenCapture.DescribeBackend();
+        if (mode == DisplayProjectionMode.Extend)
+        {
+            var secondary = LinuxScreenCapture.FindSecondary();
+            if (secondary == null)
+                return (false, $"抓屏后端 {backend}。没有第二块屏幕；Linux 暂不支持虚拟副屏，请用复制投影或连接显示器。");
+            return (true, $"抓屏后端 {backend}。将采集副屏 {secondary.Value.Width}×{secondary.Value.Height}。");
+        }
+
+        var primary = LinuxScreenCapture.FindPrimary();
+        var size = primary == null ? "" : $" {primary.Value.Width}×{primary.Value.Height}";
+        return (true, $"抓屏后端 {backend}。将采集本机主屏{size}并推到所选电脑。");
+    }
+
     public async Task<(bool Ok, string? Message)> StartProjectionAsync(
         ProjectionTarget? target,
         DisplayProjectionMode mode,
@@ -128,16 +151,84 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
         bool cropBlackBars = false,
         bool remoteControl = false)
     {
-        _ = cropBlackBars;
-        _ = audioSync;
-        _ = remoteControl;
         mode = DisplayProjectionModeInfo.ClampForPicker((int)mode);
+        if (!LinuxScreenCapture.CanCapture)
+            return (false, "当前会话无法抓屏（需要 X11 或 Wayland+grim/ffmpeg）");
+
+        if (target == null || target.Kind != ProjectionTargetKind.Peer || string.IsNullOrWhiteSpace(target.Id))
+            return (false, "请选择一台双向已连接的电脑");
+
+        var peer = target.Id.Trim();
+        if (!_host.Connections.GetPeerStatus(peer).Bidirectional)
+            return (false, $"「{peer}」未双向连接，无法投影");
+        if (!ScreenExtendTargets.IsEligiblePeer(_host.Connections, peer))
+            return (false, $"「{peer}」不是可投影的电脑");
+
+        var sameHostPeer = ScreenExtend.Role == ScreenExtendRole.Host
+            && string.Equals(ScreenExtend.Peer, peer, StringComparison.OrdinalIgnoreCase);
+        if (ScreenExtend.IsActive && !sameHostPeer)
+            return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
+
+        var choice = new ProjectionDisplayChoice
+        {
+            Source = Enum.IsDefined(typeof(ProjectionDisplaySource), _host.Settings.ScreenExtendDisplaySource)
+                ? (ProjectionDisplaySource)_host.Settings.ScreenExtendDisplaySource
+                : ProjectionDisplaySource.HostPrimary,
+            Width = _host.Settings.ScreenExtendWidth,
+            Height = _host.Settings.ScreenExtendHeight,
+            ScalePercent = ProjectionDisplayPresets.ClampScale(
+                _host.Settings.ScreenExtendScalePercent > 0 ? _host.Settings.ScreenExtendScalePercent : 100),
+            Fps = ProjectionDisplayPresets.RememberedFps(_host.Settings),
+            JpegQuality = ProjectionDisplayPresets.RememberedJpegQuality(_host.Settings),
+            CropBlackBars = cropBlackBars
+        };
+        if (mode == DisplayProjectionMode.Clone && choice.Source == ProjectionDisplaySource.TargetPeer)
+            choice.Source = ProjectionDisplaySource.HostPrimary;
+
         _host.Settings.ScreenExtendProjectionMode = (int)mode;
-        if (target?.Kind == ProjectionTargetKind.Peer && !string.IsNullOrEmpty(target.Id))
-            _host.Settings.ScreenExtendPeer = target.Id;
+        _host.Settings.ScreenExtendPeer = peer;
+        ProjectionDisplayPresets.WriteRemembered(_host.Settings, choice, audioSync, remoteControl);
         _host.Settings.Save();
-        await Task.CompletedTask;
-        return (false, "Linux 暂不支持发起投影，请从 Windows 端发起；本机可接收投影");
+
+        var side = LayoutPeerDirection.Resolve(
+            _host.Settings.MachineSlots,
+            _host.Settings.TwoRow,
+            LocalPeerIdentity.MachineName,
+            peer,
+            Environment.MachineName);
+        _host.Projection.Configure(mode, choice, side);
+
+        if (ScreenExtend.IsActive)
+            await ScreenExtend.StopAsync("retarget").ConfigureAwait(false);
+
+        if (mode == DisplayProjectionMode.Extend)
+        {
+            var (ready, detail) = _host.Projection.PrepareExtend();
+            if (!ready)
+                return (false, detail ?? "无法准备扩展屏幕");
+        }
+        else
+        {
+            _host.Projection.ReleaseExtend();
+        }
+
+        var primary = LinuxScreenCapture.FindPrimary();
+        var (ok, err) = await ScreenExtend.StartHostAsync(
+                peer,
+                choice.Width > 0 ? choice.Width : (primary?.Width ?? 1920),
+                choice.Height > 0 ? choice.Height : (primary?.Height ?? 1080),
+                choice.Fps,
+                audioSync,
+                remoteControl)
+            .ConfigureAwait(false);
+        if (!ok)
+        {
+            _host.Projection.ReleaseExtend();
+            return (false, err ?? "发起投影失败");
+        }
+
+        var audioNote = audioSync ? "。采集期间本机扬声器静音，停止后恢复" : "";
+        return (true, $"已向 {peer} 发起{DisplayProjectionModeInfo.Label(mode)}投影{audioNote}");
     }
 
     public async Task StopProjectionAsync()

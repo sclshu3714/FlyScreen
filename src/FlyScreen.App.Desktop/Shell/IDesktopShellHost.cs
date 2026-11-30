@@ -77,7 +77,7 @@ public interface IDesktopShellHost
 
     ScreenExtendDesktopController ScreenExtendUi { get; }
 
-    /// <summary>本端能否作为投影主机推流。Mac 可以；Linux 仍只接收。</summary>
+    /// <summary>本端能否作为投影主机推流。Mac / Linux（X11 或 Wayland+grim）可以；默认不可。</summary>
     bool CanStartProjection => false;
 
     /// <summary>发起前的环境说明。Ready 为 false 时开始按钮不可用。</summary>

@@ -37,8 +37,8 @@ public static class LinuxScreenLock
 
     private static void WaitUntilLocked(int timeoutMs)
     {
-        var until = Environment.TickCount64 + timeoutMs;
-        while (Environment.TickCount64 < until)
+        var until = System.Environment.TickCount64 + timeoutMs;
+        while (System.Environment.TickCount64 < until)
         {
             try { LinuxLockScreenSession.EnsureStarted(); } catch { /* ignore */ }
             if (LinuxLockScreenSession.IsLocked) return;

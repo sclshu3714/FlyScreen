@@ -17,8 +17,8 @@ public static class LinuxScreenUnlock
 
         if (!LinuxLockScreenSession.IsLocked)
         {
-            var until = Environment.TickCount64 + 3000;
-            while (Environment.TickCount64 < until && !LinuxLockScreenSession.IsLocked)
+            var until = System.Environment.TickCount64 + 3000;
+            while (System.Environment.TickCount64 < until && !LinuxLockScreenSession.IsLocked)
                 Thread.Sleep(50);
         }
 
