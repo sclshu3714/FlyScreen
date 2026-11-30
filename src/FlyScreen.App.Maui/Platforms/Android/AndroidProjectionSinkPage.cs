@@ -1,31 +1,39 @@
 #if ANDROID
 using Android.Graphics;
+using Android.Views;
 using Android.Widget;
+using FlyScreen.Services;
 using FlyScreen.Services.ScreenExtend;
+using AView = Android.Views.View;
+using MotionEventArgs = Android.Views.View.TouchEventArgs;
 
 namespace FlyScreen.AppMaui.Platforms.Android;
 
 /// <summary>
 /// Android 投影从机全屏页。
-/// 出画：可变 Bitmap 原地刷新。
-/// 手势约定（避免与远程控制冲突）：
-/// - 单指：始终远程控制（放大后按变换反算坐标）
-/// - 双指：缩放 + 跟手平移画面
-/// - 双击：复位 1×
-/// 无远程控制且已放大时：单指改为拖动画布。
+/// 触摸绑在全屏 touchPad 平台 View 上（画面 Image 设 InputTransparent，避免抢事件）。
+/// - 单指移动/点按：远程控制（坐标反算缩放平移）
+/// - 双指：ScaleGestureDetector 缩放 + 中点平移
+/// - 右下角 1:1 复位（不用双击）
 /// </summary>
 public sealed class AndroidProjectionSinkPage : ContentPage
 {
-    private const double MinScale = 1.0;
-    private const double MaxScale = 5.0;
+    private const float MinScale = 1f;
+    private const float MaxScale = 5f;
+    private const float TapSlopPx = 24f;
 
     private readonly ScreenExtendService _service;
     private readonly string _peer;
     private readonly Image _image;
+    private readonly BoxView _touchPad; // 全屏触摸层，保证一定能接到事件
     private readonly Label _waiting;
     private readonly Label _hint;
+    private readonly Microsoft.Maui.Controls.Button _resetBtn;
     private readonly ScreenExtendReverseMoveGate _gate = new();
-    private ImageView? _nativeView;
+
+    private ImageView? _nativeImage;
+    private AView? _touchView;
+    private ScaleGestureDetector? _scaleDetector;
     private Bitmap? _frameBitmap;
     private int _contentW;
     private int _contentH;
@@ -34,18 +42,18 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     private int _pendingKind;
     private bool _closing;
 
-    private double _viewScale = 1;
-    private double _tx;
-    private double _ty;
-    private double _pinchStartScale = 1;
-    private double _pinchStartTx;
-    private double _pinchStartTy;
-    private Microsoft.Maui.Graphics.Point _pinchStartOrigin;
-    private bool _pinching;
-    private double _lastNx = 0.5;
-    private double _lastNy = 0.5;
-    private double _panPrevX;
-    private double _panPrevY;
+    private float _viewScale = 1f;
+    private float _tx;
+    private float _ty;
+    private float _lastNx = 0.5f;
+    private float _lastNy = 0.5f;
+    private float _lastMidX;
+    private float _lastMidY;
+    private float _downX;
+    private float _downY;
+    private bool _moved;
+    private bool _twoFinger;
+    private int _activePointerId = -1;
 
     public AndroidProjectionSinkPage(ScreenExtendService service, string peer)
     {
@@ -61,17 +69,18 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             HorizontalOptions = LayoutOptions.Fill,
             VerticalOptions = LayoutOptions.Fill,
             AnchorX = 0.5,
-            AnchorY = 0.5
+            AnchorY = 0.5,
+            InputTransparent = true // 画面不抢触摸；由上层 touchPad 接收
         };
-        _image.HandlerChanged += (_, _) =>
+
+        // 极低透明度触摸垫：完全 Transparent 在部分机型上不参与命中测试
+        _touchPad = new BoxView
         {
-            BindNative();
-            ApplyViewTransform();
-        };
-        HandlerChanged += (_, _) =>
-        {
-            BindNative();
-            ApplyViewTransform();
+            Color = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.01),
+            HorizontalOptions = LayoutOptions.Fill,
+            VerticalOptions = LayoutOptions.Fill,
+            InputTransparent = false,
+            ZIndex = 10
         };
 
         _waiting = new Label
@@ -86,38 +95,49 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         };
         _hint = new Label
         {
-            Text = "单指远程控制 · 双指缩放拖移 · 双击复位",
+            Text = "单指远程控制 · 双指缩放/平移",
             TextColor = Colors.White,
             Opacity = 0.45,
             FontSize = 12,
             HorizontalOptions = LayoutOptions.Center,
             VerticalOptions = LayoutOptions.End,
-            Margin = new Thickness(0, 0, 0, 24),
+            Margin = new Thickness(0, 0, 0, 56),
             InputTransparent = true
         };
+        _resetBtn = new Microsoft.Maui.Controls.Button
+        {
+            Text = "1:1",
+            FontSize = 13,
+            WidthRequest = 52,
+            HeightRequest = 40,
+            Padding = new Thickness(0),
+            HorizontalOptions = LayoutOptions.End,
+            VerticalOptions = LayoutOptions.End,
+            Margin = new Thickness(0, 0, 16, 16),
+            BackgroundColor = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.45),
+            TextColor = Colors.White,
+            InputTransparent = false,
+            ZIndex = 20
+        };
+        _resetBtn.Clicked += (_, _) => ResetView();
 
         var layer = new Grid();
         layer.Children.Add(_image);
+        layer.Children.Add(_touchPad);
         layer.Children.Add(_waiting);
         layer.Children.Add(_hint);
-
-        var pinch = new PinchGestureRecognizer();
-        pinch.PinchUpdated += OnPinch;
-        layer.GestureRecognizers.Add(pinch);
-
-        var pan = new PanGestureRecognizer();
-        pan.PanUpdated += OnPan;
-        layer.GestureRecognizers.Add(pan);
-
-        var dbl = new TapGestureRecognizer { NumberOfTapsRequired = 2 };
-        dbl.Tapped += OnDoubleTapped;
-        layer.GestureRecognizers.Add(dbl);
-
-        var tap = new TapGestureRecognizer { NumberOfTapsRequired = 1 };
-        tap.Tapped += OnTapped;
-        layer.GestureRecognizers.Add(tap);
+        layer.Children.Add(_resetBtn); // 最上，可点
 
         Content = layer;
+        Loaded += (_, _) => EnsureTouchBound();
+        _touchPad.HandlerChanged += (_, _) => EnsureTouchBound();
+        _image.HandlerChanged += (_, _) =>
+        {
+            BindNativeImage();
+            ApplyViewTransform();
+        };
+        // 尺寸出来后再绑一次，避免 Handler 时尚无 PlatformView
+        _touchPad.SizeChanged += (_, _) => EnsureTouchBound();
     }
 
     public void PresentJpeg(byte[] jpeg, int width, int height)
@@ -132,6 +152,207 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     public void PresentBgra(byte[] bgra, int width, int height, int stride)
         => _ = (bgra, width, height, stride);
 
+    private void EnsureTouchBound()
+    {
+        if (_closing) return;
+        BindNativeImage();
+        var view = _touchPad.Handler?.PlatformView as AView;
+        if (view == null) return;
+        if (ReferenceEquals(view, _touchView) && _scaleDetector != null) return;
+
+        if (_touchView != null)
+            _touchView.Touch -= OnNativeTouch;
+
+        _touchView = view;
+        var ctx = view.Context ?? global::Android.App.Application.Context;
+        _scaleDetector = new ScaleGestureDetector(ctx!, new ScaleListener(this));
+        view.Clickable = true;
+        view.Focusable = false;
+        view.Touch += OnNativeTouch;
+        AppLog.Info("投影 Sink：触摸层已绑定");
+    }
+
+    private void BindNativeImage()
+    {
+        if (_image.Handler?.PlatformView is ImageView iv)
+        {
+            _nativeImage = iv;
+            try { iv.SetScaleType(ImageView.ScaleType.FitCenter); } catch { /* ignore */ }
+        }
+    }
+
+    private void OnNativeTouch(object? sender, MotionEventArgs e)
+    {
+        if (_closing || e.Event == null)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        var ev = e.Event;
+        // 始终交给缩放检测器
+        _scaleDetector?.OnTouchEvent(ev);
+
+        var action = ev.ActionMasked;
+        var count = ev.PointerCount;
+        var dens = Density();
+
+        switch (action)
+        {
+            case MotionEventActions.Down:
+                _activePointerId = ev.GetPointerId(0);
+                _twoFinger = false;
+                _moved = false;
+                _downX = ev.GetX(0);
+                _downY = ev.GetY(0);
+                _lastMidX = _downX / dens;
+                _lastMidY = _downY / dens;
+                // 按下即移动远程指针到触点
+                if (_service.CanSendReverseInput)
+                    SendRemoteAtScreen(ev.GetX(0) / dens, ev.GetY(0) / dens);
+                break;
+
+            case MotionEventActions.PointerDown:
+                if (count >= 2)
+                {
+                    _twoFinger = true;
+                    var (mx, my) = MidpointDip(ev);
+                    _lastMidX = mx;
+                    _lastMidY = my;
+                }
+                break;
+
+            case MotionEventActions.Move:
+                if (count >= 2)
+                {
+                    _twoFinger = true;
+                    var (mx, my) = MidpointDip(ev);
+                    var dx = mx - _lastMidX;
+                    var dy = my - _lastMidY;
+                    _lastMidX = mx;
+                    _lastMidY = my;
+                    if (Math.Abs(dx) > 0.2f || Math.Abs(dy) > 0.2f)
+                    {
+                        _tx += dx;
+                        _ty += dy;
+                        ClampTranslation();
+                        ApplyViewTransform();
+                    }
+                }
+                else if (count == 1 && !_twoFinger)
+                {
+                    var x = ev.GetX(0);
+                    var y = ev.GetY(0);
+                    if (Math.Abs(x - _downX) > TapSlopPx || Math.Abs(y - _downY) > TapSlopPx)
+                        _moved = true;
+                    if (_service.CanSendReverseInput)
+                        SendRemoteAtScreen(x / dens, y / dens);
+                    else if (_viewScale > MinScale + 0.02f)
+                    {
+                        var lx = x / dens;
+                        var ly = y / dens;
+                        var dx = lx - _lastMidX;
+                        var dy = ly - _lastMidY;
+                        _lastMidX = lx;
+                        _lastMidY = ly;
+                        _tx += dx;
+                        _ty += dy;
+                        ClampTranslation();
+                        ApplyViewTransform();
+                    }
+                }
+                break;
+
+            case MotionEventActions.PointerUp:
+                if (ev.PointerCount <= 2)
+                {
+                    _twoFinger = false;
+                    // 剩余一指重新锚定，避免跳变
+                    if (ev.PointerCount == 2)
+                    {
+                        var keep = ev.ActionIndex == 0 ? 1 : 0;
+                        _activePointerId = ev.GetPointerId(keep);
+                        _downX = ev.GetX(keep);
+                        _downY = ev.GetY(keep);
+                        _lastMidX = _downX / dens;
+                        _lastMidY = _downY / dens;
+                        _moved = true; // 双指结束后不触发单击
+                    }
+                }
+                break;
+
+            case MotionEventActions.Up:
+                if (!_twoFinger && !_moved && _service.CanSendReverseInput)
+                {
+                    // 单击：按下已 Move，再补一次点击
+                    SendRemoteClick(_lastNx, _lastNy);
+                }
+                _twoFinger = false;
+                _activePointerId = -1;
+                break;
+
+            case MotionEventActions.Cancel:
+                _twoFinger = false;
+                _activePointerId = -1;
+                break;
+        }
+
+        // 全部由我们处理，避免 MAUI 手势再抢
+        e.Handled = true;
+    }
+
+    private void SendRemoteAtScreen(float lx, float ly)
+    {
+        if (!TryMapToContent(lx, ly, out var nx, out var ny)) return;
+        _lastNx = (float)nx;
+        _lastNy = (float)ny;
+        if (!_gate.ShouldSendMove(_lastNx, _lastNy)) return;
+        _ = _service.SendReverseMoveAsync(_lastNx, _lastNy);
+    }
+
+    private void SendRemoteClick(float nx, float ny)
+    {
+        _ = TapAsync(nx, ny);
+    }
+
+    private void OnScale(ScaleGestureDetector detector)
+    {
+        if (Content is not VisualElement ve || ve.Width < 2 || ve.Height < 2) return;
+        var factor = detector.ScaleFactor;
+        if (float.IsNaN(factor) || float.IsInfinity(factor) || factor <= 0) return;
+
+        var oldScale = _viewScale;
+        var newScale = Math.Clamp(oldScale * factor, MinScale, MaxScale);
+        if (Math.Abs(newScale - oldScale) < 0.0001f) return;
+
+        var dens = Density();
+        var focusX = detector.FocusX / dens;
+        var focusY = detector.FocusY / dens;
+        var ratio = newScale / Math.Max(0.01f, oldScale);
+        _tx = focusX - (focusX - _tx) * ratio;
+        _ty = focusY - (focusY - _ty) * ratio;
+        _viewScale = newScale;
+        _moved = true;
+        ClampTranslation();
+        ApplyViewTransform();
+    }
+
+    private static float Density()
+    {
+        var d = (float)DeviceDisplay.MainDisplayInfo.Density;
+        return d > 0 ? d : 1f;
+    }
+
+    private static (float X, float Y) MidpointDip(MotionEvent ev)
+    {
+        var dens = Density();
+        if (ev.PointerCount < 2)
+            return (ev.GetX() / dens, ev.GetY() / dens);
+        return (
+            (ev.GetX(0) + ev.GetX(1)) * 0.5f / dens,
+            (ev.GetY(0) + ev.GetY(1)) * 0.5f / dens);
+    }
+
     private void KickPresent()
     {
         if (_closing) return;
@@ -143,13 +364,13 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     {
         try
         {
+            EnsureTouchBound();
             while (!_closing)
             {
                 var kind = Interlocked.Exchange(ref _pendingKind, 0);
                 if (kind == 0) break;
-
-                BindNative();
-                if (_nativeView == null)
+                BindNativeImage();
+                if (_nativeImage == null)
                 {
                     Interlocked.CompareExchange(ref _pendingKind, kind, 0);
                     break;
@@ -159,8 +380,6 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                 var jpeg = Interlocked.Exchange(ref _pendingJpeg, null);
                 if (jpeg is { Length: > 0 })
                     PresentJpegNative(jpeg);
-
-                // SetImageBitmap 后 MAUI 可能冲掉 Scale/Translation，每帧重贴
                 ApplyViewTransform();
             }
         }
@@ -169,15 +388,6 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             Interlocked.Exchange(ref _presentBusy, 0);
             if (!_closing && Volatile.Read(ref _pendingKind) != 0)
                 KickPresent();
-        }
-    }
-
-    private void BindNative()
-    {
-        if (_image.Handler?.PlatformView is ImageView iv)
-        {
-            _nativeView = iv;
-            try { iv.SetScaleType(ImageView.ScaleType.FitCenter); } catch { /* ignore */ }
         }
     }
 
@@ -205,7 +415,7 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                             _contentW = existing.Width;
                             _contentH = existing.Height;
                             existing.PrepareToDraw();
-                            _nativeView!.Invalidate();
+                            _nativeImage!.Invalidate();
                         }
 
                         _waiting.IsVisible = false;
@@ -245,8 +455,8 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         _contentW = next.Width;
         _contentH = next.Height;
         next.PrepareToDraw();
-        _nativeView!.SetImageBitmap(next);
-        _nativeView.Invalidate();
+        _nativeImage!.SetImageBitmap(next);
+        _nativeImage.Invalidate();
         if (old != null && !ReferenceEquals(old, next))
         {
             MainThread.BeginInvokeOnMainThread(async () =>
@@ -264,20 +474,16 @@ public sealed class AndroidProjectionSinkPage : ContentPage
 
     private void ApplyViewTransform()
     {
-        // 直接写属性；避免在出画路径里被清掉后不恢复
-        if (Math.Abs(_image.Scale - _viewScale) > 0.0001)
-            _image.Scale = _viewScale;
-        if (Math.Abs(_image.TranslationX - _tx) > 0.1)
-            _image.TranslationX = _tx;
-        if (Math.Abs(_image.TranslationY - _ty) > 0.1)
-            _image.TranslationY = _ty;
+        _image.Scale = _viewScale;
+        _image.TranslationX = _tx;
+        _image.TranslationY = _ty;
     }
 
     private void ClampTranslation()
     {
         if (Content is not VisualElement ve || ve.Width < 2 || ve.Height < 2)
             return;
-        if (_viewScale <= MinScale + 0.001)
+        if (_viewScale <= MinScale + 0.001f)
         {
             _viewScale = MinScale;
             _tx = 0;
@@ -285,21 +491,20 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             return;
         }
 
-        var maxX = ve.Width * (_viewScale - 1) * 0.5;
-        var maxY = ve.Height * (_viewScale - 1) * 0.5;
+        var maxX = (float)(ve.Width * (_viewScale - 1) * 0.5);
+        var maxY = (float)(ve.Height * (_viewScale - 1) * 0.5);
         _tx = Math.Clamp(_tx, -maxX, maxX);
         _ty = Math.Clamp(_ty, -maxY, maxY);
     }
 
     private void ResetView()
     {
-        _viewScale = 1;
+        _viewScale = 1f;
         _tx = 0;
         _ty = 0;
         ApplyViewTransform();
     }
 
-    /// <summary>触点（相对 Content）→ 画面内容 0..1（含 AspectFit 与缩放平移反算）。</summary>
     private bool TryMapToContent(double px, double py, out double nx, out double ny)
     {
         nx = ny = 0.5;
@@ -310,13 +515,10 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         var h = ve.Height;
         var cx = w * 0.5;
         var cy = h * 0.5;
-        var scale = Math.Max(0.01, _viewScale);
-
-        // 逆变换：Translation 后 Scale(中心)
+        var scale = Math.Max(0.01f, _viewScale);
         var lx = (px - _tx - cx) / scale + cx;
         var ly = (py - _ty - cy) / scale + cy;
 
-        // AspectFit 内容区
         var bw = _contentW > 0 ? _contentW : w;
         var bh = _contentH > 0 ? _contentH : h;
         var fit = Math.Min(w / bw, h / bh);
@@ -328,142 +530,9 @@ public sealed class AndroidProjectionSinkPage : ContentPage
 
         nx = (lx - ox) / dw;
         ny = (ly - oy) / dh;
-        if (nx is < -0.05 or > 1.05 || ny is < -0.05 or > 1.05)
-            return false;
         nx = Math.Clamp(nx, 0, 1);
         ny = Math.Clamp(ny, 0, 1);
         return true;
-    }
-
-    private void OnPinch(object? sender, PinchGestureUpdatedEventArgs e)
-    {
-        if (_closing) return;
-        if (Content is not VisualElement ve || ve.Width < 2 || ve.Height < 2) return;
-
-        switch (e.Status)
-        {
-            case GestureStatus.Started:
-                _pinching = true;
-                _pinchStartScale = _viewScale;
-                _pinchStartTx = _tx;
-                _pinchStartTy = _ty;
-                _pinchStartOrigin = e.ScaleOrigin;
-                break;
-            case GestureStatus.Running:
-            {
-                var nextScale = Math.Clamp(_pinchStartScale * e.Scale, MinScale, MaxScale);
-                // 以起捏点为锚：缩放后把该点仍留在手指下，并叠加 Origin 位移做双指拖移
-                var w = ve.Width;
-                var h = ve.Height;
-                var o0x = _pinchStartOrigin.X * w;
-                var o0y = _pinchStartOrigin.Y * h;
-                var o1x = e.ScaleOrigin.X * w;
-                var o1y = e.ScaleOrigin.Y * h;
-                var cx = w * 0.5;
-                var cy = h * 0.5;
-
-                // 起捏时内容点（未加当前 tx/ty 的中心缩放模型）
-                var contentX = (o0x - _pinchStartTx - cx) / Math.Max(0.01, _pinchStartScale) + cx;
-                var contentY = (o0y - _pinchStartTy - cy) / Math.Max(0.01, _pinchStartScale) + cy;
-
-                _viewScale = nextScale;
-                // 希望 content 点映射到当前手指 Origin
-                _tx = o1x - ((contentX - cx) * nextScale + cx);
-                _ty = o1y - ((contentY - cy) * nextScale + cy);
-                ClampTranslation();
-                ApplyViewTransform();
-                break;
-            }
-            case GestureStatus.Completed:
-            case GestureStatus.Canceled:
-                _pinching = false;
-                ClampTranslation();
-                ApplyViewTransform();
-                break;
-        }
-    }
-
-    private void OnPan(object? sender, PanUpdatedEventArgs e)
-    {
-        if (_closing || _pinching) return;
-        if (Content is not VisualElement ve || ve.Width < 2 || ve.Height < 2) return;
-
-        switch (e.StatusType)
-        {
-            case GestureStatus.Started:
-                _panPrevX = 0;
-                _panPrevY = 0;
-                break;
-            case GestureStatus.Running:
-            {
-                var ddx = e.TotalX - _panPrevX;
-                var ddy = e.TotalY - _panPrevY;
-                _panPrevX = e.TotalX;
-                _panPrevY = e.TotalY;
-
-                // 有远程控制：单指只做控制，绝不拖动画布
-                if (_service.CanSendReverseInput)
-                {
-                    if (!TryMapDeltaToContent(ddx, ddy, ve, out var nx, out var ny))
-                        return;
-                    _lastNx = nx;
-                    _lastNy = ny;
-                    if (!_gate.ShouldSendMove(_lastNx, _lastNy)) return;
-                    _ = _service.SendReverseMoveAsync(_lastNx, _lastNy);
-                    return;
-                }
-
-                // 无远程控制：放大后单指拖动画布
-                if (_viewScale > MinScale + 0.02)
-                {
-                    _tx += ddx;
-                    _ty += ddy;
-                    ClampTranslation();
-                    ApplyViewTransform();
-                }
-
-                break;
-            }
-        }
-    }
-
-    private bool TryMapDeltaToContent(double ddx, double ddy, VisualElement ve, out double nx, out double ny)
-    {
-        // 用当前逻辑点 + 屏幕 delta / (scale * contentFit) 推进
-        var w = ve.Width;
-        var h = ve.Height;
-        var bw = _contentW > 0 ? _contentW : w;
-        var bh = _contentH > 0 ? _contentH : h;
-        var fit = Math.Min(w / bw, h / bh);
-        var dw = Math.Max(1, bw * fit);
-        var dh = Math.Max(1, bh * fit);
-        var scale = Math.Max(0.01, _viewScale);
-        nx = Math.Clamp(_lastNx + ddx / (dw * scale), 0, 1);
-        ny = Math.Clamp(_lastNy + ddy / (dh * scale), 0, 1);
-        return true;
-    }
-
-    private void OnDoubleTapped(object? sender, TappedEventArgs e)
-    {
-        if (_closing) return;
-        ResetView();
-    }
-
-    private void OnTapped(object? sender, TappedEventArgs e)
-    {
-        if (_closing || !_service.CanSendReverseInput) return;
-        try
-        {
-            var pos = e.GetPosition(Content);
-            if (pos is { } p && TryMapToContent(p.X, p.Y, out var nx, out var ny))
-            {
-                _lastNx = nx;
-                _lastNy = ny;
-            }
-        }
-        catch { /* ignore */ }
-
-        _ = TapAsync(_lastNx, _lastNy);
     }
 
     private async Task TapAsync(double nx, double ny)
@@ -489,13 +558,22 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         _closing = true;
         try
         {
+            if (_touchView != null)
+                _touchView.Touch -= OnNativeTouch;
+            _touchView = null;
+            _scaleDetector = null;
+        }
+        catch { /* ignore */ }
+
+        try
+        {
             await _service.StopSessionAsync(_peer, "sink-close").ConfigureAwait(true);
         }
         catch { /* ignore */ }
 
         try
         {
-            _nativeView?.SetImageBitmap(null);
+            _nativeImage?.SetImageBitmap(null);
             _frameBitmap?.Recycle();
             _frameBitmap = null;
         }
@@ -507,6 +585,36 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                 await Navigation.PopModalAsync(animated: true).ConfigureAwait(true);
         }
         catch { /* ignore */ }
+    }
+
+    private sealed class ScaleListener(AndroidProjectionSinkPage page) : ScaleGestureDetector.SimpleOnScaleGestureListener
+    {
+        public override bool OnScale(ScaleGestureDetector? detector)
+        {
+            if (detector == null) return false;
+            page.OnScale(detector);
+            return true;
+        }
+
+        public override bool OnScaleBegin(ScaleGestureDetector? detector)
+        {
+            page._twoFinger = true;
+            page._moved = true;
+            if (detector != null)
+            {
+                var dens = Density();
+                page._lastMidX = detector.FocusX / dens;
+                page._lastMidY = detector.FocusY / dens;
+            }
+
+            return true;
+        }
+
+        public override void OnScaleEnd(ScaleGestureDetector? detector)
+        {
+            page.ClampTranslation();
+            page.ApplyViewTransform();
+        }
     }
 }
 #endif
