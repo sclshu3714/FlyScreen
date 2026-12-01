@@ -268,7 +268,8 @@ public sealed class ButtonEdit : ContentView
                 }
                 catch
                 {
-                    // 用户取消或平台不支持
+                    // unpackaged / 管理员等场景 WinUI FolderPicker 常失败：交给宿主 Custom 回退
+                    CustomButtonClick?.Invoke(this, item);
                 }
 #else
                 // 非 Windows：由宿主处理（Custom），或后续接平台 FolderPicker

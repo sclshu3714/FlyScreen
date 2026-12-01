@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Reflection;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
+using FlyScreen.Tool.FileVault.Crypto;
 using FlyScreen.Tool.FileVault.Mount;
 using FlyScreen.Tool.FileVault.Open;
 using FlyScreen.Tool.FileVault.Store;
@@ -21,6 +23,9 @@ public sealed class FileVaultService : IFileVaultService
     private CancellationTokenSource? _idleCts;
     private readonly List<string> _clipboard = new();
     private bool _clipboardCut;
+    private VaultRecoveryMaterial? _pendingRecovery;
+    private bool _sessionHooksAttached;
+    private bool _deviceMissing;
 
     public FileVaultService()
     {
@@ -39,7 +44,6 @@ public sealed class FileVaultService : IFileVaultService
                 return _repo.Entries.Values.Any(e => !e.IsDir);
             var n = _repo.Manifest?.EntryCount ?? 0;
             if (n > 0) return true;
-            // Manifest 未加载时尝试只读扫一眼
             var root = VaultRoot;
             if (string.IsNullOrWhiteSpace(root) || !VaultRepository.LooksLikeVault(root))
                 return false;
@@ -71,6 +75,12 @@ public sealed class FileVaultService : IFileVaultService
         }
     }
     public VaultSettingsDto Settings => _settings;
+    public int FailedUnlockCount => _settings.UnlockFailCount;
+    public bool CanOfferRecovery =>
+        (_settings.UnlockFailCount >= 3 || _deviceMissing)
+        && (_repo.Manifest?.IsV2 == true);
+    public bool NeedsDeviceRebind => _repo.NeedsDeviceRebind;
+    public VaultRecoveryMaterial? PendingRecoveryKey => _pendingRecovery;
 
     public event Action? SessionChanged;
     public event Action<VaultProgress>? ProgressChanged;
@@ -81,6 +91,14 @@ public sealed class FileVaultService : IFileVaultService
         var data = host.GetToolDataDirectory(Services.Tools.ToolIds.FileVault);
         _settingsStore = new VaultSettingsStore(data);
         _settings = _settingsStore.Load();
+        // 设备密钥走稳定 LocalAppData 路径；并把旧 Tools/ToolData/devices 迁过去
+        var deviceStore = new DeviceKeyStore(data);
+        TryImportDeviceKeysFromCommonBins(deviceStore);
+        _repo.SetDeviceKeyStore(deviceStore);
+
+        SweepPlaintextResidues();
+        HookSessionEvents();
+
         if (!string.IsNullOrWhiteSpace(_settings.ActiveVaultRoot)
             && VaultRepository.LooksLikeVault(_settings.ActiveVaultRoot))
         {
@@ -89,7 +107,6 @@ public sealed class FileVaultService : IFileVaultService
         }
         else if (string.IsNullOrWhiteSpace(_settings.ActiveVaultRoot))
         {
-            // 旧版默认在 ToolData/.../vault；若已存在则继续用，否则迁到 LocalAppData
             var legacy = Path.Combine(data, "vault");
             _settings.ActiveVaultRoot = VaultRepository.LooksLikeVault(legacy)
                 ? legacy
@@ -104,12 +121,13 @@ public sealed class FileVaultService : IFileVaultService
     public void Start()
     {
         _running = true;
-        // 每次进入工具都必须重新输入主密码
+        SweepPlaintextResidues();
         _ = LockAsync();
     }
 
     public void Stop()
     {
+        UnhookSessionEvents();
         _ = LockAsync();
         _running = false;
         Raise();
@@ -127,26 +145,46 @@ public sealed class FileVaultService : IFileVaultService
         return _settings.ActiveVaultRoot!;
     }
 
-    public async Task CreateVaultAsync(string root, string password, CancellationToken ct = default)
+    public async Task<VaultRecoveryMaterial> CreateVaultAsync(string root, string password, CancellationToken ct = default)
     {
         if (!VaultPasswordPolicy.TryValidate(password, out var errorKey))
-            throw new ArgumentException(Helpers.Localization.Loc.T(errorKey));
+            throw new ArgumentException(Loc.T(errorKey));
 
         await LockAsync(ct).ConfigureAwait(false);
         Directory.CreateDirectory(root);
-        _repo.Create(root, password);
+        var material = _repo.Create(root, password);
         _settings.ActiveVaultRoot = Path.GetFullPath(root);
+        _settings.UnlockFailCount = 0;
+        _settings.UnlockBackoffUntilUtc = null;
+        _settings.V2UnlockSuccessCount = 1;
         PersistSettings();
         _currentFolderId = null;
+        _pendingRecovery = material;
         TouchIdle();
         if (_settings.AutoMount)
             await MountAsync(ct).ConfigureAwait(false);
         Raise();
-        await Task.CompletedTask.ConfigureAwait(false);
+        return material;
     }
 
-    public Task CreateDefaultVaultAsync(string password, CancellationToken ct = default)
+    public Task<VaultRecoveryMaterial> CreateDefaultVaultAsync(string password, CancellationToken ct = default)
         => CreateVaultAsync(EnsureDefaultRoot(), password, ct);
+
+    public void RollbackCreate()
+    {
+        try
+        {
+            if (_repo.IsUnlocked || !string.IsNullOrEmpty(_repo.Root))
+                _repo.DestroyVault();
+        }
+        catch { /* ignore */ }
+        _pendingRecovery = null;
+        _settings.ActiveVaultRoot = null;
+        PersistSettings();
+        Raise();
+    }
+
+    public void ClearPendingRecoveryKey() => _pendingRecovery = null;
 
     public Task OpenVaultAsync(string root, CancellationToken ct = default)
     {
@@ -161,14 +199,73 @@ public sealed class FileVaultService : IFileVaultService
 
     public async Task UnlockAsync(string password, CancellationToken ct = default)
     {
+        await EnforceUnlockBackoffAsync(ct).ConfigureAwait(false);
+
         if (string.IsNullOrEmpty(_repo.Root) && !string.IsNullOrWhiteSpace(_settings.ActiveVaultRoot))
             _repo.OpenLocked(_settings.ActiveVaultRoot!);
-        _repo.Unlock(password);
-        _currentFolderId = null;
-        TouchIdle();
-        if (_settings.AutoMount)
-            await MountAsync(ct).ConfigureAwait(false);
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            _deviceMissing = false;
+            _repo.Unlock(password);
+            OnUnlockSucceeded();
+            if (_repo.LastRecoveryMaterial != null)
+                _pendingRecovery = _repo.LastRecoveryMaterial;
+
+            _currentFolderId = null;
+            TouchIdle();
+            if (_settings.AutoMount)
+                await MountAsync(ct).ConfigureAwait(false);
+            Raise();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await PadUnlockFailureDelayAsync(sw).ConfigureAwait(false);
+            OnUnlockFailed();
+            if (string.Equals(ex.Message, "device-missing", StringComparison.Ordinal))
+            {
+                _deviceMissing = true;
+                Raise();
+                throw new UnauthorizedAccessException(Loc.T("Tool.FileVault.DeviceMissing"));
+            }
+            throw new UnauthorizedAccessException(Loc.T("Tool.FileVault.UnlockFailed"));
+        }
+    }
+
+    public async Task UnlockWithRecoveryAsync(string recoveryKey, CancellationToken ct = default)
+    {
+        await EnforceUnlockBackoffAsync(ct).ConfigureAwait(false);
+
+        if (string.IsNullOrEmpty(_repo.Root) && !string.IsNullOrWhiteSpace(_settings.ActiveVaultRoot))
+            _repo.OpenLocked(_settings.ActiveVaultRoot!);
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            _repo.UnlockWithRecoveryKey(recoveryKey);
+            OnUnlockSucceeded();
+            _currentFolderId = null;
+            TouchIdle();
+            Raise();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            await PadUnlockFailureDelayAsync(sw).ConfigureAwait(false);
+            OnUnlockFailed();
+            throw new UnauthorizedAccessException(Loc.T("Tool.FileVault.UnlockFailed"));
+        }
+    }
+
+    public Task<VaultRecoveryMaterial> CompleteRebindAsync(string password, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!VaultPasswordPolicy.TryValidate(password, out var errorKey))
+            throw new ArgumentException(Loc.T(errorKey));
+        var material = _repo.RebindDeviceAfterRecovery(password);
+        _pendingRecovery = material;
         Raise();
+        return Task.FromResult(material);
     }
 
     public async Task LockAsync(CancellationToken ct = default)
@@ -191,7 +288,6 @@ public sealed class FileVaultService : IFileVaultService
 
     public IReadOnlyList<PathBreadcrumbItem> GetPathSegments()
     {
-        // 根段用可读名（对齐资源管理器「此电脑」），路径条显示：🔐 › 保险箱 › …
         var root = new PathBreadcrumbItem
         {
             Id = null,
@@ -293,7 +389,9 @@ public sealed class FileVaultService : IFileVaultService
         string? tempDir = null;
         try
         {
-            tempDir = Path.Combine(Path.GetTempPath(), "FlyScreen", "vault-new", Guid.NewGuid().ToString("N"));
+            tempDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FlyScreen", "Vaults", ".tmp-new", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             var fileName = entry.Kind == VaultNewKind.Shortcut
                 ? SanitizeFileName(Path.GetFileNameWithoutExtension(shortcutTarget ?? "") + ".lnk")
@@ -313,9 +411,7 @@ public sealed class FileVaultService : IFileVaultService
         finally
         {
             if (tempDir != null)
-            {
-                try { Directory.Delete(tempDir, recursive: true); } catch { /* ignore */ }
-            }
+                SecureDelete.DirectoryTree(tempDir);
         }
         TouchIdle();
         Raise();
@@ -327,9 +423,9 @@ public sealed class FileVaultService : IFileVaultService
         var shellType = Type.GetTypeFromProgID("WScript.Shell")
             ?? throw new InvalidOperationException("无法创建快捷方式");
         var shell = Activator.CreateInstance(shellType)!;
-        var shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [path]);
-        shortcut?.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, [target]);
-        shortcut?.GetType().InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
+        var shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, [path]);
+        shortcut?.GetType().InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, [target]);
+        shortcut?.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
     }
 
     private static string SanitizeFileName(string name)
@@ -522,19 +618,39 @@ public sealed class FileVaultService : IFileVaultService
                 await LockAsync(ct).ConfigureAwait(false);
                 return;
             case VaultUninstallAction.Destroy:
-                await LockAsync(ct).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(_settings.ActiveVaultRoot)
-                    && VaultRepository.LooksLikeVault(_settings.ActiveVaultRoot))
+            {
+                if (string.IsNullOrWhiteSpace(_settings.ActiveVaultRoot)
+                    || !VaultRepository.LooksLikeVault(_settings.ActiveVaultRoot))
                 {
-                    _repo.OpenLocked(_settings.ActiveVaultRoot!);
-                    _repo.DestroyVault();
+                    _settings.ActiveVaultRoot = null;
+                    PersistSettings();
+                    return;
                 }
+
+                if (string.IsNullOrEmpty(_repo.Root)
+                    || !string.Equals(
+                        Path.GetFullPath(_repo.Root),
+                        Path.GetFullPath(_settings.ActiveVaultRoot!),
+                        StringComparison.OrdinalIgnoreCase))
+                    _repo.OpenLocked(_settings.ActiveVaultRoot!);
+
+                // 必须口令校验通过后才允许销毁（会话已解锁也要再验一次）
+                if (string.IsNullOrEmpty(password))
+                    throw new ArgumentException(Loc.T("Tool.FileVault.DestroyNeedPassword"));
+                await Task.Run(() =>
+                {
+                    _repo.Unlock(password, migrateToV2: false);
+                }, ct).ConfigureAwait(false);
+
+                await LockAsync(ct).ConfigureAwait(false);
+                _repo.OpenLocked(_settings.ActiveVaultRoot!);
+                _repo.DestroyVault();
                 _settings.ActiveVaultRoot = null;
                 PersistSettings();
                 return;
+            }
             case VaultUninstallAction.DecryptAndKeep:
             {
-                // 确保已打开库目录（未启动过工具窗口时 Root 可能为空）
                 if (string.IsNullOrEmpty(_repo.Root))
                 {
                     var root = _settings.ActiveVaultRoot;
@@ -543,37 +659,39 @@ public sealed class FileVaultService : IFileVaultService
                     _repo.OpenLocked(root);
                 }
 
-                // 卸载解密勿走 AutoMount（避免先物化到 Temp 失败而中断）
-                if (!IsUnlocked)
+                // 口令 KDF / 导出放到线程池，避免堵死 Maui/WPF UI
+                await Task.Run(() =>
                 {
-                    if (string.IsNullOrEmpty(password))
-                        throw new ArgumentException("需要密码以解密保留");
-                    _repo.Unlock(password);
-                    _currentFolderId = null;
-                }
+                    if (!_repo.IsUnlocked)
+                    {
+                        if (string.IsNullOrEmpty(password))
+                            throw new ArgumentException("需要密码以解密保留");
+                        // 卸载导出勿触发 V1→V2 迁移
+                        _repo.Unlock(password, migrateToV2: false);
+                    }
 
-                var hasFiles = _repo.Entries.Values.Any(e => !e.IsDir);
-                if (hasFiles)
-                {
+                    var hasFiles = _repo.Entries.Values.Any(e => !e.IsDir);
+                    if (!hasFiles)
+                        return;
+
                     if (string.IsNullOrWhiteSpace(decryptDestDir))
                         throw new ArgumentException("保险箱内有文件，请指定解密输出目录（可粘贴路径）");
-                    decryptDestDir = Path.GetFullPath(decryptDestDir);
+                    var dest = Path.GetFullPath(decryptDestDir);
 
-                    // 禁止解到保险箱目录内部（随后 Destroy 会删掉刚写出的明文）
                     var vaultRoot = Path.GetFullPath(_repo.Root);
-                    if (decryptDestDir.Equals(vaultRoot, StringComparison.OrdinalIgnoreCase)
-                        || decryptDestDir.StartsWith(
+                    if (dest.Equals(vaultRoot, StringComparison.OrdinalIgnoreCase)
+                        || dest.StartsWith(
                             vaultRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                             + Path.DirectorySeparatorChar,
                             StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("请选择保险箱目录以外的输出文件夹");
 
-                    Directory.CreateDirectory(decryptDestDir);
+                    Directory.CreateDirectory(dest);
                     var progress = new Progress<VaultProgress>(p => ProgressChanged?.Invoke(p));
-                    _repo.ExportTree(null, decryptDestDir, progress, ct);
-                }
-                // 空库：无明文可导，直接销毁加密壳
+                    _repo.ExportTree(null, dest, progress, ct);
+                }, ct).ConfigureAwait(false);
 
+                _currentFolderId = null;
                 await LockAsync(ct).ConfigureAwait(false);
                 var destroyRoot = _settings.ActiveVaultRoot;
                 if (!string.IsNullOrWhiteSpace(destroyRoot) && VaultRepository.LooksLikeVault(destroyRoot))
@@ -638,6 +756,49 @@ public sealed class FileVaultService : IFileVaultService
 
     private void Raise() => SessionChanged?.Invoke();
 
+    private void OnUnlockSucceeded()
+    {
+        _settings.UnlockFailCount = 0;
+        _settings.UnlockBackoffUntilUtc = null;
+        if (_repo.Manifest?.IsV2 == true)
+        {
+            _settings.V2UnlockSuccessCount = Math.Min(100, _settings.V2UnlockSuccessCount + 1);
+            if (_settings.V2UnlockSuccessCount >= 2)
+            {
+                try { _repo.RemoveLegacySlot(); } catch { /* ignore */ }
+            }
+        }
+        PersistSettings();
+    }
+
+    private void OnUnlockFailed()
+    {
+        _settings.UnlockFailCount = Math.Min(100, _settings.UnlockFailCount + 1);
+        var delaySec = Math.Min(60, 1 << Math.Min(5, _settings.UnlockFailCount - 1));
+        _settings.UnlockBackoffUntilUtc = DateTimeOffset.UtcNow.AddSeconds(delaySec).ToString("O");
+        PersistSettings();
+        Raise();
+    }
+
+    private async Task EnforceUnlockBackoffAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(_settings.UnlockBackoffUntilUtc)) return;
+        if (!DateTimeOffset.TryParse(_settings.UnlockBackoffUntilUtc, out var until)) return;
+        var wait = until - DateTimeOffset.UtcNow;
+        if (wait > TimeSpan.Zero)
+            await Task.Delay(wait, ct).ConfigureAwait(false);
+    }
+
+    private static async Task PadUnlockFailureDelayAsync(Stopwatch sw)
+    {
+        const int minMs = 150;
+        const int maxMs = 200;
+        var target = Random.Shared.Next(minMs, maxMs + 1);
+        var remain = target - (int)sw.ElapsedMilliseconds;
+        if (remain > 0)
+            await Task.Delay(remain).ConfigureAwait(false);
+    }
+
     private void TouchIdle()
     {
         CancelIdle();
@@ -650,7 +811,7 @@ public sealed class FileVaultService : IFileVaultService
             try
             {
                 await Task.Delay(TimeSpan.FromMinutes(minutes), token).ConfigureAwait(false);
-                await LockAsync(token).ConfigureAwait(false);
+                await LockAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { /* ignore */ }
         }, token);
@@ -661,5 +822,107 @@ public sealed class FileVaultService : IFileVaultService
         try { _idleCts?.Cancel(); } catch { /* ignore */ }
         _idleCts?.Dispose();
         _idleCts = null;
+    }
+
+    private static void TryImportDeviceKeysFromCommonBins(DeviceKeyStore store)
+    {
+        try
+        {
+            var bases = new List<string>();
+            var bd = AppContext.BaseDirectory;
+            if (!string.IsNullOrEmpty(bd))
+            {
+                bases.Add(Path.Combine(bd, "Tools", "ToolData", "file-vault", "devices"));
+                // Maui win-x64 等
+                var parent = Directory.GetParent(bd.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (parent != null)
+                    bases.Add(Path.Combine(parent.FullName, "Tools", "ToolData", "file-vault", "devices"));
+            }
+            foreach (var dir in bases.Distinct(StringComparer.OrdinalIgnoreCase))
+                store.ImportLegacyDirectory(dir);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private static void SweepPlaintextResidues()
+    {
+        try
+        {
+            var tempMount = Path.Combine(Path.GetTempPath(), "FlyScreenVaultMount");
+            if (Directory.Exists(tempMount))
+                SecureDelete.DirectoryTree(tempMount);
+        }
+        catch { /* ignore */ }
+
+        try
+        {
+            var tempOpen = Path.Combine(Path.GetTempPath(), "FlyScreenVaultOpen");
+            if (Directory.Exists(tempOpen))
+                SecureDelete.DirectoryTree(tempOpen);
+        }
+        catch { /* ignore */ }
+
+        try
+        {
+            var mountRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FlyScreen", "Vaults", ".mount");
+            if (Directory.Exists(mountRoot))
+                SecureDelete.DirectoryTree(mountRoot);
+        }
+        catch { /* ignore */ }
+
+        try
+        {
+            var tmpNew = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FlyScreen", "Vaults", ".tmp-new");
+            if (Directory.Exists(tmpNew))
+                SecureDelete.DirectoryTree(tmpNew);
+        }
+        catch { /* ignore */ }
+    }
+
+    private void HookSessionEvents()
+    {
+        if (_sessionHooksAttached || !OperatingSystem.IsWindows()) return;
+        try
+        {
+            Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+            Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            _sessionHooksAttached = true;
+        }
+        catch
+        {
+            // 服务会话等场景可能不可用
+        }
+    }
+
+    private void UnhookSessionEvents()
+    {
+        if (!_sessionHooksAttached || !OperatingSystem.IsWindows()) return;
+        try
+        {
+            Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        }
+        catch { /* ignore */ }
+        _sessionHooksAttached = false;
+    }
+
+    private void OnSessionSwitch(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock
+            or Microsoft.Win32.SessionSwitchReason.SessionLogoff)
+            _ = LockAsync();
+    }
+
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+            _ = LockAsync();
     }
 }

@@ -4350,7 +4350,7 @@ public partial class MainWindow : Window
                 if (r.Success)
                     StatusText.Text = r.Message;
                 else
-                    MessageBox.Show(this, r.Message, Loc.T("Tool.Install"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, r.Message, Loc.T("Tool.Uninstall"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 RefreshToolsPage();
                 return;
             }

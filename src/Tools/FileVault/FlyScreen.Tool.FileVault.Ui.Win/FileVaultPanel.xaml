@@ -453,6 +453,9 @@
           </StackPanel>
           <Button x:Name="GateActionBtn" Style="{StaticResource ExplorerPrimaryBtn}"
                   HorizontalAlignment="Stretch" Click="GateActionBtn_Click"/>
+          <Button x:Name="GateRecoveryBtn" Style="{StaticResource ExplorerCmdBtn}"
+                  HorizontalAlignment="Stretch" Margin="0,8,0,0" Visibility="Collapsed"
+                  Click="GateRecoveryBtn_Click"/>
           <TextBlock x:Name="GateError" Foreground="#EF4444" FontSize="12" TextWrapping="Wrap"
                      Margin="0,12,0,0" TextAlignment="Center"/>
         </StackPanel>

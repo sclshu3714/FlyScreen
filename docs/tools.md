@@ -163,7 +163,7 @@
 
 安装状态 MUST NOT 进入 `BehaviorSync`。
 
-可选卸载决策：工具在安装目录提供 `uninstall-ui.json`（`choice` / `password` / `folder` / `confirm` + `visibleWhen` + `defaults`）。宿主与 `Uninstall.exe` 用同一套通用表单渲染；执行始终在工具模块内。
+可选卸载决策：工具在安装目录提供 `uninstall-ui.json`（`choice` / `password` / `folder` / `confirm` + `visibleWhen` + `defaults`）。`visibleWhen` 形如 `action=destroy`，多值 OR 用 `|`（如 `action=decryptKeep|destroy`）。宿主与 `Uninstall.exe` 用同一套通用表单渲染；执行始终在工具模块内。
 
 检测 VDD / 驱动是否异常时 MUST 只读（禁止在检测阶段 `DisplaySwitch`、禁止建副屏）。
 

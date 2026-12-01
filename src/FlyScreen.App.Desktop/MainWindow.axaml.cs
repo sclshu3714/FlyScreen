@@ -2080,8 +2080,16 @@ public partial class MainWindow : Window
             if (!primary && row.IsInstalled)
             {
                 var r = await ToolService.Instance.UninstallAsync(row.Id);
-                if (r.Success)
-                    StatusText.Text = r.Message;
+                StatusText.Text = r.Message;
+                if (!r.Success)
+                {
+                    await ConfirmDialog.ShowAsync(
+                        this,
+                        Loc.T("Tool.Uninstall"),
+                        r.Message,
+                        primaryText: Loc.T("Dlg.Ok"),
+                        cancelText: null);
+                }
                 RefreshToolsPage();
                 return;
             }

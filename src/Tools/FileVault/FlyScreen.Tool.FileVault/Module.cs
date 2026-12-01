@@ -151,7 +151,8 @@ public sealed class Module : IToolModule, IToolUninstallPolicy
         // 无库时无需决策；产品卸载器仍可读包内 uninstall-ui.json
         if (!_service.HasVault && string.IsNullOrWhiteSpace(_service.VaultRoot))
             return null;
-        return CreateUninstallSchema(includeDecryptDir: _service.LikelyHasEntries);
+        // 目录字段始终给出：避免 LikelyHasEntries 误判导致无输入框、确定后才弹「请指定目录」卡死
+        return CreateUninstallSchema(includeDecryptDir: true, requireDecryptDir: _service.LikelyHasEntries);
     }
 
     public async Task<bool> ApplyUninstallAnswersAsync(
@@ -165,48 +166,43 @@ public sealed class Module : IToolModule, IToolUninstallPolicy
             || string.IsNullOrWhiteSpace(action))
             action = "keepEncrypted";
 
-        try
+        // 失败时直接抛出：由宿主 UninstallAsync 统一展示错误，避免再弹 alert 与卸载框叠模态卡死
+        switch (action.Trim().ToLowerInvariant())
         {
-            switch (action.Trim().ToLowerInvariant())
-            {
-                case "keepencrypted":
-                    await _service.ApplyUninstallActionAsync(
-                        VaultUninstallAction.KeepEncryptedUninstallTool, null, null, ct)
-                        .ConfigureAwait(false);
-                    return true;
+            case "keepencrypted":
+                await _service.ApplyUninstallActionAsync(
+                    VaultUninstallAction.KeepEncryptedUninstallTool, null, null, ct)
+                    .ConfigureAwait(false);
+                return true;
 
-                case "decryptkeep":
-                    answers.TryGetValue("password", out var pwd);
-                    answers.TryGetValue("decryptDir", out var dir);
-                    if (string.IsNullOrEmpty(pwd) && !_service.IsUnlocked)
-                        throw new InvalidOperationException("请输入主密码后再确定");
-                    // 空库可不选输出目录；有文件时 Apply 内会再校验
-                    await _service.ApplyUninstallActionAsync(
-                        VaultUninstallAction.DecryptAndKeep,
-                        string.IsNullOrWhiteSpace(dir) ? null : dir,
-                        pwd, ct).ConfigureAwait(false);
-                    return true;
+            case "decryptkeep":
+                answers.TryGetValue("password", out var pwd);
+                answers.TryGetValue("decryptDir", out var dir);
+                if (string.IsNullOrEmpty(pwd) && !_service.IsUnlocked)
+                    throw new InvalidOperationException("请输入主密码后再确定");
+                // 空库可不选输出目录；有文件时 Apply 内会再校验
+                await _service.ApplyUninstallActionAsync(
+                    VaultUninstallAction.DecryptAndKeep,
+                    string.IsNullOrWhiteSpace(dir) ? null : dir,
+                    pwd, ct).ConfigureAwait(false);
+                return true;
 
-                case "destroy":
-                    answers.TryGetValue("destroyConfirm", out var confirm);
-                    var token = Loc.T("Tool.FileVault.DestroyToken");
-                    if (!string.Equals(confirm, token, StringComparison.Ordinal)
-                        && !string.Equals(confirm, "销毁", StringComparison.Ordinal)
-                        && !string.Equals(confirm, "DESTROY", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("销毁确认字样不正确");
-                    await _service.ApplyUninstallActionAsync(
-                        VaultUninstallAction.Destroy, null, null, ct).ConfigureAwait(false);
-                    return true;
+            case "destroy":
+                answers.TryGetValue("destroyConfirm", out var confirm);
+                answers.TryGetValue("password", out var destroyPwd);
+                var token = Loc.T("Tool.FileVault.DestroyToken");
+                if (!string.Equals(confirm, token, StringComparison.Ordinal)
+                    && !string.Equals(confirm, "销毁", StringComparison.Ordinal)
+                    && !string.Equals(confirm, "DESTROY", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("销毁确认字样不正确");
+                if (string.IsNullOrEmpty(destroyPwd))
+                    throw new InvalidOperationException(Loc.T("Tool.FileVault.DestroyNeedPassword"));
+                await _service.ApplyUninstallActionAsync(
+                    VaultUninstallAction.Destroy, null, destroyPwd, ct).ConfigureAwait(false);
+                return true;
 
-                default:
-                    throw new InvalidOperationException("未知的卸载决策: " + action);
-            }
-        }
-        catch (Exception ex)
-        {
-            if (_host?.Ui != null)
-                await _host.Ui.RequestAsync(Id, "alert", ex.Message, ct).ConfigureAwait(false);
-            return false;
+            default:
+                throw new InvalidOperationException("未知的卸载决策: " + action);
         }
     }
 
@@ -229,7 +225,9 @@ public sealed class Module : IToolModule, IToolUninstallPolicy
         return false;
     }
 
-    public static ToolUninstallUiSchema CreateUninstallSchema(bool includeDecryptDir = true)
+    public static ToolUninstallUiSchema CreateUninstallSchema(
+        bool includeDecryptDir = true,
+        bool requireDecryptDir = true)
     {
         var fields = new List<ToolUninstallUiField>
         {
@@ -251,12 +249,12 @@ public sealed class Module : IToolModule, IToolUninstallPolicy
                 Id = "password",
                 Type = "password",
                 Label = Loc.T("Tool.FileVault.Password"),
-                Required = false,
-                VisibleWhen = "action=decryptKeep"
+                Required = true,
+                // 解密保留与永久销毁均须口令，避免仅输入「销毁」即可擦除
+                VisibleWhen = "action=decryptKeep|destroy"
             }
         };
 
-        // 空库不出现「选文件夹」步骤，避免系统选择器失败弹窗
         if (includeDecryptDir)
         {
             fields.Add(new ToolUninstallUiField
@@ -264,7 +262,8 @@ public sealed class Module : IToolModule, IToolUninstallPolicy
                 Id = "decryptDir",
                 Type = "folder",
                 Label = Loc.T("Tool.FileVault.PickDecryptDir"),
-                Required = false,
+                // 有文件时必填；空库可留空（Apply 内再判断）
+                Required = requireDecryptDir,
                 VisibleWhen = "action=decryptKeep"
             });
         }

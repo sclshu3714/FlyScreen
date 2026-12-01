@@ -74,6 +74,7 @@ public sealed class FileVaultPanel : ContentView
     private readonly Label _gateStrengthMediumLabel = new() { FontSize = 11, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Label _gateStrengthStrongLabel = new() { FontSize = 11, HorizontalTextAlignment = TextAlignment.Center };
     private readonly Button _gateAction = new();
+    private readonly Button _gateRecovery = new() { IsVisible = false };
     private readonly Label _gateError = new() { FontSize = 12, TextColor = Color.FromArgb("#EF4444"), HorizontalTextAlignment = TextAlignment.Center };
     private readonly Stack<string?> _backStack = new();
     private readonly Stack<string?> _forwardStack = new();
@@ -252,6 +253,19 @@ public sealed class FileVaultPanel : ContentView
         _gateAction.Clicked += async (_, _) =>
         {
             try { await GateActionAsync(); }
+            catch (Exception ex)
+            {
+                _gateError.Text = ex.Message;
+                if (_service?.CanOfferRecovery == true)
+                {
+                    _gateRecovery.Text = Loc.T("Tool.FileVault.UseRecoveryKey");
+                    _gateRecovery.IsVisible = true;
+                }
+            }
+        };
+        _gateRecovery.Clicked += async (_, _) =>
+        {
+            try { await GateRecoveryAsync(); }
             catch (Exception ex) { _gateError.Text = ex.Message; }
         };
         _gateCard = new Border
@@ -268,7 +282,7 @@ public sealed class FileVaultPanel : ContentView
                 Children =
                 {
                     _gateTitle, _gateHint, _gateRequirements, _gatePassword, _gateConfirm,
-                    _gateStrengthHost, _gateAction, _gateError
+                    _gateStrengthHost, _gateAction, _gateRecovery, _gateError
                 }
             }
         };
@@ -685,17 +699,21 @@ public sealed class FileVaultPanel : ContentView
             {
                 ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.UnlockPrompt"), false, true);
                 _gateAction.Text = Loc.T("Tool.FileVault.Unlock");
+                _gateRecovery.Text = Loc.T("Tool.FileVault.UseRecoveryKey");
+                _gateRecovery.IsVisible = _service.CanOfferRecovery;
             }
             else
             {
                 ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.NoVaultPrompt"), true, false);
                 _gateAction.Text = Loc.T("Tool.FileVault.Enable");
+                _gateRecovery.IsVisible = false;
                 UpdateGateStrength();
             }
             return;
         }
 
         HideGate();
+        _gateRecovery.IsVisible = false;
         var items = _service.ListCurrent();
         _pathBar.SetItems(_service.GetPathSegments());
         _pathBar.SetNavState(_backStack.Count > 0, _forwardStack.Count > 0, !string.IsNullOrEmpty(_service.CurrentFolderId));
@@ -880,7 +898,16 @@ public sealed class FileVaultPanel : ContentView
                 _gateError.Text = Loc.T("Tool.FileVault.PasswordMismatch");
                 return;
             }
-            await _service.CreateDefaultVaultAsync(pwd);
+            var material = await _service.CreateDefaultVaultAsync(pwd);
+            if (!await ConfirmRecoveryKeyAsync(material))
+            {
+                // 仅用户取消抄写确认才回滚；对话框内可重试，避免「又回到首次启用」死循环
+                _service.RollbackCreate();
+                Refresh();
+                _gateError.Text = Loc.T("Tool.FileVault.RecoveryHint");
+                return;
+            }
+            _service.ClearPendingRecoveryKey();
         }
         else
         {
@@ -890,8 +917,68 @@ public sealed class FileVaultPanel : ContentView
                 return;
             }
             await _service.UnlockAsync(pwd);
+            if (_service.PendingRecoveryKey != null)
+            {
+                if (!await ConfirmRecoveryKeyAsync(_service.PendingRecoveryKey))
+                {
+                    await _service.LockAsync();
+                    Refresh();
+                    _gateError.Text = Loc.T("Tool.FileVault.RecoveryHint");
+                    return;
+                }
+                _service.ClearPendingRecoveryKey();
+            }
+            if (_service.NeedsDeviceRebind)
+                await TryRebindAsync(pwd);
         }
         Refresh();
+    }
+
+    private async Task GateRecoveryAsync()
+    {
+        if (_service == null) return;
+        var page = GetPage();
+        if (page == null) return;
+        var key = await page.DisplayPromptAsync(
+            Loc.T("Tool.FileVault.RecoveryPrompt"),
+            Loc.T("Tool.FileVault.RecoveryPrompt"),
+            Loc.T("Tool.FileVault.Ok"),
+            Loc.T("Tool.FileVault.Cancel"));
+        if (string.IsNullOrWhiteSpace(key)) return;
+        await _service.UnlockWithRecoveryAsync(key);
+        if (_service.NeedsDeviceRebind)
+        {
+            var pwd = await page.DisplayPromptAsync(
+                Loc.T("Tool.FileVault.RebindTitle"),
+                Loc.T("Tool.FileVault.RebindHint"),
+                Loc.T("Tool.FileVault.Ok"),
+                Loc.T("Tool.FileVault.Cancel"));
+            if (string.IsNullOrEmpty(pwd) || !VaultPasswordPolicy.IsAcceptable(pwd))
+            {
+                await _service.LockAsync();
+                _gateError.Text = Loc.T("Tool.FileVault.PasswordTooWeak");
+                Refresh();
+                return;
+            }
+            await TryRebindAsync(pwd);
+        }
+        Refresh();
+    }
+
+    private async Task<bool> ConfirmRecoveryKeyAsync(VaultRecoveryMaterial material)
+    {
+        var page = GetPage();
+        if (page == null) return false;
+        return await FileVaultMauiDialogs.ConfirmRecoveryKeyAsync(page, material).ConfigureAwait(true);
+    }
+
+    private async Task TryRebindAsync(string password)
+    {
+        if (_service == null || !_service.NeedsDeviceRebind) return;
+        var material = await _service.CompleteRebindAsync(password);
+        if (!await ConfirmRecoveryKeyAsync(material))
+            _gateError.Text = Loc.T("Tool.FileVault.RecoveryHint");
+        _service.ClearPendingRecoveryKey();
     }
 
     private async Task EnsureUnlockedAsync()

@@ -76,6 +76,7 @@ public sealed class FileVaultPanel : UserControl
     private readonly TextBlock _gateStrengthMediumLabel = new() { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _gateStrengthStrongLabel = new() { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _gateAction = new();
+    private readonly Button _gateRecovery = new() { IsVisible = false };
     private readonly TextBlock _gateError = new() { FontSize = 12, Foreground = Brush.Parse("#EF4444"), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly Stack<string?> _backStack = new();
     private readonly Stack<string?> _forwardStack = new();
@@ -208,7 +209,12 @@ public sealed class FileVaultPanel : UserControl
         _gateAction.Click += async (_, _) =>
         {
             try { await GateActionAsync(); }
-            catch (Exception ex) { _gateError.Text = ex.Message; }
+            catch (Exception ex) { _gateError.Text = ex.Message; Refresh(); }
+        };
+        _gateRecovery.Click += async (_, _) =>
+        {
+            try { await GateRecoveryAsync(); }
+            catch (Exception ex) { _gateError.Text = ex.Message; Refresh(); }
         };
         StylePrimary(_gateAction);
         _gatePassword.Placeholder = Loc.T("Tool.FileVault.PasswordPlaceholder");
@@ -238,7 +244,7 @@ public sealed class FileVaultPanel : UserControl
                 Children =
                 {
                     _gateTitle, _gateHint, _gateRequirements, _gatePassword, _gateConfirm,
-                    _gateStrengthHost, _gateAction, _gateError
+                    _gateStrengthHost, _gateAction, _gateRecovery, _gateError
                 }
             }
         };
@@ -683,17 +689,21 @@ public sealed class FileVaultPanel : UserControl
             {
                 ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.UnlockPrompt"), false, true);
                 _gateAction.Content = Loc.T("Tool.FileVault.Unlock");
+                _gateRecovery.Content = Loc.T("Tool.FileVault.UseRecoveryKey");
+                _gateRecovery.IsVisible = _service.CanOfferRecovery;
             }
             else
             {
                 ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.NoVaultPrompt"), true, false);
                 _gateAction.Content = Loc.T("Tool.FileVault.Enable");
+                _gateRecovery.IsVisible = false;
                 UpdateGateStrength();
             }
             return;
         }
 
         HideGate();
+        _gateRecovery.IsVisible = false;
         var items = _service.ListCurrent();
         _pathBar.SetItems(_service.GetPathSegments());
         _pathBar.SetNavState(_backStack.Count > 0, _forwardStack.Count > 0, !string.IsNullOrEmpty(_service.CurrentFolderId));
@@ -1174,6 +1184,7 @@ public sealed class FileVaultPanel : UserControl
         if (_service == null) return;
         _gateError.Text = "";
         var pwd = _gatePassword.Password ?? "";
+        var owner = TopLevel.GetTopLevel(this) as Window ?? throw new InvalidOperationException();
         if (_gateNeedsConfirm)
         {
             if (!VaultPasswordPolicy.TryValidate(pwd, out var errKey))
@@ -1186,7 +1197,15 @@ public sealed class FileVaultPanel : UserControl
                 _gateError.Text = Loc.T("Tool.FileVault.PasswordMismatch");
                 return;
             }
-            await _service.CreateDefaultVaultAsync(pwd);
+            var material = await _service.CreateDefaultVaultAsync(pwd);
+            if (!await FileVaultDialogs.ConfirmRecoveryKeyAsync(owner, material))
+            {
+                _service.RollbackCreate();
+                _gateError.Text = Loc.T("Tool.FileVault.RecoveryConfirmMismatch");
+                Refresh();
+                return;
+            }
+            _service.ClearPendingRecoveryKey();
         }
         else
         {
@@ -1196,8 +1215,52 @@ public sealed class FileVaultPanel : UserControl
                 return;
             }
             await _service.UnlockAsync(pwd);
+            if (_service.PendingRecoveryKey != null)
+            {
+                if (!await FileVaultDialogs.ConfirmRecoveryKeyAsync(owner, _service.PendingRecoveryKey))
+                {
+                    await _service.LockAsync();
+                    _gateError.Text = Loc.T("Tool.FileVault.RecoveryConfirmMismatch");
+                    Refresh();
+                    return;
+                }
+                _service.ClearPendingRecoveryKey();
+            }
+            if (_service.NeedsDeviceRebind)
+                await TryRebindAsync(owner, pwd);
         }
         Refresh();
+    }
+
+    private async Task GateRecoveryAsync()
+    {
+        if (_service == null) return;
+        var owner = TopLevel.GetTopLevel(this) as Window ?? throw new InvalidOperationException();
+        var key = await FileVaultDialogs.PromptRecoveryKeyAsync(owner);
+        if (string.IsNullOrWhiteSpace(key)) return;
+        await _service.UnlockWithRecoveryAsync(key);
+        if (_service.NeedsDeviceRebind)
+        {
+            var pwd = await FileVaultDialogs.PromptPassword(owner);
+            if (string.IsNullOrEmpty(pwd) || !VaultPasswordPolicy.IsAcceptable(pwd))
+            {
+                await _service.LockAsync();
+                _gateError.Text = Loc.T("Tool.FileVault.PasswordTooWeak");
+                Refresh();
+                return;
+            }
+            await TryRebindAsync(owner, pwd);
+        }
+        Refresh();
+    }
+
+    private async Task TryRebindAsync(Window owner, string password)
+    {
+        if (_service == null || !_service.NeedsDeviceRebind) return;
+        var material = await _service.CompleteRebindAsync(password);
+        if (!await FileVaultDialogs.ConfirmRecoveryKeyAsync(owner, material))
+            _gateError.Text = Loc.T("Tool.FileVault.RecoveryHint");
+        _service.ClearPendingRecoveryKey();
     }
 
     private void EnsureUnlocked()

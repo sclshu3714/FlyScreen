@@ -1,6 +1,6 @@
 {
   "title": "文件保险箱卸载",
-  "description": "请选择如何处置保险箱中的加密数据。丢失主密码将无法解密。",
+  "description": "请选择如何处置保险箱中的加密数据。丢失口令且无恢复密钥将无法解密。",
   "defaults": {
     "action": "keepEncrypted"
   },
@@ -19,15 +19,15 @@
     {
       "id": "password",
       "type": "password",
-      "label": "主密码（未解锁时必填）",
-      "required": false,
-      "visibleWhen": "action=decryptKeep"
+      "label": "口令",
+      "required": true,
+      "visibleWhen": "action=decryptKeep|destroy"
     },
     {
       "id": "decryptDir",
       "type": "folder",
-      "label": "解密输出目录（空库可留空；也可直接粘贴路径）",
-      "required": false,
+      "label": "解密输出目录（可粘贴路径）",
+      "required": true,
       "visibleWhen": "action=decryptKeep"
     },
     {

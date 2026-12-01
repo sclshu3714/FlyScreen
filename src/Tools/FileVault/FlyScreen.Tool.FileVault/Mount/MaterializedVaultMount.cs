@@ -1,9 +1,11 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using FlyScreen.Tool.FileVault.Store;
 
 namespace FlyScreen.Tool.FileVault.Mount;
 
 /// <summary>
-/// 解锁后将保险箱物化到 ACL 尽量收紧的挂载目录，供系统程序打开；
+/// 解锁后将保险箱物化到 ACL 收紧的挂载目录，供系统程序打开；
 /// 锁定时安全擦除。不依赖第三方虚拟盘驱动。
 /// </summary>
 internal sealed class MaterializedVaultMount : IDisposable
@@ -24,7 +26,10 @@ internal sealed class MaterializedVaultMount : IDisposable
         if (!_repo.IsUnlocked || string.IsNullOrEmpty(_repo.Root))
             throw new InvalidOperationException("请先解锁");
 
-        _mountRoot = Path.Combine(Path.GetTempPath(), "FlyScreenVaultMount", _repo.Manifest!.VaultId);
+        var vaultId = _repo.Manifest?.VaultId ?? "default";
+        _mountRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "FlyScreen", "Vaults", ".mount", vaultId);
         if (Directory.Exists(_mountRoot))
             SecureDelete.DirectoryTree(_mountRoot);
         Directory.CreateDirectory(_mountRoot);
@@ -35,6 +40,7 @@ internal sealed class MaterializedVaultMount : IDisposable
         _syncTask = Task.Run(() =>
         {
             _repo.ExportTree(null, _mountRoot, progress, token);
+            TryEncryptTree(_mountRoot);
         }, token);
         await _syncTask.ConfigureAwait(false);
     }
@@ -82,16 +88,49 @@ internal sealed class MaterializedVaultMount : IDisposable
         if (!OperatingSystem.IsWindows()) return;
         try
         {
-            // 仅当前用户可访问（尽力）
-            var psi = new System.Diagnostics.ProcessStartInfo
+            var dirInfo = new DirectoryInfo(path);
+            var security = dirInfo.GetAccessControl();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+
+            foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(NTAccount)))
+                security.RemoveAccessRule(rule);
+
+            var sid = WindowsIdentity.GetCurrent().User
+                      ?? throw new InvalidOperationException("无当前用户 SID");
+            security.AddAccessRule(new FileSystemAccessRule(
+                sid,
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow));
+
+            // 显式拒绝 Everyone
+            var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+            security.AddAccessRule(new FileSystemAccessRule(
+                everyone,
+                FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Deny));
+
+            dirInfo.SetAccessControl(security);
+        }
+        catch
+        {
+            // MSIX / 权限不足时降级为默认 ACL
+        }
+    }
+
+    private static void TryEncryptTree(string root)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
             {
-                FileName = "icacls",
-                Arguments = $"\"{path}\" /inheritance:r /grant:r \"%USERNAME%\":(OI)(CI)F",
-                CreateNoWindow = true,
-                UseShellExecute = false
-            };
-            using var p = System.Diagnostics.Process.Start(psi);
-            p?.WaitForExit(5000);
+                try { File.Encrypt(file); }
+                catch { /* 服务账户 / 未启用 EFS 时降级为仅 ACL */ }
+            }
         }
         catch
         {
