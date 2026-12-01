@@ -70,7 +70,7 @@ public sealed class AppSettings
     /// <summary>开机自动启动并连接（写入当前用户启动项）。</summary>
     public bool AutoStart { get; set; }
     /// <summary>
-    /// 安全桌面输入助手偏好（经 BehaviorSync 同步；各端在本机 Apply 安装/启用）。
+    /// 服务助手偏好（经 BehaviorSync 同步；各端在本机 Apply 安装/启用）。
     /// 开启后允许对端在本机锁屏/登录界面与 UAC 安全桌面继续键鼠注入。
     /// 默认开启。
     /// </summary>

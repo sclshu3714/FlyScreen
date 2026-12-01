@@ -1,4 +1,5 @@
 #if ANDROID
+using System.Collections.Concurrent;
 using Android.Content;
 using Android.Database;
 using Android.Media;
@@ -11,15 +12,30 @@ namespace FlyScreen.AppMaui.Platforms.Android;
 /// <summary>Android 10+：录制正在播放的声音并压低本机媒体音量；收到对端 PCM 时用 AudioTrack 播放。</summary>
 public sealed class AndroidProjectionAudio : IProjectionAudioEngine
 {
+    /// <summary>起播前目标水位，吸收 Wi‑Fi/Bulk 抖动。</summary>
+    private const int PrefillMs = 120;
+    /// <summary>队列过深时丢最旧，约对齐 Win waveOut 池深度。</summary>
+    private const int MaxQueueMs = 360;
+    /// <summary>AudioTrack 硬件缓冲（偏稳定，非低延迟）。</summary>
+    private const int TrackBufferMs = 300;
+
     private static AndroidProjectionAudio? _current;
     private readonly object _gate = new();
+    private readonly ConcurrentQueue<byte[]> _playQ = new();
+    private readonly AutoResetEvent _playSignal = new(false);
     private AudioRecord? _record;
     private AudioTrack? _track;
     private Thread? _thread;
+    private Thread? _playThread;
     private volatile bool _run;
+    private volatile bool _playRun;
+    private volatile bool _playPrimed;
     private int _savedMusic = -1;
     private int _playRate;
     private int _playChannels;
+    private int _trackRate;
+    private int _trackChannels;
+    private int _playQueuedBytes;
     private int _applyingDuck;
     private int _readTick;
     private volatile bool _holdDuck;
@@ -110,60 +126,236 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
     public bool TryStartPlayback(out string? error)
     {
         error = null;
+        EnsurePlayThread();
         return true;
     }
 
+    /// <summary>
+    /// 仅入队，禁止在 Bulk 收包线程上阻塞写 AudioTrack（否则音视频一起卡、underrun 出杂音）。
+    /// </summary>
     public void SubmitPlayback(byte[] pcm, int sampleRate, int channels)
     {
         if (pcm.Length == 0 || sampleRate <= 0 || channels is < 1 or > 2) return;
+        var align = channels * 2;
+        var length = pcm.Length - (pcm.Length % align);
+        if (length <= 0) return;
+
+        byte[] packet;
+        if (length == pcm.Length)
+            packet = pcm;
+        else
+        {
+            packet = new byte[length];
+            Buffer.BlockCopy(pcm, 0, packet, 0, length);
+        }
+
         lock (_gate)
         {
-            if (_track == null || _playRate != sampleRate || _playChannels != channels)
+            if (_playRate != 0 && (_playRate != sampleRate || _playChannels != channels))
             {
-                CloseTrack();
-                var mask = channels == 1 ? ChannelOut.Mono : ChannelOut.Stereo;
-                var min = AudioTrack.GetMinBufferSize(sampleRate, mask, Encoding.Pcm16bit);
-                var attrs = new AudioAttributes.Builder()
-                    .SetUsage(AudioUsageKind.Media)!
-                    .SetContentType(AudioContentType.Music)!
-                    .Build();
-                var format = new AudioFormat.Builder()
-                    .SetEncoding(Encoding.Pcm16bit)!
-                    .SetSampleRate(sampleRate)!
-                    .SetChannelMask(mask)!
-                    .Build();
-                if (attrs == null || format == null)
-                    return;
-                _track = new AudioTrack.Builder()
-                    .SetAudioAttributes(attrs)!
-                    .SetAudioFormat(format)!
-                    .SetBufferSizeInBytes(Math.Max(min, pcm.Length * 2))!
-                    .SetTransferMode(AudioTrackMode.Stream)!
-                    .Build();
-                if (_track == null) return;
-                _track.Play();
-                _playRate = sampleRate;
-                _playChannels = channels;
+                ClearPlayQueue();
+                CloseTrackUnlocked();
+                _playPrimed = false;
             }
 
-            try { _track.Write(pcm, 0, pcm.Length); }
-            catch { CloseTrack(); }
+            _playRate = sampleRate;
+            _playChannels = channels;
+            EnsurePlayThreadUnlocked();
+
+            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
+            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
+                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
+
+            _playQ.Enqueue(packet);
+            Interlocked.Add(ref _playQueuedBytes, packet.Length);
         }
+
+        try { _playSignal.Set(); } catch { /* ignore */ }
     }
 
     public void StopPlayback()
     {
-        lock (_gate) CloseTrack();
+        _playRun = false;
+        _playPrimed = false;
+        try { _playSignal.Set(); } catch { /* ignore */ }
+        try { _playThread?.Join(800); } catch { /* ignore */ }
+        _playThread = null;
+        lock (_gate)
+        {
+            ClearPlayQueue();
+            CloseTrackUnlocked();
+            _playRate = 0;
+            _playChannels = 0;
+        }
     }
 
-    private void CloseTrack()
+    private void EnsurePlayThread()
+    {
+        lock (_gate) EnsurePlayThreadUnlocked();
+    }
+
+    private void EnsurePlayThreadUnlocked()
+    {
+        if (_playThread is { IsAlive: true }) return;
+        _playRun = true;
+        _playThread = new Thread(PlayLoop)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.ProjAudio.Play",
+            Priority = System.Threading.ThreadPriority.AboveNormal
+        };
+        _playThread.Start();
+    }
+
+    private void PlayLoop()
+    {
+        while (_playRun)
+        {
+            int rate;
+            int channels;
+            lock (_gate)
+            {
+                rate = _playRate;
+                channels = _playChannels;
+            }
+
+            if (rate <= 0 || channels <= 0)
+            {
+                try { _playSignal.WaitOne(50); } catch { /* ignore */ }
+                continue;
+            }
+
+            if (!EnsureTrack())
+            {
+                try { _playSignal.WaitOne(50); } catch { /* ignore */ }
+                continue;
+            }
+
+            var prefill = BytesForMs(rate, channels, PrefillMs);
+            if (!_playPrimed)
+            {
+                if (Volatile.Read(ref _playQueuedBytes) < prefill)
+                {
+                    try { _playSignal.WaitOne(20); } catch { /* ignore */ }
+                    continue;
+                }
+
+                _playPrimed = true;
+            }
+
+            if (!_playQ.TryDequeue(out var packet))
+            {
+                // underrun：重新蓄水，避免硬撕裂爆音
+                _playPrimed = false;
+                try { _playSignal.WaitOne(20); } catch { /* ignore */ }
+                continue;
+            }
+
+            Interlocked.Add(ref _playQueuedBytes, -packet.Length);
+
+            AudioTrack? track;
+            lock (_gate) track = _track;
+            if (track == null)
+            {
+                _playPrimed = false;
+                continue;
+            }
+
+            try
+            {
+                var written = 0;
+                while (written < packet.Length && _playRun)
+                {
+                    var n = track.Write(packet, written, packet.Length - written);
+                    if (n < 0) break;
+                    if (n == 0)
+                    {
+                        Thread.Sleep(2);
+                        continue;
+                    }
+
+                    written += n;
+                }
+            }
+            catch
+            {
+                lock (_gate) CloseTrackUnlocked();
+                _playPrimed = false;
+            }
+        }
+    }
+
+    private bool EnsureTrack()
+    {
+        lock (_gate)
+        {
+            var sampleRate = _playRate;
+            var channels = _playChannels;
+            if (sampleRate <= 0 || channels <= 0) return false;
+            if (_track != null && _trackRate == sampleRate && _trackChannels == channels)
+                return true;
+
+            CloseTrackUnlocked();
+            var mask = channels == 1 ? ChannelOut.Mono : ChannelOut.Stereo;
+            var min = AudioTrack.GetMinBufferSize(sampleRate, mask, Encoding.Pcm16bit);
+            if (min <= 0) return false;
+            var want = BytesForMs(sampleRate, channels, TrackBufferMs);
+            var attrs = new AudioAttributes.Builder()
+                .SetUsage(AudioUsageKind.Media)!
+                .SetContentType(AudioContentType.Music)!
+                .Build();
+            var format = new AudioFormat.Builder()
+                .SetEncoding(Encoding.Pcm16bit)!
+                .SetSampleRate(sampleRate)!
+                .SetChannelMask(mask)!
+                .Build();
+            if (attrs == null || format == null)
+                return false;
+
+            try
+            {
+                _track = new AudioTrack.Builder()
+                    .SetAudioAttributes(attrs)!
+                    .SetAudioFormat(format)!
+                    .SetBufferSizeInBytes(Math.Max(min, want))!
+                    .SetTransferMode(AudioTrackMode.Stream)!
+                    .Build();
+                if (_track == null || _track.State != AudioTrackState.Initialized)
+                {
+                    CloseTrackUnlocked();
+                    return false;
+                }
+
+                _track.Play();
+                _trackRate = sampleRate;
+                _trackChannels = channels;
+                return true;
+            }
+            catch
+            {
+                CloseTrackUnlocked();
+                return false;
+            }
+        }
+    }
+
+    private void ClearPlayQueue()
+    {
+        while (_playQ.TryDequeue(out _)) { }
+        Volatile.Write(ref _playQueuedBytes, 0);
+    }
+
+    private void CloseTrackUnlocked()
     {
         try { _track?.Stop(); } catch { /* ignore */ }
         try { _track?.Release(); } catch { /* ignore */ }
         _track = null;
-        _playRate = 0;
-        _playChannels = 0;
+        _trackRate = 0;
+        _trackChannels = 0;
     }
+
+    private static int BytesForMs(int sampleRate, int channels, int ms)
+        => Math.Max(channels * 2, sampleRate * channels * 2 * Math.Max(1, ms) / 1000);
 
     private void ReadLoop(AudioRecord record, Action<byte[], int, int> onPcm)
     {

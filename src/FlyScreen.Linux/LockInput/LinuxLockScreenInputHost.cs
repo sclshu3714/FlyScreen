@@ -2,7 +2,7 @@ using FlyScreen.Services.Network;
 
 namespace FlyScreen.Linux.LockInput;
 
-/// <summary>Linux 安全桌面输入助手：打开 uinput 并宣告 LockScreenInput 能力。</summary>
+/// <summary>Linux 服务助手：打开 uinput 并宣告 LockScreenInput 能力。</summary>
 public static class LinuxLockScreenInputHost
 {
     private static readonly object Gate = new();

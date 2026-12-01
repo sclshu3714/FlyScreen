@@ -600,7 +600,8 @@ public sealed class ScreenExtendService : IDisposable
     public void PostAudio(byte[] pcm, int sampleRate, int channels)
     {
         if (pcm.Length == 0 || sampleRate <= 0 || channels <= 0) return;
-        if (Interlocked.Increment(ref _audioPending) > 8)
+        // 与 JPEG 抢同一 Bulk；上限过低时主机会静默丢声，手机端听感为卡顿/破音
+        if (Interlocked.Increment(ref _audioPending) > 16)
         {
             Interlocked.Decrement(ref _audioPending);
             return;
