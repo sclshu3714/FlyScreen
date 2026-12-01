@@ -143,21 +143,25 @@ var emptyOcrLog = 0;
 
     var ocrKey = Fly.CurrentOcrRegionKey();
     var ocr = (Fly.OcrSettingRegion(ocrKey) ?? "").Trim();
-    var orient = Fly.IsLandscape ? "横屏" : "竖屏";
     // 有字每次打日志；空结果节流，避免刷屏
     if (ocr.Length > 0)
     {
         emptyOcrLog = 0;
+        var orient = Fly.IsLandscape ? "横屏" : "竖屏";
         Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] OCR识别 {orient} key={ocrKey} len={ocr.Length}：{ocr}");
     }
     else
     {
         emptyOcrLog++;
-        if (emptyOcrLog == 1 || emptyOcrLog % 10 == 0)
+        if(emptyOcrLog == 1 || emptyOcrLog % 10 == 0) {
+            var orient = Fly.IsLandscape ? "横屏" : "竖屏";
             Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] OCR识别 {orient} key={ocrKey}：（空）");
+        }
     }
-    if (debugOcr || debugLog)
+    if(debugOcr || debugLog) {
+        var orient = Fly.IsLandscape ? "横屏" : "竖屏";
         Fly.LogDebug($"[{DateTime.Now:HH:mm:ss}] OCR {orient} key={ocrKey} len={ocr.Length}");
+    }
     return (MatchHints(ocr), ocr);
 }
 
