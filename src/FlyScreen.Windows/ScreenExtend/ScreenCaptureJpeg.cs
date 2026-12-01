@@ -13,7 +13,13 @@ public static class ScreenCaptureJpeg
     private static long _nextHelperCaptureMs;
 
     /// <param name="maxEdge">输出长边上限；≤0 表示不缩小（按监视器原始分辨率）。</param>
-    public static Frame? Capture(MonitorRect monitor, long jpegQuality = 90L, int maxEdge = 0)
+    /// <param name="cropper">可选去黑边；与 <paramref name="cropBlackBars"/> 同时生效。</param>
+    public static Frame? Capture(
+        MonitorRect monitor,
+        long jpegQuality = 90L,
+        int maxEdge = 0,
+        ProjectionBlackBorderCrop? cropper = null,
+        bool cropBlackBars = false)
     {
         var w = monitor.Width;
         var h = monitor.Height;
@@ -65,7 +71,7 @@ public static class ScreenCaptureJpeg
             using var ms = new MemoryStream();
             if (outW == w && outH == h)
             {
-                SaveJpeg(full, ms, jpegQuality);
+                EncodeMaybeCropped(full, ms, jpegQuality, cropper, cropBlackBars, out outW, out outH);
             }
             else
             {
@@ -78,7 +84,7 @@ public static class ScreenCaptureJpeg
                     g.DrawImage(full, 0, 0, outW, outH);
                 }
 
-                SaveJpeg(scaled, ms, jpegQuality);
+                EncodeMaybeCropped(scaled, ms, jpegQuality, cropper, cropBlackBars, out outW, out outH);
             }
 
             return new Frame(ms.ToArray(), outW, outH);
@@ -89,6 +95,37 @@ public static class ScreenCaptureJpeg
             NativeMethods.DeleteObject(bmp);
             NativeMethods.DeleteDC(memDc);
             NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
+    private static void EncodeMaybeCropped(
+        Image image,
+        Stream stream,
+        long jpegQuality,
+        ProjectionBlackBorderCrop? cropper,
+        bool cropBlackBars,
+        out int outW,
+        out int outH)
+    {
+        outW = image.Width;
+        outH = image.Height;
+        if (cropper == null || !cropBlackBars || image is not Bitmap bmp)
+        {
+            SaveJpeg(image, stream, jpegQuality);
+            return;
+        }
+
+        var cropped = cropper.Apply(bmp, enabled: true);
+        try
+        {
+            outW = cropped.Width;
+            outH = cropped.Height;
+            SaveJpeg(cropped, stream, jpegQuality);
+        }
+        finally
+        {
+            if (!ReferenceEquals(cropped, bmp))
+                cropped.Dispose();
         }
     }
 

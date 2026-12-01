@@ -154,20 +154,21 @@
 - 主机把 `ScreenExtendInput` 映射到采集区后注入：**不**走穿边 `EnsureAcceptsRemoteInput`。Win/Maui-Win 注入采集监视器矩形；Android 手机 Host 走无障碍手势（需开启「玄鸟键鼠注入」）。开启「去黑边」时，回控坐标先按裁切矩形映射回全屏再注入。
 - **工具化后（见 [tools.md](tools.md) §5.5.10）：** 无障碍注入仍由**主程序**执行；投影工具只声明会话需要远程控制，MUST NOT 持有无障碍引用。
 - Host 回控走独立 `ScreenExtendInput`，**不**整机暂停 EasyMouse；仅 Sink 仍从穿边拓扑摘除，主机可继续穿到其它布局机。Android 回控期间也不被触控板页屏蔽。
-- 中途改开关需停投重开。Android Sink 全屏 JPEG 收流，远程控制开启时触控回传。Mac/Linux 可作 Sink；Host 回控：Win / Maui-Win / Mac / Linux / Android。
+- **中途热更（2026-12）：** Sink 播放器 Tab「智能」菜单可改分辨率/帧率/画质/去黑边（`ScreenExtendSettingsUpdate`，不断开）；同步声音/远程控制若会话已开可直接开关，未开则 `ScreenExtendFeatureRequest` 申请，Host 右下角 Toast（5s）+ 主窗消息角标同意后立即启用。Android Sink 全屏收流，远程控制开启时触控回传。Mac/Linux 可作 Sink；Host 回控：Win / Maui-Win / Mac / Linux / Android。
 
 ## 9. 非目标（本期）
 
 - 手机作「真扩展」虚拟副屏（仍仅复制 Host + 收流 Sink）、有线 USB 扩展协议、HDR。
 - Mac ScreenCaptureKit 原生桥、Linux 完整 libpipewire 拉流。
 - 设置页勾选扩展；「仅电脑屏幕 / 仅第二屏幕」作为发起方式（Internal 仅停止时系统侧使用）。
-- 投影中途动态改远程控制；用普通 `MouseMove` 冒充穿边被控。
+- 用普通 `MouseMove` 冒充穿边被控。
 - 多路 Host 推流 / 链式转投（Sink 多 Tab 收流已支持）。
 
 ## 10. 修订记录
 
 | 日期 | 说明 |
 |------|------|
+| 2026-12-01 | 投影智能菜单热更：SettingsUpdate/FeatureRequest/SessionState；主窗消息中心+角标+5s Toast；推翻「中途改 RC 非目标」 |
 | 2026-11-30 | Host 投影（含回控）不再整机暂停 EasyMouse；只摘除 Sink，保留与其它布局机穿边 |
 | 2026-11-30 | 全端 H.264：`FlyScreen.H264`（OpenH264）+ Mac VideoToolbox；Win 仍 MF 硬编/软解；协商钩子 Jpeg\|H264 |
 | 2026-11-30 | Android：停用 OpenH264（探测会 SIGABRT）；Sink 改 MediaCodec 解 H.264；Host 暂 JPEG |

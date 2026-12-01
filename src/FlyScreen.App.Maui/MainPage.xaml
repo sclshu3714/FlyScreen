@@ -24,15 +24,27 @@
     <Grid x:Name="RootGrid" RowDefinitions="Auto,*" ZIndex="1">
         <!-- 手机顶栏：汉堡 + 标题 + 投影（对齐电脑标题栏入口；触控板页另有同名按钮） -->
         <Grid x:Name="PhoneTopBar" IsVisible="False" HeightRequest="48" Padding="4,0,8,0"
-              ColumnDefinitions="Auto,*,Auto"
+              ColumnDefinitions="Auto,*,Auto,Auto"
               BackgroundColor="{DynamicResource PaneBg}">
-            <BoxView Grid.ColumnSpan="3" HeightRequest="1" Color="{DynamicResource Line}" VerticalOptions="End" />
+            <BoxView Grid.ColumnSpan="4" HeightRequest="1" Color="{DynamicResource Line}" VerticalOptions="End" />
             <Button x:Name="MenuBtn" Text="☰" Style="{StaticResource NormalBtn}"
                     WidthRequest="44" MinimumWidthRequest="44" HeightRequest="40" Margin="0"
                     Padding="0" HorizontalOptions="Start" Clicked="MenuBtn_Clicked" />
             <Label x:Name="PhoneTitleLabel" Grid.Column="1" Text="玄鸟" FontAttributes="Bold" FontSize="16"
                    HorizontalOptions="Center" VerticalOptions="Center" InputTransparent="True" />
-            <Button x:Name="PhoneProjectBtn" Grid.Column="2" Text="⧉  投影"
+            <Grid Grid.Column="2" WidthRequest="44" HeightRequest="40" Margin="0,0,4,0">
+                <Button x:Name="PhoneMsgBtn" Text="✉" Style="{StaticResource NormalBtn}"
+                        WidthRequest="44" MinimumWidthRequest="44" HeightRequest="40" Margin="0"
+                        Padding="0" Clicked="PhoneMsg_Clicked" />
+                <Border x:Name="PhoneMsgBadge" StrokeThickness="0" WidthRequest="16" HeightRequest="16"
+                        HorizontalOptions="End" VerticalOptions="Start" Margin="0,2,0,0"
+                        BackgroundColor="#EF4444" IsVisible="False" InputTransparent="True"
+                        StrokeShape="RoundRectangle 8">
+                    <Label x:Name="PhoneMsgBadgeText" Text="0" TextColor="White" FontSize="9"
+                           HorizontalOptions="Center" VerticalOptions="Center" HorizontalTextAlignment="Center"/>
+                </Border>
+            </Grid>
+            <Button x:Name="PhoneProjectBtn" Grid.Column="3" Text="⧉  投影"
                     Style="{StaticResource NormalBtn}"
                     MinimumWidthRequest="0" HeightRequest="36" Padding="12,0"
                     VerticalOptions="Center" Clicked="PhoneProject_Clicked" />
@@ -969,5 +981,7 @@
         </VerticalStackLayout>
       </Border>
     </Grid>
+    <AbsoluteLayout x:Name="ToastOverlayHost" InputTransparent="True" ZIndex="50"
+                    HorizontalOptions="Fill" VerticalOptions="Fill"/>
     </Grid>
 </ContentPage>

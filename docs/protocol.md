@@ -78,6 +78,9 @@ Clipboard* / DirectTransfer → 按位启用（后续路径继续收紧）
 | `DisplayInfoQuery` / `DisplayInfoReply` | 66 / 67 | 查询对端主屏分辨率/缩放（投影弹窗） |
 | `CompositionUpdate` / `Cancel` / `TextInput` / `CompositionSelect` | 70–73 | 电脑↔手机组字浮层与候选点选 |
 | `ScreenExtendOffer/Accept/Reject/Stop/Frame` | 80–84 | 扩展屏会话与 Bulk JPEG；见 [extended-display.md](extended-display.md) |
+| `ScreenExtendSettingsUpdate/Ack` | 92 / 93 | 投影中途热更画面/已授权功能 |
+| `ScreenExtendFeatureRequest/Response` | 94 / 95 | 投影功能申请（同步声音/远程控制） |
+| `ScreenExtendSessionState` | 96 | Host→Sink 会话能力快照 |
 | `EdgeDragQuery` / `Place` | 85 / 86 | 穿边拖文件：询问放下目录 / 应答；见 [edge-file-drag.md](edge-file-drag.md) |
 | `ScreenExtendAudio` | 87 | Bulk PCM s16le（声音同步） |
 | `EdgeDragHover` | 88 | 穿边拖跟手提示 |
@@ -116,3 +119,4 @@ Caps：`ScreenExtendHost` / `ScreenExtendSink`（桌面双宣告；手机仅 Hos
 | 2026-10-29 | 剪贴板内联格式说明链到 [clipboard.md](clipboard.md) |
 | 2026-10-29 | 扩展屏 `ScreenExtend*`（80–84）+ Caps；见 [extended-display.md](extended-display.md) |
 | 2026-11-03 | 同步已落地：`EdgeDrag*`（85/86/88）、`ScreenExtendAudio`（87）、`ScreenExtendInput`（89）、`DisplayInfo*`、组字 70–73；Bulk 含音频 |
+| 2026-12-01 | 投影热更：`ScreenExtendSettings*`（92–93）、`FeatureRequest/Response`（94–95）、`SessionState`（96） |

@@ -57,33 +57,55 @@
                          Foreground="{ThemeResource FlyTitleBarFgBrush}"
                          Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
-            <Button x:Name="TitleProjectBtn"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Stretch"
-                    MinWidth="78"
-                    Width="78"
-                    Padding="8,0"
-                    Margin="0,0,140,0"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    ToolTipService.ToolTip="投影到电脑"
-                    FontSize="11"
-                    Foreground="{ThemeResource FlyTitleBarFgBrush}">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="TitleProjectIcon"
-                           FontFamily="Segoe MDL2 Assets"
-                           FontSize="13"
-                           Text="&#xE8B9;"
-                           VerticalAlignment="Center"
-                           Margin="0,0,5,0"
-                           Foreground="{ThemeResource FlyTitleBarFgBrush}"/>
-                <TextBlock x:Name="TitleProjectLabel"
-                           FontSize="11"
-                           Text="投影"
-                           VerticalAlignment="Center"
-                           Foreground="{ThemeResource FlyTitleBarFgBrush}"/>
-              </StackPanel>
-            </Button>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                        Margin="0,0,140,0" Spacing="0">
+              <Button x:Name="TitleProjectBtn"
+                      VerticalAlignment="Stretch"
+                      MinWidth="78"
+                      Width="78"
+                      Padding="8,0"
+                      Background="Transparent"
+                      BorderThickness="0"
+                      ToolTipService.ToolTip="投影到电脑"
+                      FontSize="11"
+                      Foreground="{ThemeResource FlyTitleBarFgBrush}">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="TitleProjectIcon"
+                             FontFamily="Segoe MDL2 Assets"
+                             FontSize="13"
+                             Text="&#xE8B9;"
+                             VerticalAlignment="Center"
+                             Margin="0,0,5,0"
+                             Foreground="{ThemeResource FlyTitleBarFgBrush}"/>
+                  <TextBlock x:Name="TitleProjectLabel"
+                             FontSize="11"
+                             Text="投影"
+                             VerticalAlignment="Center"
+                             Foreground="{ThemeResource FlyTitleBarFgBrush}"/>
+                </StackPanel>
+              </Button>
+              <Grid Width="46" Height="36" VerticalAlignment="Center">
+                <Button x:Name="TitleMsgBtn"
+                        VerticalAlignment="Stretch"
+                        HorizontalAlignment="Stretch"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        ToolTipService.ToolTip="消息"
+                        FontSize="14"
+                        Content="✉"
+                        Foreground="{ThemeResource FlyTitleBarFgBrush}"/>
+                <Border x:Name="TitleMsgBadge"
+                        Width="16" Height="16"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,2,2,0" CornerRadius="8"
+                        Background="#EF4444" Visibility="Collapsed"
+                        IsHitTestVisible="False">
+                  <TextBlock x:Name="TitleMsgBadgeText" Text="0"
+                             Foreground="White" FontSize="9"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+              </Grid>
+            </StackPanel>
           </Grid>
         </Border>
       </DataTemplate>

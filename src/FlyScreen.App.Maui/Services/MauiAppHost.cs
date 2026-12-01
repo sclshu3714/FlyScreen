@@ -2,6 +2,7 @@ using FlyScreen.Helpers;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -24,6 +25,7 @@ public sealed class MauiAppHost : IAsyncDisposable
     private FlyScreen.SharedDevices.WindowsSharedDevicesProviderMedia? _sharedDevicesProviderMedia;
 #endif
     private ISharedDevicesRuntime? _sharedDevices;
+    private ProjectionDisplayChoice _lastProjectionChoice = new();
 
     public static MauiAppHost Instance =>
         _instance ?? throw new InvalidOperationException("MauiAppHost 未创建");
@@ -101,6 +103,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.UserNotice += OnProjectionUserNotice;
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
+        ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
+        ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
         ScreenExtend.SessionEnded += peer =>
         {
             try
@@ -603,6 +607,9 @@ public sealed class MauiAppHost : IAsyncDisposable
         Settings.Save();
         Platform.SetScreenExtendProjectionMode(mode);
         Platform.SetScreenExtendDisplayChoice(choice);
+        _lastProjectionChoice = choice.Clone();
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
 #if WINDOWS
         // 任何 DisplaySwitch / 改模式前先快照主屏
@@ -684,7 +691,8 @@ public sealed class MauiAppHost : IAsyncDisposable
 
         progress?.Report("④ 向目标发起投影会话…");
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                peer, choice.Width, choice.Height, audioSync: audioSync, remoteControl: remoteControl)
+                peer, choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl)
             .ConfigureAwait(false);
         if (!ok)
         {
@@ -719,6 +727,40 @@ public sealed class MauiAppHost : IAsyncDisposable
 #else
         await Task.CompletedTask;
 #endif
+    }
+
+    private Task<(bool Ok, string? Error)> HandleProjectionSettingsUpdateAsync(
+        ScreenExtendSettingsUpdatePayload update, CancellationToken ct)
+    {
+        try
+        {
+            var choice = _lastProjectionChoice.Clone();
+            ProjectionSettingsHotUpdate.ApplyToChoice(choice, update);
+            Platform.SetScreenExtendDisplayChoice(choice);
+            _lastProjectionChoice = choice.Clone();
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+            ScreenExtend.NotifyHostSessionReady();
+            return Task.FromResult<(bool, string?)>((true, null));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult<(bool, string?)>((false, ex.Message));
+        }
+    }
+
+    private void OnProjectionFeatureRequest(string peer, ScreenExtendFeatureRequestPayload req)
+        => AppMessageInbox.Shared.Add(ProjectionSettingsHotUpdate.ToInboxItem(peer, req));
+
+    public Task<(bool Ok, string? Error)> RespondProjectionFeatureAsync(
+        AppMessageItem item, bool accepted, string? reason = null)
+    {
+        if (item.Kind != AppMessageKind.ProjectionFeatureRequest
+            || string.IsNullOrWhiteSpace(item.Peer)
+            || string.IsNullOrWhiteSpace(item.RequestId))
+            return Task.FromResult<(bool, string?)>((false, "无效申请"));
+        return ScreenExtend.RespondFeatureAsync(
+            item.Peer!, item.RequestId!, item.SessionId ?? "", item.Feature, accepted, reason);
     }
 
     /// <summary>远程影子投影：对端请本机 Host 推流（不改 DisplaySwitch）。</summary>
@@ -760,10 +802,14 @@ public sealed class MauiAppHost : IAsyncDisposable
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
             JpegQuality = req.JpegQuality > 0
                 ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality
+                : ProjectionDisplayPresets.DefaultJpegQuality,
+            CropBlackBars = req.CropBlackBars
         };
         Platform.SetScreenExtendProjectionMode(DisplayProjectionMode.Clone);
         Platform.SetScreenExtendDisplayChoice(choice);
+        _lastProjectionChoice = choice.Clone();
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
         if (ScreenExtend.IsActive)
         {
@@ -773,6 +819,9 @@ public sealed class MauiAppHost : IAsyncDisposable
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
             Platform.SetScreenExtendProjectionMode(DisplayProjectionMode.Clone);
             Platform.SetScreenExtendDisplayChoice(choice);
+            _lastProjectionChoice = choice.Clone();
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
             try { ScreenExtend.NotifyHostSessionReady(); } catch { /* ignore */ }
             return (true, null);
         }

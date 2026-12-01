@@ -114,6 +114,17 @@ public enum MessageType : byte
     /// <summary>对 ScreenExtendHostRequest 的结果回执。</summary>
     ScreenExtendHostRequestResult = 91,
 
+    /// <summary>投影中途热更：分辨率/帧率/画质/去黑边/已授权功能开关。旧端忽略。</summary>
+    ScreenExtendSettingsUpdate = 92,
+    /// <summary>对 ScreenExtendSettingsUpdate 的回执。</summary>
+    ScreenExtendSettingsAck = 93,
+    /// <summary>投影从机申请开启同步声音或远程控制。旧端忽略。</summary>
+    ScreenExtendFeatureRequest = 94,
+    /// <summary>对 ScreenExtendFeatureRequest 的同意/拒绝。</summary>
+    ScreenExtendFeatureResponse = 95,
+    /// <summary>Host→Sink 会话能力快照（供智能菜单勾选态）。旧端忽略。</summary>
+    ScreenExtendSessionState = 96,
+
     /// <summary>通用工具信令（JSON 信封，见 docs/tools.md §8）。</summary>
     ToolSignal = 100,
     /// <summary>通用工具媒体/二进制（Bulk；信封头 + 载荷）。</summary>
@@ -718,10 +729,14 @@ public sealed class ScreenExtendOfferPayload
     public int PreferredWidth { get; set; } = 1920;
     public int PreferredHeight { get; set; } = 1080;
     public int Fps { get; set; } = 12;
+    /// <summary>JPEG 画质 0=原画 / 1–100；旧端缺省 0 按采集端默认。</summary>
+    public int JpegQuality { get; set; }
     /// <summary>为 true 时主机静音，把正在播放的声音送到从机播放。旧端忽略。</summary>
     public bool AudioSync { get; set; }
     /// <summary>为 true 时从机全屏播放器内键鼠可回控主机采集区。旧端忽略。</summary>
     public bool RemoteControl { get; set; }
+    /// <summary>裁掉画面四周黑边。旧端忽略。</summary>
+    public bool CropBlackBars { get; set; }
     /// <summary>主机可发送的视频编码（位标志，见 <see cref="ScreenExtendVideoCodecFlags"/>）。旧端缺省 0 视为仅 JPEG。</summary>
     public int VideoCodecs { get; set; }
 }
@@ -858,6 +873,8 @@ public sealed class ScreenExtendHostRequestPayload
     public int JpegQuality { get; set; }
     public bool AudioSync { get; set; }
     public bool RemoteControl { get; set; } = true;
+    /// <summary>裁掉画面四周黑边。旧端忽略。</summary>
+    public bool CropBlackBars { get; set; }
     /// <summary>true：结束 Host；false：开始向 Sink 推流。</summary>
     public bool Stop { get; set; }
 }
@@ -867,6 +884,85 @@ public sealed class ScreenExtendHostRequestResultPayload
     public string RequestId { get; set; } = "";
     public bool Ok { get; set; }
     public string? Error { get; set; }
+}
+
+/// <summary>投影热更字段位标志：哪些属性在本次 Update 中有效。</summary>
+[Flags]
+public enum ScreenExtendSettingsFlags
+{
+    None = 0,
+    Size = 1,
+    Fps = 2,
+    JpegQuality = 4,
+    CropBlackBars = 8,
+    AudioSync = 16,
+    RemoteControl = 32
+}
+
+/// <summary>投影功能申请类型。</summary>
+public static class ScreenExtendFeatureKind
+{
+    public const int AudioSync = 1;
+    public const int RemoteControl = 2;
+}
+
+/// <summary>Sink→Host（或本机应用后广播）：中途改画面/已授权功能，不断开会话。</summary>
+public sealed class ScreenExtendSettingsUpdatePayload
+{
+    public string SessionId { get; set; } = "";
+    /// <summary>见 <see cref="ScreenExtendSettingsFlags"/>。</summary>
+    public int Flags { get; set; }
+    public int PreferredWidth { get; set; }
+    public int PreferredHeight { get; set; }
+    public int Fps { get; set; }
+    public int JpegQuality { get; set; }
+    public bool CropBlackBars { get; set; }
+    public bool AudioSync { get; set; }
+    public bool RemoteControl { get; set; }
+}
+
+public sealed class ScreenExtendSettingsAckPayload
+{
+    public string SessionId { get; set; } = "";
+    public bool Ok { get; set; }
+    public string? Error { get; set; }
+}
+
+/// <summary>Sink→Host：申请开启同步声音或远程控制。</summary>
+public sealed class ScreenExtendFeatureRequestPayload
+{
+    public string RequestId { get; set; } = "";
+    public string SessionId { get; set; } = "";
+    /// <summary>见 <see cref="ScreenExtendFeatureKind"/>。</summary>
+    public int Feature { get; set; }
+    /// <summary>可选展示文案。</summary>
+    public string Message { get; set; } = "";
+}
+
+public sealed class ScreenExtendFeatureResponsePayload
+{
+    public string RequestId { get; set; } = "";
+    public string SessionId { get; set; } = "";
+    public int Feature { get; set; }
+    public bool Accepted { get; set; }
+    public string? Reason { get; set; }
+}
+
+/// <summary>Host→Sink：当前会话画面与功能状态。</summary>
+public sealed class ScreenExtendSessionStatePayload
+{
+    public string SessionId { get; set; } = "";
+    public int PreferredWidth { get; set; }
+    public int PreferredHeight { get; set; }
+    public int Fps { get; set; }
+    public int JpegQuality { get; set; }
+    public bool CropBlackBars { get; set; }
+    public bool AudioSync { get; set; }
+    public bool RemoteControl { get; set; }
+    /// <summary>true 表示 Host 已授权声音，Sink 可直接开关而无需再申请。</summary>
+    public bool AudioSyncAllowed { get; set; }
+    /// <summary>true 表示 Host 已授权远程控制，Sink 可直接开关而无需再申请。</summary>
+    public bool RemoteControlAllowed { get; set; }
 }
 
 /// <summary>

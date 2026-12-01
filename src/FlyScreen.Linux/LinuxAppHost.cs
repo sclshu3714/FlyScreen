@@ -8,6 +8,7 @@ using FlyScreen.Linux.ScreenExtend;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -200,6 +201,8 @@ public sealed class LinuxAppHost : IAsyncDisposable
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.ShouldAcceptOffer = (_, _) => true;
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
+        ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
+        ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
         ScreenExtend.SessionEnded += peer =>
         {
             try
@@ -528,6 +531,39 @@ public sealed class LinuxAppHost : IAsyncDisposable
             ScalePercent = 100,
             RefreshHz = 60
         };
+    }
+
+    private Task<(bool Ok, string? Error)> HandleProjectionSettingsUpdateAsync(
+        ScreenExtendSettingsUpdatePayload update, CancellationToken ct)
+    {
+        try
+        {
+            var choice = Projection.CurrentChoice;
+            ProjectionSettingsHotUpdate.ApplyToChoice(choice, update);
+            Projection.Configure(Projection.Mode, choice, LayoutEdgeSide.Unknown);
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+            ScreenExtend.NotifyHostSessionReady();
+            return Task.FromResult<(bool, string?)>((true, null));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult<(bool, string?)>((false, ex.Message));
+        }
+    }
+
+    private void OnProjectionFeatureRequest(string peer, ScreenExtendFeatureRequestPayload req)
+        => AppMessageInbox.Shared.Add(ProjectionSettingsHotUpdate.ToInboxItem(peer, req));
+
+    public Task<(bool Ok, string? Error)> RespondProjectionFeatureAsync(
+        AppMessageItem item, bool accepted, string? reason = null)
+    {
+        if (item.Kind != AppMessageKind.ProjectionFeatureRequest
+            || string.IsNullOrWhiteSpace(item.Peer)
+            || string.IsNullOrWhiteSpace(item.RequestId))
+            return Task.FromResult<(bool, string?)>((false, "无效申请"));
+        return ScreenExtend.RespondFeatureAsync(
+            item.Peer!, item.RequestId!, item.SessionId ?? "", item.Feature, accepted, reason);
     }
 
     /// <summary>远程影子投影：对端请本机 Host 推流。</summary>

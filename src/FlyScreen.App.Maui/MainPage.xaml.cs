@@ -4,6 +4,7 @@ using FlyScreen.AppMaui.Controls;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
 using FlyScreen.AppMaui.Services;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
@@ -256,6 +257,57 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 RefreshSlotStatuses();
         };
         RefreshPhoneProjectButton();
+        WireMessageInbox();
+    }
+
+    private void WireMessageInbox()
+    {
+        try { ProjectionFeatureToast.Attach(ToastOverlayHost); } catch { /* ignore */ }
+        AppMessageInbox.Shared.Changed += OnMessageInboxChanged;
+        AppMessageInbox.Shared.Added += OnMessageInboxAdded;
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#if WINDOWS
+        Platforms.Windows.MauiProjectionTitleBar.OpenMessages = () =>
+            MainThread.BeginInvokeOnMainThread(() => _ = OpenMessagesAsync());
+        Platforms.Windows.MauiProjectionTitleBar.RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#endif
+    }
+
+    private void OnMessageInboxChanged(int count)
+        => RunOnUi(() =>
+        {
+            RefreshMessageBadge(count);
+#if WINDOWS
+            Platforms.Windows.MauiProjectionTitleBar.RefreshMessageBadge(count);
+#endif
+        });
+
+    private void OnMessageInboxAdded(AppMessageItem item)
+        => ProjectionFeatureToast.Show(_host, item);
+
+    private void RefreshMessageBadge(int count)
+    {
+        if (PhoneMsgBadge == null || PhoneMsgBadgeText == null) return;
+        if (count <= 0)
+        {
+            PhoneMsgBadge.IsVisible = false;
+            return;
+        }
+
+        PhoneMsgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+        PhoneMsgBadge.IsVisible = true;
+    }
+
+    private async void PhoneMsg_Clicked(object? sender, EventArgs e)
+        => await OpenMessagesAsync();
+
+    private async Task OpenMessagesAsync()
+    {
+        await Navigation.PushModalAsync(new NavigationPage(new AppMessagePage(_host)));
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#if WINDOWS
+        Platforms.Windows.MauiProjectionTitleBar.RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#endif
     }
 
     private void WireVideoPipBridge()
@@ -411,6 +463,12 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         if (!_hostWired) return;
         _hostWired = false;
+
+        AppMessageInbox.Shared.Changed -= OnMessageInboxChanged;
+        AppMessageInbox.Shared.Added -= OnMessageInboxAdded;
+#if WINDOWS
+        Platforms.Windows.MauiProjectionTitleBar.OpenMessages = null;
+#endif
 
         if (_onStatusMessage != null)
             _host.StatusMessage -= _onStatusMessage;

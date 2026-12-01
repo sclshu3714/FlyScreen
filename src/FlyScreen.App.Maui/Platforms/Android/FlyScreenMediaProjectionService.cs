@@ -153,6 +153,26 @@ public sealed class FlyScreenMediaProjectionService : Service
         }
     }
 
+    /// <summary>投影中途热更编码参数（去黑边/帧率/画质），不断开录屏会话。</summary>
+    public static void UpdateEncodeSettings(bool cropBlackBars, int fps, int jpegQuality)
+    {
+        lock (Gate)
+        {
+            s_cropBlackBars = cropBlackBars;
+            s_jpegQuality = ProjectionDisplayPresets.ClampJpegQuality(jpegQuality);
+            s_frameIntervalMs = ProjectionDisplayPresets.FpsToIntervalMs(fps);
+        }
+
+        var svc = Instance;
+        if (svc == null) return;
+        var cropChanged = svc._cropBlackBars != cropBlackBars;
+        svc._cropBlackBars = cropBlackBars;
+        svc._jpegQuality = ProjectionDisplayPresets.ClampJpegQuality(jpegQuality);
+        svc._frameIntervalMs = ProjectionDisplayPresets.FpsToIntervalMs(fps);
+        if (cropChanged)
+            svc.ResetCropState();
+    }
+
     public override void OnCreate()
     {
         base.OnCreate();

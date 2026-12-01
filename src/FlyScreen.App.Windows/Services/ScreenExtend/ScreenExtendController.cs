@@ -27,6 +27,7 @@ public sealed class ScreenExtendController : IDisposable
     private readonly ConcurrentDictionary<string, MfH264Decoder> _h264ByPeer =
         new(StringComparer.OrdinalIgnoreCase);
     private ProjectionH264Capture? _h264Capture;
+    private readonly ProjectionBlackBorderCrop _blackBorderCrop = new();
     private int _decodePosted;
     private long _hostReadyTick;
 
@@ -70,7 +71,12 @@ public sealed class ScreenExtendController : IDisposable
     private bool UsesExtendDisplay => _mode == DisplayProjectionMode.Extend;
 
     public void SetDisplayChoice(ProjectionDisplayChoice? choice)
-        => _display = choice?.Clone() ?? new ProjectionDisplayChoice();
+    {
+        var next = choice?.Clone() ?? new ProjectionDisplayChoice();
+        if (_display.CropBlackBars != next.CropBlackBars)
+            _blackBorderCrop.Reset();
+        _display = next;
+    }
 
     /// <summary>扩展/仅第二屏：准备第二输出。复制模式不强制虚拟屏。
     /// <paramref name="layoutSide"/>：对端在电脑布局中相对本机的方位，用于摆放虚拟屏。</summary>
@@ -200,7 +206,8 @@ public sealed class ScreenExtendController : IDisposable
                     if (!picture.Passthrough && picture.ExtraLongEdgeCap > 0)
                         maxEdge = Math.Min(maxEdge, picture.ExtraLongEdgeCap);
 
-                    if (useH264 && _h264Capture != null)
+                    // 去黑边当前走 JPEG 裁切路径（H.264 裸帧裁切后续再接）
+                    if (useH264 && _h264Capture != null && !display.CropBlackBars)
                     {
                         var encoded = _h264Capture.Capture(target.Value, display.Fps, display.JpegQuality,
                             maxEdge);
@@ -215,7 +222,8 @@ public sealed class ScreenExtendController : IDisposable
                     else
                     {
                         var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                        var frame = ScreenCaptureJpeg.Capture(target.Value, picture.EncodeQuality, maxEdge);
+                        var frame = ScreenCaptureJpeg.Capture(
+                            target.Value, picture.EncodeQuality, maxEdge, _blackBorderCrop, display.CropBlackBars);
                         if (frame is { Jpeg.Length: > 0 })
                         {
                             capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -265,8 +273,19 @@ public sealed class ScreenExtendController : IDisposable
                 return;
 
             var rect = target.Value;
-            var px = rect.Left + (int)Math.Round(Math.Clamp(input.Nx, 0, 1) * Math.Max(0, rect.Width - 1));
-            var py = rect.Top + (int)Math.Round(Math.Clamp(input.Ny, 0, 1) * Math.Max(0, rect.Height - 1));
+            var nx = input.Nx;
+            var ny = input.Ny;
+            // 去黑边后从机看到的是裁切内容；回控需映射回采集全屏
+            if (_display.CropBlackBars && _blackBorderCrop.HasStable
+                && _blackBorderCrop.StableFrameW > 1 && _blackBorderCrop.StableFrameH > 1)
+            {
+                _blackBorderCrop.CurrentStable.MapContentToFrame(
+                    nx, ny, _blackBorderCrop.StableFrameW, _blackBorderCrop.StableFrameH,
+                    out nx, out ny);
+            }
+
+            var px = rect.Left + (int)Math.Round(Math.Clamp(nx, 0, 1) * Math.Max(0, rect.Width - 1));
+            var py = rect.Top + (int)Math.Round(Math.Clamp(ny, 0, 1) * Math.Max(0, rect.Height - 1));
 
             if (input.Kind is ScreenExtendInputPayload.KindMove
                 or ScreenExtendInputPayload.KindButton

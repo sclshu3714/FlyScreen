@@ -26,6 +26,7 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -377,6 +378,35 @@ public partial class MainWindow : Window
     private bool? _chromeWantsTransparent;
     private bool _restoredByTitleDrag;
 
+    private async void TitleMsg_Click(object? sender, RoutedEventArgs e)
+    {
+        var win = new AppMessageWindow(_host);
+        await win.ShowDialog(this);
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+    }
+
+    private void WireMessageInbox()
+    {
+        AppMessageInbox.Shared.Changed += count =>
+            Dispatcher.UIThread.Post(() => RefreshMessageBadge(count));
+        AppMessageInbox.Shared.Added += item =>
+            Dispatcher.UIThread.Post(() => ProjectionFeatureToastWindow.ShowFor(this, _host, item));
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+    }
+
+    private void RefreshMessageBadge(int count)
+    {
+        if (TitleMsgBadge == null || TitleMsgBadgeText == null) return;
+        if (count <= 0)
+        {
+            TitleMsgBadge.IsVisible = false;
+            return;
+        }
+
+        TitleMsgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+        TitleMsgBadge.IsVisible = true;
+    }
+
     private void TitleProject_Click(object? sender, RoutedEventArgs e)
         => _ = OpenProjectionFromUiAsync();
 
@@ -513,6 +543,7 @@ public partial class MainWindow : Window
     private async void OnOpened(object? sender, EventArgs e)
     {
         UpdateWindowCornerRadius();
+        WireMessageInbox();
         _edgeFileDrag = new EdgeFileDragOverlay(this, _host);
         // 应用层可能已写入含 CJK 的 UiFont
         if (Application.Current?.Resources.TryGetResource("UiFont", null, out var font) == true

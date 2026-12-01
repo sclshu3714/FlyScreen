@@ -14,6 +14,7 @@ using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -160,6 +161,35 @@ public partial class MainWindow : Window
 
     private void TitleProject_Click(object sender, RoutedEventArgs e)
         => _ = OpenProjectionFromUiAsync();
+
+    private void TitleMsg_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new AppMessageWindow(_host) { Owner = this };
+        win.ShowDialog();
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+    }
+
+    private void WireMessageInbox()
+    {
+        AppMessageInbox.Shared.Changed += count =>
+            Dispatcher.BeginInvoke(() => RefreshMessageBadge(count));
+        AppMessageInbox.Shared.Added += item =>
+            Dispatcher.BeginInvoke(() => ProjectionFeatureToastWindow.ShowFor(this, _host, item));
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+    }
+
+    private void RefreshMessageBadge(int count)
+    {
+        if (TitleMsgBadge == null || TitleMsgBadgeText == null) return;
+        if (count <= 0)
+        {
+            TitleMsgBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        TitleMsgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+        TitleMsgBadge.Visibility = Visibility.Visible;
+    }
 
     /// <summary>标题栏 / 托盘「投影」：与主界面同一流程（进行中则停止，接收中则提示，否则弹窗）。</summary>
     private async Task OpenProjectionFromUiAsync()
@@ -308,6 +338,7 @@ public partial class MainWindow : Window
         UpdateWindowOuterBorder();
         ApplyWindowRoundedShadow();
         InitTray();
+        WireMessageInbox();
         // 先挂上面包屑再本地化/刷主题色，避免未入树时 FindResource 抛错
         EndpointList.ItemsSource = _endpoints;
         DeviceInventoryList.ItemsSource = _deviceInventory;

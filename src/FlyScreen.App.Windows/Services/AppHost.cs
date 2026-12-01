@@ -6,6 +6,7 @@ using FlyScreen.LockInput;
 using FlyScreen.Models;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -78,6 +79,8 @@ public sealed class AppHost : IAsyncDisposable
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.UserNotice += OnProjectionUserNotice;
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
+        ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
+        ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
         Input.IsEdgeCrossExcluded = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);
         Input.ShouldPauseEasyMouseForExtend = () => ScreenExtend.ShouldPauseLocalEasyMouse;
         ScreenExtend.SessionEnded += peer =>
@@ -377,6 +380,8 @@ public sealed class AppHost : IAsyncDisposable
         Settings.Save();
         ScreenExtendUi.SetProjectionMode(mode);
         ScreenExtendUi.SetDisplayChoice(choice);
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
         // 任何 DisplaySwitch / 改模式前先快照主屏
         FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
@@ -451,7 +456,8 @@ public sealed class AppHost : IAsyncDisposable
 
         progress?.Report("④ 向目标发起投影会话…");
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                peer, choice.Width, choice.Height, audioSync: audioSync, remoteControl: remoteControl)
+                peer, choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl)
             .ConfigureAwait(false);
         if (!ok)
             return ProjectionStartResult.Fail(err ?? "发起投影失败");
@@ -524,6 +530,47 @@ public sealed class AppHost : IAsyncDisposable
         PublishStatus("投影：已停止（已切回仅电脑屏幕）");
     }
 
+    /// <summary>投影中途热更画面参数：更新采集 choice 并重拉推流，不断开。</summary>
+    private Task<(bool Ok, string? Error)> HandleProjectionSettingsUpdateAsync(
+        ScreenExtendSettingsUpdatePayload update, CancellationToken ct)
+    {
+        try
+        {
+            var choice = ScreenExtendUi.DisplayChoice.Clone();
+            ProjectionSettingsHotUpdate.ApplyToChoice(choice, update);
+            ScreenExtendUi.SetDisplayChoice(choice);
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+            ScreenExtend.NotifyHostSessionReady();
+            return Task.FromResult<(bool, string?)>((true, null));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult<(bool, string?)>((false, ex.Message));
+        }
+    }
+
+    private void OnProjectionFeatureRequest(string peer, ScreenExtendFeatureRequestPayload req)
+        => AppMessageInbox.Shared.Add(ProjectionSettingsHotUpdate.ToInboxItem(peer, req));
+
+    /// <summary>主窗消息中心：同意/拒绝投影功能申请。</summary>
+    public Task<(bool Ok, string? Error)> RespondProjectionFeatureAsync(
+        AppMessageItem item, bool accepted, string? reason = null)
+    {
+        if (item.Kind != AppMessageKind.ProjectionFeatureRequest
+            || string.IsNullOrWhiteSpace(item.Peer)
+            || string.IsNullOrWhiteSpace(item.RequestId))
+            return Task.FromResult<(bool, string?)>((false, "无效申请"));
+
+        return ScreenExtend.RespondFeatureAsync(
+            item.Peer!,
+            item.RequestId!,
+            item.SessionId ?? "",
+            item.Feature,
+            accepted,
+            reason);
+    }
+
     /// <summary>
     /// 远程影子投影：对端请本机作为 Host 向 Sink 推流。
     /// 仅采集主屏 JPEG，不改本机 DisplaySwitch（避免把「远程电脑」桌面切成复制模式）。
@@ -557,10 +604,13 @@ public sealed class AppHost : IAsyncDisposable
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
             JpegQuality = req.JpegQuality > 0
                 ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality
+                : ProjectionDisplayPresets.DefaultJpegQuality,
+            CropBlackBars = req.CropBlackBars
         };
         ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);
         ScreenExtendUi.SetDisplayChoice(choice);
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
         if (ScreenExtend.IsActive)
         {
@@ -571,6 +621,8 @@ public sealed class AppHost : IAsyncDisposable
             // 已在推同一 Sink：重新拉起采集，避免卡在无画面
             ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);
             ScreenExtendUi.SetDisplayChoice(choice);
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
             try { ScreenExtend.NotifyHostSessionReady(); } catch { /* ignore */ }
             return (true, null);
         }

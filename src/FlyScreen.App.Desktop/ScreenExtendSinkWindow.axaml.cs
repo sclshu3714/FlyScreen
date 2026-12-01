@@ -10,6 +10,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FlyScreen.Helpers.Localization;
+using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.DesktopUi;
@@ -88,6 +89,8 @@ public partial class ScreenExtendSinkWindow : Window
         Closing += (_, _) => NotifyWindowClose();
         Closed += (_, _) =>
         {
+            if (_session != null)
+                _session.RemoteControlChanged -= OnRemoteControlChanged;
             DetachCapture();
             _cursorIdle.EndSession();
             _cursorIdle.Dispose();
@@ -112,10 +115,22 @@ public partial class ScreenExtendSinkWindow : Window
 
     public void BindSession(ScreenExtendService service)
     {
+        if (_session != null)
+            _session.RemoteControlChanged -= OnRemoteControlChanged;
         _session = service;
+        _session.RemoteControlChanged += OnRemoteControlChanged;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
+    }
+
+    private void OnRemoteControlChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            DetachCapture();
+            TryAttachCapture();
+        });
     }
 
     private SinkTabState CreateTabUi(string peer)
@@ -131,6 +146,24 @@ public partial class ScreenExtendSinkWindow : Window
             MaxWidth = 180,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        var smartBtn = new Button
+        {
+            Width = 28,
+            Height = 18,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = "智能",
+            FontSize = 11,
+            Foreground = Brush.Parse("#9CA3AF"),
+            Tag = peer,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 2, 0)
+        };
+        ToolTip.SetTip(smartBtn, "画面与功能");
+        smartBtn.Click += TabSmart_Click;
+
         var closeBtn = new Button
         {
             Width = 18,
@@ -153,7 +186,7 @@ public partial class ScreenExtendSinkWindow : Window
             Orientation = Avalonia.Layout.Orientation.Horizontal,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             Spacing = 0,
-            Children = { signalCanvas, nameText, closeBtn }
+            Children = { signalCanvas, nameText, smartBtn, closeBtn }
         };
 
         var tabBorder = new Border
@@ -324,6 +357,173 @@ public partial class ScreenExtendSinkWindow : Window
         if (!string.IsNullOrWhiteSpace(peer))
             RequestStopTab(peer);
         e.Handled = true;
+    }
+
+    private async void TabSmart_Click(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Control anchor) return;
+        var peer = anchor.Tag as string ?? _activePeer;
+        if (string.IsNullOrWhiteSpace(peer) || _session == null) return;
+        SetActiveTab(peer);
+        await ShowSmartMenuAsync(anchor, peer.Trim()).ConfigureAwait(true);
+    }
+
+    private async Task ShowSmartMenuAsync(Control anchor, string peer)
+    {
+        if (_session == null) return;
+        _session.TryGetSinkSessionState(peer, out var state);
+        var menu = new MenuFlyout();
+
+        var res = new MenuItem { Header = "分辨率" };
+        foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
+        {
+            var ww = w;
+            var hh = h;
+            var mi = new MenuItem
+            {
+                Header = ProjectionDisplayPresets.ResolutionLabel(w, h)
+            };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Size,
+                    PreferredWidth = ww,
+                    PreferredHeight = hh
+                }).ConfigureAwait(true);
+            };
+            res.Items.Add(mi);
+        }
+
+        menu.Items.Add(new MenuItem { Header = "画面选项", IsEnabled = false });
+        menu.Items.Add(res);
+
+        var fps = new MenuItem { Header = "帧率" };
+        foreach (var rate in ProjectionDisplayPresets.FrameRates)
+        {
+            var f = rate;
+            var mi = new MenuItem { Header = ProjectionDisplayPresets.FpsLabel(rate) };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Fps,
+                    Fps = f
+                }).ConfigureAwait(true);
+            };
+            fps.Items.Add(mi);
+        }
+
+        menu.Items.Add(fps);
+
+        var quality = new MenuItem { Header = "画质" };
+        foreach (var q in ProjectionDisplayPresets.JpegQualities)
+        {
+            var qq = q;
+            var mi = new MenuItem { Header = ProjectionDisplayPresets.JpegQualityLabel(q) };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.JpegQuality,
+                    JpegQuality = qq
+                }).ConfigureAwait(true);
+            };
+            quality.Items.Add(mi);
+        }
+
+        menu.Items.Add(quality);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "功能选项", IsEnabled = false });
+
+        var audio = new MenuItem { Header = state.AudioSync ? "同步声音 ✓" : "同步声音" };
+        audio.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.AudioSync, !state.AudioSync,
+                state.AudioSyncAllowed || state.AudioSync).ConfigureAwait(true);
+        };
+        menu.Items.Add(audio);
+
+        var rc = new MenuItem { Header = state.RemoteControl ? "远程控制 ✓" : "远程控制" };
+        rc.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
+                state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
+        };
+        menu.Items.Add(rc);
+
+        var crop = new MenuItem { Header = state.CropBlackBars ? "去除黑边 ✓" : "去除黑边" };
+        crop.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.CropBlackBars,
+                CropBlackBars = !state.CropBlackBars
+            }).ConfigureAwait(true);
+        };
+        menu.Items.Add(crop);
+
+        menu.ShowAt(anchor, true);
+        await Task.CompletedTask;
+    }
+
+    private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
+    {
+        if (_session == null) return;
+        var (ok, err) = await _session.SendSettingsUpdateAsync(peer, update).ConfigureAwait(true);
+        if (!ok && !string.IsNullOrWhiteSpace(err) && VisualRoot is Window win)
+            await new Window
+            {
+                Title = "投影设置",
+                Width = 360,
+                Height = 140,
+                Content = new TextBlock
+                {
+                    Text = err,
+                    Margin = new Thickness(16),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            }.ShowDialog(win);
+    }
+
+    private async Task ToggleFeatureAsync(string peer, int feature, bool enable, bool allowed)
+    {
+        if (_session == null) return;
+        if (!enable || allowed)
+        {
+            var flags = feature == ScreenExtendFeatureKind.AudioSync
+                ? ScreenExtendSettingsFlags.AudioSync
+                : ScreenExtendSettingsFlags.RemoteControl;
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)flags,
+                AudioSync = feature == ScreenExtendFeatureKind.AudioSync && enable,
+                RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl && enable
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        var name = feature == ScreenExtendFeatureKind.AudioSync ? "同步声音" : "远程控制";
+        var (ok, err) = await _session.RequestFeatureAsync(peer, feature, $"申请开启{name}")
+            .ConfigureAwait(true);
+        if (!ok && VisualRoot is Window win)
+        {
+            await new Window
+            {
+                Title = "投影申请",
+                Width = 360,
+                Height = 140,
+                Content = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(err) ? "申请未获同意" : err,
+                    Margin = new Thickness(16),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            }.ShowDialog(win);
+        }
     }
 
     private void CloseCurrentTab_Click(object? sender, RoutedEventArgs e)

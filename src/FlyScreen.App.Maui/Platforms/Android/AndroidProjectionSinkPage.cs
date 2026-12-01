@@ -3,6 +3,7 @@ using Android.Graphics;
 using Android.Views;
 using Android.Widget;
 using FlyScreen.Services;
+using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 using AView = Android.Views.View;
 using MotionEventArgs = Android.Views.View.TouchEventArgs;
@@ -29,6 +30,7 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     private readonly Label _waiting;
     private readonly Label _hint;
     private readonly Microsoft.Maui.Controls.Button _resetBtn;
+    private readonly Microsoft.Maui.Controls.Button _smartBtn;
     private readonly ScreenExtendReverseMoveGate _gate = new();
 
     private ImageView? _nativeImage;
@@ -121,12 +123,30 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         };
         _resetBtn.Clicked += (_, _) => ResetView();
 
+        _smartBtn = new Microsoft.Maui.Controls.Button
+        {
+            Text = "智能",
+            FontSize = 13,
+            WidthRequest = 56,
+            HeightRequest = 40,
+            Padding = new Thickness(0),
+            HorizontalOptions = LayoutOptions.Start,
+            VerticalOptions = LayoutOptions.End,
+            Margin = new Thickness(16, 0, 0, 16),
+            BackgroundColor = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.45),
+            TextColor = Colors.White,
+            InputTransparent = false,
+            ZIndex = 20
+        };
+        _smartBtn.Clicked += async (_, _) => await ShowSmartMenuAsync().ConfigureAwait(true);
+
         var layer = new Grid();
         layer.Children.Add(_image);
         layer.Children.Add(_touchPad);
         layer.Children.Add(_waiting);
         layer.Children.Add(_hint);
         layer.Children.Add(_resetBtn); // 最上，可点
+        layer.Children.Add(_smartBtn);
 
         Content = layer;
         Loaded += (_, _) => EnsureTouchBound();
@@ -138,6 +158,139 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         };
         // 尺寸出来后再绑一次，避免 Handler 时尚无 PlatformView
         _touchPad.SizeChanged += (_, _) => EnsureTouchBound();
+        _service.RemoteControlChanged += OnRemoteControlChanged;
+    }
+
+    private void OnRemoteControlChanged()
+    {
+        // 门控由 CanSendReverseInput 控制；仅刷新提示
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            _hint.Text = _service.CanSendReverseInput
+                ? "单指远程控制 · 双指缩放/平移"
+                : "双指缩放/平移（远程控制未开启）";
+        });
+    }
+
+    private async Task ShowSmartMenuAsync()
+    {
+        _service.TryGetSinkSessionState(_peer, out var state);
+        var action = await DisplayActionSheet(
+            "智能",
+            "取消",
+            null,
+            "分辨率",
+            "帧率",
+            "画质",
+            state.AudioSync ? "同步声音 ✓" : "同步声音",
+            state.RemoteControl ? "远程控制 ✓" : "远程控制",
+            state.CropBlackBars ? "去除黑边 ✓" : "去除黑边");
+        if (string.IsNullOrEmpty(action) || action == "取消") return;
+
+        if (action.StartsWith("分辨率", StringComparison.Ordinal))
+        {
+            var labels = ProjectionDisplayPresets.Resolutions
+                .Select(r => ProjectionDisplayPresets.ResolutionLabel(r.W, r.H))
+                .ToArray();
+            var pick = await DisplayActionSheet("分辨率", "取消", null, labels);
+            var idx = Array.IndexOf(labels, pick);
+            if (idx < 0) return;
+            var (w, h) = ProjectionDisplayPresets.Resolutions[idx];
+            await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.Size,
+                PreferredWidth = w,
+                PreferredHeight = h
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        if (action.StartsWith("帧率", StringComparison.Ordinal))
+        {
+            var labels = ProjectionDisplayPresets.FrameRates
+                .Select(ProjectionDisplayPresets.FpsLabel)
+                .ToArray();
+            var pick = await DisplayActionSheet("帧率", "取消", null, labels);
+            var idx = Array.IndexOf(labels, pick);
+            if (idx < 0) return;
+            await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.Fps,
+                Fps = ProjectionDisplayPresets.FrameRates[idx]
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        if (action.StartsWith("画质", StringComparison.Ordinal))
+        {
+            var labels = ProjectionDisplayPresets.JpegQualities
+                .Select(ProjectionDisplayPresets.JpegQualityLabel)
+                .ToArray();
+            var pick = await DisplayActionSheet("画质", "取消", null, labels);
+            var idx = Array.IndexOf(labels, pick);
+            if (idx < 0) return;
+            await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.JpegQuality,
+                JpegQuality = ProjectionDisplayPresets.JpegQualities[idx]
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        if (action.StartsWith("同步声音", StringComparison.Ordinal))
+        {
+            await ToggleFeatureAsync(ScreenExtendFeatureKind.AudioSync, !state.AudioSync,
+                state.AudioSyncAllowed || state.AudioSync).ConfigureAwait(true);
+            return;
+        }
+
+        if (action.StartsWith("远程控制", StringComparison.Ordinal))
+        {
+            await ToggleFeatureAsync(ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
+                state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
+            return;
+        }
+
+        if (action.StartsWith("去除黑边", StringComparison.Ordinal))
+        {
+            await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.CropBlackBars,
+                CropBlackBars = !state.CropBlackBars
+            }).ConfigureAwait(true);
+        }
+    }
+
+    private async Task ApplySettingsAsync(ScreenExtendSettingsUpdatePayload update)
+    {
+        var (ok, err) = await _service.SendSettingsUpdateAsync(_peer, update).ConfigureAwait(true);
+        if (!ok && !string.IsNullOrWhiteSpace(err))
+            await DisplayAlert("投影设置", err, "确定");
+    }
+
+    private async Task ToggleFeatureAsync(int feature, bool enable, bool allowed)
+    {
+        if (!enable || allowed)
+        {
+            var flags = feature == ScreenExtendFeatureKind.AudioSync
+                ? ScreenExtendSettingsFlags.AudioSync
+                : ScreenExtendSettingsFlags.RemoteControl;
+            await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)flags,
+                AudioSync = feature == ScreenExtendFeatureKind.AudioSync && enable,
+                RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl && enable
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        var name = feature == ScreenExtendFeatureKind.AudioSync ? "同步声音" : "远程控制";
+        var go = await DisplayAlert("投影申请", $"对端尚未启用{name}，是否发送申请？", "申请", "取消");
+        if (!go) return;
+        var (ok, err) = await _service.RequestFeatureAsync(_peer, feature, $"申请开启{name}")
+            .ConfigureAwait(true);
+        if (!ok)
+            await DisplayAlert("投影申请", string.IsNullOrWhiteSpace(err) ? "申请未获同意" : err, "确定");
     }
 
     public void PresentJpeg(byte[] jpeg, int width, int height)
@@ -556,6 +709,7 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     {
         if (_closing) return;
         _closing = true;
+        try { _service.RemoteControlChanged -= OnRemoteControlChanged; } catch { /* ignore */ }
         try
         {
             if (_touchView != null)

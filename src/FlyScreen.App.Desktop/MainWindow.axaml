@@ -397,6 +397,17 @@
                       VerticalAlignment="Center"/>
           <Button x:Name="TitleProjectBtn" Classes="link" MinWidth="78" Height="32" Padding="8,0"
                   Click="TitleProject_Click" ToolTip.Tip="投影到电脑"/>
+          <Panel Width="46" Height="32">
+            <Button x:Name="TitleMsgBtn" Classes="link" Content="✉" Width="46" Height="32" Padding="0"
+                    Click="TitleMsg_Click" ToolTip.Tip="消息"/>
+            <Border x:Name="TitleMsgBadge" Width="16" Height="16"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,2,4,0" CornerRadius="8" Background="#EF4444"
+                    IsVisible="False" IsHitTestVisible="False">
+              <TextBlock x:Name="TitleMsgBadgeText" Text="0" Foreground="White" FontSize="9"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Panel>
           <Button Classes="link" Content="—" Width="40" Height="32" Padding="0"
                   Click="TitleMin_Click" ToolTip.Tip="最小化"/>
           <Button Classes="link" Content="□" Width="40" Height="32" Padding="0"

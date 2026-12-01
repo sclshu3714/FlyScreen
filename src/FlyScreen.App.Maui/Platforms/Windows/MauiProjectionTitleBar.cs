@@ -23,10 +23,14 @@ namespace FlyScreen.AppMaui.Platforms.Windows;
 internal static class MauiProjectionTitleBar
 {
     public static Action? OpenProjection { get; set; }
+    public static Action? OpenMessages { get; set; }
     public static Func<ProjectionUiPhase>? ResolvePhase { get; set; }
 
     private static readonly HashSet<int> Hooked = [];
     private static WinButton? _btn;
+    private static WinButton? _msgBtn;
+    private static Microsoft.UI.Xaml.Controls.Border? _msgBadge;
+    private static WinTextBlock? _msgBadgeText;
     private static WinTextBlock? _iconTb;
     private static WinTextBlock? _labelTb;
     private static bool _hovered;
@@ -60,8 +64,29 @@ internal static class MauiProjectionTitleBar
             if (native.Content is not DependencyObject tree) return;
             if (FindByName(tree, "TitleProjectBtn") is not WinButton btn) return;
             Attach(btn, native);
+            AttachMessage(tree);
         }
         catch { /* ignore */ }
+    }
+
+    public static void RefreshMessageBadge(int count)
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            try
+            {
+                if (_msgBadge == null || _msgBadgeText == null) return;
+                if (count <= 0)
+                {
+                    _msgBadge.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+                    return;
+                }
+
+                _msgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+                _msgBadge.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
+            }
+            catch { /* ignore */ }
+        });
     }
 
     /// <summary>兼容旧调用：仅 Hosting/Idle。</summary>
@@ -193,6 +218,35 @@ internal static class MauiProjectionTitleBar
 
             if (FindByName(tree, "TitleProjectBtn") is not WinButton btn) return;
             Attach(btn, native);
+            AttachMessage(tree);
+        }
+        catch { /* ignore */ }
+    }
+
+    private static void AttachMessage(DependencyObject tree)
+    {
+        try
+        {
+            _msgBtn = FindByName(tree, "TitleMsgBtn") as WinButton;
+            _msgBadge = FindByName(tree, "TitleMsgBadge") as Microsoft.UI.Xaml.Controls.Border;
+            _msgBadgeText = FindByName(tree, "TitleMsgBadgeText") as WinTextBlock;
+            if (_msgBtn == null) return;
+            _msgBtn.Click -= OnMsgClick;
+            _msgBtn.Click += OnMsgClick;
+        }
+        catch { /* ignore */ }
+    }
+
+    private static void OnMsgClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var open = OpenMessages;
+            if (open == null) return;
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                try { open(); } catch { /* ignore */ }
+            });
         }
         catch { /* ignore */ }
     }

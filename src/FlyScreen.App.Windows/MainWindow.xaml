@@ -584,6 +584,21 @@
                             FontSize="11" MinWidth="78" Padding="8,0"
                             ToolTip="投影到电脑" Click="TitleProject_Click"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                    <Grid Width="46" Height="36" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="TitleMsgBtn" Style="{StaticResource TitleBarBtn}"
+                                Content="✉" ToolTip="消息"
+                                Click="TitleMsg_Click"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                        <Border x:Name="TitleMsgBadge" Width="16" Height="16"
+                                HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Margin="0,2,4,0" CornerRadius="8"
+                                Background="#EF4444" Visibility="Collapsed"
+                                IsHitTestVisible="False">
+                            <TextBlock x:Name="TitleMsgBadgeText" Text="0"
+                                       Foreground="White" FontSize="9"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
                     <Button x:Name="TitleMinBtn" Style="{StaticResource TitleBarBtn}" Content="─"
                             Click="TitleMin_Click"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"/>

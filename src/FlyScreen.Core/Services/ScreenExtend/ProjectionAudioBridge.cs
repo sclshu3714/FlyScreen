@@ -33,6 +33,7 @@ public sealed class ProjectionAudioBridge : IDisposable
         _session.SinkSessionReady += OnSinkReady;
         _session.SessionEnded += OnSessionEnded;
         _session.AudioReceived += OnAudio;
+        _session.AudioSyncChanged += OnAudioSyncChanged;
     }
 
     public void Dispose()
@@ -42,14 +43,50 @@ public sealed class ProjectionAudioBridge : IDisposable
         _session.SinkSessionReady -= OnSinkReady;
         _session.SessionEnded -= OnSessionEnded;
         _session.AudioReceived -= OnAudio;
+        _session.AudioSyncChanged -= OnAudioSyncChanged;
         StopBoth();
     }
 
-    private void OnHostReady()
+    private void OnAudioSyncChanged()
+    {
+        if (_session.Role == ScreenExtendRole.Host)
+        {
+            if (_session.AudioSync)
+                StartHostCapture();
+            else
+            {
+                try { _engine.StopCapture(); } catch { /* ignore */ }
+                AppLog.Info("投影声音：已停止本机采集（中途关闭同步）");
+            }
+
+            return;
+        }
+
+        if (_session.Role == ScreenExtendRole.Sink)
+        {
+            var peer = _session.Peer;
+            if (!string.IsNullOrEmpty(peer)
+                && _session.TryGetSinkSession(peer, out var audio, out _)
+                && audio)
+                StartSinkPlayback();
+            else
+            {
+                try { _engine.StopPlayback(); } catch { /* ignore */ }
+                Interlocked.Exchange(ref _playbackStarted, 0);
+                AppLog.Info("投影声音：已停止播放（中途关闭同步）");
+            }
+        }
+    }
+
+    private void OnHostReady() => StartHostCapture();
+
+    private void StartHostCapture()
     {
         if (!_session.AudioSync) return;
         try
         {
+            // 先停再开，避免中途重入双采集
+            try { _engine.StopCapture(); } catch { /* ignore */ }
             if (!_engine.TryStartCapture((pcm, rate, ch) => _session.PostAudio(pcm, rate, ch), out var error))
                 AppLog.Warn("投影声音采集未启动" + (string.IsNullOrEmpty(error) ? "" : "：" + error));
             else
@@ -64,11 +101,19 @@ public sealed class ProjectionAudioBridge : IDisposable
     private void OnSinkReady(string peer)
     {
         if (!_session.TryGetSinkSession(peer, out var audio, out _) || !audio) return;
+        StartSinkPlayback();
+    }
+
+    private void StartSinkPlayback()
+    {
         if (Interlocked.Exchange(ref _playbackStarted, 1) == 1) return;
         try
         {
             if (!_engine.TryStartPlayback(out var error))
+            {
                 AppLog.Warn("投影声音播放未启动" + (string.IsNullOrEmpty(error) ? "" : "：" + error));
+                Interlocked.Exchange(ref _playbackStarted, 0);
+            }
             else
                 AppLog.Info("投影声音：正在播放对端传来的声音");
         }

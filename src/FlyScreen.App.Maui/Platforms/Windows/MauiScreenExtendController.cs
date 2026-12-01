@@ -31,6 +31,7 @@ public sealed class MauiScreenExtendController : IDisposable
     private readonly ConcurrentDictionary<string, MfH264Decoder> _h264ByPeer =
         new(StringComparer.OrdinalIgnoreCase);
     private ProjectionH264Capture? _h264Capture;
+    private readonly ProjectionBlackBorderCrop _blackBorderCrop = new();
     private int _decodePosted;
 
     public Func<IReadOnlyList<string>>? ListAddablePeers { get; set; }
@@ -68,7 +69,12 @@ public sealed class MauiScreenExtendController : IDisposable
     private bool UsesExtendDisplay => _mode == DisplayProjectionMode.Extend;
 
     public void SetDisplayChoice(ProjectionDisplayChoice? choice)
-        => _display = choice?.Clone() ?? new ProjectionDisplayChoice();
+    {
+        var next = choice?.Clone() ?? new ProjectionDisplayChoice();
+        if (_display.CropBlackBars != next.CropBlackBars)
+            _blackBorderCrop.Reset();
+        _display = next;
+    }
 
     public async Task<(bool Ok, string? Error)> EnsureHostDisplayAsync(
         CancellationToken ct = default,
@@ -200,7 +206,7 @@ public sealed class MauiScreenExtendController : IDisposable
                     if (!picture.Passthrough && picture.ExtraLongEdgeCap > 0)
                         maxEdge = Math.Min(maxEdge, picture.ExtraLongEdgeCap);
 
-                    if (useH264 && _h264Capture != null)
+                    if (useH264 && _h264Capture != null && !display.CropBlackBars)
                     {
                         var encoded = _h264Capture.Capture(target.Value, display.Fps, display.JpegQuality,
                             maxEdge);
@@ -214,7 +220,8 @@ public sealed class MauiScreenExtendController : IDisposable
                     }
                     else
                     {
-                        var frame = ScreenCaptureJpeg.Capture(target.Value, picture.EncodeQuality, maxEdge);
+                        var frame = ScreenCaptureJpeg.Capture(
+                            target.Value, picture.EncodeQuality, maxEdge, _blackBorderCrop, display.CropBlackBars);
                         if (frame is { Jpeg.Length: > 0 })
                         {
                             var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -262,8 +269,18 @@ public sealed class MauiScreenExtendController : IDisposable
                 return;
 
             var rect = target.Value;
-            var px = rect.Left + (int)Math.Round(Math.Clamp(input.Nx, 0, 1) * Math.Max(0, rect.Width - 1));
-            var py = rect.Top + (int)Math.Round(Math.Clamp(input.Ny, 0, 1) * Math.Max(0, rect.Height - 1));
+            var nx = input.Nx;
+            var ny = input.Ny;
+            if (_display.CropBlackBars && _blackBorderCrop.HasStable
+                && _blackBorderCrop.StableFrameW > 1 && _blackBorderCrop.StableFrameH > 1)
+            {
+                _blackBorderCrop.CurrentStable.MapContentToFrame(
+                    nx, ny, _blackBorderCrop.StableFrameW, _blackBorderCrop.StableFrameH,
+                    out nx, out ny);
+            }
+
+            var px = rect.Left + (int)Math.Round(Math.Clamp(nx, 0, 1) * Math.Max(0, rect.Width - 1));
+            var py = rect.Top + (int)Math.Round(Math.Clamp(ny, 0, 1) * Math.Max(0, rect.Height - 1));
 
             if (input.Kind is ScreenExtendInputPayload.KindMove
                 or ScreenExtendInputPayload.KindButton
@@ -1102,6 +1119,8 @@ public sealed class MauiScreenExtendSinkWindow
             MaxWidth = 180,
             TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis
         };
+        var smartBtn = ChromeGlyphBtn("智能", 28, () => ShowSmartMenu(peer));
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(smartBtn, "画面与功能");
         var closeBtn = ChromeGlyphBtn("×", 18, () => RequestStopTab(peer));
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(closeBtn, "结束投影");
 
@@ -1110,7 +1129,7 @@ public sealed class MauiScreenExtendSinkWindow
             Orientation = Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
             Spacing = 8,
             VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
-            Children = { signalPanel, nameText, closeBtn }
+            Children = { signalPanel, nameText, smartBtn, closeBtn }
         };
 
         var tabBorder = new Microsoft.UI.Xaml.Controls.Border
@@ -1233,6 +1252,193 @@ public sealed class MauiScreenExtendSinkWindow
     private void RequestStopTab(string peer)
     {
         try { _onStopTab(peer.Trim()); } catch { /* ignore */ }
+    }
+
+    private void ShowSmartMenu(string peer)
+    {
+        peer = peer.Trim();
+        if (_session == null || string.IsNullOrEmpty(peer)) return;
+        SetActiveTab(peer);
+        _session.TryGetSinkSessionState(peer, out var state);
+
+        var flyout = new Microsoft.UI.Xaml.Controls.MenuFlyout();
+        flyout.Items.Add(new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
+        {
+            Text = "画面选项",
+            IsEnabled = false
+        });
+
+        var res = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem { Text = "分辨率" };
+        foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
+        {
+            var ww = w;
+            var hh = h;
+            var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
+            {
+                Text = ProjectionDisplayPresets.ResolutionLabel(w, h)
+            };
+            item.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Size,
+                    PreferredWidth = ww,
+                    PreferredHeight = hh
+                }).ConfigureAwait(true);
+            };
+            res.Items.Add(item);
+        }
+
+        flyout.Items.Add(res);
+
+        var fps = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem { Text = "帧率" };
+        foreach (var rate in ProjectionDisplayPresets.FrameRates)
+        {
+            var f = rate;
+            var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
+            {
+                Text = ProjectionDisplayPresets.FpsLabel(rate)
+            };
+            item.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Fps,
+                    Fps = f
+                }).ConfigureAwait(true);
+            };
+            fps.Items.Add(item);
+        }
+
+        flyout.Items.Add(fps);
+
+        var quality = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem { Text = "画质" };
+        foreach (var q in ProjectionDisplayPresets.JpegQualities)
+        {
+            var qq = q;
+            var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
+            {
+                Text = ProjectionDisplayPresets.JpegQualityLabel(q)
+            };
+            item.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.JpegQuality,
+                    JpegQuality = qq
+                }).ConfigureAwait(true);
+            };
+            quality.Items.Add(item);
+        }
+
+        flyout.Items.Add(quality);
+        flyout.Items.Add(new Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator());
+        flyout.Items.Add(new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
+        {
+            Text = "功能选项",
+            IsEnabled = false
+        });
+
+        var audio = new Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem
+        {
+            Text = "同步声音",
+            IsChecked = state.AudioSync
+        };
+        audio.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.AudioSync, !state.AudioSync,
+                state.AudioSyncAllowed || state.AudioSync).ConfigureAwait(true);
+        };
+        flyout.Items.Add(audio);
+
+        var rc = new Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem
+        {
+            Text = "远程控制",
+            IsChecked = state.RemoteControl
+        };
+        rc.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
+                state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
+        };
+        flyout.Items.Add(rc);
+
+        var crop = new Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem
+        {
+            Text = "去除黑边",
+            IsChecked = state.CropBlackBars
+        };
+        crop.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.CropBlackBars,
+                CropBlackBars = !state.CropBlackBars
+            }).ConfigureAwait(true);
+        };
+        flyout.Items.Add(crop);
+
+        var tab = FindTab(peer);
+        if (tab?.TabBorder != null)
+            flyout.ShowAt(tab.TabBorder);
+    }
+
+    private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
+    {
+        if (_session == null) return;
+        var (ok, err) = await _session.SendSettingsUpdateAsync(peer, update).ConfigureAwait(true);
+        if (!ok && !string.IsNullOrWhiteSpace(err))
+        {
+            try
+            {
+                var dlg = new Microsoft.UI.Xaml.Controls.ContentDialog
+                {
+                    Title = "投影设置",
+                    Content = err,
+                    CloseButtonText = "确定",
+                    XamlRoot = _window.Content?.XamlRoot
+                };
+                await dlg.ShowAsync();
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    private async Task ToggleFeatureAsync(string peer, int feature, bool enable, bool allowed)
+    {
+        if (_session == null) return;
+        if (!enable || allowed)
+        {
+            var flags = feature == ScreenExtendFeatureKind.AudioSync
+                ? ScreenExtendSettingsFlags.AudioSync
+                : ScreenExtendSettingsFlags.RemoteControl;
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)flags,
+                AudioSync = feature == ScreenExtendFeatureKind.AudioSync && enable,
+                RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl && enable
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        var name = feature == ScreenExtendFeatureKind.AudioSync ? "同步声音" : "远程控制";
+        var (ok, err) = await _session.RequestFeatureAsync(peer, feature, $"申请开启{name}")
+            .ConfigureAwait(true);
+        if (!ok)
+        {
+            try
+            {
+                var dlg = new Microsoft.UI.Xaml.Controls.ContentDialog
+                {
+                    Title = "投影申请",
+                    Content = string.IsNullOrWhiteSpace(err) ? "申请未获同意" : err,
+                    CloseButtonText = "确定",
+                    XamlRoot = _window.Content?.XamlRoot
+                };
+                await dlg.ShowAsync();
+            }
+            catch { /* ignore */ }
+        }
     }
 
     private void CloseCurrentTab()
