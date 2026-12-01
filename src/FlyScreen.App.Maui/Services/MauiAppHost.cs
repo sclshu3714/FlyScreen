@@ -113,9 +113,11 @@ public sealed class MauiAppHost : IAsyncDisposable
             }
             catch { /* ignore */ }
         };
-#if !WINDOWS
+#if !WINDOWS && !ANDROID
+        // iOS / MacCatalyst 等：尚无 Sink 播放器
         ScreenExtend.ShouldAcceptOffer = (_, _) => false;
 #endif
+        // Android：Sink 由 AndroidScreenExtendSinkController 接管 ShouldAcceptOffer
         LayoutSync = new LayoutSyncHelper(Settings, Connections);
         LayoutSync.StatusMessage += PublishStatus;
         LayoutSync.LayoutSyncedFromPeer += peer =>
@@ -545,7 +547,7 @@ public sealed class MauiAppHost : IAsyncDisposable
             if (!Connections.GetPeerStatus(peer).Bidirectional)
                 return ProjectionStartResult.Fail($"「{peer}」未双向连接，无法投影");
             if (!ScreenExtendTargets.IsEligiblePeer(Connections, peer))
-                return ProjectionStartResult.Fail($"「{peer}」不是可投影的电脑/大屏");
+                return ProjectionStartResult.Fail($"「{peer}」不支持投影接收");
             Settings.ScreenExtendPeer = peer;
         }
         else

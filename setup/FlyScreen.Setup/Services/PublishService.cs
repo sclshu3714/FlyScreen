@@ -846,15 +846,20 @@ public sealed class PublishService
 
         // 安装壳始终自包含单文件：依赖框架时若旁路留下空的 *.runtimeconfig.json，
         // 宿主会优先读它并报 “The document is empty”，Setup 无法启动。
+        // AssemblyName 与最终 Setup 文件名对齐：改名后宿主仍按程序集名找 runtimeconfig；
+        // 若 Downloads 里残留旧的空 FlyScreen-Setup.runtimeconfig.json，不会再误伤新包。
         if (options.DeploymentMode != DeploymentMode.SelfContained)
             log("安装壳强制 Self-contained（避免空 runtimeconfig 导致 Setup 无法启动）。");
         var versionCode = VersionResolver.ComputeVersionCode(version);
+        var finalName = $"FlyScreen-{version}-{target.Rid}-Setup.exe";
+        var finalBaseName = Path.GetFileNameWithoutExtension(finalName);
         var publishArgs =
             $"publish \"{Path.Combine(installerDir, "FlyScreen.Installer.csproj")}\" " +
             $"-c Release -r win-x64 --self-contained true " +
             $"-p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true " +
             $"-p:DebugType=None -p:DebugSymbols=false " +
             $"-p:EnableCompressionInSingleFile=true " +
+            $"-p:AssemblyName={finalBaseName} " +
             $"-p:Version={version} -p:AssemblyVersion={version}.0 -p:FileVersion={version}.0 " +
             $"-p:InformationalVersion={version} -p:FlyScreenVersionCode={versionCode} " +
             $"-p:IgnoreGitVersion=true " +
@@ -878,11 +883,10 @@ public sealed class PublishService
             ?? throw new InvalidOperationException("未找到安装程序 exe");
 
         Directory.CreateDirectory(options.OutputRoot);
-        var finalName = $"FlyScreen-{version}-{target.Rid}-Setup.exe";
         var finalPath = Path.Combine(options.OutputRoot, finalName);
         File.Copy(setupExe, finalPath, overwrite: true);
-        // 最终产物旁若残留空 runtimeconfig，同样会毒死改名后的 Setup
-        ScrubSingleFileHostSidecars(options.OutputRoot, log, exeBaseName: Path.GetFileNameWithoutExtension(finalName));
+        // 最终产物旁若残留空 runtimeconfig，同样会毒死 Setup
+        ScrubSingleFileHostSidecars(options.OutputRoot, log, exeBaseName: finalBaseName);
         ScrubSingleFileHostSidecars(options.OutputRoot, log, exeBaseName: "FlyScreen-Setup");
         log($"安装包已输出: {finalPath}");
     }

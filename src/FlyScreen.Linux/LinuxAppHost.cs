@@ -4,6 +4,7 @@ using FlyScreen.Linux.Environment;
 using FlyScreen.Linux.Helpers;
 using FlyScreen.Linux.Input;
 using FlyScreen.Linux.LockInput;
+using FlyScreen.Linux.ScreenExtend;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
@@ -41,6 +42,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
     public SecurityKeySyncHelper SecurityKeySync { get; }
     public DisplayInfoService DisplayInfo { get; }
     public ScreenExtendService ScreenExtend { get; }
+    public LinuxProjectionHost Projection { get; }
     private readonly ProjectionAudioBridge _projectionAudio;
     public EdgeFileDragService EdgeDrag { get; }
     public ScreenSaverBlockService ScreenSaverBlock { get; }
@@ -170,15 +172,10 @@ public sealed class LinuxAppHost : IAsyncDisposable
         };
         DisplayInfo = new DisplayInfoService(Connections)
         {
-            GetLocalDisplayInfo = () => new DisplayInfoPayload
-            {
-                Width = 1920,
-                Height = 1080,
-                ScalePercent = 100,
-                RefreshHz = 60
-            }
+            GetLocalDisplayInfo = ReadLocalDisplayInfo
         };
         ScreenExtend = new ScreenExtendService(Connections);
+        Projection = new LinuxProjectionHost(ScreenExtend, Injector);
         _projectionAudio = new ProjectionAudioBridge(ScreenExtend, new LinuxProjectionAudio());
         EdgeDrag.RejectPeer = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);
         ScreenExtend.GetSinkDisplayInfo = () =>
@@ -186,10 +183,23 @@ public sealed class LinuxAppHost : IAsyncDisposable
             var d = DisplayInfo.GetLocalDisplayInfo?.Invoke();
             return d == null ? (1920, 1080, 100) : (d.Width, d.Height, d.ScalePercent);
         };
+        ScreenExtend.GetHostVideoCodecs = () =>
+        {
+            var flags = ScreenExtendVideoCodecFlags.Jpeg;
+            if (FlyScreen.H264.PlatformH264Encoder.IsSupported)
+                flags |= ScreenExtendVideoCodecFlags.H264;
+            return flags;
+        };
+        ScreenExtend.GetSinkVideoCodecs = () =>
+        {
+            var flags = ScreenExtendVideoCodecFlags.Jpeg;
+            if (FlyScreen.H264.PlatformH264Decoder.IsSupported)
+                flags |= ScreenExtendVideoCodecFlags.H264;
+            return flags;
+        };
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.ShouldAcceptOffer = (_, _) => true;
-        ScreenExtend.OnHostRequestAsync = (_, _, _) =>
-            Task.FromResult<(bool Ok, string? Error)>((false, "Linux 暂不支持作为远程投影主机"));
+        ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
         ScreenExtend.SessionEnded += peer =>
         {
             try
@@ -497,6 +507,88 @@ public sealed class LinuxAppHost : IAsyncDisposable
         ReceivingRemoteControlChanged?.Invoke(value);
     }
 
+    private static DisplayInfoPayload ReadLocalDisplayInfo()
+    {
+        var primary = LinuxScreenCapture.FindPrimary();
+        if (primary != null)
+        {
+            return new DisplayInfoPayload
+            {
+                Width = primary.Value.Width,
+                Height = primary.Value.Height,
+                ScalePercent = 100,
+                RefreshHz = 60
+            };
+        }
+
+        return new DisplayInfoPayload
+        {
+            Width = 1920,
+            Height = 1080,
+            ScalePercent = 100,
+            RefreshHz = 60
+        };
+    }
+
+    /// <summary>远程影子投影：对端请本机 Host 推流。</summary>
+    private async Task<(bool Ok, string? Error)> HandleRemoteHostRequestAsync(
+        string fromPeer,
+        ScreenExtendHostRequestPayload req,
+        CancellationToken ct)
+    {
+        if (!LinuxScreenCapture.CanCapture)
+            return (false, "当前 Linux 会话无法抓屏（需要 X11 或 Wayland+grim/ffmpeg）");
+
+        var sink = string.IsNullOrWhiteSpace(req.SinkPeer) ? fromPeer : req.SinkPeer.Trim();
+        if (string.IsNullOrWhiteSpace(sink))
+            return (false, "未指定接收端");
+        var sinkIsLocal = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
+        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
+        {
+            try { await Connections.EnsureAdHocPeerAsync(sink, ct).ConfigureAwait(false); }
+            catch { /* ignore */ }
+        }
+
+        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
+            return (false, $"接收端「{sink}」未连接");
+
+        var d = DisplayInfo.GetLocalDisplayInfo?.Invoke();
+        var choice = new ProjectionDisplayChoice
+        {
+            Source = ProjectionDisplaySource.HostPrimary,
+            Width = req.PreferredWidth > 0 ? req.PreferredWidth : (d?.Width ?? 1920),
+            Height = req.PreferredHeight > 0 ? req.PreferredHeight : (d?.Height ?? 1080),
+            ScalePercent = d?.ScalePercent > 0 ? d.ScalePercent : 100,
+            Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
+            JpegQuality = req.JpegQuality > 0
+                ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
+                : ProjectionDisplayPresets.DefaultJpegQuality
+        };
+        Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
+        Projection.ReleaseExtend();
+
+        if (ScreenExtend.IsActive)
+        {
+            var same = ScreenExtend.Role == ScreenExtendRole.Host
+                       && string.Equals(ScreenExtend.Peer, sink, StringComparison.OrdinalIgnoreCase);
+            if (!same)
+                return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
+            Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
+            try { ScreenExtend.NotifyHostSessionReady(); } catch { /* ignore */ }
+            return (true, null);
+        }
+
+        return await ScreenExtend.StartHostAsync(
+                sink,
+                choice.Width,
+                choice.Height,
+                fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: req.AudioSync,
+                remoteControl: req.RemoteControl,
+                ct: ct)
+            .ConfigureAwait(false);
+    }
+
     public async ValueTask DisposeAsync()
     {
         try { ProgramService.Instance.Runner.StopAllForShutdown(); }
@@ -507,6 +599,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
         SecurityKeySync.Dispose();
         DisplayInfo.Dispose();
         _projectionAudio.Dispose();
+        Projection.Dispose();
         ScreenExtend.Dispose();
         EdgeDrag.Dispose();
         ScreenSaverBlock.Dispose();

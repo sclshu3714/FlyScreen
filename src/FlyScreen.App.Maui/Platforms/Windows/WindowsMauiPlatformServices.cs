@@ -37,7 +37,8 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
         _transfers = transfers;
         _screenExtend = screenExtend;
         _screenExtendUi = new MauiScreenExtendController(screenExtend);
-        // 从机期间穿边由 ShouldPauseEasyMouseForExtend 暂停，勿永久关掉 EasyMouseEnabled
+        // 从机收流时由 ShouldPauseEasyMouseForExtend 暂停穿边；主机仅 IsEdgeCrossExcluded 摘除 Sink。
+        // 勿永久关掉 EasyMouseEnabled
         _screenExtend.SessionEnded += _ =>
         {
             try

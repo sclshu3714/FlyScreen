@@ -1,7 +1,10 @@
 using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using FlyScreen.H264;
+using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.DesktopUi;
@@ -14,12 +17,21 @@ public sealed class ScreenExtendDesktopController : IDisposable
     private bool _disposed;
     private readonly ConcurrentDictionary<string, LatestFrameSlot> _framesByPeer =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, PlatformH264Decoder> _h264ByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
     private int _decodePosted;
 
     public ScreenExtendDesktopController(ScreenExtendService service)
     {
         _service = service;
         _service.ShouldAcceptOffer = (_, _) => true;
+        _service.GetSinkVideoCodecs = () =>
+        {
+            var flags = ScreenExtendVideoCodecFlags.Jpeg;
+            if (PlatformH264Decoder.IsSupported)
+                flags |= ScreenExtendVideoCodecFlags.H264;
+            return flags;
+        };
         _service.GetSinkDisplaySize = ReadPrimarySize;
         _service.SinkSessionReady += OnSinkReady;
         _service.SessionEnded += OnSessionEnded;
@@ -74,11 +86,13 @@ public sealed class ScreenExtendDesktopController : IDisposable
         });
     }
 
-    private void OnFrame(ReadOnlyMemory<byte> jpeg, int w, int h, long capturedUnixMs, string peer)
+    private void OnFrame(ReadOnlyMemory<byte> body, int w, int h, long capturedUnixMs, string peer,
+        ScreenExtendVideoCodec codec)
     {
         if (string.IsNullOrWhiteSpace(peer)) return;
+        if (codec is not (ScreenExtendVideoCodec.Jpeg or ScreenExtendVideoCodec.H264)) return;
         var slot = _framesByPeer.GetOrAdd(peer.Trim(), _ => new LatestFrameSlot());
-        if (!slot.Offer(jpeg, w, h, capturedUnixMs, peer.Trim())) return;
+        if (!slot.Offer(body, w, h, capturedUnixMs, peer.Trim(), codec)) return;
         KickDecode();
     }
 
@@ -110,10 +124,24 @@ public sealed class ScreenExtendDesktopController : IDisposable
                 {
                     var slot = kv.Value;
                     var peerKey = kv.Key;
-                    while (!_disposed && slot.TryTake(out var jpeg, out _, out _, out var capturedAt, out var gen, out _))
+                    while (!_disposed && slot.TryTake(out var body, out _, out _, out var capturedAt, out var gen,
+                               out _, out var codec))
                     {
                         progressed = true;
-                        var src = ScreenExtendSinkWindow.DecodeJpeg(jpeg);
+                        Bitmap? src = null;
+                        if (codec == ScreenExtendVideoCodec.H264)
+                        {
+                            var dec = _h264ByPeer.GetOrAdd(peerKey, _ => new PlatformH264Decoder());
+                            var frame = dec.Decode(body);
+                            if (frame != null)
+                                src = ScreenExtendSinkWindow.CreateBgraBitmap(
+                                    frame.Value.Bgra, frame.Value.Width, frame.Value.Height, frame.Value.Stride);
+                        }
+                        else
+                        {
+                            src = ScreenExtendSinkWindow.DecodeJpeg(body);
+                        }
+
                         if (src == null || !slot.IsCurrent(gen))
                         {
                             src?.Dispose();
@@ -165,10 +193,15 @@ public sealed class ScreenExtendDesktopController : IDisposable
         if (!string.IsNullOrWhiteSpace(peer)
             && _framesByPeer.TryRemove(peer.Trim(), out var removed))
             removed.Clear();
+        if (!string.IsNullOrWhiteSpace(peer)
+            && _h264ByPeer.TryRemove(peer.Trim(), out var dec))
+            dec.Dispose();
         if (string.IsNullOrWhiteSpace(peer))
         {
             foreach (var s in _framesByPeer.Values) s.Clear();
             _framesByPeer.Clear();
+            foreach (var d in _h264ByPeer.Values) d.Dispose();
+            _h264ByPeer.Clear();
         }
 
         Dispatcher.UIThread.Post(() =>
@@ -203,5 +236,7 @@ public sealed class ScreenExtendDesktopController : IDisposable
         catch { /* ignore */ }
         try { _sink?.CloseFromSession(); } catch { /* ignore */ }
         _sink = null;
+        foreach (var d in _h264ByPeer.Values) d.Dispose();
+        _h264ByPeer.Clear();
     }
 }

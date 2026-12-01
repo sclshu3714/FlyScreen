@@ -43,10 +43,10 @@ public interface IDesktopShellHost
     /// <summary>本机关机（托盘「全部关机」/ 对端 ShutdownComputer）。</summary>
     void ShutdownLocalScreen() { }
 
-    /// <summary>锁屏输入助手是否已实际运行（Mac：辅助功能+开关；Linux：uinput+开关）。</summary>
+    /// <summary>安全桌面输入助手是否已实际运行（Mac：辅助功能+开关；Linux：uinput+开关）。</summary>
     bool IsLockInputHelperRunning => false;
 
-    /// <summary>应用锁屏输入助手开关。返回是否与期望一致。</summary>
+    /// <summary>应用安全桌面输入助手开关。返回是否与期望一致。</summary>
     bool ApplyLockInputHelper(bool wantEnabled) => !wantEnabled;
 
     /// <summary>锁屏助手说明文案键（Tip.*）。</summary>
@@ -77,7 +77,7 @@ public interface IDesktopShellHost
 
     ScreenExtendDesktopController ScreenExtendUi { get; }
 
-    /// <summary>本端能否作为投影主机推流。Mac 可以；Linux 仍只接收。</summary>
+    /// <summary>本端能否作为投影主机推流。Mac / Linux（X11 或 Wayland+grim）可以；默认不可。</summary>
     bool CanStartProjection => false;
 
     /// <summary>发起前的环境说明。Ready 为 false 时开始按钮不可用。</summary>

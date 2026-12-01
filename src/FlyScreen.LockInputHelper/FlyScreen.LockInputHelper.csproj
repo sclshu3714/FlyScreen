@@ -9,9 +9,9 @@
     <Nullable>enable</Nullable>
     <RootNamespace>FlyScreen.LockInputHelper</RootNamespace>
     <AssemblyName>FlyScreen.LockInputHelper</AssemblyName>
-    <AssemblyTitle>玄鸟·锁屏输入助手</AssemblyTitle>
-    <Product>玄鸟·锁屏输入助手</Product>
-    <Description>在锁屏/登录界面接收玄鸟键鼠注入（Windows 服务）。</Description>
+    <AssemblyTitle>FlyScreen Service</AssemblyTitle>
+    <Product>FlyScreen Service</Product>
+    <Description>安全桌面输入助手：在锁屏与 UAC 安全桌面抓屏并接收键鼠注入。</Description>
     <ApplicationIcon>$(FlyScreenAppIco)</ApplicationIcon>
     <UseAppHost>true</UseAppHost>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
