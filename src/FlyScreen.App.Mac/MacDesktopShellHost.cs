@@ -3,6 +3,8 @@ using FlyScreen.DesktopUi;
 using FlyScreen.DesktopUi.Services;
 using FlyScreen.DesktopUi.Shell;
 using FlyScreen.Mac;
+using FlyScreen.Mac.Helpers;
+using FlyScreen.Mac.LockInput;
 using FlyScreen.Mac.Permissions;
 using FlyScreen.Mac.ScreenExtend;
 using FlyScreen.Models;
@@ -33,6 +35,7 @@ internal sealed class MacDesktopShellHost : IDesktopShellHost
     public ConnectionManager Connections => _host.Connections;
     public FileTransferService Transfers => _host.Transfers;
     public ObservableCollection<TransferItem> TransferItems => _host.Transfers.Items;
+    public AvaloniaClipboardApplySink ClipboardApply => _clipSink;
 
     public event Action<string>? StatusMessage
     {
@@ -87,6 +90,22 @@ internal sealed class MacDesktopShellHost : IDesktopShellHost
 
     public bool TrySwitchToMachine(string machineName)
         => _host.WindowsEdge?.TrySwitchToMachine(machineName) == true;
+
+    public void LockLocalScreen(bool turnOffDisplay = false) => MacScreenLock.TryLock(turnOffDisplay);
+
+    public void UnlockLocalScreen(string password) => MacScreenUnlock.TryUnlock(password);
+
+    public void ShutdownLocalScreen() => MacScreenShutdown.TryShutdown();
+
+    public bool IsLockInputHelperRunning => MacLockScreenInputHost.IsRunning;
+
+    public bool ApplyLockInputHelper(bool wantEnabled) => MacLockScreenInputHost.Apply(wantEnabled);
+
+    public string LockInputHelperTipKey => "Tip.LockInputHelper.Mac";
+
+    public string LockInputHelperFailKey => "Status.LockInputHelper.Fail.Mac";
+
+    public void RefreshScreenSaverBlock() => _host.ScreenSaverBlock.Refresh();
 
     public Task StartAsync() => _host.StartAsync();
     public Task RestartNetworkingAsync() => _host.RestartNetworkingAsync();

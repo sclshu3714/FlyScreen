@@ -1,5 +1,8 @@
+using FlyScreen.Helpers;
 using FlyScreen.Mac.Audio;
+using FlyScreen.Mac.Helpers;
 using FlyScreen.Mac.Input;
+using FlyScreen.Mac.LockInput;
 using FlyScreen.Mac.Native;
 using FlyScreen.Mac.Permissions;
 using FlyScreen.Mac.ScreenExtend;
@@ -45,14 +48,47 @@ public sealed class MacAppHost : IAsyncDisposable
     public FlyScreen.Mac.ScreenExtend.MacProjectionHost Projection { get; }
     private readonly ProjectionAudioBridge _projectionAudio;
     public EdgeFileDragService EdgeDrag { get; }
-    public bool CanFollowEdgeFileDrag => AccessibilityPermission.IsMacOS && AccessibilityPermission.IsTrusted();
+    public ScreenSaverBlockService ScreenSaverBlock { get; }
+    /// <summary>macOS 上始终可跟手读指针；未授辅助功能时引导设置，仍尝试跟手放下。</summary>
+    public bool CanFollowEdgeFileDrag => AccessibilityPermission.IsMacOS;
 
     private FlyScreen.ToolSdk.ISharedDevicesRuntime? _sharedDevices;
 
     public void OfferEdgeFileDrag(IReadOnlyList<string> paths, int exitSide)
-        => EdgeDrag.OfferFromEdge(paths, exitSide, CanFollowEdgeFileDrag ? new MacEdgeDragPointer(Injector) : null);
+    {
+        IEdgeDragPointer? follow = AccessibilityPermission.IsMacOS
+            ? new MacEdgeDragPointer(Injector)
+            : null;
+        if (AccessibilityPermission.IsMacOS && !AccessibilityPermission.IsTrusted())
+        {
+            try { AccessibilityPermission.OpenSystemSettings(); } catch { /* ignore */ }
+        }
 
-    public string EdgeDropLabel => "桌面";
+        EdgeDrag.OfferFromEdge(paths, exitSide, follow);
+    }
+
+    public string EdgeDropLabel
+    {
+        get
+        {
+            try
+            {
+                var dir = MacDropFolder.Resolve();
+                var desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                if (!string.IsNullOrWhiteSpace(desk)
+                    && string.Equals(Path.GetFullPath(dir), Path.GetFullPath(desk), StringComparison.OrdinalIgnoreCase))
+                    return "桌面";
+                return Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+                       is { Length: > 0 } name
+                    ? name
+                    : dir;
+            }
+            catch
+            {
+                return "桌面";
+            }
+        }
+    }
 
     public bool TryGetPointerPixels(out int x, out int y)
     {
@@ -106,7 +142,7 @@ public sealed class MacAppHost : IAsyncDisposable
         FlyScreen.Services.Tools.ToolService.Instance.Host.ModulesChanged += TryWireSharedDevices;
         Transfers = new FileTransferService(Settings, Connections, NullClipboardApplySink.Instance);
         Transfers.StatusMessage += PublishStatus;
-        EdgeDrag = new EdgeFileDragService(Settings, Connections, Transfers, DesktopDirectory);
+        EdgeDrag = new EdgeFileDragService(Settings, Connections, Transfers, Input.MacDropFolder.Resolve);
         EdgeDrag.StatusMessage += PublishStatus;
         LayoutSync = new LayoutSyncHelper(Settings, Connections);
         LayoutSync.StatusMessage += PublishStatus;
@@ -118,11 +154,18 @@ public sealed class MacAppHost : IAsyncDisposable
         {
             LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName);
         };
+        ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, MacIdleInhibit.SetActive);
         BehaviorSync = new BehaviorSyncHelper(Settings, Connections);
         BehaviorSync.StatusMessage += PublishStatus;
         BehaviorSync.BehaviorSyncedFromPeer += peer =>
         {
-            BehaviorSyncedFromPeer?.Invoke(peer);
+            ScreenSaverBlock.Refresh();
+            _ = Task.Run(() =>
+            {
+                try { MacLockScreenInputHost.Apply(Settings.LockScreenInputHelper); }
+                catch { /* ignore */ }
+                try { BehaviorSyncedFromPeer?.Invoke(peer); } catch { /* ignore */ }
+            });
         };
         RemoteBindingSync = new RemoteBindingSyncHelper(Settings, Connections);
         RemoteBindingSync.StatusMessage += PublishStatus;
@@ -208,12 +251,22 @@ public sealed class MacAppHost : IAsyncDisposable
     private void PublishStatus(string message)
     {
         AppLog.RecordStatus(message);
+        if (!Settings.ShowStatusMessages) return;
         StatusMessage?.Invoke(AppLog.ForStatusBar(message));
     }
 
     public async Task StartAsync()
     {
         if (Interlocked.Exchange(ref _started, 1) == 1) return;
+
+        MacLockScreenInputHost.BindInjector(Injector);
+        MacLockScreenInputHost.ConnectionsBroadcastPeerInfo = () => Connections.BroadcastLocalPeerInfoAsync();
+        MacLockScreenInputHost.InitializeFromSettings(Settings.LockScreenInputHelper);
+        MacLockScreenSession.EnsureStarted();
+        MacLockScreenSession.Changed -= OnLocalScreenLockChanged;
+        MacLockScreenSession.Changed += OnLocalScreenLockChanged;
+        ScreenLockStateBroadcaster.Broadcast(Connections, MacLockScreenSession.IsLocked);
+        ScreenSaverBlock.Refresh();
 
         RefreshCapsForPermission();
         // 钩子必须装在带消息泵的 UI 线程上，且要在 ConfigureAwait(false) 之前。
@@ -298,9 +351,12 @@ public sealed class MacAppHost : IAsyncDisposable
         {
             case MessageType.MouseMove:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseMovePayload>(msg.Payload);
                 if (p == null) return;
+                // 锁屏助手：跳过被控门闩，直接 CGEvent（锁屏壁纸/部分密码框）
+                if (TryInjectViaLockHelper(p))
+                    break;
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (WindowsEdge != null)
                 {
                     if (p.Relative) WindowsEdge.MoveRelative(p.Dx, p.Dy);
@@ -312,27 +368,41 @@ public sealed class MacAppHost : IAsyncDisposable
             }
             case MessageType.MouseButton:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseButtonPayload>(msg.Payload);
                 if (p == null) return;
+                if (MacLockScreenInputBridge.HelperEnabled && MacLockScreenSession.IsLocked
+                    && MacLockScreenInputBridge.TryMouseButton(p.Button, p.Down))
+                    break;
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (WindowsEdge != null) WindowsEdge.MouseButton(p);
                 else Injector.MouseButton(p);
                 break;
             }
             case MessageType.MouseWheel:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseWheelPayload>(msg.Payload);
                 if (p == null) return;
+                if (MacLockScreenInputBridge.HelperEnabled && MacLockScreenSession.IsLocked
+                    && MacLockScreenInputBridge.TryMouseWheel(p.Delta, p.Horizontal))
+                    break;
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (WindowsEdge != null) WindowsEdge.MouseWheel(p);
                 else Injector.MouseWheel(p);
                 break;
             }
             case MessageType.KeyEvent:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<KeyEventPayload>(msg.Payload);
                 if (p == null) return;
+                if (MacLockScreenInputBridge.HelperEnabled && MacLockScreenSession.IsLocked)
+                {
+                    if (!string.IsNullOrEmpty(p.Text)
+                        ? MacLockScreenInputBridge.TryInsertText(p.Text)
+                        : MacLockScreenInputBridge.TryKey(p.VirtualKey, p.Down, p.Extended))
+                        break;
+                }
+
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (WindowsEdge != null) WindowsEdge.Key(p);
                 else Injector.Key(p);
                 break;
@@ -361,7 +431,46 @@ public sealed class MacAppHost : IAsyncDisposable
                     _receivingRemote = IsLocalTarget(p.OwnerMachine);
                 break;
             }
+            case MessageType.LockScreen:
+            {
+                var turnOff = false;
+                if (msg.Payload is { Length: > 0 })
+                {
+                    try
+                    {
+                        var lockPayload = MessageCodec.DecodeJson<LockScreenPayload>(msg.Payload);
+                        turnOff = lockPayload?.TurnOffDisplay == true;
+                    }
+                    catch { /* 旧端空/非法载荷 */ }
+                }
+
+                MacScreenLock.TryLock(turnOff);
+                break;
+            }
+            case MessageType.UnlockScreen:
+            {
+                var p = MessageCodec.DecodeJson<UnlockScreenPayload>(msg.Payload);
+                if (p == null || string.IsNullOrEmpty(p.Password)) break;
+                var password = p.Password;
+                _ = Task.Run(() => MacScreenUnlock.TryUnlock(password));
+                break;
+            }
+            case MessageType.ShutdownComputer:
+                MacScreenShutdown.TryShutdown();
+                break;
         }
+    }
+
+    private void OnLocalScreenLockChanged(bool locked)
+        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+
+    private static bool TryInjectViaLockHelper(MouseMovePayload p)
+    {
+        if (!MacLockScreenInputBridge.HelperEnabled || !MacLockScreenSession.IsLocked)
+            return false;
+        return p.Relative
+            ? MacLockScreenInputBridge.TryMoveRelative(p.Dx, p.Dy)
+            : MacLockScreenInputBridge.TryMoveAbsoluteNormalized(p.Nx, p.Ny);
     }
 
     /// <summary>
@@ -478,6 +587,7 @@ public sealed class MacAppHost : IAsyncDisposable
         EdgeDrag.Dispose();
         WindowsEdge?.Dispose();
         Capture.Dispose();
+        ScreenSaverBlock.Dispose();
         await Connections.DisposeAsync().ConfigureAwait(false);
         if (ReferenceEquals(_instance, this))
             _instance = null;
