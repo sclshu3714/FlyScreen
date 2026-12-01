@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace FlyScreen.LockInput;
 
-/// <summary>安装 / 启停 Windows 安全桌面输入助手服务（LocalSystem；锁屏/UAC）。</summary>
+/// <summary>安装 / 启停 Windows 服务助手（LocalSystem；锁屏/UAC 安全桌面）。</summary>
 public static class LockScreenInputServiceControl
 {
     /// <summary>最近一次启用/停用失败原因（供状态栏展示）。</summary>

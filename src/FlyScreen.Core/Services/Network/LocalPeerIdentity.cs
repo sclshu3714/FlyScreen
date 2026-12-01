@@ -74,7 +74,7 @@ public static class LocalPeerIdentity
     public static void SetExtraCaps(IEnumerable<string>? caps)
         => _extraCaps = NormalizeCapArray(caps);
 
-    /// <summary>平台功能 Caps（如安全桌面输入助手），与工具 Caps 独立，避免互相覆盖。</summary>
+    /// <summary>平台功能 Caps（如服务助手），与工具 Caps 独立，避免互相覆盖。</summary>
     public static void SetFeatureCaps(IEnumerable<string>? caps)
         => _featureCaps = NormalizeCapArray(caps);
 
