@@ -15,6 +15,7 @@ public sealed class RemoteProjectDialogPage : ContentPage
     private readonly Picker _bitratePicker = new();
     private readonly Picker _qualityPicker = new();
     private readonly Switch _relaySwitch = new();
+    private readonly Switch _privacySwitch = new();
     private IReadOnlyList<RemoteBindingHelper.LayoutTarget> _targets;
     private readonly Func<bool, IReadOnlyList<RemoteBindingHelper.LayoutTarget>>? _targetsFactory;
     private readonly string? _preferredDeviceId;
@@ -45,6 +46,7 @@ public sealed class RemoteProjectDialogPage : ContentPage
 
         _suppressRelayReload = true;
         _relaySwitch.IsToggled = settings.ProjectionOperatorRelay;
+        _privacySwitch.IsToggled = settings.ProjectionPrivacyHostShield;
         _suppressRelayReload = false;
         _relaySwitch.Toggled += (_, _) =>
         {
@@ -125,6 +127,20 @@ public sealed class RemoteProjectDialogPage : ContentPage
                 }
             });
         }
+        bodyChildren.Add(new HorizontalStackLayout
+        {
+            Spacing = 8,
+            Children =
+            {
+                _privacySwitch,
+                new Label
+                {
+                    Text = "启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）",
+                    VerticalOptions = LayoutOptions.Center,
+                    LineBreakMode = LineBreakMode.WordWrap
+                }
+            }
+        });
         bodyChildren.Add(FieldLabel(Loc.T("Net.BindResolution")));
         bodyChildren.Add(_resolutionPicker);
         bodyChildren.Add(FieldLabel(Loc.T("Net.BindBitrate")));
@@ -227,7 +243,8 @@ public sealed class RemoteProjectDialogPage : ContentPage
             JpegQuality = _qualities[qIdx],
             OperatorRelay = _relaySwitch.IsToggled,
             ViaOperatorRelay = t.PositionLabel.Contains("relay", StringComparison.OrdinalIgnoreCase)
-                || t.Label.Contains("经本机", StringComparison.Ordinal)
+                || t.Label.Contains("经本机", StringComparison.Ordinal),
+            PrivacyHostShield = _privacySwitch.IsToggled
         };
     }
 

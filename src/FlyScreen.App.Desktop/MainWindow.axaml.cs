@@ -122,7 +122,8 @@ public partial class MainWindow : Window
             var (ok, err) = await _host.ScreenExtend.RequestPeerBecomeHostAsync(
                 remote, LocalPeerIdentity.MachineName,
                 preferredWidth: choice.Width, preferredHeight: choice.Height,
-                fps: choice.Fps, remoteControl: true, jpegQuality: choice.JpegQuality)
+                fps: choice.Fps, remoteControl: true, jpegQuality: choice.JpegQuality,
+                privacyHostShield: choice.PrivacyHostShield)
                 .ConfigureAwait(true);
             if (!ok)
             {
@@ -3618,7 +3619,8 @@ public partial class MainWindow : Window
                 fps: choice.Fps,
                 remoteControl: true,
                 jpegQuality: choice.JpegQuality,
-                relayPeer: relayPeer).ConfigureAwait(true);
+                relayPeer: relayPeer,
+                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
@@ -3804,7 +3806,8 @@ public partial class MainWindow : Window
                 preferredHeight: remembered.Height,
                 fps: remembered.Fps,
                 remoteControl: true,
-                jpegQuality: remembered.JpegQuality).ConfigureAwait(true);
+                jpegQuality: remembered.JpegQuality,
+                privacyHostShield: remembered.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");

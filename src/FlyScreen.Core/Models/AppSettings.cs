@@ -68,6 +68,10 @@ public sealed class AppSettings
     /// </summary>
     public bool ProjectionOperatorRelay { get; set; }
     /// <summary>
+    /// 设备管理请对端投影时：是否在 Host 源机启用隐私屏保（本机记忆，不进 BehaviorSync）。
+    /// </summary>
+    public bool ProjectionPrivacyHostShield { get; set; }
+    /// <summary>
     /// 镜像：MTT/VDD 是否由本程序环境修复安装（权威标记见 Windows 侧 mtt-vdd-installed-by-app.flag）。
     /// </summary>
     public bool MttVddInstalledByApp { get; set; }

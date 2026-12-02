@@ -4,6 +4,7 @@ using FlyScreen.Helpers;
 using FlyScreen.Input;
 using FlyScreen.LockInput;
 using FlyScreen.Models;
+using FlyScreen.ScreenExtend;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Messaging;
@@ -26,6 +27,8 @@ public sealed class AppHost : IAsyncDisposable
     public ClipboardMonitor Clipboard { get; }
     public ScreenExtendService ScreenExtend { get; }
     public ScreenExtendController ScreenExtendUi { get; }
+    /// <summary>设备管理投影：Host 源机隐私屏保。</summary>
+    public ProjectionHostPrivacy HostPrivacy { get; } = new();
 
     public event Action<string>? StatusMessage;
 
@@ -79,15 +82,34 @@ public sealed class AppHost : IAsyncDisposable
         ScreenExtend = new ScreenExtendService(Connections);
         EdgeDrag.RejectPeer = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);
         ScreenExtendUi = new ScreenExtendController(ScreenExtend, Dispatcher.CurrentDispatcher);
+        HostPrivacy.ShowOverlay = PrivacyHostShieldHost.Show;
+        HostPrivacy.HideOverlay = PrivacyHostShieldHost.Hide;
+        HostPrivacy.LockWorkstation = () =>
+        {
+            try { WindowsScreenLock.TryLock(turnOffDisplay: false); }
+            catch { /* ignore */ }
+        };
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.UserNotice += OnProjectionUserNotice;
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
         ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
         ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
+        ScreenExtend.PrivacyHostShieldChanged += on =>
+        {
+            if (on) HostPrivacy.Enable();
+            else HostPrivacy.DismissWithoutLock();
+        };
+        ScreenExtend.HostSessionReady += () =>
+        {
+            HostPrivacy.OnHostSessionReady();
+            if (HostPrivacy.IsActive)
+                ScreenExtend.SetHostPrivacyShieldState(true);
+        };
         Input.IsEdgeCrossExcluded = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);
         Input.ShouldPauseEasyMouseForExtend = () => ScreenExtend.ShouldPauseLocalEasyMouse;
         ScreenExtend.SessionEnded += peer =>
         {
+            try { HostPrivacy.OnHostSessionEnded(); } catch { /* ignore */ }
             try { Input.EasyMouseEnabled = Settings.EasyMouse; } catch { /* ignore */ }
             // 投影会话结束后清掉「投影中」标记，避免穿边仍指向远程
             try
@@ -608,13 +630,17 @@ public sealed class AppHost : IAsyncDisposable
         ScreenExtendUi.SetDisplayChoice(choice);
         ScreenExtend.SetHostDisplayState(
             choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+        HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
                        && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
+            {
+                HostPrivacy.CancelRequest();
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
+            }
             ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);
             ScreenExtendUi.SetDisplayChoice(choice);
             ScreenExtend.SetHostDisplayState(
@@ -638,11 +664,15 @@ public sealed class AppHost : IAsyncDisposable
             PublishStatus(finalSink == null
                 ? $"投影：复制主屏 → {mediaPeer}（应 {fromPeer} 请求）"
                 : $"投影：复制主屏 → {finalSink} 经 {mediaPeer}（应 {fromPeer} 请求）");
-        else if (!sinkIsLocal)
+        else
         {
-            try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
-            if (finalSink != null)
-                try { await Connections.ReleaseAdHocPeerAsync(mediaPeer).ConfigureAwait(false); } catch { /* ignore */ }
+            HostPrivacy.CancelRequest();
+            if (!sinkIsLocal)
+            {
+                try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
+                if (finalSink != null)
+                    try { await Connections.ReleaseAdHocPeerAsync(mediaPeer).ConfigureAwait(false); } catch { /* ignore */ }
+            }
         }
         return (ok, err);
     }

@@ -24,6 +24,7 @@ public sealed class ScreenExtendService : IDisposable
         public bool RemoteControl;
         public bool AudioSyncAllowed;
         public bool RemoteControlAllowed;
+        public bool PrivacyHostShield;
         public int PreferredWidth;
         public int PreferredHeight;
         public int Fps;
@@ -61,6 +62,7 @@ public sealed class ScreenExtendService : IDisposable
     private bool _hostRemoteControl;
     private bool _hostAudioSyncAllowed;
     private bool _hostRemoteControlAllowed;
+    private bool _hostPrivacyShield;
     private int _hostPreferredWidth = 1920;
     private int _hostPreferredHeight = 1080;
     private int _hostFps = 12;
@@ -133,6 +135,8 @@ public sealed class ScreenExtendService : IDisposable
     public event Action? AudioSyncChanged;
     /// <summary>远程控制开关变化后触发，供播放器附接/拆除键鼠捕获。</summary>
     public event Action? RemoteControlChanged;
+    /// <summary>Host 隐私屏保开关变化（智能菜单热更）；参数为是否开启。</summary>
+    public event Action<bool>? PrivacyHostShieldChanged;
 
     public Func<string, ScreenExtendHostRequestPayload, CancellationToken,
         Task<(bool Ok, string? Error)>>? OnHostRequestAsync { get; set; }
@@ -502,6 +506,7 @@ public sealed class ScreenExtendService : IDisposable
         bool remoteControl = true,
         int jpegQuality = 0,
         string? relayPeer = null,
+        bool privacyHostShield = false,
         TimeSpan? timeout = null,
         CancellationToken ct = default)
     {
@@ -566,6 +571,7 @@ public sealed class ScreenExtendService : IDisposable
                 JpegQuality = jpegQuality,
                 AudioSync = audioSync,
                 RemoteControl = remoteControl,
+                PrivacyHostShield = privacyHostShield,
                 Stop = false
             };
             if (!await _connections.SendToAsync(remotePeer, MessageType.ScreenExtendHostRequest,
@@ -701,6 +707,8 @@ public sealed class ScreenExtendService : IDisposable
             // 开投时勾选即视为已授权，会话内可直接开关
             _hostAudioSyncAllowed = audioSync;
             _hostRemoteControlAllowed = remoteControl;
+            // 隐私屏由 HostRequest / 智能菜单另设；开投时先清
+            _hostPrivacyShield = false;
             _hostPreferredWidth = preferredWidth > 0 ? preferredWidth : 1920;
             _hostPreferredHeight = preferredHeight > 0 ? preferredHeight : 1080;
             _hostFps = fps > 0 ? fps : 12;
@@ -1875,6 +1883,7 @@ public sealed class ScreenExtendService : IDisposable
         _hostRemoteControl = false;
         _hostAudioSyncAllowed = false;
         _hostRemoteControlAllowed = false;
+        _hostPrivacyShield = false;
         _hostPreferredWidth = 1920;
         _hostPreferredHeight = 1080;
         _hostFps = 12;
@@ -1912,7 +1921,8 @@ public sealed class ScreenExtendService : IDisposable
         AudioSync = _hostAudioSync,
         RemoteControl = _hostRemoteControl,
         AudioSyncAllowed = _hostAudioSyncAllowed,
-        RemoteControlAllowed = _hostRemoteControlAllowed
+        RemoteControlAllowed = _hostRemoteControlAllowed,
+        PrivacyHostShield = _hostPrivacyShield
     };
 
     private static ScreenExtendSessionStatePayload SnapshotSinkState_NoLock(SinkSession s) => new()
@@ -1926,8 +1936,23 @@ public sealed class ScreenExtendService : IDisposable
         AudioSync = s.AudioSync,
         RemoteControl = s.RemoteControl,
         AudioSyncAllowed = s.AudioSyncAllowed,
-        RemoteControlAllowed = s.RemoteControlAllowed
+        RemoteControlAllowed = s.RemoteControlAllowed,
+        PrivacyHostShield = s.PrivacyHostShield
     };
+
+    /// <summary>Host 侧同步隐私屏状态并可选推送给 Sink（供智能菜单勾选）。</summary>
+    public void SetHostPrivacyShieldState(bool on, bool pushToPeer = true)
+    {
+        string? peer;
+        lock (_gate)
+        {
+            if (_hostPeer == null) return;
+            _hostPrivacyShield = on;
+            peer = pushToPeer ? _hostPeer : null;
+        }
+        if (peer != null)
+            _ = PushHostSessionStateAsync(peer);
+    }
 
     private async Task PushHostSessionStateAsync(string peer)
     {
@@ -1999,6 +2024,8 @@ public sealed class ScreenExtendService : IDisposable
 
         var audioChanged = false;
         var rcChanged = false;
+        var privacyChanged = false;
+        var privacyOn = false;
 
         lock (_gate)
         {
@@ -2043,6 +2070,16 @@ public sealed class ScreenExtendService : IDisposable
                 }
             }
 
+            if ((flags & ScreenExtendSettingsFlags.PrivacyHostShield) != 0)
+            {
+                if (_hostPrivacyShield != update.PrivacyHostShield)
+                {
+                    _hostPrivacyShield = update.PrivacyHostShield;
+                    privacyOn = update.PrivacyHostShield;
+                    privacyChanged = true;
+                }
+            }
+
             SyncPublic_NoLock();
         }
 
@@ -2071,6 +2108,11 @@ public sealed class ScreenExtendService : IDisposable
         if (rcChanged)
         {
             try { RemoteControlChanged?.Invoke(); } catch { /* ignore */ }
+        }
+
+        if (privacyChanged)
+        {
+            try { PrivacyHostShieldChanged?.Invoke(privacyOn); } catch { /* ignore */ }
         }
 
         Publish($"投影：已应用来自 {peer} 的中途设置");
@@ -2237,6 +2279,8 @@ public sealed class ScreenExtendService : IDisposable
                 s.RemoteControl = state.RemoteControl;
                 rcChanged = true;
             }
+
+            s.PrivacyHostShield = state.PrivacyHostShield;
 
             SyncPublic_NoLock();
         }

@@ -40,7 +40,7 @@ public static class ProjectionHostCursor
 
     private static void HideOnHookThread()
     {
-        if (Volatile.Read(ref _hidden) != 0) return;
+        // 隐私屏关闭时可能已把全局显示计数刷回可见；远程回控中每次注入都重新断言隐藏
         try
         {
             while (Native.NativeMethods.ShowCursor(false) >= 0) { }
@@ -52,6 +52,9 @@ public static class ProjectionHostCursor
     private static void ShowOnHookThread()
     {
         if (Volatile.Read(ref _hidden) == 0) return;
+        // 隐私屏保期间保持隐藏；关闭/断连时由 PrivacyHostShieldHost 本线程恢复
+        if (PrivacyHostShieldHost.IsVisible)
+            return;
         try
         {
             while (Native.NativeMethods.ShowCursor(true) < 0) { }

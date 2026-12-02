@@ -62,6 +62,7 @@ public partial class RemoteBindDialog : Window
         dlg._suppressRelayReload = true;
         dlg.RelayCheck.IsChecked = relayOn;
         dlg.RelayCheck.Visibility = targetsFactory != null ? Visibility.Visible : Visibility.Collapsed;
+        dlg.PrivacyCheck.IsChecked = settings?.ProjectionPrivacyHostShield == true;
         dlg._suppressRelayReload = false;
 
         var initial = targetsFactory != null ? targetsFactory(relayOn) : targets;
@@ -188,7 +189,8 @@ public partial class RemoteBindDialog : Window
             JpegQuality = quality,
             OperatorRelay = RelayCheck.IsChecked == true,
             ViaOperatorRelay = viaRelay || (RelayCheck.IsChecked == true
-                && t.Label.Contains("经本机", StringComparison.Ordinal))
+                && t.Label.Contains("经本机", StringComparison.Ordinal)),
+            PrivacyHostShield = PrivacyCheck.IsChecked == true
         };
         DialogResult = true;
         Close();

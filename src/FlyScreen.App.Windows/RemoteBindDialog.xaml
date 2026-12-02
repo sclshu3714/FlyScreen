@@ -28,7 +28,10 @@
           <TextBlock x:Name="TargetLabel" Text="接收端" Style="{StaticResource DlgSectionTitle}"/>
           <ComboBox x:Name="TargetCombo" DisplayMemberPath="Label" Margin="0,0,0,10"/>
           <CheckBox x:Name="RelayCheck" Content="经本机中继（投到未直连的设备）"
-                    Margin="0,0,0,14" Checked="RelayCheck_Changed" Unchecked="RelayCheck_Changed"/>
+                    Margin="0,0,0,8" Checked="RelayCheck_Changed" Unchecked="RelayCheck_Changed"/>
+          <CheckBox x:Name="PrivacyCheck" Content="启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"
+                    Margin="0,0,0,14"
+                    ToolTip="投影源电脑仅显示风景隐私屏，本地无法操作；不影响投屏画面、远程控制与声音同步。任意断开将结束隐私屏并锁屏。"/>
 
           <Grid Margin="0,0,0,0">
             <Grid.ColumnDefinitions>

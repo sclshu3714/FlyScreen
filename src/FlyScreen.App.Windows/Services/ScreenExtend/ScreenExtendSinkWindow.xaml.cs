@@ -609,6 +609,23 @@ public partial class ScreenExtendSinkWindow : Window
         };
         menu.Items.Add(rcItem);
 
+        var privacyItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "隐私屏保",
+            IsCheckable = true,
+            IsChecked = state.PrivacyHostShield,
+            ToolTip = "开启后投影源电脑遮盖屏幕；关闭后结束投影不再锁屏"
+        };
+        privacyItem.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.PrivacyHostShield,
+                PrivacyHostShield = !state.PrivacyHostShield
+            }).ConfigureAwait(true);
+        };
+        menu.Items.Add(privacyItem);
+
         var cropItem = new System.Windows.Controls.MenuItem
         {
             Header = "去除黑边",

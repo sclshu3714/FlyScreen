@@ -51,6 +51,8 @@ public sealed class MauiAppHost : IAsyncDisposable
     public FileTransferService Transfers { get; }
     public EdgeFileDragService EdgeDrag { get; }
     public ScreenExtendService ScreenExtend { get; }
+    /// <summary>设备管理投影：Host 源机隐私屏保（当前仅 Windows Host 生效）。</summary>
+    public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public ScreenSaverBlockService ScreenSaverBlock { get; }
     public IMauiPlatformServices Platform => _platform;
 
@@ -109,8 +111,31 @@ public sealed class MauiAppHost : IAsyncDisposable
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
         ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
         ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
+#if WINDOWS
+        HostPrivacy.ShowOverlay = FlyScreen.ScreenExtend.PrivacyHostShieldHost.Show;
+        HostPrivacy.HideOverlay = FlyScreen.ScreenExtend.PrivacyHostShieldHost.Hide;
+        HostPrivacy.LockWorkstation = () =>
+        {
+            try { FlyScreen.Helpers.WindowsScreenLock.TryLock(turnOffDisplay: false); }
+            catch { /* ignore */ }
+        };
+        ScreenExtend.PrivacyHostShieldChanged += on =>
+        {
+            if (on) HostPrivacy.Enable();
+            else HostPrivacy.DismissWithoutLock();
+        };
+        ScreenExtend.HostSessionReady += () =>
+        {
+            HostPrivacy.OnHostSessionReady();
+            if (HostPrivacy.IsActive)
+                ScreenExtend.SetHostPrivacyShieldState(true);
+        };
+#endif
         ScreenExtend.SessionEnded += peer =>
         {
+#if WINDOWS
+            try { HostPrivacy.OnHostSessionEnded(); } catch { /* ignore */ }
+#endif
             try
             {
                 if (RemoteBindingHelper.ClearAllProjecting(Settings))
@@ -808,13 +833,17 @@ public sealed class MauiAppHost : IAsyncDisposable
         _lastProjectionChoice = choice.Clone();
         ScreenExtend.SetHostDisplayState(
             choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+        HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
                        && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
+            {
+                HostPrivacy.CancelRequest();
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
+            }
             Platform.SetScreenExtendProjectionMode(DisplayProjectionMode.Clone);
             Platform.SetScreenExtendDisplayChoice(choice);
             _lastProjectionChoice = choice.Clone();
@@ -836,6 +865,7 @@ public sealed class MauiAppHost : IAsyncDisposable
             .ConfigureAwait(false);
         if (!ok)
         {
+            HostPrivacy.CancelRequest();
             if (!sinkIsLocal)
                 try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
             if (finalSink != null)

@@ -5870,7 +5870,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 fps: choice.Fps,
                 remoteControl: true,
                 jpegQuality: choice.JpegQuality,
-                relayPeer: relayPeer).ConfigureAwait(true);
+                relayPeer: relayPeer,
+                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
@@ -6063,7 +6064,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 preferredHeight: remembered.Height,
                 fps: remembered.Fps,
                 remoteControl: true,
-                jpegQuality: remembered.JpegQuality).ConfigureAwait(true);
+                jpegQuality: remembered.JpegQuality,
+                privacyHostShield: remembered.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
@@ -6716,7 +6718,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 preferredHeight: choice.Height,
                 fps: choice.Fps,
                 remoteControl: true,
-                jpegQuality: choice.JpegQuality).ConfigureAwait(true);
+                jpegQuality: choice.JpegQuality,
+                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);

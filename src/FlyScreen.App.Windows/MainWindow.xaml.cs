@@ -2175,7 +2175,8 @@ public partial class MainWindow : Window
                 fps: choice.Fps,
                 remoteControl: true,
                 jpegQuality: choice.JpegQuality,
-                relayPeer: relayPeer).ConfigureAwait(true);
+                relayPeer: relayPeer,
+                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);

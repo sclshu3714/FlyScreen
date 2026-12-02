@@ -495,6 +495,18 @@ public partial class ScreenExtendSinkWindow : Window
         };
         menu.Items.Add(rc);
 
+        var privacy = new MenuItem { Header = state.PrivacyHostShield ? "隐私屏保 ✓" : "隐私屏保" };
+        ToolTip.SetTip(privacy, "开启后投影源电脑遮盖屏幕；关闭后结束投影不再锁屏");
+        privacy.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.PrivacyHostShield,
+                PrivacyHostShield = !state.PrivacyHostShield
+            }).ConfigureAwait(true);
+        };
+        menu.Items.Add(privacy);
+
         var crop = new MenuItem { Header = state.CropBlackBars ? "去除黑边 ✓" : "去除黑边" };
         crop.Click += async (_, _) =>
         {

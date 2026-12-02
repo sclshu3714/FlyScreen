@@ -890,6 +890,10 @@ public sealed class ScreenExtendHostRequestPayload
     public bool RemoteControl { get; set; } = true;
     /// <summary>裁掉画面四周黑边。旧端忽略。</summary>
     public bool CropBlackBars { get; set; }
+    /// <summary>
+    /// Host 源机显示隐私全屏壁纸（不进捕获）；会话结束锁屏。旧端忽略。
+    /// </summary>
+    public bool PrivacyHostShield { get; set; }
     /// <summary>true：结束 Host；false：开始向 Sink 推流。</summary>
     public bool Stop { get; set; }
 }
@@ -911,7 +915,9 @@ public enum ScreenExtendSettingsFlags
     JpegQuality = 4,
     CropBlackBars = 8,
     AudioSync = 16,
-    RemoteControl = 32
+    RemoteControl = 32,
+    /// <summary>Host 源机隐私屏保开关。旧端忽略。</summary>
+    PrivacyHostShield = 64
 }
 
 /// <summary>投影功能申请类型。</summary>
@@ -934,6 +940,8 @@ public sealed class ScreenExtendSettingsUpdatePayload
     public bool CropBlackBars { get; set; }
     public bool AudioSync { get; set; }
     public bool RemoteControl { get; set; }
+    /// <summary>Host 源机隐私屏保。旧端忽略。</summary>
+    public bool PrivacyHostShield { get; set; }
 }
 
 public sealed class ScreenExtendSettingsAckPayload
@@ -978,6 +986,8 @@ public sealed class ScreenExtendSessionStatePayload
     public bool AudioSyncAllowed { get; set; }
     /// <summary>true 表示 Host 已授权远程控制，Sink 可直接开关而无需再申请。</summary>
     public bool RemoteControlAllowed { get; set; }
+    /// <summary>Host 源机隐私屏保是否开启。旧端缺省 false。</summary>
+    public bool PrivacyHostShield { get; set; }
 }
 
 /// <summary>

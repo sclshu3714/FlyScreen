@@ -48,6 +48,8 @@ public sealed class MacAppHost : IAsyncDisposable
     public SecurityKeySyncHelper SecurityKeySync { get; }
     public DisplayInfoService DisplayInfo { get; }
     public ScreenExtendService ScreenExtend { get; }
+    /// <summary>设备管理投影：Host 源机隐私屏保。</summary>
+    public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public FlyScreen.Mac.ScreenExtend.MacProjectionHost Projection { get; }
     private readonly ProjectionAudioBridge _projectionAudio;
     public EdgeFileDragService EdgeDrag { get; }
@@ -224,8 +226,27 @@ public sealed class MacAppHost : IAsyncDisposable
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
         ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
         ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
+        HostPrivacy.ShowOverlay = MacPrivacyHostShield.Show;
+        HostPrivacy.HideOverlay = MacPrivacyHostShield.Hide;
+        HostPrivacy.LockWorkstation = () =>
+        {
+            try { MacScreenLock.TryLock(turnOffDisplay: false); }
+            catch { /* ignore */ }
+        };
+        ScreenExtend.PrivacyHostShieldChanged += on =>
+        {
+            if (on) HostPrivacy.Enable();
+            else HostPrivacy.DismissWithoutLock();
+        };
+        ScreenExtend.HostSessionReady += () =>
+        {
+            HostPrivacy.OnHostSessionReady();
+            if (HostPrivacy.IsActive)
+                ScreenExtend.SetHostPrivacyShieldState(true);
+        };
         ScreenExtend.SessionEnded += peer =>
         {
+            try { HostPrivacy.OnHostSessionEnded(); } catch { /* ignore */ }
             try
             {
                 if (RemoteBindingHelper.ClearAllProjecting(Settings))
@@ -642,19 +663,23 @@ public sealed class MacAppHost : IAsyncDisposable
         };
         Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
         Projection.ReleaseExtend();
+        HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
                        && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
+            {
+                HostPrivacy.CancelRequest();
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
+            }
             Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
             try { ScreenExtend.NotifyHostSessionReady(); } catch { /* ignore */ }
             return (true, null);
         }
 
-        return await ScreenExtend.StartHostAsync(
+        var (ok, err) = await ScreenExtend.StartHostAsync(
                 mediaPeer,
                 choice.Width,
                 choice.Height,
@@ -664,6 +689,9 @@ public sealed class MacAppHost : IAsyncDisposable
                 ct: ct,
                 finalSinkPeer: finalSink)
             .ConfigureAwait(false);
+        if (!ok)
+            HostPrivacy.CancelRequest();
+        return (ok, err);
     }
 
     public async ValueTask DisposeAsync()

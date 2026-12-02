@@ -1439,6 +1439,23 @@ public sealed class MauiScreenExtendSinkWindow
         };
         flyout.Items.Add(rc);
 
+        var privacy = new Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem
+        {
+            Text = "隐私屏保",
+            IsChecked = state.PrivacyHostShield
+        };
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(privacy,
+            "开启后投影源电脑遮盖屏幕；关闭后结束投影不再锁屏");
+        privacy.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.PrivacyHostShield,
+                PrivacyHostShield = !state.PrivacyHostShield
+            }).ConfigureAwait(true);
+        };
+        flyout.Items.Add(privacy);
+
         var crop = new Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem
         {
             Text = "去除黑边",

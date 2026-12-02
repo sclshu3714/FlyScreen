@@ -188,6 +188,7 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             ProjectionSmartMenuLabels.QualityParent(curQ),
             state.AudioSync ? "同步声音 ✓" : "同步声音",
             state.RemoteControl ? "远程控制 ✓" : "远程控制",
+            state.PrivacyHostShield ? "隐私屏保 ✓" : "隐私屏保",
             state.CropBlackBars ? "去除黑边 ✓" : "去除黑边");
         if (string.IsNullOrEmpty(action) || action == "取消") return;
 
@@ -261,6 +262,16 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         {
             await ToggleFeatureAsync(ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
                 state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
+            return;
+        }
+
+        if (action.StartsWith("隐私屏保", StringComparison.Ordinal))
+        {
+            await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.PrivacyHostShield,
+                PrivacyHostShield = !state.PrivacyHostShield
+            }).ConfigureAwait(true);
             return;
         }
 
