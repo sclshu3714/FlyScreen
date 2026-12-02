@@ -15,6 +15,8 @@ using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services;
 using FlyScreen.Services.Programs;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.DesktopUi;
 
@@ -180,8 +182,8 @@ public partial class ProgramEditorWindow : Window
         _outputExpanded = expanded;
         if (OutputBody != null)
             OutputBody.IsVisible = expanded;
-        if (OutputToggleGlyph != null)
-            OutputToggleGlyph.Text = expanded ? "▼" : "▲";
+        if (OutputToggleIcon != null)
+            OutputToggleIcon.Data = AvaloniaIcon.Parse(expanded ? IconCodes.ChevronDown : IconCodes.ChevronUp);
         if (OutputDock != null)
             ToolTip.SetTip(OutputDock, expanded ? Loc.T("Prog.OutputHide") : Loc.T("Prog.OutputShow"));
         if (expanded)
@@ -552,11 +554,10 @@ public partial class ProgramEditorWindow : Window
 
         var del = new Button
         {
-            Content = "×",
+            Content = AvaloniaIcon.Create(IconCodes.Close, Brushes.Gray, 12),
             Width = 22,
             Height = 22,
             Padding = new Thickness(0),
-            FontSize = 14,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             IsVisible = canDelete && isCurrent

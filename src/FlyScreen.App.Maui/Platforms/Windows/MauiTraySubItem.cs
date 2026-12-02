@@ -6,7 +6,7 @@ internal readonly record struct MauiTraySubItem(
     string Label,
     Action? Action,
     byte[]? IconPng = null,
-    string? Mdl2Glyph = null,
+    string? IconCode = null,
     IReadOnlyList<MauiTraySubItem>? Nested = null,
     string? TrailingCheckLabel = null,
     bool TrailingChecked = false,
@@ -20,8 +20,8 @@ internal readonly record struct MauiTraySubItem(
     public bool HasTrailingCheck =>
         !string.IsNullOrEmpty(TrailingCheckLabel) && TrailingCheckChanged != null;
 
-    public static MauiTraySubItem Click(string label, Action action, byte[]? iconPng = null, string? mdl2 = null)
-        => new(label, action, iconPng, mdl2);
+    public static MauiTraySubItem Click(string label, Action action, byte[]? iconPng = null, string? iconCode = null)
+        => new(label, action, iconPng, iconCode);
 
     public static MauiTraySubItem ClickWithTrailingCheck(
         string label,
@@ -29,11 +29,11 @@ internal readonly record struct MauiTraySubItem(
         string trailingCheckLabel,
         bool trailingChecked,
         Action<bool> trailingCheckChanged,
-        string? mdl2 = null)
-        => new(label, action, null, mdl2, null, trailingCheckLabel, trailingChecked, trailingCheckChanged);
+        string? iconCode = null)
+        => new(label, action, null, iconCode, null, trailingCheckLabel, trailingChecked, trailingCheckChanged);
 
-    public static MauiTraySubItem Submenu(string label, IReadOnlyList<MauiTraySubItem> nested, string? mdl2 = null)
-        => new(label, null, null, mdl2, nested);
+    public static MauiTraySubItem Submenu(string label, IReadOnlyList<MauiTraySubItem> nested, string? iconCode = null)
+        => new(label, null, null, iconCode, nested);
 
     public static MauiTraySubItem Placeholder(string label)
         => new(label, null);

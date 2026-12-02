@@ -34,8 +34,28 @@ public static class PrivacyHostShieldHost
     private static IntPtr _mouseHook;
     private static int _wantVisible;
     private static int _cursorHidden;
+    private static int _systemCursorsBlanked;
+    private static IntPtr _blankCursor;
     private static Image? _wallpaper;
     private static bool _classRegistered;
+
+    // OCR_*：SetSystemCursor 替换系统光标（点击穿透时下层窗仍会 SetCursor，仅靠 ShowCursor 不够）
+    private static readonly uint[] SystemCursorIds =
+    [
+        32512, // OCR_NORMAL
+        32513, // OCR_IBEAM
+        32514, // OCR_WAIT
+        32515, // OCR_CROSS
+        32516, // OCR_UP
+        32642, // OCR_SIZENWSE
+        32643, // OCR_SIZENESW
+        32644, // OCR_SIZEWE
+        32645, // OCR_SIZENS
+        32646, // OCR_SIZEALL
+        32648, // OCR_NO
+        32649, // OCR_HAND
+        32650  // OCR_APPSTARTING
+    ];
 
     /// <summary>隐私屏是否应显示（含收起途中）；供其它路径避免把光标刷回来。</summary>
     public static bool IsVisible => Volatile.Read(ref _wantVisible) != 0;
@@ -54,8 +74,11 @@ public static class PrivacyHostShieldHost
         if (_hwnd != IntPtr.Zero)
             PostMessage(_hwnd, WmHide, IntPtr.Zero, IntPtr.Zero);
         else
-            // 线程尚未建窗：仍尽量在本线程恢复（通常已可见）
+        {
+            // 线程尚未建窗：仍尽量恢复系统光标与本线程计数
+            RestoreSystemCursors();
             ShowCursorOnThisThread();
+        }
     }
 
     /// <summary>供 <see cref="ProjectionHostPrivacy"/> 绑定：隐藏后锁屏（不息屏）。</summary>
@@ -100,7 +123,7 @@ public static class PrivacyHostShieldHost
                 hInstance = hInstance,
                 lpszClassName = "FlyScreenPrivacyHostShield",
                 hbrBackground = IntPtr.Zero,
-                hCursor = LoadCursor(IntPtr.Zero, 32512)
+                hCursor = EnsureBlankCursor()
             };
             RegisterClass(ref cls);
             _classRegistered = true;
@@ -161,8 +184,10 @@ public static class PrivacyHostShieldHost
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
         InvalidateRect(_hwnd, IntPtr.Zero, true);
         InstallHooks();
-        // ShowCursor 计数按线程：必须在本隐私屏线程隐藏，Hide 时再于本线程恢复
+        // 穿透窗下层会 SetCursor；用系统光标替换为空白，并在本线程压低 ShowCursor 计数
+        BlankSystemCursors();
         HideCursorOnThisThread();
+        try { SetCursor(EnsureBlankCursor()); } catch { /* ignore */ }
     }
 
     private static void ApplyHide()
@@ -170,6 +195,7 @@ public static class PrivacyHostShieldHost
         if (_hwnd == IntPtr.Zero) return;
         ShowWindow(_hwnd, 0);
         RemoveHooks();
+        RestoreSystemCursors();
         ShowCursorOnThisThread();
     }
 
@@ -189,6 +215,47 @@ public static class PrivacyHostShieldHost
         try
         {
             while (NativeMethods.ShowCursor(true) < 0) { }
+        }
+        catch { /* ignore */ }
+    }
+
+    private static IntPtr EnsureBlankCursor()
+    {
+        if (_blankCursor != IntPtr.Zero) return _blankCursor;
+        // 32×32 全透明：AND=1 XOR=0
+        var and = new byte[128];
+        for (var i = 0; i < and.Length; i++) and[i] = 0xFF;
+        var xor = new byte[128];
+        _blankCursor = CreateCursor(IntPtr.Zero, 0, 0, 32, 32, and, xor);
+        if (_blankCursor == IntPtr.Zero)
+            _blankCursor = LoadCursor(IntPtr.Zero, 32512);
+        return _blankCursor;
+    }
+
+    private static void BlankSystemCursors()
+    {
+        if (Interlocked.Exchange(ref _systemCursorsBlanked, 1) == 1) return;
+        var blank = EnsureBlankCursor();
+        if (blank == IntPtr.Zero) return;
+        foreach (var id in SystemCursorIds)
+        {
+            try
+            {
+                // SetSystemCursor 会销毁传入句柄，必须 CopyIcon
+                var copy = CopyIcon(blank);
+                if (copy != IntPtr.Zero)
+                    SetSystemCursor(copy, id);
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    private static void RestoreSystemCursors()
+    {
+        if (Interlocked.Exchange(ref _systemCursorsBlanked, 0) == 0) return;
+        try
+        {
+            SystemParametersInfo(SpiSetCursors, 0, IntPtr.Zero, 0);
         }
         catch { /* ignore */ }
     }
@@ -254,6 +321,8 @@ public static class PrivacyHostShieldHost
         {
             try
             {
+                // 远程注入移动系统指针时强制空白光标，避免穿透后下层窗刷回箭头
+                try { SetCursor(EnsureBlankCursor()); } catch { /* ignore */ }
                 var info = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
                 var injected = info.dwExtraInfo == InjectMarker
                                || (info.flags & (LlmhfInjected | LlmhfLowerIlInjected)) != 0;
@@ -456,6 +525,24 @@ public static class PrivacyHostShieldHost
 
     [DllImport("user32.dll")]
     private static extern IntPtr LoadCursor(IntPtr hInstance, int lpCursorName);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CreateCursor(
+        IntPtr hInst, int xHotSpot, int yHotSpot, int nWidth, int nHeight, byte[] pvANDPlane, byte[] pvXORPlane);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursor(IntPtr hCursor);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CopyIcon(IntPtr hIcon);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetSystemCursor(IntPtr hcur, uint id);
+
+    private const uint SpiSetCursors = 0x0057;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
 
     #endregion
 }

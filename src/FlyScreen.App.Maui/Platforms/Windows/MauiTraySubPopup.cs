@@ -4,6 +4,8 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
+using FlyScreen.Helpers;
+using FlyScreen.Ui.Theme.Icons;
 using Color = System.Drawing.Color;
 using Font = System.Drawing.Font;
 using PixelFormat = System.Drawing.Imaging.PixelFormat;
@@ -85,7 +87,7 @@ internal sealed class MauiTraySubPopup : IDisposable
         _sepBeforeTrailing = sepBeforeTrailing > 0 && items.Count > sepBeforeTrailing
             ? sepBeforeTrailing
             : 0;
-        _showIcons = items.Any(x => x.IconPng is { Length: > 0 } || !string.IsNullOrEmpty(x.Mdl2Glyph) || x.IsSubmenu);
+        _showIcons = items.Any(x => x.IconPng is { Length: > 0 } || !string.IsNullOrEmpty(x.IconCode) || x.IsSubmenu);
         _itemRects = new Rectangle[items.Count];
         _trailingChecked = items.Select(x => x.TrailingChecked).ToArray();
         Measure();
@@ -120,7 +122,6 @@ internal sealed class MauiTraySubPopup : IDisposable
     private void Measure()
     {
         using var font = new Font("Microsoft YaHei UI", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var iconFont = new Font("Segoe MDL2 Assets", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
         var iconSlot = _showIcons ? IconSize + IconGap : 0;
         var textW = CardMinWidth - PanelPadX * 2 - ItemMargin * 2 - ItemHPad * 2 - iconSlot;
         using (var tmp = new Bitmap(8, 8))
@@ -214,7 +215,6 @@ internal sealed class MauiTraySubPopup : IDisposable
             }
 
             using var font = new Font("Microsoft YaHei UI", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
-            using var iconFont = new Font("Segoe MDL2 Assets", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
             using var textBrush = new SolidBrush(TextColor);
             using var mutedBrush = new SolidBrush(Color.FromArgb(255, 0x6B, 0x7C, 0x8F));
             var sf = new StringFormat
@@ -256,10 +256,10 @@ internal sealed class MauiTraySubPopup : IDisposable
                 var x = rect.X + ItemHPad;
                 if (_showIcons)
                 {
-                    if (!string.IsNullOrEmpty(item.Mdl2Glyph))
+                    if (!string.IsNullOrEmpty(item.IconCode))
                     {
-                        var glyphRect = new RectangleF(x, rect.Y, IconSize + 2, rect.Height);
-                        g.DrawString(item.Mdl2Glyph, iconFont, textBrush, glyphRect, sf);
+                        var glyphRect = new RectangleF(x, rect.Y + (rect.Height - IconSize) / 2f, IconSize, IconSize);
+                        GdiThemeIcon.DrawFill(g, item.IconCode, glyphRect, textBrush);
                     }
                     else if (item.IconPng is { Length: > 0 })
                     {
@@ -287,13 +287,12 @@ internal sealed class MauiTraySubPopup : IDisposable
                 g.DrawString(item.Label, font, item.IsPlaceholder ? mutedBrush : textBrush, textRect, sf);
                 if (item.IsSubmenu)
                 {
-                    var chevronRect = new RectangleF(rect.X + ItemHPad, rect.Y,
-                        Math.Max(8, rect.Width - ItemHPad * 2), rect.Height);
-                    g.DrawString("\uE76C", iconFont, mutedBrush, chevronRect, sfRight);
+                    var chevronRect = new RectangleF(rect.Right - ItemHPad - 14, rect.Y + (rect.Height - 14) / 2f, 14, 14);
+                    GdiThemeIcon.DrawFill(g, TrayMenuIcons.ChevronRight, chevronRect, mutedBrush);
                 }
                 else if (item.HasTrailingCheck)
                 {
-                    DrawTrailingCheck(g, font, iconFont, mutedBrush, textBrush, rect, i, item.TrailingCheckLabel!);
+                    DrawTrailingCheck(g, font, mutedBrush, textBrush, rect, i, item.TrailingCheckLabel!);
                 }
             }
         }
@@ -444,7 +443,6 @@ internal sealed class MauiTraySubPopup : IDisposable
     private void DrawTrailingCheck(
         Graphics g,
         Font font,
-        Font iconFont,
         SolidBrush mutedBrush,
         SolidBrush textBrush,
         Rectangle rect,
@@ -463,15 +461,8 @@ internal sealed class MauiTraySubPopup : IDisposable
             g.DrawRectangle(pen, bx, by, box, box);
         if (_trailingChecked[index])
         {
-            // MDL2 CheckMark
-            g.DrawString("\uE73E", iconFont, textBrush,
-                new RectangleF(bx - 1, rect.Y, box + 4, rect.Height),
-                new StringFormat
-                {
-                    Alignment = StringAlignment.Near,
-                    LineAlignment = StringAlignment.Center,
-                    FormatFlags = StringFormatFlags.NoWrap
-                });
+            var checkRect = new RectangleF(bx - 1, rect.Y + (rect.Height - 10) / 2f, 10, 10);
+            GdiThemeIcon.DrawFill(g, IconCodes.Check, checkRect, textBrush);
         }
 
         var labelRect = new RectangleF(bx + box + 3, rect.Y,

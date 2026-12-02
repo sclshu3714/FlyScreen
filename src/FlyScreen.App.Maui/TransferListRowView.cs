@@ -1,4 +1,6 @@
 using FlyScreen.Models;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 
 namespace FlyScreen.AppMaui;
 
@@ -47,16 +49,16 @@ public sealed class TransferListRowView : ContentView
 
         var deleteBtn = new Button
         {
-            Text = "🗑",
-            FontSize = 14,
-            TextColor = Color.FromArgb("#EF4444"),
+            Text = string.Empty,
             BackgroundColor = Colors.Transparent,
             BorderWidth = 0,
             WidthRequest = 28,
             HeightRequest = 28,
             Padding = 0,
-            VerticalOptions = LayoutOptions.Center
+            VerticalOptions = LayoutOptions.Center,
         };
+        deleteBtn.SetValue(ContentView.ContentProperty,
+            MauiIcon.Create(IconCodes.Delete, Color.FromArgb("#EF4444"), 16));
         deleteBtn.Clicked += async (_, _) =>
         {
             if (BindingContext is TransferItem item && FindMainPage() is { } page)

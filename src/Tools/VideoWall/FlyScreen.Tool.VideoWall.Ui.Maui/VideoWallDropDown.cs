@@ -1,3 +1,6 @@
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
+
 namespace FlyScreen.Tool.VideoWall.Ui.Maui;
 
 /// <summary>
@@ -33,13 +36,7 @@ internal sealed class VideoWallDropDown : ContentView
             LineBreakMode = LineBreakMode.TailTruncation,
             HorizontalOptions = LayoutOptions.Fill
         };
-        var arrow = new Label
-        {
-            Text = "▾",
-            FontSize = 11,
-            TextColor = muted,
-            VerticalOptions = LayoutOptions.Center
-        };
+        var arrow = MauiIcon.Create(IconCodes.ChevronDown, muted, 12);
         var row = new Grid
         {
             ColumnDefinitions =

@@ -5,7 +5,12 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
 using FlyScreen.Ui.Maui;
 using FlyScreen.Ui.Theme;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Layouts;
+using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
+using IoPath = System.IO.Path;
 
 namespace FlyScreen.Tool.FileVault.Ui.Maui;
 
@@ -47,7 +52,7 @@ public sealed class FileVaultPanel : ContentView
     private readonly VerticalStackLayout _sideBody = new() { Spacing = 8, Padding = new Thickness(12) };
     private readonly Border _sidePane = new();
     private readonly Label _sideTitle = new() { FontSize = 14, FontAttributes = FontAttributes.Bold };
-    private readonly Label _sideIcon = new() { FontSize = 48, HorizontalTextAlignment = TextAlignment.Center };
+    private readonly ContentView _sideIcon = new() { HorizontalOptions = LayoutOptions.Center };
     private readonly Label _sideMeta = new() { FontSize = 12 };
 
     /// <summary>标题栏拖拽区（Maui-Win SetTitleBar）。嵌入系统标题栏时为空，由系统拖窗。</summary>
@@ -110,7 +115,7 @@ public sealed class FileVaultPanel : ContentView
         };
         Unloaded += OnUnloaded;
 
-        _pathBar.RootGlyph = "🔐";
+        _pathBar.RootIconCode = IconCodes.Lock;
         _pathBar.SetNavTips(
             Loc.T("Tool.FileVault.Back"),
             Loc.T("Tool.FileVault.Forward"),
@@ -133,17 +138,16 @@ public sealed class FileVaultPanel : ContentView
         _searchBox.TextChanged += (_, _) => ApplySearchFilter();
         var searchBtn = new Button
         {
-            Text = "🔍",
-            FontSize = 12,
             WidthRequest = 32,
             HeightRequest = 28,
             Padding = 0,
             Margin = new Thickness(0, 0, 2, 0),
             BackgroundColor = Colors.Transparent,
             BorderWidth = 0,
-            TextColor = TryMuted(),
             VerticalOptions = LayoutOptions.Center
         };
+        searchBtn.SetValue(ContentView.ContentProperty,
+            MauiIcon.Create(IconCodes.Search, TryMuted() ?? Colors.Gray, 14));
         ToolTipProperties.SetText(searchBtn, Loc.T("Tool.FileVault.SearchIn"));
         searchBtn.Clicked += (_, _) =>
         {
@@ -722,7 +726,7 @@ public sealed class FileVaultPanel : ContentView
         {
             _allRows.Add(new EntryRow(
                 e.Id, e.Name, e.IsDir,
-                e.IsDir ? "📁" : "📄",
+                e.IsDir ? IconCodes.FileFolder : IconCodes.FileGeneric,
                 e.IsDir ? Loc.T("Tool.FileVault.TypeFolder") : Loc.T("Tool.FileVault.TypeFile"),
                 e.IsDir ? "" : FormatSize(e.Size),
                 e.ModifiedUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),
@@ -1098,7 +1102,7 @@ public sealed class FileVaultPanel : ContentView
         if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader || row.IsDir != requireDir) return;
         var folder = await FileVaultMauiDialogs.PickFolderAsync(Loc.T("Tool.FileVault.Export"), VaultWindow());
         if (string.IsNullOrEmpty(folder)) return;
-        await _service.ExportSelectedAsync(row.Id, Path.Combine(folder, row.Name));
+        await _service.ExportSelectedAsync(row.Id, IoPath.Combine(folder, row.Name));
         Refresh();
     }
 
@@ -1126,7 +1130,7 @@ public sealed class FileVaultPanel : ContentView
         if (_service == null) return;
         var folder = await FileVaultMauiDialogs.PickFolderAsync(Loc.T("Tool.FileVault.ExportBackup"), VaultWindow());
         if (string.IsNullOrEmpty(folder)) return;
-        await _service.ExportBackupAsync(Path.Combine(folder, "vault.flyvault"));
+        await _service.ExportBackupAsync(IoPath.Combine(folder, "vault.flyvault"));
         Refresh();
     }
 
@@ -1176,6 +1180,17 @@ public sealed class FileVaultPanel : ContentView
         string Id, string Name, bool IsDir, string Icon, string TypeText, string SizeText, string ModifiedText,
         bool IsHeader = false, long SizeBytes = 0, DateTimeOffset ModifiedUtc = default, string DisplayName = "");
 
+    private sealed class IconCodeGeometryConverter : IValueConverter
+    {
+        public static readonly IconCodeGeometryConverter Instance = new();
+
+        public object? Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
+            => value is string code && !string.IsNullOrEmpty(code) ? MauiIcon.Parse(code) : null;
+
+        public object? ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
+            => throw new NotSupportedException();
+    }
+
     private void ShowSortMenu(View anchor) => VaultExplorerChrome.ShowSortMenu(anchor, _sort, ApplySearchFilter);
 
     private void ShowViewMenu(View anchor) => VaultExplorerChrome.ShowViewMenu(anchor, _view, () =>
@@ -1204,15 +1219,10 @@ public sealed class FileVaultPanel : ContentView
             foreach (var folder in _service.ListFolders(parentId))
             {
                 var captured = folder;
-                var row = new Label
-                {
-                    Text = new string(' ', depth * 2) + "📁 " + folder.Name,
-                    FontSize = 12,
-                    Padding = new Thickness(8, 6),
-                    TextColor = string.Equals(_service.CurrentFolderId, folder.Id, StringComparison.Ordinal)
-                        ? TryText()
-                        : TryMuted()
-                };
+                var color = string.Equals(_service.CurrentFolderId, folder.Id, StringComparison.Ordinal)
+                    ? TryText()
+                    : TryMuted();
+                var row = BuildNavRow(IconCodes.FileFolder, folder.Name, color, depth, bold: false);
                 var tap = new TapGestureRecognizer();
                 tap.Tapped += (_, _) => NavigateRecording(() => _service.NavigateTo(captured.Id));
                 row.GestureRecognizers.Add(tap);
@@ -1220,18 +1230,32 @@ public sealed class FileVaultPanel : ContentView
                 AddFolder(folder.Id, depth + 1);
             }
         }
-        var root = new Label
-        {
-            Text = "🔐 " + Loc.T("Tool.FileVault.BreadcrumbRoot"),
-            FontSize = 12,
-            Padding = new Thickness(8, 6),
-            FontAttributes = FontAttributes.Bold
-        };
+        var root = BuildNavRow(IconCodes.Lock, Loc.T("Tool.FileVault.BreadcrumbRoot"), TryText(), 0, bold: true);
         var rootTap = new TapGestureRecognizer();
         rootTap.Tapped += (_, _) => NavigateRecording(() => _service.NavigateTo(null));
         root.GestureRecognizers.Add(rootTap);
         _navList.Children.Add(root);
         AddFolder(null, 1);
+    }
+
+    private static View BuildNavRow(string iconCode, string title, Color? color, int depth, bool bold)
+    {
+        var fill = color ?? Colors.Gray;
+        var row = new HorizontalStackLayout
+        {
+            Spacing = 6,
+            Padding = new Thickness(8 + depth * 12, 6, 8, 6)
+        };
+        row.Children.Add(MauiIcon.Create(iconCode, fill, 14));
+        row.Children.Add(new Label
+        {
+            Text = title,
+            FontSize = 12,
+            TextColor = fill,
+            FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None,
+            VerticalOptions = LayoutOptions.Center
+        });
+        return row;
     }
 
     private void UpdateSidePane()
@@ -1240,13 +1264,13 @@ public sealed class FileVaultPanel : ContentView
             return;
         if (_list.SelectedItem is not EntryRow { IsHeader: false } row)
         {
-            _sideIcon.Text = "";
+            _sideIcon.Content = null;
             _sideTitle.Text = Loc.T("Tool.FileVault.ViewNoSelection");
             _sideMeta.Text = "";
             return;
         }
-        _sideIcon.Text = row.Icon;
-        _sideIcon.FontSize = _view.SidePane == VaultSidePane.Preview ? 72 : 40;
+        var sideSize = _view.SidePane == VaultSidePane.Preview ? 72 : 40;
+        _sideIcon.Content = MauiIcon.Create(row.Icon, TryMuted() ?? Colors.Gray, sideSize);
         _sideTitle.Text = row.DisplayName.Length > 0 ? row.DisplayName : row.Name;
         _sideMeta.Text = string.Join("\n", new[]
         {
@@ -1299,12 +1323,8 @@ public sealed class FileVaultPanel : ContentView
             }
 
             var check = new Label { Text = "☐", FontSize = 12, IsVisible = _view.ItemCheckBoxes };
-            var icon = new Label
-            {
-                Text = row.Icon,
-                FontSize = iconSize * 0.55,
-                HorizontalTextAlignment = TextAlignment.Center
-            };
+            var icon = MauiIcon.Create(row.Icon, TryMuted() ?? Colors.Gray, iconSize * 0.55);
+            icon.HorizontalOptions = LayoutOptions.Center;
             var name = new Label
             {
                 Text = string.IsNullOrEmpty(row.DisplayName) ? row.Name : row.DisplayName,
@@ -1348,8 +1368,15 @@ public sealed class FileVaultPanel : ContentView
     private View BuildDetailCell(VaultLayoutMode mode, double iconSize, double pad)
     {
         var check = new Label { Text = "☐", FontSize = 12, WidthRequest = 16, IsVisible = _view.ItemCheckBoxes, VerticalOptions = LayoutOptions.Center };
-        var icon = new Label { FontSize = Math.Max(14, iconSize * 0.7), WidthRequest = iconSize + 8, VerticalOptions = LayoutOptions.Center };
-        icon.SetBinding(Label.TextProperty, nameof(EntryRow.Icon));
+        var icon = new ShapePath
+        {
+            Aspect = Stretch.Uniform,
+            Fill = TryMuted() ?? Colors.Gray,
+            WidthRequest = iconSize + 4,
+            HeightRequest = Math.Max(14, iconSize * 0.7),
+            VerticalOptions = LayoutOptions.Center
+        };
+        icon.SetBinding(ShapePath.DataProperty, nameof(EntryRow.Icon), converter: IconCodeGeometryConverter.Instance);
         var name = new Label { FontSize = 13, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
         name.SetBinding(Label.TextProperty, nameof(EntryRow.DisplayName));
         var modified = new Label { FontSize = 12, WidthRequest = 120, TextColor = TryMuted(), VerticalOptions = LayoutOptions.Center };

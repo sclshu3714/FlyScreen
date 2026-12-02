@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Helpers;
+using FlyScreen.Ui.Theme.Icons;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,6 +14,8 @@ using WinTextBlock = Microsoft.UI.Xaml.Controls.TextBlock;
 using WinOrientation = Microsoft.UI.Xaml.Controls.Orientation;
 using WinThickness = Microsoft.UI.Xaml.Thickness;
 using WinVerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment;
+using WinPath = Microsoft.UI.Xaml.Shapes.Path;
+using WinStretch = Microsoft.UI.Xaml.Media.Stretch;
 
 namespace FlyScreen.AppMaui.Platforms.Windows;
 
@@ -31,7 +34,7 @@ internal static class MauiProjectionTitleBar
     private static WinButton? _msgBtn;
     private static Microsoft.UI.Xaml.Controls.Border? _msgBadge;
     private static WinTextBlock? _msgBadgeText;
-    private static WinTextBlock? _iconTb;
+    private static WinPath? _iconPath;
     private static WinTextBlock? _labelTb;
     private static bool _hovered;
     private static bool _pointerHooked;
@@ -123,10 +126,13 @@ internal static class MauiProjectionTitleBar
         var brush = ResolveForeground(chrome.Emphasized);
 
         EnsureContentHost();
-        if (_iconTb != null)
+        if (_iconPath != null)
         {
-            _iconTb.Text = chrome.Mdl2Glyph;
-            _iconTb.Foreground = brush;
+            var pathData = IconCatalog.GetPath(chrome.IconCode);
+            _iconPath.Data = string.IsNullOrEmpty(pathData)
+                ? null
+                : WinUiPathGeometry.Parse(pathData);
+            _iconPath.Fill = brush;
         }
 
         if (_labelTb != null)
@@ -180,18 +186,19 @@ internal static class MauiProjectionTitleBar
     private static void EnsureContentHost()
     {
         if (_btn == null) return;
-        if (_iconTb != null && _labelTb != null)
+        if (_iconPath != null && _labelTb != null)
             return;
 
-        _iconTb = FindByName(_btn, "TitleProjectIcon") as WinTextBlock;
+        _iconPath = FindByName(_btn, "TitleProjectIcon") as WinPath;
         _labelTb = FindByName(_btn, "TitleProjectLabel") as WinTextBlock;
-        if (_iconTb != null && _labelTb != null)
+        if (_iconPath != null && _labelTb != null)
             return;
 
-        _iconTb = new WinTextBlock
+        _iconPath = new WinPath
         {
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 13,
+            Width = 14,
+            Height = 14,
+            Stretch = WinStretch.Uniform,
             VerticalAlignment = WinVerticalAlignment.Center,
             Margin = new WinThickness(0, 0, 5, 0)
         };
@@ -202,7 +209,7 @@ internal static class MauiProjectionTitleBar
             VerticalAlignment = WinVerticalAlignment.Center
         };
         var row = new WinStackPanel { Orientation = WinOrientation.Horizontal };
-        row.Children.Add(_iconTb);
+        row.Children.Add(_iconPath);
         row.Children.Add(_labelTb);
         _btn.Content = row;
     }
@@ -233,6 +240,12 @@ internal static class MauiProjectionTitleBar
             if (_msgBtn == null) return;
             _msgBtn.Click -= OnMsgClick;
             _msgBtn.Click += OnMsgClick;
+            try
+            {
+                var fg = _msgBtn.Foreground as Microsoft.UI.Xaml.Media.SolidColorBrush;
+                WinUiThemeIcon.SetButtonIcon(_msgBtn, IconCodes.Message, fg);
+            }
+            catch { /* ignore */ }
         }
         catch { /* ignore */ }
     }
@@ -256,7 +269,7 @@ internal static class MauiProjectionTitleBar
         if (!ReferenceEquals(_btn, btn))
         {
             _btn = btn;
-            _iconTb = null;
+            _iconPath = null;
             _labelTb = null;
             _lastTooltip = null;
             _pointerHooked = false;

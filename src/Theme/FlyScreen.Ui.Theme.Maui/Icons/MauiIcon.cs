@@ -33,6 +33,23 @@ public static class MauiIcon
     public static Geometry NavAbout { get; } = Require(IconCodes.NavAbout);
     public static Geometry NavHelp { get; } = Require(IconCodes.NavHelp);
 
+    public static Geometry Search { get; } = Require(IconCodes.Search);
+    public static Geometry Bolt { get; } = Require(IconCodes.Bolt);
+    public static Geometry Minus { get; } = Require(IconCodes.Minus);
+    public static Geometry Refresh { get; } = Require(IconCodes.Refresh);
+    public static Geometry Add { get; } = Require(IconCodes.Add);
+    public static Geometry Menu { get; } = Require(IconCodes.Menu);
+    public static Geometry Message { get; } = Require(IconCodes.Message);
+    public static Geometry Cast { get; } = Require(IconCodes.Cast);
+    public static Geometry Keyboard { get; } = Require(IconCodes.Keyboard);
+    public static Geometry Delete { get; } = Require(IconCodes.Delete);
+    public static Geometry Play { get; } = Require(IconCodes.Play);
+    public static Geometry Stop { get; } = Require(IconCodes.Stop);
+    public static Geometry Close { get; } = Require(IconCodes.Close);
+    public static Geometry Edit { get; } = Require(IconCodes.Edit);
+    public static Geometry Settings { get; } = Require(IconCodes.Settings);
+    public static Geometry MoreVertical { get; } = Require(IconCodes.MoreVertical);
+
     public static ShapePath Create(string iconCode, Color fill, double size = 16)
         => new()
         {

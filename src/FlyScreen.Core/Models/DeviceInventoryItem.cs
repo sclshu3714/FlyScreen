@@ -76,21 +76,21 @@ public sealed class DeviceInventoryItem
         }
     }
 
-    /// <summary>主操作图标字符。</summary>
+    /// <summary>主操作 Theme 图标码（<c>icon.*</c>）。</summary>
     public string PrimaryActionIcon
     {
         get
         {
             if (Kind == KindLocal)
             {
-                if (IsLocalMachine) return "⌖";
+                if (IsLocalMachine) return Ui.Theme.Icons.IconCodes.Target;
                 if (LayoutSlotIndex >= 0)
-                    return IsProjecting ? "■" : "◎";
-                return "+";
+                    return IsProjecting ? Ui.Theme.Icons.IconCodes.Stop : Ui.Theme.Icons.IconCodes.CircleOutline;
+                return Ui.Theme.Icons.IconCodes.Add;
             }
             if (Kind is KindRemote or KindService)
-                return IsProjecting ? "■" : "◎";
-            return "⚡";
+                return IsProjecting ? Ui.Theme.Icons.IconCodes.Stop : Ui.Theme.Icons.IconCodes.CircleOutline;
+            return Ui.Theme.Icons.IconCodes.Bolt;
         }
     }
 
@@ -99,7 +99,7 @@ public sealed class DeviceInventoryItem
         get
         {
             if (string.IsNullOrEmpty(SecondaryActionText)) return "";
-            return "−";
+            return Ui.Theme.Icons.IconCodes.Minus;
         }
     }
 

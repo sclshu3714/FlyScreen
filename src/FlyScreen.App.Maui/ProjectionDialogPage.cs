@@ -1,5 +1,8 @@
 using FlyScreen.Ui.Maui;
 using FlyScreen.AppMaui.Helpers;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
+using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 using FlyScreen.AppMaui.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
@@ -51,7 +54,7 @@ public sealed class ProjectionDialogPage : ContentPage
     private Border _pictureCard = null!;
     private Border _featuresCard = null!;
     private VerticalStackLayout _optionsBody = null!;
-    private Label _optionsChevron = null!;
+    private ShapePath _optionsChevron = null!;
     private Label _optionsSummary = null!;
     private CheckBox _audioSyncCheck = null!;
     private Label _audioTitle = null!;
@@ -314,14 +317,9 @@ public sealed class ProjectionDialogPage : ContentPage
             Content = _envPanel
         };
 
-        _optionsChevron = new Label
-        {
-            Text = "▸",
-            FontSize = 18,
-            FontAttributes = FontAttributes.Bold,
-            VerticalOptions = LayoutOptions.Center,
-            Margin = new Thickness(4, 0, 0, 0)
-        };
+        _optionsChevron = MauiIcon.Create(IconCodes.ChevronRight, Colors.Gray, 18);
+        _optionsChevron.Margin = new Thickness(4, 0, 0, 0);
+        _optionsChevron.VerticalOptions = LayoutOptions.Center;
         _optionsSummary = new Label
         {
             FontSize = 11,
@@ -559,7 +557,7 @@ public sealed class ProjectionDialogPage : ContentPage
         _envHint.TextColor = muted;
         _envStatus.TextColor = text;
         _uninstallStatus.TextColor = text;
-        _optionsChevron.TextColor = muted;
+        _optionsChevron.Fill = muted;
         _optionsSummary.TextColor = muted;
         _startProgress.TextColor = muted;
         // 关闭钮默认跟标题字色；悬停由 VisualState 刷成白底红（与主窗一致）
@@ -715,7 +713,7 @@ public sealed class ProjectionDialogPage : ContentPage
     {
         _optionsExpanded = expanded;
         _optionsBody.IsVisible = expanded;
-        _optionsChevron.Text = expanded ? "▾" : "▸";
+        MauiIcon.SetData(_optionsChevron, expanded ? IconCodes.ChevronDown : IconCodes.ChevronRight);
         _optionsSummary.IsVisible = !expanded;
         if (!expanded)
             UpdateOptionsSummary();

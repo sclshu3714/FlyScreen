@@ -196,7 +196,7 @@ public partial class ProgramEditorWindow : Window
     {
         _outputExpanded = expanded;
         OutputBody.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        OutputToggleGlyph.Text = expanded ? "▼" : "▲";
+        OutputToggleGlyph.Data = FindResource(expanded ? "GeoChevronDown" : "GeoChevronUp") as System.Windows.Media.Geometry;
         OutputDock.ToolTip = expanded ? Loc.T("Prog.OutputHide") : Loc.T("Prog.OutputShow");
         if (expanded)
             ScrollOutputToEnd();

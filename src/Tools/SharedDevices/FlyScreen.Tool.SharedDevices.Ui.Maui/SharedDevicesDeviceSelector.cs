@@ -1,6 +1,8 @@
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.SharedDevices;
 using FlyScreen.ToolSdk;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.Tool.SharedDevices.Ui.Maui;
@@ -47,15 +49,9 @@ public sealed class SharedDevicesDeviceSelector
             HorizontalTextAlignment = TextAlignment.Start
         };
 
-        var chevron = new Label
-        {
-            Text = "▾",
-            FontSize = 14,
-            TextColor = muted,
-            VerticalTextAlignment = TextAlignment.Center,
-            VerticalOptions = LayoutOptions.Center,
-            Margin = new Thickness(8, 0, 0, 0)
-        };
+        var chevron = MauiIcon.Create(IconCodes.ChevronDown, muted, 14);
+        chevron.Margin = new Thickness(8, 0, 0, 0);
+        chevron.VerticalOptions = LayoutOptions.Center;
 
         // Grid * 列在父级已定宽时，Label 只能吃剩余宽并截断，不能反推撑开
         var row = new Grid

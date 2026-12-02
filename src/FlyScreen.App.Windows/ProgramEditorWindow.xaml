@@ -198,8 +198,8 @@
                       HorizontalContentAlignment="Stretch" Padding="10,0,8,0"
                       Click="FileSwitch_Click" ToolTip="切换文件">
                 <DockPanel LastChildFill="True">
-                  <TextBlock DockPanel.Dock="Right" Text="▾" FontSize="11" VerticalAlignment="Center"
-                             Foreground="{DynamicResource Muted}" Margin="6,0,0,0"/>
+                  <Path DockPanel.Dock="Right" Data="{StaticResource GeoChevronDown}" Width="10" Height="10"
+                        Stretch="Uniform" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="6,0,0,0"/>
                   <TextBlock x:Name="FileSwitchLabel" Text="main.cs" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" FontSize="12"/>
                 </DockPanel>
@@ -231,8 +231,8 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <TextBlock x:Name="OutputToggleGlyph" Text="▲" FontSize="11"
-                         Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <Path x:Name="OutputToggleGlyph" Data="{StaticResource GeoChevronUp}" Width="10" Height="10"
+                    Stretch="Uniform" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
               <TextBlock x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontWeight="SemiBold"
                          FontSize="12" VerticalAlignment="Center"/>
               <Button x:Name="OutputClearBtn" Grid.Column="2" Content="清除" Padding="10,0" Height="24"

@@ -23,7 +23,11 @@
       <Border x:Name="ClientTitleBar" DockPanel.Dock="Top" Classes="dlgTitleBar" IsVisible="False">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock x:Name="ClientTitleText" Text="字段" Classes="dlgTitleText" IsHitTestVisible="False"/>
-          <Button x:Name="TitleCloseBtn" Grid.Column="1" Classes="titleBtn" Content="×"/>
+          <Button x:Name="TitleCloseBtn" Grid.Column="1" Classes="titleBtn">
+            <Viewbox Width="12" Height="12">
+              <Path Data="{StaticResource GeoClose}" Fill="{DynamicResource Text}"/>
+            </Viewbox>
+          </Button>
         </Grid>
       </Border>
       <Border DockPanel.Dock="Bottom" Classes="dlgFooter">

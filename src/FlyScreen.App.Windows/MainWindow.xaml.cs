@@ -23,6 +23,7 @@ using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
 using FlyScreen.Tray;
 using FlyScreen.Ui.Theme;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 using WinForms = System.Windows.Forms;
 using Media = System.Windows.Media;
 
@@ -249,15 +250,9 @@ public partial class MainWindow : Window
     private System.Windows.Controls.StackPanel BuildProjectionTitleContent(ProjectionUiChrome chrome)
     {
         var fg = TitleProjectBtn.Foreground;
-        var icon = new System.Windows.Controls.TextBlock
-        {
-            Text = chrome.Mdl2Glyph,
-            FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
-            FontSize = 13,
-            Foreground = fg,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 5, 0)
-        };
+        var icon = WpfIcon.Create(chrome.IconCode, fg, 14);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        icon.Margin = new Thickness(0, 0, 5, 0);
         var label = new System.Windows.Controls.TextBlock
         {
             Text = chrome.Label,
@@ -305,8 +300,27 @@ public partial class MainWindow : Window
     private void UpdateTitleMaxGlyph()
     {
         if (TitleMaxBtn == null) return;
-        // 最大化后显示「还原」样式
-        TitleMaxBtn.Content = WindowState == WindowState.Maximized ? "❐" : "☐";
+        var key = WindowState == WindowState.Maximized ? "GeoWindowRestore" : "GeoWindowMaximize";
+        if (TitleMaxBtn.Content is not System.Windows.Shapes.Path path)
+        {
+            path = new System.Windows.Shapes.Path
+            {
+                Width = 12,
+                Height = 12,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            path.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding("Foreground")
+            {
+                RelativeSource = new System.Windows.Data.RelativeSource(
+                    System.Windows.Data.RelativeSourceMode.FindAncestor,
+                    typeof(System.Windows.Controls.Button),
+                    1)
+            });
+            TitleMaxBtn.Content = path;
+        }
+
+        path.Data = TryFindResource(key) as Geometry;
     }
 
     private void UpdateWindowOuterBorder()
@@ -3943,13 +3957,11 @@ public partial class MainWindow : Window
             };
         }
 
-        return new TextBlock
-        {
-            Text = "◆",
-            FontSize = size * 0.6,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        var brush = Application.Current?.TryFindResource("Muted") as Media.Brush ?? Media.Brushes.Gray;
+        var icon = WpfIcon.Create(FlyScreen.Ui.Theme.Icons.IconCodes.Placeholder, brush, size * 0.75);
+        icon.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        return icon;
     }
 
     private void WireToolsShortcutDrop(Border slot, IReadOnlyList<ToolCardRow> rows, int? replaceIndex)

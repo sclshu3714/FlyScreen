@@ -5,6 +5,7 @@ using FlyScreen.ScreenExtend;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Ui.Theme.Icons;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -19,6 +20,7 @@ public sealed class MauiScreenExtendController : IDisposable
     private readonly ScreenExtendService _service;
     private VirtualDisplaySession? _vdd;
     private CancellationTokenSource? _captureCts;
+    private Task? _captureTask;
     private MauiScreenExtendSinkWindow? _sink;
     private DisplayProjectionMode _mode = DisplayProjectionMode.Extend;
     private LayoutEdgeSide _layoutSide = LayoutEdgeSide.Unknown;
@@ -188,7 +190,7 @@ public sealed class MauiScreenExtendController : IDisposable
             _h264Capture = null;
         }
 
-        _ = Task.Run(async () =>
+        _captureTask = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
             {
@@ -558,6 +560,13 @@ public sealed class MauiScreenExtendController : IDisposable
     private async Task StopCaptureAsync(bool releaseDisplay)
     {
         try { _captureCts?.Cancel(); } catch { /* ignore */ }
+        var oldTask = Interlocked.Exchange(ref _captureTask, null);
+        if (oldTask != null)
+        {
+            try { await oldTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+            catch { /* ignore timeout/cancel */ }
+        }
+
         _captureCts?.Dispose();
         _captureCts = null;
         if (releaseDisplay)
@@ -753,9 +762,9 @@ public sealed class MauiScreenExtendSinkWindow
             }
         };
 
-        _fullscreenBtn = ChromeGlyphBtn("⛶", 46, ToggleFullscreen);
+        _fullscreenBtn = WinUiThemeIcon.CreateChromeButton(IconCodes.Fullscreen, 46, ToggleFullscreen);
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_fullscreenBtn, "全屏");
-        _maxBtn = ChromeGlyphBtn("□", 46, ToggleMaximize);
+        _maxBtn = WinUiThemeIcon.CreateChromeButton(IconCodes.WindowMaximize, 46, ToggleMaximize);
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_maxBtn, "最大化");
         var chrome = new Microsoft.UI.Xaml.Controls.StackPanel
         {
@@ -764,9 +773,9 @@ public sealed class MauiScreenExtendSinkWindow
             Children =
             {
                 _fullscreenBtn,
-                ChromeGlyphBtn("─", 46, () => SetWindowState(minimized: true)),
+                WinUiThemeIcon.CreateChromeButton(IconCodes.WindowMinimize, 46, () => SetWindowState(minimized: true)),
                 _maxBtn,
-                ChromeGlyphBtn("✕", 46, CloseWindow)
+                WinUiThemeIcon.CreateChromeButton(IconCodes.Close, 46, CloseWindow)
             }
         };
 
@@ -816,7 +825,7 @@ public sealed class MauiScreenExtendSinkWindow
         _latencyTip = FlyScreen.Helpers.Localization.Loc.T("Proj.LatencyTipWait");
         _fsGripBtn = new Microsoft.UI.Xaml.Controls.Button
         {
-            Content = "◂▸",
+            Content = WinUiThemeIcon.Create(IconCodes.Menu, HexBrush("#C8C8CE"), 14),
             Width = 28,
             Height = 28,
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
@@ -833,9 +842,9 @@ public sealed class MauiScreenExtendSinkWindow
             Orientation = Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
             Children =
             {
-                FsToolBtn("⇄", SelectNextTab),
-                FsToolBtn("⛶", ToggleFullscreen),
-                FsToolBtn("⊗", CloseCurrentTab)
+                FsToolBtn(IconCodes.SwapHorizontal, SelectNextTab),
+                FsToolBtn(IconCodes.Fullscreen, ToggleFullscreen),
+                FsToolBtn(IconCodes.Close, CloseCurrentTab)
             }
         };
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_fsToolbarExtra.Children[0], "切换标签");
@@ -1022,12 +1031,12 @@ public sealed class MauiScreenExtendSinkWindow
             var filled = IsWorkAreaFilled(appWindow, area)
                          || (appWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter op
                              && op.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized);
-            _maxBtn.Content = filled ? "❐" : "□";
+            WinUiThemeIcon.SetButtonIcon(_maxBtn, filled ? IconCodes.FullscreenExit : IconCodes.WindowMaximize);
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_maxBtn, filled ? "还原" : "最大化");
         }
         catch
         {
-            _maxBtn.Content = "□";
+            WinUiThemeIcon.SetButtonIcon(_maxBtn, IconCodes.WindowMaximize);
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_maxBtn, "最大化");
         }
     }
@@ -1060,17 +1069,16 @@ public sealed class MauiScreenExtendSinkWindow
         return btn;
     }
 
-    private static Microsoft.UI.Xaml.Controls.Button FsToolBtn(string glyph, Action click)
+    private static Microsoft.UI.Xaml.Controls.Button FsToolBtn(string iconCode, Action click)
     {
+        var fill = HexBrush("#C8C8CE");
         var btn = new Microsoft.UI.Xaml.Controls.Button
         {
-            Content = glyph,
+            Content = WinUiThemeIcon.Create(iconCode, fill, 14),
             Width = 28,
             Height = 28,
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
-            Foreground = HexBrush("#C8C8CE"),
-            FontSize = 12,
             Padding = new Microsoft.UI.Xaml.Thickness(0)
         };
         btn.Click += (_, _) => click();
@@ -1149,7 +1157,7 @@ public sealed class MauiScreenExtendSinkWindow
         };
         var smartBtn = ChromeGlyphBtn("智能", 28, () => ShowSmartMenu(peer));
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(smartBtn, "画面与功能");
-        var closeBtn = ChromeGlyphBtn("×", 18, () => RequestStopTab(peer));
+        var closeBtn = WinUiThemeIcon.CreateChromeButton(IconCodes.Close, 18, () => RequestStopTab(peer));
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(closeBtn, "结束投影");
 
         var tabBody = new Microsoft.UI.Xaml.Controls.StackPanel
@@ -1289,7 +1297,10 @@ public sealed class MauiScreenExtendSinkWindow
         SetActiveTab(peer);
         _session.TryGetSinkSessionState(peer, out var state);
 
-        var flyout = new Microsoft.UI.Xaml.Controls.MenuFlyout();
+        var flyout = new Microsoft.UI.Xaml.Controls.MenuFlyout
+        {
+            AreOpenCloseAnimationsEnabled = true
+        };
         flyout.Items.Add(new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
         {
             Text = "画面选项",
@@ -1471,9 +1482,39 @@ public sealed class MauiScreenExtendSinkWindow
         };
         flyout.Items.Add(crop);
 
+        StyleSinkFlyout(flyout);
+
         var tab = FindTab(peer);
         if (tab?.TabBorder != null)
             flyout.ShowAt(tab.TabBorder);
+    }
+
+    private static void StyleSinkFlyoutItem(Microsoft.UI.Xaml.Controls.MenuFlyoutItemBase item, bool header = false)
+    {
+        var fg = header ? HexBrush("#A1A1AA") : HexBrush("#F3F4F6");
+        switch (item)
+        {
+            case Microsoft.UI.Xaml.Controls.MenuFlyoutItem mi:
+                mi.Foreground = fg;
+                break;
+            case Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem sub:
+                sub.Foreground = fg;
+                foreach (var child in sub.Items)
+                    StyleSinkFlyoutItem(child, child is Microsoft.UI.Xaml.Controls.MenuFlyoutItem { IsEnabled: false });
+                break;
+            case Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem toggle:
+                toggle.Foreground = fg;
+                break;
+        }
+    }
+
+    private static void StyleSinkFlyout(Microsoft.UI.Xaml.Controls.MenuFlyout flyout)
+    {
+        foreach (var item in flyout.Items)
+        {
+            if (item is Microsoft.UI.Xaml.Controls.MenuFlyoutItemBase mi)
+                StyleSinkFlyoutItem(mi, mi is Microsoft.UI.Xaml.Controls.MenuFlyoutItem { IsEnabled: false });
+        }
     }
 
     private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
@@ -1589,14 +1630,18 @@ public sealed class MauiScreenExtendSinkWindow
         flyout.ShowAt(_addTabBtn);
     }
 
-    private static Microsoft.UI.Xaml.Controls.FontIcon CreateAddMenuDeviceIcon(bool muted)
-        => new()
+    private static Microsoft.UI.Xaml.Controls.PathIcon CreateAddMenuDeviceIcon(bool muted)
+    {
+        var data = FlyScreen.Ui.Theme.Icons.IconCatalog.GetPath(
+            FlyScreen.Ui.Theme.Icons.IconCodes.Computer);
+        return new Microsoft.UI.Xaml.Controls.PathIcon
         {
-            // Segoe Fluent: 电脑显示器
-            Glyph = "\uE7F8",
-            FontSize = 14,
-            Foreground = HexBrush(muted ? "#6B7280" : "#D1D5DB")
+            Data = WinUiPathGeometry.Parse(data),
+            Foreground = HexBrush(muted ? "#6B7280" : "#D1D5DB"),
+            Width = 14,
+            Height = 14
         };
+    }
 
     private void ToggleFullscreen()
     {

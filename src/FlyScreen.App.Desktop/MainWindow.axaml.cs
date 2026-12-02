@@ -33,6 +33,8 @@ using FlyScreen.Services.ScreenExtend;
 using FlyScreen.Services.Tools;
 using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.Ui.Theme;
 
 namespace FlyScreen.DesktopUi;
@@ -483,14 +485,10 @@ public partial class MainWindow : Window
 
     private static StackPanel BuildProjectionTitleContent(ProjectionUiChrome chrome, IBrush? foreground)
     {
-        var icon = new TextBlock
-        {
-            Text = chrome.UnicodeGlyph,
-            FontSize = 13,
-            Foreground = foreground,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 5, 0)
-        };
+        var fg = foreground ?? Brushes.Gray;
+        var icon = AvaloniaIcon.Create(chrome.IconCode, fg, 14);
+        icon.Margin = new Thickness(0, 0, 5, 0);
+        icon.VerticalAlignment = VerticalAlignment.Center;
         var label = new TextBlock
         {
             Text = chrome.Label,
@@ -719,19 +717,19 @@ public partial class MainWindow : Window
     private NativeMenu BuildTrayMenu()
     {
         var menu = new NativeMenu();
-        menu.Add(TrayItem($"{TrayMenuIcons.UniOpen}  {Loc.T("Tray.Open")}", ShowFromTray));
-        menu.Add(TrayItem($"{TrayMenuIcons.UniReconnect}  {Loc.T("Tray.Reconnect")}",
+        menu.Add(TrayItem(Loc.T("Tray.Open"), ShowFromTray));
+        menu.Add(TrayItem(Loc.T("Tray.Reconnect"),
             () => _ = _host.Connections.ReconnectNowAsync()));
         var projectChrome = ProjectionUi.Tray(ProjectionUi.Resolve(_host.ScreenExtend));
         menu.Add(TrayItem(ProjectionUi.FormatLine(projectChrome), () => _ = OpenProjectionFromUiAsync()));
         menu.Add(new NativeMenuItemSeparator());
 
-        var switchRoot = new NativeMenuItem($"{TrayMenuIcons.UniSwitch}  {Loc.T("Tray.Switch")}");
+        var switchRoot = new NativeMenuItem(Loc.T("Tray.Switch"));
         var switchSub = new NativeMenu();
         foreach (var item in TraySwitchMenu.BuildItems(_host.Settings))
         {
             var machine = item.MachineName;
-            switchSub.Add(TrayItem($"{TrayMenuIcons.UniComputer}  {item.Label}",
+            switchSub.Add(TrayItem(item.Label,
                 () => TraySwitchToMachine(machine)));
         }
 
@@ -742,7 +740,7 @@ public partial class MainWindow : Window
         switchRoot.Menu = switchSub;
         menu.Add(switchRoot);
 
-        var toolsRoot = new NativeMenuItem($"{TrayMenuIcons.UniTools}  {Loc.T("Tray.Tools")}");
+        var toolsRoot = new NativeMenuItem(Loc.T("Tray.Tools"));
         var toolsSub = new NativeMenu();
         var shortcuts = TrayToolsMenu.BuildItems();
         if (shortcuts.Count > 0)
@@ -762,18 +760,18 @@ public partial class MainWindow : Window
         toolsRoot.Menu = toolsSub;
         menu.Add(toolsRoot);
 
-        var lockRoot = new NativeMenuItem($"{TrayMenuIcons.UniLock}  {TrayLockMenu.LockLabel}");
+        var lockRoot = new NativeMenuItem(TrayLockMenu.LockLabel);
         var lockSub = new NativeMenu();
         foreach (var item in TrayLockMenu.BuildItems(_host.Settings, _host.Connections))
         {
             var machine = item.MachineName;
-            lockSub.Add(TrayItem($"{TrayMenuIcons.UniComputer}  {item.Label}",
+            lockSub.Add(TrayItem(item.Label,
                 () => TrayLockMachine(machine)));
         }
 
         if (lockSub.Items.Count > 0)
             lockSub.Add(new NativeMenuItemSeparator());
-        lockSub.Add(TrayItem($"{TrayMenuIcons.UniLockAll}  {TrayLockMenu.AllLabel}", TrayLockAll));
+        lockSub.Add(TrayItem(TrayLockMenu.AllLabel, TrayLockAll));
         // 息屏 UI 暂隐藏（TurnOffDisplayUiEnabled）；恢复时在此加可勾选项
         if (TrayLockMenu.TurnOffDisplayUiEnabled)
         {
@@ -787,18 +785,18 @@ public partial class MainWindow : Window
             lockSub.Add(turnOffItem);
         }
 
-        lockSub.Add(TrayItem($"{TrayMenuIcons.UniUnlockAll}  {TrayLockMenu.UnlockAllLabel}", TrayUnlockAll));
-        lockSub.Add(TrayItem($"{TrayMenuIcons.UniShutdownAll}  {TrayLockMenu.ShutdownAllLabel}", TrayShutdownAll));
+        lockSub.Add(TrayItem(TrayLockMenu.UnlockAllLabel, TrayUnlockAll));
+        lockSub.Add(TrayItem(TrayLockMenu.ShutdownAllLabel, TrayShutdownAll));
         lockRoot.Menu = lockSub;
         menu.Add(lockRoot);
 
         menu.Add(new NativeMenuItemSeparator());
-        menu.Add(TrayItem($"{TrayMenuIcons.UniAbout}  {Loc.T("Tray.About")}", () =>
+        menu.Add(TrayItem(Loc.T("Tray.About"), () =>
         {
             ShowFromTray();
             ShowPage(5);
         }));
-        menu.Add(TrayItem($"{TrayMenuIcons.UniExit}  {Loc.T("Tray.Exit")}",
+        menu.Add(TrayItem(Loc.T("Tray.Exit"),
             () => Exit_Click(null, new RoutedEventArgs())));
         return menu;
     }
@@ -932,9 +930,13 @@ public partial class MainWindow : Window
         TitlePlatformActionsPanel.Children.Clear();
         foreach (var (label, icon, invoke) in _host.PlatformActions)
         {
+            var iconCode = ResolvePlatformActionIcon(icon);
+            IBrush? fg = null;
+            if (Application.Current?.TryGetResource("Text", ActualThemeVariant, out var fgRes) == true && fgRes is IBrush b)
+                fg = b;
             var btn = new Button
             {
-                Content = string.IsNullOrWhiteSpace(icon) ? "⚙" : icon,
+                Content = AvaloniaIcon.Create(iconCode, fg ?? Brushes.Gray, 16),
                 Classes = { "link" },
                 Width = 36,
                 Height = 32,
@@ -1684,15 +1686,19 @@ public partial class MainWindow : Window
             };
         }
 
-        return new TextBlock
-        {
-            Text = "◆",
-            FontSize = size * 0.6,
-            Foreground = textBrush ?? Brushes.Gray,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-        };
+        var path = AvaloniaIcon.Create(IconCodes.Placeholder, textBrush ?? Brushes.Gray, size * 0.65);
+        path.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        path.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        return path;
     }
+
+    private static string ResolvePlatformActionIcon(string? icon) => icon switch
+    {
+        "⌨" => IconCodes.Keyboard,
+        "⏺" => IconCodes.Cast,
+        _ when !string.IsNullOrWhiteSpace(icon) && IconCatalog.TryGetPath(icon, out _) => icon!,
+        _ => IconCodes.Settings
+    };
 
     private void WireToolsShortcutDrop(Border slot, IReadOnlyList<ToolCardRow> rows, int? replaceIndex)
     {

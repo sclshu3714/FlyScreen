@@ -8,9 +8,13 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
+using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.Ui.Theme.Wpf;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 using FlyScreen.Ui.Wpf;
 using Microsoft.Win32;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace FlyScreen.Tool.FileVault.Ui.Win;
 
@@ -33,6 +37,7 @@ public partial class FileVaultPanel : UserControl
     private ExplorerFileDropTarget? _explorerDrop;
     private HwndSource? _dropSource;
     private HwndSourceHook? _dropHook;
+    private double _sideIconSize = 48;
 
     public Action<string>? StatusReporter { get; set; }
 
@@ -66,6 +71,7 @@ public partial class FileVaultPanel : UserControl
                 .ToList();
         };
         AllowDrop = false;
+        UpdateChromeMaxGlyph();
         ApplyLabels();
         GatePassword.PasswordChanged += (_, _) => UpdateGateStrength();
         GatePasswordConfirm.PasswordChanged += (_, _) => UpdateGateStrength();
@@ -107,10 +113,32 @@ public partial class FileVaultPanel : UserControl
         await EnterRequirePasswordAsync();
     }
 
-    private void HostWindow_StateChanged(object? sender, EventArgs e)
+    private void HostWindow_StateChanged(object? sender, EventArgs e) => UpdateChromeMaxGlyph();
+
+    private void UpdateChromeMaxGlyph()
     {
-        if (Window.GetWindow(this) is { } win)
-            ChromeMaxBtn.Content = win.WindowState == WindowState.Maximized ? "❐" : "☐";
+        var win = Window.GetWindow(this);
+        var key = win?.WindowState == WindowState.Maximized ? "GeoWindowRestore" : "GeoWindowMaximize";
+        if (ChromeMaxBtn.Content is not Path path)
+        {
+            path = new Path
+            {
+                Width = 12,
+                Height = 12,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            path.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding("Foreground")
+            {
+                RelativeSource = new System.Windows.Data.RelativeSource(
+                    System.Windows.Data.RelativeSourceMode.FindAncestor,
+                    typeof(System.Windows.Controls.Button),
+                    1)
+            });
+            ChromeMaxBtn.Content = path;
+        }
+        path.Data = FindResource(key) as Geometry ?? WpfIcon.GeometryOf(
+            win?.WindowState == WindowState.Maximized ? IconCodes.WindowRestore : IconCodes.WindowMaximize);
     }
 
     private void SearchBtn_Click(object sender, RoutedEventArgs e)
@@ -268,7 +296,7 @@ public partial class FileVaultPanel : UserControl
         win.WindowState = win.WindowState == WindowState.Maximized
             ? WindowState.Normal
             : WindowState.Maximized;
-        ChromeMaxBtn.Content = win.WindowState == WindowState.Maximized ? "❐" : "☐";
+        UpdateChromeMaxGlyph();
     }
 
     private void CloseHostWindow()
@@ -358,7 +386,7 @@ public partial class FileVaultPanel : UserControl
                 Id = e.Id,
                 Name = e.Name,
                 IsDir = e.IsDir,
-                Icon = e.IsDir ? "📁" : "📄",
+                IconCode = e.IsDir ? IconCodes.FileFolder : IconCodes.FileGeneric,
                 TypeText = e.IsDir ? Loc.T("Tool.FileVault.TypeFolder") : Loc.T("Tool.FileVault.TypeFile"),
                 SizeText = e.IsDir ? "" : FormatSize(e.Size),
                 ModifiedText = e.ModifiedUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),
@@ -621,7 +649,7 @@ public partial class FileVaultPanel : UserControl
         NavTree.Visibility = _view.NavigationPane ? Visibility.Visible : Visibility.Collapsed;
         SidePane.Visibility = _view.SidePane == VaultSidePane.None ? Visibility.Collapsed : Visibility.Visible;
         SidePane.Width = _view.SidePane == VaultSidePane.Preview ? 260 : 220;
-        SideIcon.FontSize = _view.SidePane == VaultSidePane.Preview ? 72 : 48;
+        _sideIconSize = _view.SidePane == VaultSidePane.Preview ? 72 : 48;
     }
 
     private void RebuildNavTree()
@@ -631,7 +659,7 @@ public partial class FileVaultPanel : UserControl
             return;
         var root = new TreeViewItem
         {
-            Header = "🔐 " + Loc.T("Tool.FileVault.BreadcrumbRoot"),
+            Header = BuildNavHeader(IconCodes.Lock, Loc.T("Tool.FileVault.BreadcrumbRoot")),
             Tag = (string?)null,
             IsExpanded = true
         };
@@ -646,13 +674,31 @@ public partial class FileVaultPanel : UserControl
         {
             var node = new TreeViewItem
             {
-                Header = "📁 " + folder.Name,
+                Header = BuildNavHeader(IconCodes.FileFolder, folder.Name),
                 Tag = folder.Id,
                 IsExpanded = true
             };
             AddNavChildren(node, folder.Id);
             parent.Items.Add(node);
         }
+    }
+
+    private static System.Windows.Controls.StackPanel BuildNavHeader(string iconCode, string title)
+    {
+        var muted = System.Windows.Application.Current?.TryFindResource("Muted") as System.Windows.Media.Brush
+            ?? System.Windows.Media.Brushes.Gray;
+        var row = new System.Windows.Controls.StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal
+        };
+        row.Children.Add(WpfIcon.Create(iconCode, muted, 14));
+        row.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = title,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return row;
     }
 
     private void NavTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -668,12 +714,13 @@ public partial class FileVaultPanel : UserControl
             return;
         if (EntryList.SelectedItem is not EntryRow { IsHeader: false } row)
         {
-            SideIcon.Text = "";
+            SideIcon.Content = null;
             SideTitle.Text = Loc.T("Tool.FileVault.ViewNoSelection");
             SideMeta.Text = "";
             return;
         }
-        SideIcon.Text = row.Icon;
+        var size = _sideIconSize;
+        SideIcon.Content = WpfIcon.Create(row.IconCode, FindResource("Muted") as Brush ?? Brushes.Gray, size);
         SideTitle.Text = string.IsNullOrEmpty(row.DisplayName) ? row.Name : row.DisplayName;
         SideMeta.Text = string.Join(Environment.NewLine, new[]
         {
@@ -732,9 +779,14 @@ public partial class FileVaultPanel : UserControl
             check.SetValue(TextBlock.FontSizeProperty, 11.0);
             root.AppendChild(check);
         }
-        var icon = new FrameworkElementFactory(typeof(TextBlock));
-        icon.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(EntryRow.Icon)));
-        icon.SetValue(TextBlock.FontSizeProperty, iconSize * 0.55);
+        var icon = new FrameworkElementFactory(typeof(Path));
+        icon.SetBinding(Path.DataProperty, new System.Windows.Data.Binding(nameof(EntryRow.IconCode))
+        {
+            Converter = IconCodeToGeometryConverter.Instance
+        });
+        icon.SetValue(Path.FillProperty, FindResource("Muted") as Brush);
+        icon.SetValue(FrameworkElement.WidthProperty, iconSize * 0.55);
+        icon.SetValue(FrameworkElement.HeightProperty, iconSize * 0.55);
         icon.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
         root.AppendChild(icon);
         var name = new FrameworkElementFactory(typeof(TextBlock));
@@ -767,9 +819,15 @@ public partial class FileVaultPanel : UserControl
             check.SetValue(DockPanel.DockProperty, Dock.Left);
             root.AppendChild(check);
         }
-        var icon = new FrameworkElementFactory(typeof(TextBlock));
-        icon.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(EntryRow.Icon)));
-        icon.SetValue(FrameworkElement.WidthProperty, 24.0);
+        var icon = new FrameworkElementFactory(typeof(Path));
+        icon.SetBinding(Path.DataProperty, new System.Windows.Data.Binding(nameof(EntryRow.IconCode))
+        {
+            Converter = IconCodeToGeometryConverter.Instance
+        });
+        icon.SetValue(Path.FillProperty, FindResource("Muted") as Brush);
+        icon.SetValue(FrameworkElement.WidthProperty, 18.0);
+        icon.SetValue(FrameworkElement.HeightProperty, 18.0);
+        icon.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 6, 0));
         icon.SetValue(DockPanel.DockProperty, Dock.Left);
         root.AppendChild(icon);
         if (mode == VaultLayoutMode.Content)
@@ -1272,7 +1330,7 @@ public partial class FileVaultPanel : UserControl
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public bool IsDir { get; set; }
-        public string Icon { get; set; } = "";
+        public string IconCode { get; set; } = IconCodes.FileGeneric;
         public string TypeText { get; set; } = "";
         public string SizeText { get; set; } = "";
         public string ModifiedText { get; set; } = "";

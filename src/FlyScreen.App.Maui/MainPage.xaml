@@ -5,6 +5,7 @@
              xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
              xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
              xmlns:ui="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
              xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Theme.Maui.Icons;assembly=FlyScreen.Ui.Theme.Maui"
              x:Class="FlyScreen.AppMaui.MainPage"
              Title="玄鸟"
@@ -14,6 +15,7 @@
 
     <ContentPage.Resources>
         <helpers:HexToColorConverter x:Key="HexToColor"/>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry"/>
     </ContentPage.Resources>
 
     <Grid>
@@ -27,13 +29,13 @@
               ColumnDefinitions="Auto,*,Auto,Auto"
               BackgroundColor="{DynamicResource PaneBg}">
             <BoxView Grid.ColumnSpan="4" HeightRequest="1" Color="{DynamicResource Line}" VerticalOptions="End" />
-            <Button x:Name="MenuBtn" Text="☰" Style="{StaticResource NormalBtn}"
+            <Button x:Name="MenuBtn" Text="" Style="{StaticResource NormalBtn}"
                     WidthRequest="44" MinimumWidthRequest="44" HeightRequest="40" Margin="0"
                     Padding="0" HorizontalOptions="Start" Clicked="MenuBtn_Clicked" />
             <Label x:Name="PhoneTitleLabel" Grid.Column="1" Text="玄鸟" FontAttributes="Bold" FontSize="16"
                    HorizontalOptions="Center" VerticalOptions="Center" InputTransparent="True" />
             <Grid Grid.Column="2" WidthRequest="44" HeightRequest="40" Margin="0,0,4,0">
-                <Button x:Name="PhoneMsgBtn" Text="✉" Style="{StaticResource NormalBtn}"
+                <Button x:Name="PhoneMsgBtn" Text="" Style="{StaticResource NormalBtn}"
                         WidthRequest="44" MinimumWidthRequest="44" HeightRequest="40" Margin="0"
                         Padding="0" Clicked="PhoneMsg_Clicked" />
                 <Border x:Name="PhoneMsgBadge" StrokeThickness="0" WidthRequest="16" HeightRequest="16"
@@ -44,7 +46,7 @@
                            HorizontalOptions="Center" VerticalOptions="Center" HorizontalTextAlignment="Center"/>
                 </Border>
             </Grid>
-            <Button x:Name="PhoneProjectBtn" Grid.Column="3" Text="⧉  投影"
+            <Button x:Name="PhoneProjectBtn" Grid.Column="3" Text="投影"
                     Style="{StaticResource NormalBtn}"
                     MinimumWidthRequest="0" HeightRequest="36" Padding="12,0"
                     VerticalOptions="Center" Clicked="PhoneProject_Clicked" />
@@ -102,17 +104,17 @@
                                                    HorizontalOptions="Fill">
                                 <Label x:Name="LayoutDragTipText" Text="按住拖拽互换" TextColor="{DynamicResource Blue}" FontSize="12"
                                        VerticalOptions="Center" Margin="0,0,4,0" />
-                                <Button x:Name="AddMachineBtn" Text="＋ 添加" Style="{StaticResource NormalBtn}"
+                                <Button x:Name="AddMachineBtn" Text="添加" Style="{StaticResource NormalBtn}"
                                         Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
                                         HorizontalOptions="Start" Clicked="AddPeer_Clicked" />
-                                <Button x:Name="RemoveMachineBtn" Text="－ 移除" Style="{StaticResource NormalBtn}"
+                                <Button x:Name="RemoveMachineBtn" Text="移除" Style="{StaticResource NormalBtn}"
                                         Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
                                         HorizontalOptions="Start" Clicked="RemovePeer_Clicked" />
-                                <Button x:Name="ReconnectBtn" Text="↻ 刷新" Style="{StaticResource NormalBtn}"
+                                <Button x:Name="ReconnectBtn" Text="刷新" Style="{StaticResource NormalBtn}"
                                         Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
                                         HorizontalOptions="Start" Clicked="Reconnect_Clicked" />
                                 <!-- 手机：按需打开触控板，控制布局中选中的对端电脑 -->
-                                <Button x:Name="TouchpadBtn" Text="⌨ 触控板" Style="{StaticResource PrimaryBtn}"
+                                <Button x:Name="TouchpadBtn" Text="触控板" Style="{StaticResource PrimaryBtn}"
                                         Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
                                         HorizontalOptions="Start" IsVisible="False"
                                         Clicked="OpenTouchpad_Clicked" />
@@ -378,7 +380,7 @@
                                                Text="本机网卡用于局域网；可添加远程/服务（旧端忽略未知配置）。"
                                                TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
-                                    <Button x:Name="AddEndpointBtn" Grid.Column="1" Text="+" Style="{StaticResource NetIconOpBtn}"
+                                    <Button x:Name="AddEndpointBtn" Grid.Column="1" Text="" Style="{StaticResource NetIconOpBtn}"
                                             WidthRequest="32" FontSize="16" Clicked="AddEndpoint_Clicked" />
                                 </Grid>
                                 <Border Grid.Row="1" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
@@ -401,7 +403,7 @@
                                                                HorizontalTextAlignment="Center" HorizontalOptions="Center" />
                                                         <Picker x:Name="NicPicker" Grid.Column="1" HeightRequest="36"
                                                                 ItemDisplayBinding="{Binding ShortDisplay}" />
-                                                        <Button x:Name="RefreshNicsBtn" Grid.Column="2" Text="↻"
+                                                        <Button x:Name="RefreshNicsBtn" Grid.Column="2" Text=""
                                                                 Style="{StaticResource NetIconOpBtn}" Clicked="RefreshNics_Clicked" />
                                                     </Grid>
                                                 </Border>
@@ -420,10 +422,24 @@
                                                                     <Entry Grid.Column="1" Text="{Binding Address}" HeightRequest="34"
                                                                            Placeholder="{Binding AddressPlaceholder}" />
                                                                     <Grid Grid.Column="2" ColumnDefinitions="*,6,*">
-                                                                        <Button Style="{StaticResource NetIconOpBtn}" Text="⚡"
-                                                                                CommandParameter="{Binding}" Clicked="TestEndpoint_Clicked" />
-                                                                        <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}" Text="−"
-                                                                                CommandParameter="{Binding}" Clicked="DeleteEndpoint_Clicked" />
+                                                                        <Grid>
+                                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=" "
+                                                                                    CommandParameter="{Binding}" Clicked="TestEndpoint_Clicked" />
+                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                                  InputTransparent="True"
+                                                                                  Fill="{DynamicResource Blue}"
+                                                                                  HorizontalOptions="Center" VerticalOptions="Center"
+                                                                                  Data="{x:Static mauiIcons:MauiIcon.Bolt}" />
+                                                                        </Grid>
+                                                                        <Grid Grid.Column="2">
+                                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
+                                                                                    CommandParameter="{Binding}" Clicked="DeleteEndpoint_Clicked" />
+                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                                  InputTransparent="True"
+                                                                                  Fill="{DynamicResource Warn}"
+                                                                                  HorizontalOptions="Center" VerticalOptions="Center"
+                                                                                  Data="{x:Static mauiIcons:MauiIcon.Minus}" />
+                                                                        </Grid>
                                                                     </Grid>
                                                                     <Label Grid.Row="1" Grid.Column="1" Text="{Binding StatusText}"
                                                                            FontSize="11" TextColor="{DynamicResource Muted}" />
@@ -454,7 +470,7 @@
                                                Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
                                                TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
-                                    <Button x:Name="RefreshDiscoveryBtn" Grid.Column="1" Text="↻" WidthRequest="32" HeightRequest="28"
+                                    <Button x:Name="RefreshDiscoveryBtn" Grid.Column="1" Text="" WidthRequest="32" HeightRequest="28"
                                             Padding="0" TextColor="{DynamicResource Blue}" Style="{StaticResource NormalBtn}"
                                             Clicked="RefreshDiscovery_Clicked" />
                                 </Grid>
@@ -485,18 +501,29 @@
                                                         </Label>
                                                     </VerticalStackLayout>
                                                     <Grid Grid.Column="1" ColumnDefinitions="*,6,*" WidthRequest="96" VerticalOptions="Center">
-                                                        <Button Style="{StaticResource NetIconOpBtn}" Text="{Binding PrimaryActionIcon}"
-                                                                IsVisible="{Binding PrimaryActionVisible}"
-                                                                CommandParameter="{Binding}" Clicked="DevicePrimaryAction_Clicked">
-                                                            <Button.Triggers>
-                                                                <DataTrigger TargetType="Button" Binding="{Binding PrimaryActionStretch}" Value="True">
+                                                        <Grid IsVisible="{Binding PrimaryActionVisible}">
+                                                            <Grid.Triggers>
+                                                                <DataTrigger TargetType="Grid" Binding="{Binding PrimaryActionStretch}" Value="True">
                                                                     <Setter Property="Grid.ColumnSpan" Value="3" />
                                                                 </DataTrigger>
-                                                            </Button.Triggers>
-                                                        </Button>
-                                                        <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}" Text="{Binding SecondaryActionIcon}"
-                                                                IsVisible="{Binding SecondaryActionVisible}"
-                                                                CommandParameter="{Binding}" Clicked="DeviceSecondaryAction_Clicked" />
+                                                            </Grid.Triggers>
+                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=" "
+                                                                    CommandParameter="{Binding}" Clicked="DevicePrimaryAction_Clicked" />
+                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                  InputTransparent="True"
+                                                                  Fill="{DynamicResource Blue}"
+                                                                  HorizontalOptions="Center" VerticalOptions="Center"
+                                                                  Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
+                                                        </Grid>
+                                                        <Grid Grid.Column="2" IsVisible="{Binding SecondaryActionVisible}">
+                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
+                                                                    CommandParameter="{Binding}" Clicked="DeviceSecondaryAction_Clicked" />
+                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                  InputTransparent="True"
+                                                                  Fill="{DynamicResource Warn}"
+                                                                  HorizontalOptions="Center" VerticalOptions="Center"
+                                                                  Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
+                                                        </Grid>
                                                     </Grid>
                                                 </Grid>
                                             </Border>
@@ -807,8 +834,9 @@
                 <Border Margin="12,0,12,16" BackgroundColor="{DynamicResource SubtleBg}" StrokeThickness="0"
                         StrokeShape="RoundRectangle 18" HeightRequest="36" Padding="12,0">
                     <Grid ColumnDefinitions="Auto,*">
-                        <Label Text="⌕" TextColor="{DynamicResource Muted}" FontSize="14" VerticalOptions="Center"
-                               Margin="0,0,6,0" InputTransparent="True" />
+                        <Path Data="{x:Static mauiIcons:MauiIcon.Search}" Fill="{DynamicResource Muted}"
+                              HeightRequest="14" WidthRequest="14" Aspect="Uniform"
+                              VerticalOptions="Center" Margin="0,0,6,0" InputTransparent="True" />
                         <Entry x:Name="SearchEntry" Grid.Column="1" Placeholder="搜索设置…" Style="{StaticResource SideSearchEntry}"
                                StyleClass="SideSearch" VerticalOptions="Center" TextChanged="Search_Changed" />
                     </Grid>

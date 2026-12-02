@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
              x:Class="FlyScreen.AppMaui.ProgramEditorPage"
              Title="编辑程序"
              NavigationPage.HasNavigationBar="False"
@@ -100,7 +101,7 @@
                 HeightRequest="32" FontSize="18" TextColor="#DC2626" Margin="0,0,6,6"
                 Clicked="Stop_Clicked" ToolTipProperties.Text="停止" />
         <Button x:Name="BtnFileSwitch" Style="{StaticResource SoftBlueBtn}"
-                Text="main.cs ▾" HeightRequest="32" Padding="10,0" Margin="0,0,0,6"
+                HeightRequest="32" Padding="10,0" Margin="0,0,0,6"
                 MinimumWidthRequest="120" MaximumWidthRequest="220"
                 Clicked="FileSwitch_Clicked" ToolTipProperties.Text="切换文件" />
     </FlexLayout>
@@ -131,9 +132,9 @@
           <Grid.GestureRecognizers>
             <TapGestureRecognizer Tapped="OutputHeader_Tapped" />
           </Grid.GestureRecognizers>
-          <Label x:Name="OutputToggleGlyph" Text="▲" FontSize="11"
-                 TextColor="{DynamicResource Muted}" VerticalOptions="Center" Margin="0,0,8,0"
-                 InputTransparent="True" />
+          <shapes:Path x:Name="OutputToggleGlyph" WidthRequest="10" HeightRequest="10"
+                       Aspect="Uniform" Fill="{DynamicResource Muted}"
+                       VerticalOptions="Center" Margin="0,0,8,0" InputTransparent="True" />
           <Label x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontAttributes="Bold"
                  FontSize="12" VerticalOptions="Center" InputTransparent="True" />
           <Button x:Name="OutputClearBtn" Grid.Column="2" Text="清除"

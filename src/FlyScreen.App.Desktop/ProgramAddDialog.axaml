@@ -28,7 +28,11 @@
           <TextBlock x:Name="ClientTitleText" Text="添加程序" Classes="dlgTitleText"
                      IsHitTestVisible="False"/>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-            <Button x:Name="TitleCloseBtn" Classes="titleBtn" Content="×"/>
+            <Button x:Name="TitleCloseBtn" Classes="titleBtn">
+              <Viewbox Width="12" Height="12">
+                <Path Data="{StaticResource GeoClose}" Fill="{DynamicResource Text}"/>
+              </Viewbox>
+            </Button>
           </StackPanel>
         </Grid>
       </Border>

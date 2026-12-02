@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using FlyScreen.Models;
 using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfColor = System.Windows.Media.Color;
 using WpfCursors = System.Windows.Input.Cursors;
@@ -382,20 +383,13 @@ public sealed class FlyPathBreadcrumbBar : Grid
 
     private FrameworkElement CreateOverflowChip(IReadOnlyList<PathBreadcrumbItem> hidden)
     {
-        var label = new TextBlock
-        {
-            Text = "…",
-            FontSize = 14,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = TryBrush("Text"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 6, 0)
-        };
+        var glyph = WpfIcon.Create(IconCodes.Ellipsis, TryBrush("Text") ?? WpfBrushes.Black, 14);
+        glyph.Margin = new Thickness(6, 0, 6, 0);
         var chip = new Border
         {
             CornerRadius = new CornerRadius(4),
             Background = WpfBrushes.Transparent,
-            Child = label,
+            Child = glyph,
             Cursor = WpfCursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
             Padding = new Thickness(0, 2, 0, 2)
@@ -413,14 +407,8 @@ public sealed class FlyPathBreadcrumbBar : Grid
 
     private FrameworkElement CreateChevron(string? parentId, IReadOnlyList<PathBreadcrumbItem>? overflowHidden = null)
     {
-        var glyph = new TextBlock
-        {
-            Text = "›",
-            FontSize = 16,
-            Foreground = TryBrush("Muted"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(2, 0, 2, 0)
-        };
+        var glyph = WpfIcon.Create(IconCodes.ChevronRight, TryBrush("Muted") ?? WpfBrushes.Gray, 12);
+        glyph.Margin = new Thickness(2, 0, 2, 0);
         var canMenu = SiblingProvider != null || overflowHidden != null;
         var chip = new Border
         {

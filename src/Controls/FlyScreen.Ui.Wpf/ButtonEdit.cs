@@ -5,6 +5,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 using Microsoft.Win32;
 using IoPath = System.IO.Path;
 
@@ -240,17 +242,22 @@ public sealed class ButtonEdit : Border
 
     private Border CreateActionHost(ButtonEditItem item)
     {
-        var label = new TextBlock
-        {
-            Text = item.Content?.ToString() ?? "…",
-            FontSize = 12,
-            Foreground = ResolveBrush("Blue", new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB))),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 8, 0)
-        };
+        var fg = ResolveBrush("Blue", new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)));
+        var child = IsBrowseGlyph(item.Content)
+            ? (UIElement)WpfIcon.Create(IconCodes.Ellipsis, fg, 14)
+            : new TextBlock
+            {
+                Text = item.Content?.ToString() ?? "",
+                FontSize = 12,
+                Foreground = fg,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 8, 0)
+            };
+        if (child is System.Windows.Shapes.Path p)
+            p.Margin = new Thickness(8, 0, 8, 0);
         var host = new Border
         {
-            Child = label,
+            Child = child,
             Height = 28,
             MinWidth = 40,
             Padding = new Thickness(2, 0, 2, 0),
@@ -403,5 +410,11 @@ public sealed class ButtonEdit : Border
         factory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         template.VisualTree = factory;
         return template;
+    }
+
+    private static bool IsBrowseGlyph(object? content)
+    {
+        var s = content?.ToString();
+        return string.IsNullOrEmpty(s) || s is "…" or "..." or "⋯";
     }
 }

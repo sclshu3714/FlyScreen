@@ -3,12 +3,20 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:FlyScreen.Setup.Models"
         xmlns:ui="clr-namespace:FlyScreen.Ui.Wpf;assembly=FlyScreen.Ui.Wpf"
+        xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"
         Title="玄鸟发布工具"
         Height="760" Width="1100"
         MinHeight="640" MinWidth="960"
         Background="{StaticResource BgBrush}"
         FontFamily="{StaticResource UiFont}"
         WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <theme:WpfTheme/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
   <Grid Margin="22">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -402,21 +410,21 @@
                               <Button Style="{StaticResource QueueActionButton}"
                                       ToolTip="查看本任务日志"
                                       Click="JobLog_Click" Tag="{Binding}">
-                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A5;"
-                                           FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path Data="{StaticResource GeoLog}" Stretch="Uniform"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                               </Button>
                               <Button Style="{StaticResource QueueActionButton}"
                                       ToolTip="重新打包（不新增队列项）"
                                       Visibility="{Binding CanRetry, Converter={StaticResource BoolToVis}}"
                                       Click="JobRetry_Click" Tag="{Binding}">
-                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;"
-                                           FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path Data="{StaticResource GeoRefresh}" Stretch="Uniform"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                               </Button>
                               <Button Style="{StaticResource QueueDeleteButton}"
                                       ToolTip="删除任务（运行中将取消）"
                                       Click="JobDelete_Click" Tag="{Binding}">
-                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"
-                                           FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path Data="{StaticResource GeoDelete}" Stretch="Uniform"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                               </Button>
                             </StackPanel>
                           </Grid>

@@ -3,6 +3,8 @@ using Avalonia.Interactivity;
 using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.DesktopUi.Shell;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.DesktopUi;
 
@@ -340,8 +342,8 @@ public partial class ProjectionDialog : Window
         _optionsExpanded = expanded;
         if (OptionsBody != null)
             OptionsBody.IsVisible = expanded;
-        if (OptionsToggleBtn != null)
-            OptionsToggleBtn.Content = expanded ? "▾" : "▸";
+        if (OptionsToggleIcon != null)
+            OptionsToggleIcon.Data = AvaloniaIcon.Parse(expanded ? IconCodes.ChevronDown : IconCodes.ChevronRight);
         if (OptionsSummary != null)
             OptionsSummary.IsVisible = !expanded;
         if (!expanded)

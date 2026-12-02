@@ -14,7 +14,10 @@ public static class IconCodes
     public const string Stop = "icon.stop";
     public const string Refresh = "icon.refresh";
     public const string Download = "icon.download";
+    public const string Upload = "icon.upload";
     public const string Copy = "icon.copy";
+    public const string Cut = "icon.cut";
+    public const string Paste = "icon.paste";
     public const string Calendar = "icon.calendar";
     public const string Settings = "icon.settings";
     public const string Scan = "icon.scan";
@@ -25,6 +28,18 @@ public static class IconCodes
     public const string Clock = "icon.clock";
     public const string Build = "icon.build";
     public const string Deps = "icon.deps";
+    public const string More = "icon.more";
+    public const string MoreVertical = "icon.more.vertical";
+    public const string Message = "icon.message";
+    public const string Menu = "icon.menu";
+    public const string Keyboard = "icon.keyboard";
+    public const string Bolt = "icon.bolt";
+    public const string Minus = "icon.minus";
+    public const string Sort = "icon.sort";
+    public const string Info = "icon.info";
+    public const string Tools = "icon.tools";
+    public const string Placeholder = "icon.placeholder";
+    public const string Ellipsis = "icon.ellipsis";
 
     // —— 显隐 ——
     public const string EyeOpen = "icon.eye.open";
@@ -43,11 +58,29 @@ public static class IconCodes
     public const string ChevronLeft = "icon.chevron.left";
     public const string ChevronRight = "icon.chevron.right";
     public const string ChevronUp = "icon.chevron.up";
+    public const string ChevronDown = "icon.chevron.down";
+    public const string ArrowUp = "icon.arrow.up";
+    public const string ArrowDown = "icon.arrow.down";
+    public const string SwapHorizontal = "icon.swap.horizontal";
 
     // —— 窗控 ——
     public const string WindowMinimize = "icon.window.minimize";
     public const string WindowMaximize = "icon.window.maximize";
     public const string WindowRestore = "icon.window.restore";
+
+    // —— 设备 / 安全 / 投影 ——
+    public const string Computer = "icon.computer";
+    public const string Lock = "icon.lock";
+    public const string Unlock = "icon.unlock";
+    public const string LockAll = "icon.lock.all";
+    public const string Power = "icon.power";
+    public const string Cast = "icon.cast";
+    public const string Connect = "icon.connect";
+    public const string Receive = "icon.receive";
+    public const string Target = "icon.target";
+    public const string Circle = "icon.circle";
+    public const string CircleOutline = "icon.circle.outline";
+    public const string Vault = "icon.vault";
 
     // —— 视图 ——
     public const string ViewCard = "icon.view.card";

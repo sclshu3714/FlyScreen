@@ -642,7 +642,30 @@ public partial class ScreenExtendSinkWindow : Window
         };
         menu.Items.Add(cropItem);
 
+        StyleSinkContextMenu(menu);
         menu.IsOpen = true;
+    }
+
+    private static readonly SolidColorBrush SinkMenuFg = Brush("#F3F4F6");
+    private static readonly SolidColorBrush SinkMenuHeaderFg = Brush("#A1A1AA");
+
+    private static void StyleSinkMenuItem(System.Windows.Controls.MenuItem mi, bool header = false)
+    {
+        mi.Foreground = header || !mi.IsEnabled ? SinkMenuHeaderFg : SinkMenuFg;
+        foreach (var child in mi.Items)
+        {
+            if (child is System.Windows.Controls.MenuItem childMi)
+                StyleSinkMenuItem(childMi, header: !childMi.IsEnabled && childMi.Items.Count == 0);
+        }
+    }
+
+    private static void StyleSinkContextMenu(System.Windows.Controls.ContextMenu menu)
+    {
+        foreach (var item in menu.Items)
+        {
+            if (item is System.Windows.Controls.MenuItem mi)
+                StyleSinkMenuItem(mi, header: !mi.IsEnabled);
+        }
     }
 
     private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
@@ -805,18 +828,8 @@ public partial class ScreenExtendSinkWindow : Window
         var stroke = muted
             ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6B, 0x72, 0x80))
             : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xD1, 0xD5, 0xDB));
-        var path = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse(
-                "M 1.5,2.5 H 12.5 V 9.5 H 1.5 Z M 5,11.5 H 9 M 7,9.5 V 11.5"),
-            Stroke = stroke,
-            StrokeThickness = 1.2,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            Stretch = Stretch.Uniform,
-            Width = 14,
-            Height = 12
-        };
+        var path = FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.Create(
+            FlyScreen.Ui.Theme.Icons.IconCodes.Computer, stroke, 14);
         return new System.Windows.Controls.Viewbox
         {
             Width = 14,
@@ -1485,8 +1498,8 @@ public partial class ScreenExtendSinkWindow : Window
         if (MaxIcon == null) return;
         var restored = _workAreaFilled || WindowState == WindowState.Maximized;
         MaxIcon.Data = restored
-            ? Geometry.Parse("M 5,3 H 13 V 11 H 11 M 3,5 H 11 V 13 H 3 Z")
-            : Geometry.Parse("M 3,3 H 13 V 13 H 3 Z");
+            ? FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.GeometryOf(FlyScreen.Ui.Theme.Icons.IconCodes.WindowRestore)
+            : FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.GeometryOf(FlyScreen.Ui.Theme.Icons.IconCodes.WindowMaximize);
         MaxBtn.ToolTip = restored ? "还原" : "最大化";
     }
 

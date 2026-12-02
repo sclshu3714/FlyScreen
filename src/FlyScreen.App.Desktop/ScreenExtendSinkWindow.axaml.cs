@@ -13,6 +13,8 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.DesktopUi;
 
@@ -174,9 +176,7 @@ public partial class ScreenExtendSinkWindow : Window
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             Cursor = new Cursor(StandardCursorType.Hand),
-            Content = "×",
-            FontSize = 13,
-            Foreground = Brush.Parse("#9CA3AF"),
+            Content = AvaloniaIcon.Create(IconCodes.Close, Brush.Parse("#9CA3AF"), 11),
             Tag = peer,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
@@ -518,8 +518,31 @@ public partial class ScreenExtendSinkWindow : Window
         };
         menu.Items.Add(crop);
 
+        StyleSinkContextMenu(menu);
         menu.ShowAt(anchor, true);
         await Task.CompletedTask;
+    }
+
+    private static readonly IBrush SinkMenuFg = new SolidColorBrush(Color.FromRgb(0xF3, 0xF4, 0xF6));
+    private static readonly IBrush SinkMenuHeaderFg = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA));
+
+    private static void StyleSinkMenuItem(MenuItem mi, bool header = false)
+    {
+        mi.Foreground = header || !mi.IsEnabled ? SinkMenuHeaderFg : SinkMenuFg;
+        foreach (var child in mi.Items)
+        {
+            if (child is MenuItem childMi)
+                StyleSinkMenuItem(childMi, !childMi.IsEnabled);
+        }
+    }
+
+    private static void StyleSinkContextMenu(MenuFlyout menu)
+    {
+        foreach (var item in menu.Items)
+        {
+            if (item is MenuItem mi)
+                StyleSinkMenuItem(mi, !mi.IsEnabled);
+        }
     }
 
     private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
@@ -992,6 +1015,8 @@ public partial class ScreenExtendSinkWindow : Window
             _cursorIdle.BeginSession();
             Cursor = new Cursor(StandardCursorType.None);
             ToolTip.SetTip(FullscreenBtn, "退出全屏");
+            if (TitleFullscreenIcon != null)
+                TitleFullscreenIcon.Data = AvaloniaIcon.Parse(IconCodes.FullscreenExit);
             Dispatcher.UIThread.Post(ResetFsToolbarToTopCenter, DispatcherPriority.Loaded);
         }
         else
@@ -1001,6 +1026,8 @@ public partial class ScreenExtendSinkWindow : Window
             _cursorIdle.EndSession();
             Cursor = new Cursor(StandardCursorType.Arrow);
             ToolTip.SetTip(FullscreenBtn, "全屏");
+            if (TitleFullscreenIcon != null)
+                TitleFullscreenIcon.Data = AvaloniaIcon.Parse(IconCodes.Fullscreen);
         }
     }
 
@@ -1075,7 +1102,8 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void RefreshMaxIcon()
     {
-        MaxBtn.Content = _workAreaFilled ? "❐" : "□";
+        if (MaxBtnIcon != null)
+            MaxBtnIcon.Data = AvaloniaIcon.Parse(_workAreaFilled ? IconCodes.WindowRestore : IconCodes.WindowMaximize);
         ToolTip.SetTip(MaxBtn, _workAreaFilled ? "还原" : "最大化");
     }
 

@@ -819,7 +819,8 @@ public partial class PhoneTouchpadPage : ContentPage
     {
         var phase = FlyScreen.Helpers.ProjectionUi.Resolve(_host.ScreenExtend);
         var chrome = FlyScreen.Helpers.ProjectionUi.Title(phase);
-        ProjectBtn.Text = FlyScreen.Helpers.ProjectionUi.FormatLine(chrome);
+        FlyScreen.AppMaui.Helpers.MauiAppIcons.SetIconButton(
+            ProjectBtn, chrome.IconCode, FlyScreen.Helpers.ProjectionUi.FormatLine(chrome), 16, 6);
         ProjectBtn.Style = (Style)Application.Current!.Resources[
             chrome.Emphasized ? "SegBtnActive" : "NormalBtn"];
     }

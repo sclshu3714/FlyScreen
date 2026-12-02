@@ -58,7 +58,10 @@ public partial class ProjectionDialog : Window
         if (OptionsBody != null)
             OptionsBody.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         if (OptionsChevron != null)
-            OptionsChevron.Text = expanded ? "▾" : "▸";
+        {
+            var key = expanded ? "GeoChevronDown" : "GeoChevronRight";
+            OptionsChevron.Data = TryFindResource(key) as System.Windows.Media.Geometry;
+        }
         if (OptionsSummary != null)
             OptionsSummary.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
         if (!expanded)

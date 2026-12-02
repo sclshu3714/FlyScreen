@@ -14,6 +14,7 @@ public sealed class ScreenExtendController : IDisposable
     private readonly Dispatcher _dispatcher;
     private VirtualDisplaySession? _vdd;
     private CancellationTokenSource? _captureCts;
+    private Task? _captureTask;
     private ScreenExtendSinkWindow? _sinkWindow;
     private DisplayProjectionMode _mode = DisplayProjectionMode.Extend;
     private LayoutEdgeSide _layoutSide = LayoutEdgeSide.Unknown;
@@ -188,7 +189,7 @@ public sealed class ScreenExtendController : IDisposable
             _h264Capture = null;
         }
 
-        _ = Task.Run(async () =>
+        _captureTask = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
             {
@@ -533,6 +534,13 @@ public sealed class ScreenExtendController : IDisposable
     private async Task StopCaptureAsync(bool releaseDisplay)
     {
         try { _captureCts?.Cancel(); } catch { /* ignore */ }
+        var oldTask = Interlocked.Exchange(ref _captureTask, null);
+        if (oldTask != null)
+        {
+            try { await oldTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+            catch { /* ignore timeout/cancel */ }
+        }
+
         _captureCts?.Dispose();
         _captureCts = null;
         if (releaseDisplay)

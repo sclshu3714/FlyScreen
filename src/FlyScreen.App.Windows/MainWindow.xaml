@@ -51,12 +51,16 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border Background="Transparent" BorderThickness="0" Padding="{TemplateBinding Padding}">
-                            <TextBlock x:Name="Label"
-                                       Text="{TemplateBinding Content}"
-                                       Foreground="{TemplateBinding Foreground}"
-                                       FontSize="{TemplateBinding FontSize}"
-                                       FontWeight="{TemplateBinding FontWeight}"
-                                       TextAlignment="Center" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Path Data="{StaticResource GeoRefresh}" Width="11" Height="11" Stretch="Uniform" Margin="0,0,3,0"
+                                      Fill="{TemplateBinding Foreground}"/>
+                                <TextBlock x:Name="Label"
+                                           Text="{TemplateBinding Content}"
+                                           Foreground="{TemplateBinding Foreground}"
+                                           FontSize="{TemplateBinding FontSize}"
+                                           FontWeight="{TemplateBinding FontWeight}"
+                                           TextAlignment="Center" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -93,16 +97,18 @@
                                    Foreground="{DynamicResource Success}" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    Margin="0,0,4,0"/>
-                        <Button Grid.Column="1" Content="⋯"
+                        <Button Grid.Column="1"
                                 Width="28" Height="28" MinWidth="28" Padding="0" Margin="0"
-                                FontSize="16" FontWeight="Bold"
                                 Foreground="{DynamicResource Muted}"
                                 Background="Transparent" BorderThickness="0"
                                 Cursor="Hand" Focusable="False"
                                 VerticalAlignment="Top" HorizontalAlignment="Right"
                                 Tag="{Binding}"
                                 PreviewMouseLeftButtonDown="RemoteShadowMenu_PreviewMouseLeftButtonDown"
-                                Click="RemoteShadowMenu_Click"/>
+                                Click="RemoteShadowMenu_Click">
+                            <Path Data="{StaticResource GeoMore}" Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
                     </Grid>
                     <TextBlock Grid.Row="1" Text="{Binding ActiveRemoteName}" FontSize="12"
                                FontWeight="SemiBold" Foreground="{DynamicResource Blue}"
@@ -129,14 +135,17 @@
                     <Grid>
                         <TextBlock Text="{Binding PositionLabel}" FontSize="11" Foreground="{DynamicResource Muted}"
                            HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,4"/>
-                        <Button Content="⋯" Width="28" Height="28" MinWidth="28" Padding="0" Margin="0,-2,-2,0"
-                                FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Muted}"
+                        <Button Width="28" Height="28" MinWidth="28" Padding="0" Margin="0,-2,-2,0"
+                                Foreground="{DynamicResource Muted}"
                                 Background="Transparent" BorderThickness="0" Cursor="Hand" Focusable="False"
                                 HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Tag="{Binding}"
                                 Visibility="{Binding ShowAsRemotePrimary, Converter={StaticResource BoolToVis}}"
                                 PreviewMouseLeftButtonDown="RemoteShadowMenu_PreviewMouseLeftButtonDown"
-                                Click="RemoteShadowMenu_Click"/>
+                                Click="RemoteShadowMenu_Click">
+                            <Path Data="{StaticResource GeoMore}" Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
                     </Grid>
                     <Control Grid.Row="1" Template="{StaticResource PcIconTemplate}"
                      HorizontalAlignment="Center" Margin="0,0,0,6"/>
@@ -194,14 +203,17 @@
                         <Grid Margin="0,0,0,4">
                             <TextBlock Text="{Binding PositionLabel}" FontSize="11" Foreground="{DynamicResource Muted}"
                                        VerticalAlignment="Center"/>
-                            <Button Content="⋯" Width="28" Height="28" MinWidth="28" Padding="0"
-                                    FontSize="16" FontWeight="Bold" Foreground="{DynamicResource Muted}"
+                            <Button Width="28" Height="28" MinWidth="28" Padding="0"
+                                    Foreground="{DynamicResource Muted}"
                                     Background="Transparent" BorderThickness="0" Cursor="Hand" Focusable="False"
                                     HorizontalAlignment="Right" VerticalAlignment="Center"
                                     Tag="{Binding}"
                                     Visibility="{Binding ShowAsRemotePrimary, Converter={StaticResource BoolToVis}}"
                                     PreviewMouseLeftButtonDown="RemoteShadowMenu_PreviewMouseLeftButtonDown"
-                                    Click="RemoteShadowMenu_Click"/>
+                                    Click="RemoteShadowMenu_Click">
+                                <Path Data="{StaticResource GeoMore}" Width="14" Height="14" Stretch="Uniform"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                            </Button>
                         </Grid>
                         <TextBlock Text="{Binding CardTitle}" FontSize="13" FontWeight="SemiBold"
                          TextAlignment="Left" TextTrimming="CharacterEllipsis" ToolTip="{Binding CardTitle}"/>
@@ -586,9 +598,12 @@
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                     <Grid Width="46" Height="36" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button x:Name="TitleMsgBtn" Style="{StaticResource TitleBarBtn}"
-                                Content="✉" ToolTip="消息"
+                                ToolTip="消息"
                                 Click="TitleMsg_Click"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Path Data="{StaticResource GeoMessage}" Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
                         <Border x:Name="TitleMsgBadge" Width="16" Height="16"
                                 HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Margin="0,2,4,0" CornerRadius="8"
@@ -599,15 +614,21 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </Grid>
-                    <Button x:Name="TitleMinBtn" Style="{StaticResource TitleBarBtn}" Content="─"
+                    <Button x:Name="TitleMinBtn" Style="{StaticResource TitleBarBtn}"
                             Click="TitleMin_Click"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                    <Button x:Name="TitleMaxBtn" Style="{StaticResource TitleBarBtn}" Content="☐"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Path Data="{StaticResource GeoWindowMinimize}" Width="12" Height="12" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </Button>
+                    <Button x:Name="TitleMaxBtn" Style="{StaticResource TitleBarBtn}"
                             Click="TitleMax_Click"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                    <Button x:Name="TitleCloseBtn" Style="{StaticResource TitleBarCloseBtn}" Content="✕"
+                    <Button x:Name="TitleCloseBtn" Style="{StaticResource TitleBarCloseBtn}"
                             Click="TitleClose_Click"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Path Data="{StaticResource GeoClose}" Width="12" Height="12" Stretch="Uniform"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -623,8 +644,9 @@
             <DockPanel Margin="0,16,0,12">
                 <Border DockPanel.Dock="Top" Margin="12,0,12,16" Background="{DynamicResource SubtleBg}" CornerRadius="18" Height="36">
                     <DockPanel Margin="12,0">
-                        <TextBlock DockPanel.Dock="Left" Text="⌕" FontSize="14" Foreground="{DynamicResource Muted}"
-                       VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <Path DockPanel.Dock="Left" Data="{StaticResource GeoSearch}" Width="14" Height="14"
+                              Stretch="Uniform" Fill="{DynamicResource Muted}"
+                              VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <Grid>
                             <TextBox x:Name="SearchBox" BorderThickness="0" Background="Transparent" Height="36"
                        VerticalContentAlignment="Center" TextChanged="SearchBox_TextChanged"/>
@@ -1121,7 +1143,10 @@
                                 <Button x:Name="AddEndpointBtn" DockPanel.Dock="Right" Width="32" Height="28" Padding="0"
                                         ToolTip="添加配置" Click="AddEndpoint_Click" Margin="8,0,0,0"
                                         Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource Blue}" BorderThickness="1"
-                                        Foreground="{DynamicResource Blue}" FontWeight="SemiBold" FontSize="16" Content="+"/>
+                                        Foreground="{DynamicResource Blue}">
+                                    <Path Data="{StaticResource GeoAdd}" Width="14" Height="14" Stretch="Uniform"
+                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </Button>
                                 <StackPanel>
                                     <TextBlock x:Name="ConnConfigTitleText" Text="连接配置" FontWeight="SemiBold" FontSize="15"/>
                                     <TextBlock x:Name="ConnConfigHintText"
@@ -1164,9 +1189,13 @@
                                                                HorizontalAlignment="Center" TextAlignment="Center"/>
                                                     <ComboBox x:Name="NicCombo" Grid.Column="1" DisplayMemberPath="Display"
                                                               VerticalContentAlignment="Center" Margin="0,0,8,0"/>
-                                                    <Button x:Name="RefreshNicsBtn" Grid.Column="2" Style="{StaticResource NetIconOpBtn}"
-                                                            Content="↻" ToolTip="刷新网卡" Click="RefreshNics_Click"
-                                                            HorizontalAlignment="Stretch"/>
+                                    <Button x:Name="RefreshNicsBtn" Grid.Column="2" Style="{StaticResource NetIconOpBtn}"
+                                            ToolTip="刷新网卡" Click="RefreshNics_Click"
+                                            HorizontalAlignment="Stretch">
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              Data="{StaticResource GeoRefresh}"/>
+                                    </Button>
                                                 </Grid>
                                             </Border>
                                             <ItemsControl x:Name="EndpointList">
@@ -1204,10 +1233,18 @@
                                                                         <ColumnDefinition Width="6"/>
                                                                         <ColumnDefinition Width="*"/>
                                                                     </Grid.ColumnDefinitions>
-                                                                    <Button Grid.Column="0" Style="{StaticResource NetIconOpBtn}"
-                                                                            Content="⚡" ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}"/>
-                                                                    <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}"
-                                                                            Content="−" ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}"/>
+                                    <Button Grid.Column="0" Style="{StaticResource NetIconOpBtn}"
+                                            ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}">
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              Data="{StaticResource GeoBolt}"/>
+                                    </Button>
+                                    <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}"
+                                            ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}">
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              Data="{StaticResource GeoMinus}"/>
+                                    </Button>
                                                                 </Grid>
                                                                 <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" FontSize="11"
                                                                            Foreground="{DynamicResource Muted}"
@@ -1251,8 +1288,11 @@
                             </Grid.RowDefinitions>
                             <DockPanel Margin="0,0,0,4" LastChildFill="True">
                                 <Button x:Name="RefreshDiscoveryBtn" DockPanel.Dock="Right" Width="32" Height="28" Padding="0"
-                                        Content="↻" ToolTip="刷新发现" Click="RefreshDiscovery_Click"
-                                        Foreground="{DynamicResource Blue}" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0"/>
+                                        ToolTip="刷新发现" Click="RefreshDiscovery_Click"
+                                        Foreground="{DynamicResource Blue}" Margin="8,0,0,0">
+                                    <Path Data="{StaticResource GeoRefresh}" Width="14" Height="14" Stretch="Uniform"
+                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </Button>
                                 <StackPanel>
                                     <TextBlock x:Name="DiscoveryTitleText" Text="设备管理" FontWeight="SemiBold" FontSize="15"/>
                                     <TextBlock x:Name="DiscoveryHintText"
@@ -1335,17 +1375,23 @@
                                                         <ColumnDefinition Width="6"/>
                                                         <ColumnDefinition Width="*"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <Button Style="{StaticResource NetIconOpBtn}"
-                                                            Content="{Binding PrimaryActionIcon}"
-                                                            ToolTip="{Binding PrimaryActionText}"
-                                                            Click="DevicePrimaryAction_Click" Tag="{Binding}"
-                                                            Grid.ColumnSpan="{Binding PrimaryActionColumnSpan}"
-                                                            Visibility="{Binding PrimaryActionVisible, Converter={StaticResource BoolToVis}}"/>
-                                                    <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}"
-                                                            Content="{Binding SecondaryActionIcon}"
-                                                            ToolTip="{Binding SecondaryActionText}"
-                                                            Click="DeviceSecondaryAction_Click" Tag="{Binding}"
-                                                            Visibility="{Binding SecondaryActionVisible, Converter={StaticResource BoolToVis}}"/>
+                                    <Button Style="{StaticResource NetIconOpBtn}"
+                                            ToolTip="{Binding PrimaryActionText}"
+                                            Click="DevicePrimaryAction_Click" Tag="{Binding}"
+                                            Grid.ColumnSpan="{Binding PrimaryActionColumnSpan}"
+                                            Visibility="{Binding PrimaryActionVisible, Converter={StaticResource BoolToVis}}">
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}"/>
+                                    </Button>
+                                    <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}"
+                                            ToolTip="{Binding SecondaryActionText}"
+                                            Click="DeviceSecondaryAction_Click" Tag="{Binding}"
+                                            Visibility="{Binding SecondaryActionVisible, Converter={StaticResource BoolToVis}}">
+                                        <Path Width="14" Height="14" Stretch="Uniform"
+                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}"/>
+                                    </Button>
                                                 </Grid>
                                             </Grid>
                                         </Border>
@@ -1710,11 +1756,14 @@
                                                                            Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
                                                                            TextTrimming="CharacterEllipsis" MaxHeight="40"/>
                                                             </StackPanel>
-                                                            <Button Grid.Column="2" Content="⋯"
+                                                            <Button Grid.Column="2"
                                                                     Style="{StaticResource ToolCardMoreBtn}"
                                                                     VerticalAlignment="Top" HorizontalAlignment="Right"
                                                                     Click="ToolCardMore_Click"
-                                                                    PreviewMouseLeftButtonDown="ToolCardMore_PreviewMouseLeftButtonDown"/>
+                                                                    PreviewMouseLeftButtonDown="ToolCardMore_PreviewMouseLeftButtonDown">
+                                                                <Path Data="{StaticResource GeoMore}" Width="14" Height="14" Stretch="Uniform"
+                                                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                                            </Button>
                                                         </Grid>
                                                     </Grid>
                                                 </Border>

@@ -1,4 +1,7 @@
 using FlyScreen.Services.Programs;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
+using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 
 namespace FlyScreen.AppMaui;
 
@@ -9,6 +12,7 @@ public sealed class ProgListRowView : ContentView
 
     private readonly Grid _grid;
     private readonly Button _toggleBtn;
+    private readonly ShapePath _toggleIcon;
     private UserProgram? _bound;
 
     public ProgListRowView()
@@ -28,17 +32,17 @@ public sealed class ProgListRowView : ContentView
         var status = new Label { FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
         status.SetBinding(Label.TextProperty, nameof(UserProgram.StatusText));
 
+        _toggleIcon = MauiIcon.Create(IconCodes.Play, Color.FromArgb("#059669"), 14);
         _toggleBtn = new Button
         {
-            Text = "▶",
-            FontSize = 13,
-            TextColor = Color.FromArgb("#059669"),
+            Text = string.Empty,
             BackgroundColor = Colors.Transparent,
             BorderWidth = 0,
             WidthRequest = 28,
             HeightRequest = 28,
-            Padding = 0
+            Padding = 0,
         };
+        _toggleBtn.SetValue(ContentView.ContentProperty, _toggleIcon);
         _toggleBtn.Clicked += async (_, _) =>
         {
             if (BindingContext is UserProgram prog && FindMainPage() is { } page)
@@ -47,15 +51,15 @@ public sealed class ProgListRowView : ContentView
 
         var moreBtn = new Button
         {
-            Text = "⋮",
-            FontSize = 18,
-            TextColor = Color.FromArgb("#6B7280"),
+            Text = string.Empty,
             BackgroundColor = Colors.Transparent,
             BorderWidth = 0,
             WidthRequest = 28,
             HeightRequest = 28,
-            Padding = 0
+            Padding = 0,
         };
+        moreBtn.SetValue(ContentView.ContentProperty,
+            MauiIcon.Create(IconCodes.MoreVertical, Color.FromArgb("#6B7280"), 16));
         moreBtn.Clicked += (_, _) =>
         {
             if (BindingContext is UserProgram prog && FindMainPage() is { } page)
@@ -101,15 +105,16 @@ public sealed class ProgListRowView : ContentView
         if (e.PropertyName is null
             or nameof(UserProgram.RuntimeStatus)
             or nameof(UserProgram.IsActivelyRunning)
-            or nameof(UserProgram.ActionToggleGlyph))
+            or nameof(UserProgram.ActionToggleIconCode))
             MainThread.BeginInvokeOnMainThread(ApplyToggleVisual);
     }
 
     private void ApplyToggleVisual()
     {
         var running = _bound?.IsActivelyRunning == true;
-        _toggleBtn.Text = running ? "■" : "▶";
-        _toggleBtn.TextColor = Color.FromArgb(running ? "#DC2626" : "#059669");
+        var color = Color.FromArgb(running ? "#DC2626" : "#059669");
+        MauiIcon.SetData(_toggleIcon, running ? IconCodes.Stop : IconCodes.Play);
+        _toggleIcon.Fill = color;
         // 勿在状态切换时改 ToolTip：Windows WinRT MapToolTip 会抛 HR 异常
     }
 

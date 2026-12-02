@@ -61,9 +61,13 @@
               <TextBlock x:Name="OptionsSummary" Grid.Column="1" FontSize="11"
                          Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
                          TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-              <Button x:Name="OptionsToggleBtn" Grid.Column="2" Content="▸" FontSize="18" FontWeight="SemiBold"
+              <Button x:Name="OptionsToggleBtn" Grid.Column="2"
                       Padding="12,0" MinWidth="36" Background="Transparent" BorderThickness="0"
-                      Click="OptionsToggle_Click"/>
+                      Click="OptionsToggle_Click">
+                <Viewbox Width="14" Height="14">
+                  <Path x:Name="OptionsToggleIcon" Data="{StaticResource GeoChevronRight}" Fill="{DynamicResource Muted}"/>
+                </Viewbox>
+              </Button>
             </Grid>
             <Grid x:Name="OptionsBody" Grid.Row="1" IsVisible="False" Margin="0,8,0,0"
                   ColumnDefinitions="*" RowDefinitions="Auto,10,Auto,10,Auto">

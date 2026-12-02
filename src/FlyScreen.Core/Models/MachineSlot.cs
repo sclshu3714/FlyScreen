@@ -162,7 +162,7 @@ public sealed class MachineSlot : INotifyPropertyChanged
         set { if (_inboundOk != value) { _inboundOk = value; OnPropertyChanged(); RefreshStatus(); } }
     }
 
-    /// <summary>未连接的布局对端：显示「↻ 未连接」可点重试。</summary>
+    /// <summary>未连接的布局对端：显示「未连接」可点重试。</summary>
     public bool ShowRetryConnect =>
         !IsLocal && !IsEmpty && !OutboundOk && !InboundOk && !ShowAsRemotePrimary;
 
@@ -354,7 +354,7 @@ public sealed class MachineSlot : INotifyPropertyChanged
         else if (IsEmpty)
             StatusText = Loc.T("Slot.Disconnected");
         else
-            StatusText = Loc.T("Slot.RetryConnect"); // 「↻ 未连接」按钮文案
+            StatusText = Loc.T("Slot.RetryConnect");
 
         OnPropertyChanged(nameof(DisplaySubtitle));
         OnPropertyChanged(nameof(ShowRetryConnect));

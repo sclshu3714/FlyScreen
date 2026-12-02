@@ -27,8 +27,9 @@
           <Button x:Name="AddTabBtn" Width="28" Height="28" Margin="0,0,4,4"
                   Padding="0" Background="Transparent" BorderThickness="0"
                   Click="AddTab_Click" ToolTip.Tip="添加投影" VerticalAlignment="Bottom">
-            <TextBlock Text="+" FontSize="16" Foreground="#9CA3AF"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Viewbox Width="16" Height="16">
+              <Path Data="{StaticResource GeoAdd}" Fill="#9CA3AF"/>
+            </Viewbox>
           </Button>
         </StackPanel>
 
@@ -37,17 +38,29 @@
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
           <Button x:Name="FullscreenBtn" Width="46" Height="32" Background="Transparent"
-                  BorderThickness="0" Click="Fullscreen_Click" ToolTip.Tip="全屏"
-                  Content="⛶" FontSize="14" Foreground="#D1D5DB"/>
+                  BorderThickness="0" Click="Fullscreen_Click" ToolTip.Tip="全屏" Padding="0">
+            <Viewbox Width="16" Height="16">
+              <Path x:Name="TitleFullscreenIcon" Data="{StaticResource GeoFullscreen}" Fill="#D1D5DB"/>
+            </Viewbox>
+          </Button>
           <Button Width="46" Height="32" Background="Transparent" BorderThickness="0"
-                  Click="Minimize_Click" ToolTip.Tip="最小化"
-                  Content="─" FontSize="12" Foreground="#D1D5DB"/>
+                  Click="Minimize_Click" ToolTip.Tip="最小化" Padding="0">
+            <Viewbox Width="12" Height="12">
+              <Path Data="{StaticResource GeoWindowMinimize}" Fill="#D1D5DB"/>
+            </Viewbox>
+          </Button>
           <Button x:Name="MaxBtn" Width="46" Height="32" Background="Transparent"
-                  BorderThickness="0" Click="Maximize_Click" ToolTip.Tip="最大化"
-                  Content="□" FontSize="12" Foreground="#D1D5DB"/>
+                  BorderThickness="0" Click="Maximize_Click" ToolTip.Tip="最大化" Padding="0">
+            <Viewbox Width="12" Height="12">
+              <Path x:Name="MaxBtnIcon" Data="{StaticResource GeoWindowMaximize}" Fill="#D1D5DB"/>
+            </Viewbox>
+          </Button>
           <Button Width="46" Height="32" Background="Transparent" BorderThickness="0"
-                  Click="WindowClose_Click" ToolTip.Tip="关闭"
-                  Content="✕" FontSize="12" Foreground="#D1D5DB"/>
+                  Click="WindowClose_Click" ToolTip.Tip="关闭" Padding="0">
+            <Viewbox Width="12" Height="12">
+              <Path Data="{StaticResource GeoClose}" Fill="#D1D5DB"/>
+            </Viewbox>
+          </Button>
         </StackPanel>
       </Grid>
     </Border>
@@ -76,19 +89,31 @@
           <Button x:Name="FsGripBtn" Width="28" Height="28" Padding="0"
                   Background="Transparent" BorderThickness="0"
                   IsHitTestVisible="False"
-                  ToolTip.Tip="延迟测量中…"
-                  Content="◂▸" FontSize="11" Foreground="#C8C8CE"/>
+                  ToolTip.Tip="延迟测量中…">
+            <Viewbox Width="14" Height="14">
+              <Path Data="{StaticResource GeoSwap}" Fill="#C8C8CE"/>
+            </Viewbox>
+          </Button>
           <StackPanel x:Name="FsToolbarExtra" Orientation="Horizontal" Spacing="0">
             <Button x:Name="FsNextTabBtn" Width="28" Height="28" Padding="0"
                     Background="Transparent" BorderThickness="0"
-                    Click="NextTab_Click" ToolTip.Tip="切换标签"
-                    Content="⇄" FontSize="12" Foreground="#C8C8CE"/>
+                    Click="NextTab_Click" ToolTip.Tip="切换标签">
+              <Viewbox Width="14" Height="14">
+                <Path Data="{StaticResource GeoSwap}" Fill="#C8C8CE"/>
+              </Viewbox>
+            </Button>
             <Button Width="28" Height="28" Padding="0" Background="Transparent"
-                    BorderThickness="0" Click="Fullscreen_Click" ToolTip.Tip="退出全屏"
-                    Content="⛶" FontSize="12" Foreground="#C8C8CE"/>
+                    BorderThickness="0" Click="Fullscreen_Click" ToolTip.Tip="退出全屏">
+              <Viewbox Width="14" Height="14">
+                <Path Data="{StaticResource GeoFullscreenExit}" Fill="#C8C8CE"/>
+              </Viewbox>
+            </Button>
             <Button Width="28" Height="28" Padding="0" Background="Transparent"
-                    BorderThickness="0" Click="CloseCurrentTab_Click" ToolTip.Tip="结束投影"
-                    Content="⊗" FontSize="13" Foreground="#C8C8CE"/>
+                    BorderThickness="0" Click="CloseCurrentTab_Click" ToolTip.Tip="结束投影">
+              <Viewbox Width="14" Height="14">
+                <Path Data="{StaticResource GeoClose}" Fill="#C8C8CE"/>
+              </Viewbox>
+            </Button>
           </StackPanel>
         </StackPanel>
       </Border>

@@ -16,7 +16,10 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
 using FlyScreen.Ui.Theme;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 using Microsoft.Maui.Controls.Shapes;
+using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 
 namespace FlyScreen.AppMaui;
 
@@ -116,6 +119,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
     public MainPage()
     {
         InitializeComponent();
+        MauiAppIcons.SetIconOnly(MenuBtn, IconCodes.Menu, 20);
+        MauiAppIcons.SetIconOnly(PhoneMsgBtn, IconCodes.Message, 18);
+        MauiAppIcons.SetIconOnly(AddEndpointBtn, IconCodes.Add, 16);
         _host = MauiAppHost.EnsureCreated();
 #if WINDOWS
         WireWindowsScreenExtendMultiTab();
@@ -746,10 +752,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private const double XferWNameMin = 64;
     private const double XferColSpacing = 4;
 
-    private const string XferIcDirect = "⇧";
-    private const string XferIcInbox = "📁";
-    private const string XferIcReceive = "⇩";
-    private const string XferIcClear = "✕";
 
     private void TransferListHost_SizeChanged(object? sender, EventArgs e)
         => ApplyXferListColumns();
@@ -766,10 +768,20 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private void ApplyXferToolbarLabels(bool iconOnly)
     {
         if (DirectTransferBtn == null) return;
-        DirectTransferBtn.Text = iconOnly ? XferIcDirect : $"{XferIcDirect}  {Loc.T("Xfer.Direct")}";
-        OpenInboxBtn.Text = iconOnly ? XferIcInbox : $"{XferIcInbox}  {Loc.T("Xfer.OpenInbox")}";
-        ReceiveClipboardBtn.Text = iconOnly ? XferIcReceive : $"{XferIcReceive}  {Loc.T("Xfer.ReceiveClipboard")}";
-        ClearTransfersBtn.Text = iconOnly ? XferIcClear : $"{XferIcClear}  {Loc.T("Xfer.ClearDone")}";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(DirectTransferBtn, IconCodes.Upload);
+            MauiAppIcons.SetIconOnly(OpenInboxBtn, IconCodes.FileFolder);
+            MauiAppIcons.SetIconOnly(ReceiveClipboardBtn, IconCodes.Download);
+            MauiAppIcons.SetIconOnly(ClearTransfersBtn, IconCodes.Close);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(DirectTransferBtn, IconCodes.Upload, Loc.T("Xfer.Direct"));
+            MauiAppIcons.SetIconButton(OpenInboxBtn, IconCodes.FileFolder, Loc.T("Xfer.OpenInbox"));
+            MauiAppIcons.SetIconButton(ReceiveClipboardBtn, IconCodes.Download, Loc.T("Xfer.ReceiveClipboard"));
+            MauiAppIcons.SetIconButton(ClearTransfersBtn, IconCodes.Close, Loc.T("Xfer.ClearDone"));
+        }
 
         var minW = iconOnly ? 34.0 : 0.0;
         var maxW = iconOnly ? 34.0 : 160.0;
@@ -1002,11 +1014,11 @@ public partial class MainPage : ContentPage, IWallpaperHost
     internal void ProgRowMoreAsync(UserProgram prog, View anchor)
     {
         _progMoreTarget = prog;
-        ProgMoreEditBtn.Text = $"✎  {Loc.T("Prog.ActEdit")}";
-        ProgMoreLogBtn.Text = $"☰  {Loc.T("Prog.ActLog")}";
-        ProgMoreShareBtn.Text = $"⇪  {Loc.T("Prog.ActShare")}";
-        ProgMoreSettingsBtn.Text = $"⚙  {Loc.T("Prog.ActSettings")}";
-        ProgMoreDeleteBtn.Text = $"✕  {Loc.T("Prog.ActDelete")}";
+        MauiAppIcons.SetIconButton(ProgMoreEditBtn, IconCodes.Edit, Loc.T("Prog.ActEdit"));
+        MauiAppIcons.SetIconButton(ProgMoreLogBtn, IconCodes.Menu, Loc.T("Prog.ActLog"));
+        MauiAppIcons.SetIconButton(ProgMoreShareBtn, IconCodes.Upload, Loc.T("Prog.ActShare"));
+        MauiAppIcons.SetIconButton(ProgMoreSettingsBtn, IconCodes.Settings, Loc.T("Prog.ActSettings"));
+        MauiAppIcons.SetIconButton(ProgMoreDeleteBtn, IconCodes.Close, Loc.T("Prog.ActDelete"));
         ProgMoreDeleteBtn.IsVisible = prog is not { IsBuiltin: true };
 
         // 先 Invisible 定位，避免 (0,0)→锚点 闪现
@@ -1326,11 +1338,22 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private void ApplyLayoutToolbarLabels(bool iconOnly)
     {
         if (AddMachineBtn == null) return;
-        AddMachineBtn.Text = Loc.T(iconOnly ? "Layout.AddShort" : "Layout.AddTool");
-        RemoveMachineBtn.Text = Loc.T(iconOnly ? "Layout.RemoveShort" : "Layout.RemoveTool");
-        ReconnectBtn.Text = Loc.T(iconOnly ? "Layout.ReconnectShort" : "Layout.ReconnectTool");
-        if (TouchpadBtn != null && TouchpadBtn.IsVisible)
-            TouchpadBtn.Text = iconOnly ? "⌨" : "⌨ 触控板";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(AddMachineBtn, IconCodes.Add);
+            MauiAppIcons.SetIconOnly(RemoveMachineBtn, IconCodes.Minus);
+            MauiAppIcons.SetIconOnly(ReconnectBtn, IconCodes.Refresh);
+            if (TouchpadBtn != null && TouchpadBtn.IsVisible)
+                MauiAppIcons.SetIconOnly(TouchpadBtn, IconCodes.Keyboard);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(AddMachineBtn, IconCodes.Add, Loc.T("Layout.AddTool"));
+            MauiAppIcons.SetIconButton(RemoveMachineBtn, IconCodes.Minus, Loc.T("Layout.RemoveTool"));
+            MauiAppIcons.SetIconButton(ReconnectBtn, IconCodes.Refresh, Loc.T("Layout.ReconnectTool"));
+            if (TouchpadBtn != null && TouchpadBtn.IsVisible)
+                MauiAppIcons.SetIconButton(TouchpadBtn, IconCodes.Keyboard, "触控板");
+        }
         AddMachineBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
         RemoveMachineBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
         ReconnectBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
@@ -1338,28 +1361,26 @@ public partial class MainPage : ContentPage, IWallpaperHost
             TouchpadBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
     }
 
-    // 与文字同行的符号，避免 Path 叠字导致垂直错位
-    private const string ProgIcAdd = "＋";
-    private const string ProgIcDelete = "✕";
-    private const string ProgIcStart = "▶";
-    private const string ProgIcStop = "■";
-    private const string LogIcPrev = "◀";
-    private const string LogIcNext = "▶";
-    private const string LogIcLatest = "↻";
-    private const string LogIcDate = "▦";
-    private const string LogIcDownload = "⇩";
-    private const string LogIcCopy = "⎘";
-    private const string LogIcClear = "✕";
     private bool _logToolsIconOnly;
 
     /// <summary>程序页工具栏：宽屏符号+文字，窄屏只留符号（垂直天然居中）。</summary>
     private void ApplyProgToolbarLabels(bool iconOnly)
     {
         if (ProgAddBtn == null) return;
-        ProgAddBtn.Text = iconOnly ? ProgIcAdd : $"{ProgIcAdd}  {Loc.T("Prog.Add")}";
-        ProgDeleteBtn.Text = iconOnly ? ProgIcDelete : $"{ProgIcDelete}  {Loc.T("Prog.Delete")}";
-        ProgStartBtn.Text = iconOnly ? ProgIcStart : $"{ProgIcStart}  {Loc.T("Prog.Start")}";
-        ProgStopBtn.Text = iconOnly ? ProgIcStop : $"{ProgIcStop}  {Loc.T("Prog.Stop")}";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(ProgAddBtn, IconCodes.Add);
+            MauiAppIcons.SetIconOnly(ProgDeleteBtn, IconCodes.Delete);
+            MauiAppIcons.SetIconOnly(ProgStartBtn, IconCodes.Play);
+            MauiAppIcons.SetIconOnly(ProgStopBtn, IconCodes.Stop);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(ProgAddBtn, IconCodes.Add, Loc.T("Prog.Add"));
+            MauiAppIcons.SetIconButton(ProgDeleteBtn, IconCodes.Delete, Loc.T("Prog.Delete"));
+            MauiAppIcons.SetIconButton(ProgStartBtn, IconCodes.Play, Loc.T("Prog.Start"));
+            MauiAppIcons.SetIconButton(ProgStopBtn, IconCodes.Stop, Loc.T("Prog.Stop"));
+        }
         var pad = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
         ProgAddBtn.Padding = pad;
         ProgDeleteBtn.Padding = pad;
@@ -1563,7 +1584,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         NicTitleText.Text = Loc.T("Net.NicTitle");
         if (NicHintText != null) NicHintText.Text = Loc.T("Net.NicHint");
-        RefreshNicsBtn.Text = "↻";
+        MauiAppIcons.SetIconOnly(RefreshNicsBtn, IconCodes.Refresh, 16);
         TcpPortLabel.Text = Loc.T("Net.TcpPortShort");
         UdpPortLabel.Text = Loc.T("Net.UdpPortShort");
         if (ConnConfigTitleText != null) ConnConfigTitleText.Text = Loc.T("Net.ConnConfigTitle");
@@ -1573,7 +1594,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (ConnColOp != null) ConnColOp.Text = Loc.T("Net.Col.Action");
         DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
         DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
-        RefreshDiscoveryBtn.Text = "↻";
+        MauiAppIcons.SetIconOnly(RefreshDiscoveryBtn, IconCodes.Refresh, 16);
         if (DevFilterAll != null) DevFilterAll.Content = Loc.T("Net.Filter.All");
         if (DevFilterLocal != null) DevFilterLocal.Content = Loc.T("Net.Filter.Local");
         if (DevFilterRemote != null) DevFilterRemote.Content = Loc.T("Net.Filter.Remote");
@@ -1970,15 +1991,18 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
     private View CreateRemoteMenuButton(MachineSlot slot)
     {
+        var muted = (Color)Application.Current!.Resources["Muted"];
         var btn = new Button
         {
-            Text = "⋯",
+            Text = string.Empty,
             FontSize = 14,
             Padding = new Thickness(8, 2),
             Margin = new Thickness(0, 4, 0, 0),
             HorizontalOptions = LayoutOptions.End,
-            BackgroundColor = Colors.Transparent
+            BackgroundColor = Colors.Transparent,
+            TextColor = muted
         };
+        MauiAppIcons.SetIconOnly(btn, IconCodes.More, 14);
         btn.Clicked += async (_, _) => await OpenRemoteShadowMenuAsync(slot).ConfigureAwait(true);
         return btn;
     }
@@ -2076,7 +2100,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         }, 0, 0);
         var more = new Button
         {
-            Text = "⋯",
+            Text = string.Empty,
             FontSize = 16,
             FontAttributes = FontAttributes.Bold,
             WidthRequest = 28,
@@ -2084,8 +2108,10 @@ public partial class MainPage : ContentPage, IWallpaperHost
             Padding = 0,
             HorizontalOptions = LayoutOptions.End,
             VerticalOptions = LayoutOptions.Start,
-            BackgroundColor = Colors.Transparent
+            BackgroundColor = Colors.Transparent,
+            TextColor = (Color)Application.Current.Resources["Muted"]
         };
+        MauiAppIcons.SetIconOnly(more, IconCodes.More, 16);
         more.Clicked += async (_, _) => await OpenRemoteShadowMenuAsync(slot).ConfigureAwait(true);
         head.Add(more, 1, 0);
         grid.Add(head, 0, 0);
@@ -3203,14 +3229,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         }
         else
         {
-            iconContent = new Label
-            {
-                Text = "◆",
-                FontSize = 22,
-                TextColor = text,
-                HorizontalOptions = LayoutOptions.Center,
-                VerticalOptions = LayoutOptions.Center
-            };
+            iconContent = MauiIcon.Create(IconCodes.Placeholder, text, 22);
         }
 
         var iconTile = new Border
@@ -3269,7 +3288,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         var moreBtn = new Button
         {
-            Text = "⋯",
+            Text = string.Empty,
             FontSize = 16,
             FontAttributes = FontAttributes.Bold,
             TextColor = muted,
@@ -3282,6 +3301,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             VerticalOptions = LayoutOptions.Start,
             HorizontalOptions = LayoutOptions.End
         };
+        MauiAppIcons.SetIconOnly(moreBtn, IconCodes.More, 16);
         ToolTipProperties.SetText(moreBtn, "更多操作");
         moreBtn.Clicked += async (_, _) => await ShowToolCardMenuAsync(moreBtn, row);
 
@@ -3627,14 +3647,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             };
         }
 
-        return new Label
-        {
-            Text = "◆",
-            FontSize = size * 0.7,
-            TextColor = text,
-            HorizontalTextAlignment = TextAlignment.Center,
-            VerticalTextAlignment = TextAlignment.Center
-        };
+        return MauiIcon.Create(IconCodes.Placeholder, text, size * 0.7);
     }
 
     private void WireToolsShortcutDrop(Border border, IReadOnlyList<ToolCardRow> rows, int? replaceIndex)
@@ -4472,13 +4485,26 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         if (LogPrevBtn == null) return;
         _logToolsIconOnly = iconOnly;
-        LogPrevBtn.Text = iconOnly ? LogIcPrev : $"{LogIcPrev}  {Loc.T("Log.Prev")}";
-        LogNextBtn.Text = iconOnly ? LogIcNext : $"{LogIcNext}  {Loc.T("Log.Next")}";
-        LogLatestBtn.Text = iconOnly ? LogIcLatest : $"{LogIcLatest}  {Loc.T("Log.Latest")}";
-        LogDateBtn.Text = iconOnly ? LogIcDate : $"{LogIcDate}  {Loc.T("Log.Date")}";
-        LogDownloadBtn.Text = iconOnly ? LogIcDownload : $"{LogIcDownload}  {Loc.T("Log.Download")}";
-        LogCopyBtn.Text = iconOnly ? LogIcCopy : $"{LogIcCopy}  {Loc.T("Log.Copy")}";
-        LogClearBtn.Text = iconOnly ? LogIcClear : $"{LogIcClear}  {Loc.T("Log.Clear")}";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(LogPrevBtn, IconCodes.ChevronLeft);
+            MauiAppIcons.SetIconOnly(LogNextBtn, IconCodes.ChevronRight);
+            MauiAppIcons.SetIconOnly(LogLatestBtn, IconCodes.Refresh);
+            MauiAppIcons.SetIconOnly(LogDateBtn, IconCodes.Calendar);
+            MauiAppIcons.SetIconOnly(LogDownloadBtn, IconCodes.Download);
+            MauiAppIcons.SetIconOnly(LogCopyBtn, IconCodes.Copy);
+            MauiAppIcons.SetIconOnly(LogClearBtn, IconCodes.Close);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(LogPrevBtn, IconCodes.ChevronLeft, Loc.T("Log.Prev"));
+            MauiAppIcons.SetIconButton(LogNextBtn, IconCodes.ChevronRight, Loc.T("Log.Next"));
+            MauiAppIcons.SetIconButton(LogLatestBtn, IconCodes.Refresh, Loc.T("Log.Latest"));
+            MauiAppIcons.SetIconButton(LogDateBtn, IconCodes.Calendar, Loc.T("Log.Date"));
+            MauiAppIcons.SetIconButton(LogDownloadBtn, IconCodes.Download, Loc.T("Log.Download"));
+            MauiAppIcons.SetIconButton(LogCopyBtn, IconCodes.Copy, Loc.T("Log.Copy"));
+            MauiAppIcons.SetIconButton(LogClearBtn, IconCodes.Close, Loc.T("Log.Clear"));
+        }
         // 覆盖 NormalBtn 默认 MinimumWidthRequest=88，窄屏图标钮约 30px
         var minW = iconOnly ? 30.0 : 0.0;
         var maxW = iconOnly ? 30.0 : 120.0;
@@ -5223,7 +5249,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (PhoneProjectBtn == null) return;
         var phase = ProjectionUi.Resolve(_host.ScreenExtend);
         var chrome = ProjectionUi.Title(phase);
-        PhoneProjectBtn.Text = ProjectionUi.FormatLine(chrome);
+        MauiAppIcons.SetIconButton(PhoneProjectBtn, chrome.IconCode, ProjectionUi.FormatLine(chrome), 16, 6);
         PhoneProjectBtn.Style = (Style)Application.Current!.Resources[
             chrome.Emphasized ? "SegBtnActive" : "NormalBtn"];
 #if WINDOWS

@@ -12,6 +12,7 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
 using FlyScreen.ToolSdk;
 using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.Tool.FileVault.Ui.Desktop;
 
@@ -37,7 +38,7 @@ public sealed class FileVaultPanel : UserControl
     private readonly TreeView _navTree = new();
     private readonly Border _navPane = new();
     private readonly Border _sidePane = new();
-    private readonly TextBlock _sideIcon = new();
+    private readonly ContentControl _sideIcon = new() { HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _sideTitle = new();
     private readonly TextBlock _sideMeta = new();
     private readonly Grid _explorerShell = new();
@@ -87,6 +88,7 @@ public sealed class FileVaultPanel : UserControl
     private bool _entered;
     private Border? _titleTabBar;
     private Border? _titleTab;
+    private double _sideIconSize = 48;
 
     public Action<string>? StatusReporter { get; set; }
 
@@ -97,18 +99,18 @@ public sealed class FileVaultPanel : UserControl
         AttachedToVisualTree += async (_, _) => await EnterRequirePasswordAsync();
         DetachedFromVisualTree += async (_, _) => await LeaveLockAsync();
 
-        StyleCmdBtn(_newFolderBtn, "＋", Loc.T("Tool.FileVault.New"), Loc.T("Tool.FileVault.NewFolder"));
-        StyleCmdBtn(_addFileBtn, "📄", Loc.T("Tool.FileVault.AddFile"), Loc.T("Tool.FileVault.AddFile"));
-        StyleCmdBtn(_addFolderBtn, "📁", Loc.T("Tool.FileVault.AddFolder"), Loc.T("Tool.FileVault.AddFolder"));
-        StyleCmdBtn(_sortBtn, "⇅", Loc.T("Tool.FileVault.Sort"), Loc.T("Tool.FileVault.Sort"));
-        StyleCmdBtn(_viewBtn, "☰", Loc.T("Tool.FileVault.View"), Loc.T("Tool.FileVault.View"));
+        StyleCmdBtn(_newFolderBtn, IconCodes.Add, Loc.T("Tool.FileVault.New"), Loc.T("Tool.FileVault.NewFolder"));
+        StyleCmdBtn(_addFileBtn, IconCodes.FileGeneric, Loc.T("Tool.FileVault.AddFile"), Loc.T("Tool.FileVault.AddFile"));
+        StyleCmdBtn(_addFolderBtn, IconCodes.FileFolder, Loc.T("Tool.FileVault.AddFolder"), Loc.T("Tool.FileVault.AddFolder"));
+        StyleCmdBtn(_sortBtn, IconCodes.Sort, Loc.T("Tool.FileVault.Sort"), Loc.T("Tool.FileVault.Sort"));
+        StyleCmdBtn(_viewBtn, IconCodes.Menu, Loc.T("Tool.FileVault.View"), Loc.T("Tool.FileVault.View"));
         _newFolderBtn.Click += (_, _) => ShowNewMenu();
         _sortBtn.Click += (_, _) => ShowSortMenu();
         _viewBtn.Click += (_, _) => ShowViewMenu();
         _addFileBtn.Click += async (_, _) => await Safe(ImportFileAsync);
         _addFolderBtn.Click += async (_, _) => await Safe(ImportFolderAsync);
 
-        _pathBar.RootGlyph = "🔐";
+        _pathBar.RootIconCode = IconCodes.Lock;
         _pathBar.Margin = new Thickness(8, 8, 8, 6);
         _pathBar.SetNavTips(
             Loc.T("Tool.FileVault.Back"),
@@ -130,7 +132,7 @@ public sealed class FileVaultPanel : UserControl
         };
 
         _searchBox.Watermark = Loc.T("Tool.FileVault.SearchIn");
-        _searchBtn.Content = "🔍";
+        _searchBtn.Content = AvaloniaIcon.Create(IconCodes.Search, Brush.Parse("#6B7280"), 14);
         _searchBtn.Width = 32;
         _searchBtn.Height = 28;
         _searchBtn.Padding = new Thickness(0);
@@ -174,8 +176,6 @@ public sealed class FileVaultPanel : UserControl
         _sidePane.IsVisible = false;
         _sidePane.BorderThickness = new Thickness(1, 0, 0, 0);
         _sidePane.Padding = new Thickness(12);
-        _sideIcon.FontSize = 48;
-        _sideIcon.HorizontalAlignment = HorizontalAlignment.Center;
         _sideTitle.FontWeight = FontWeight.SemiBold;
         _sideTitle.TextWrapping = TextWrapping.Wrap;
         _sideMeta.FontSize = 12;
@@ -259,7 +259,7 @@ public sealed class FileVaultPanel : UserControl
 
         var tabClose = new Button
         {
-            Content = "✕",
+            Content = AvaloniaIcon.Create(IconCodes.Close, Brush.Parse("#6B7280"), 10),
             Width = 22,
             Height = 22,
             Padding = new Thickness(0),
@@ -288,7 +288,7 @@ public sealed class FileVaultPanel : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new TextBlock { Text = "🔐", FontSize = 13, VerticalAlignment = VerticalAlignment.Center },
+                    new Viewbox { Width = 14, Height = 14, Child = AvaloniaIcon.Create(IconCodes.Vault, Brush.Parse("#6B7280"), 14) },
                     new TextBlock
                     {
                         Text = Loc.T("Tool.FileVault.Name"),
@@ -300,13 +300,7 @@ public sealed class FileVaultPanel : UserControl
             }
         };
 
-        var maxGlyph = new TextBlock
-        {
-            Text = "☐",
-            FontSize = 11,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        var maxGlyph = AvaloniaIcon.Create(IconCodes.WindowMaximize, Brush.Parse("#6B7280"), 12);
         Button ChromeBtn(string tip, object content, EventHandler<Avalonia.Interactivity.RoutedEventArgs> click)
         {
             var b = new Button
@@ -332,7 +326,7 @@ public sealed class FileVaultPanel : UserControl
 
         Window? Host() => TopLevel.GetTopLevel(this) as Window;
 
-        var minBtn = ChromeBtn("最小化", "─", (_, _) =>
+        var minBtn = ChromeBtn("最小化", AvaloniaIcon.Create(IconCodes.WindowMinimize, Brush.Parse("#6B7280"), 12), (_, _) =>
         {
             var w = Host();
             if (w != null) w.WindowState = WindowState.Minimized;
@@ -344,9 +338,11 @@ public sealed class FileVaultPanel : UserControl
             w.WindowState = w.WindowState == WindowState.Maximized
                 ? WindowState.Normal
                 : WindowState.Maximized;
-            maxGlyph.Text = w.WindowState == WindowState.Maximized ? "❐" : "☐";
+            maxGlyph.Data = AvaloniaIcon.Parse(w.WindowState == WindowState.Maximized
+                ? IconCodes.WindowRestore
+                : IconCodes.WindowMaximize);
         });
-        var closeBtn = ChromeBtn("关闭", "✕", (_, _) => CloseVault());
+        var closeBtn = ChromeBtn("关闭", AvaloniaIcon.Create(IconCodes.Close, Brush.Parse("#6B7280"), 12), (_, _) => CloseVault());
 
         var drag = new Border { Background = Brush.Parse("#01000000") };
         drag.PointerPressed += (_, e) =>
@@ -373,13 +369,14 @@ public sealed class FileVaultPanel : UserControl
                         Children =
                         {
                             tab,
-                            new TextBlock
+                            new Viewbox
                             {
-                                Text = "＋",
+                                Width = 14,
+                                Height = 14,
                                 Opacity = 0.4,
                                 Margin = new Thickness(8, 0, 0, 4),
                                 VerticalAlignment = VerticalAlignment.Bottom,
-                                FontSize = 14
+                                Child = AvaloniaIcon.Create(IconCodes.Add, Brush.Parse("#6B7280"), 14)
                             }
                         }
                     },
@@ -409,14 +406,14 @@ public sealed class FileVaultPanel : UserControl
             Spacing = 6,
             Children =
             {
-                new TextBlock { Text = "＋", FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#2563EB") },
+                new Viewbox { Width = 16, Height = 16, Child = AvaloniaIcon.Create(IconCodes.Add, Brush.Parse("#2563EB"), 16) },
                 new TextBlock { Text = Loc.T("Tool.FileVault.New") },
-                new TextBlock { Text = "▾", FontSize = 10, Opacity = 0.7 }
+                new Viewbox { Width = 10, Height = 10, Child = AvaloniaIcon.Create(IconCodes.ChevronDown, Brush.Parse("#6B7280"), 10) }
             }
         };
-        _addFileBtn.Content = "📄";
+        _addFileBtn.Content = AvaloniaIcon.Create(IconCodes.FileGeneric, Brush.Parse("#374151"), 16);
         _addFileBtn.Width = 36;
-        _addFolderBtn.Content = "📁";
+        _addFolderBtn.Content = AvaloniaIcon.Create(IconCodes.FileFolder, Brush.Parse("#374151"), 16);
         _addFolderBtn.Width = 36;
 
         var cmdBar = new Border
@@ -597,7 +594,7 @@ public sealed class FileVaultPanel : UserControl
         finally { _forcingLock = false; }
     }
 
-    private static void StyleCmdBtn(Button b, string glyph, string label, string tip)
+    private static void StyleCmdBtn(Button b, string iconCode, string label, string tip)
     {
         b.Content = new StackPanel
         {
@@ -605,7 +602,7 @@ public sealed class FileVaultPanel : UserControl
             Spacing = 6,
             Children =
             {
-                new TextBlock { Text = glyph, FontSize = 14, VerticalAlignment = VerticalAlignment.Center },
+                new Viewbox { Width = 16, Height = 16, Child = AvaloniaIcon.Create(iconCode, Brush.Parse("#374151"), 16) },
                 new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }
             }
         };
@@ -710,7 +707,7 @@ public sealed class FileVaultPanel : UserControl
         _allRows.Clear();
         _allRows.AddRange(items.Select(e => new EntryRow(
             e.Id, e.Name, e.IsDir,
-            e.IsDir ? "📁" : "📄",
+            e.IsDir ? IconCodes.FileFolder : IconCodes.FileGeneric,
             e.IsDir ? Loc.T("Tool.FileVault.TypeFolder") : Loc.T("Tool.FileVault.TypeFile"),
             e.IsDir ? "" : FormatSize(e.Size),
             e.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
@@ -908,7 +905,7 @@ public sealed class FileVaultPanel : UserControl
         _navPane.IsVisible = _view.NavigationPane;
         _sidePane.IsVisible = _view.SidePane != VaultSidePane.None;
         _sidePane.Width = _view.SidePane == VaultSidePane.Preview ? 260 : 220;
-        _sideIcon.FontSize = _view.SidePane == VaultSidePane.Preview ? 72 : 48;
+        _sideIconSize = _view.SidePane == VaultSidePane.Preview ? 72 : 48;
     }
 
     private void RebuildNavTree()
@@ -918,7 +915,7 @@ public sealed class FileVaultPanel : UserControl
             return;
         var root = new TreeViewItem
         {
-            Header = "🔐 " + Loc.T("Tool.FileVault.BreadcrumbRoot"),
+            Header = Loc.T("Tool.FileVault.BreadcrumbRoot"),
             Tag = (string?)null,
             IsExpanded = true
         };
@@ -933,7 +930,7 @@ public sealed class FileVaultPanel : UserControl
         {
             var node = new TreeViewItem
             {
-                Header = "📁 " + folder.Name,
+                Header = folder.Name,
                 Tag = folder.Id,
                 IsExpanded = true
             };
@@ -948,12 +945,12 @@ public sealed class FileVaultPanel : UserControl
             return;
         if (_list.SelectedItem is not EntryRow { IsHeader: false } row)
         {
-            _sideIcon.Text = "";
+            _sideIcon.Content = null;
             _sideTitle.Text = Loc.T("Tool.FileVault.ViewNoSelection");
             _sideMeta.Text = "";
             return;
         }
-        _sideIcon.Text = row.Icon;
+        _sideIcon.Content = AvaloniaIcon.Create(row.Icon, Brush.Parse("#6B7280"), _sideIconSize);
         _sideTitle.Text = string.IsNullOrEmpty(row.DisplayName) ? row.Name : row.DisplayName;
         _sideMeta.Text = string.Join('\n', new[]
         {
@@ -1009,12 +1006,7 @@ public sealed class FileVaultPanel : UserControl
                 };
                 if (_view.ItemCheckBoxes)
                     stack.Children.Add(new TextBlock { Text = "☐", FontSize = 11 });
-                stack.Children.Add(new TextBlock
-                {
-                    Text = row.Icon,
-                    FontSize = iconSize * 0.55,
-                    HorizontalAlignment = HorizontalAlignment.Center
-                });
+                stack.Children.Add(IconView(row.Icon, iconSize * 0.55));
                 stack.Children.Add(new TextBlock
                 {
                     Text = title,
@@ -1045,7 +1037,7 @@ public sealed class FileVaultPanel : UserControl
                     Children =
                     {
                         new TextBlock { Text = _view.ItemCheckBoxes ? "☐" : "", Width = _view.ItemCheckBoxes ? 16 : 0 },
-                        new TextBlock { Text = row.Icon, Width = 24 },
+                        IconView(row.Icon, 18),
                         new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis }
                     }
                 };
@@ -1065,7 +1057,7 @@ public sealed class FileVaultPanel : UserControl
                             Spacing = 8,
                             Children =
                             {
-                                new TextBlock { Text = row.Icon, Width = 28, FontSize = 18 },
+                                IconView(row.Icon, 22),
                                 new TextBlock { Text = title, FontWeight = FontWeight.SemiBold }
                             }
                         },
@@ -1080,7 +1072,7 @@ public sealed class FileVaultPanel : UserControl
                 Margin = new Thickness(4, pad, 4, pad),
                 Children =
                 {
-                    new TextBlock { Text = row.Icon, Width = 24, VerticalAlignment = VerticalAlignment.Center },
+                    IconView(row.Icon, 18),
                     Col(new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }, 1),
                     Col(new TextBlock { Text = row.ModifiedText, FontSize = 12, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center }, 2),
                     Col(new TextBlock { Text = row.TypeText, FontSize = 12, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center }, 3),
@@ -1479,6 +1471,9 @@ public sealed class FileVaultPanel : UserControl
         while (v >= 1024 && i < units.Length - 1) { v /= 1024; i++; }
         return $"{v:0.##} {units[i]}";
     }
+
+    private static Viewbox IconView(string iconCode, double size)
+        => new() { Width = size, Height = size, Child = AvaloniaIcon.Create(iconCode, Brush.Parse("#6B7280"), size) };
 
     private sealed record EntryRow(
         string Id, string Name, bool IsDir, string Icon, string TypeText, string SizeText, string ModifiedText,

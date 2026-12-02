@@ -18,9 +18,17 @@ public static class ProjectionHostCursor
     /// <summary>LL 钩子线程：注入事件维持隐藏；物理事件恢复显示。</summary>
     public static void OnHookMouse(bool injected)
     {
+        // 隐私屏开启期间始终压住本线程光标（与 PrivacyHostShieldHost 系统空白光标配合）
+        if (PrivacyHostShieldHost.IsVisible)
+        {
+            HideOnHookThread();
+            if (!injected)
+                return;
+        }
+
         if (injected)
         {
-            if (Volatile.Read(ref _remoteDriving) != 0)
+            if (Volatile.Read(ref _remoteDriving) != 0 || PrivacyHostShieldHost.IsVisible)
                 HideOnHookThread();
             return;
         }

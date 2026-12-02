@@ -4,6 +4,8 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using FlyScreen.Models;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.App.Desktop.Controls;
 
@@ -34,16 +36,14 @@ public sealed class FlyBreadcrumbBar : StackPanel
     }
 
     private Control CreateSeparator()
-        => new TextBlock
-        {
-            Text = "›",
-            FontSize = 16,
-            Foreground = TryBrush("Muted"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0),
-            Opacity = 0.9,
-            IsHitTestVisible = false
-        };
+    {
+        var path = AvaloniaIcon.Create(IconCodes.ChevronRight, TryBrush("Muted"), 12);
+        path.Opacity = 0.9;
+        path.Margin = new Thickness(6, 0);
+        path.VerticalAlignment = VerticalAlignment.Center;
+        path.IsHitTestVisible = false;
+        return path;
+    }
 
     private Control CreateChip(BreadcrumbSegment seg)
     {
@@ -65,15 +65,9 @@ public sealed class FlyBreadcrumbBar : StackPanel
 
         if (seg.ShowClose)
         {
-            var closeGlyph = new TextBlock
-            {
-                Text = "×",
-                FontSize = 12,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = TryBrush("Muted"),
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var closeGlyph = AvaloniaIcon.Create(IconCodes.Close, TryBrush("Muted"), 10);
+            closeGlyph.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+            closeGlyph.VerticalAlignment = VerticalAlignment.Center;
             var close = new Border
             {
                 Width = 16,
@@ -97,13 +91,13 @@ public sealed class FlyBreadcrumbBar : StackPanel
             {
                 close.Background = TryBrush("BlueSoft");
                 close.BorderBrush = TryBrush("Blue");
-                closeGlyph.Foreground = TryBrush("Blue");
+                closeGlyph.Fill = TryBrush("Blue");
             };
             close.PointerExited += (_, _) =>
             {
                 close.Background = Brushes.Transparent;
                 close.BorderBrush = Brushes.Transparent;
-                closeGlyph.Foreground = TryBrush("Muted");
+                closeGlyph.Fill = TryBrush("Muted");
             };
             row.Children.Add(close);
         }

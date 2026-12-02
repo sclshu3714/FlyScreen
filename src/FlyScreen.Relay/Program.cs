@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.Relay.Models;
 using FlyScreen.Relay.Options;
 using FlyScreen.Relay.Services;
@@ -90,6 +91,19 @@ app.MapGet("/api/signals", (HttpContext ctx, SignalLog signals) =>
     var limit = 100;
     if (int.TryParse(ctx.Request.Query["limit"], out var n)) limit = n;
     return Results.Json(new { signals = signals.ListSummaries(limit) });
+});
+
+app.MapGet("/api/icons", (HttpContext ctx) =>
+{
+    if (!IsAdmin(ctx)) return Results.NotFound();
+    var items = IconCatalog.AllPaths.Select(kv => new
+    {
+        id = kv.Key,
+        path = kv.Value,
+        zh = IconLabels.Zh(kv.Key),
+        en = IconLabels.En(kv.Key)
+    }).OrderBy(x => x.id);
+    return Results.Json(new { icons = items });
 });
 
 app.MapGet("/api/signals/{id}", (string id, HttpContext ctx, SignalLog signals) =>

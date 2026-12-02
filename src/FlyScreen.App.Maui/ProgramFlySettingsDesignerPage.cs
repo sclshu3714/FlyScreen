@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Programs;
+using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.AppMaui;
 
@@ -156,10 +158,10 @@ public sealed class ProgramFlySettingsDesignerPage : ContentPage
             HorizontalOptions = LayoutOptions.End,
             Children =
             {
-                MakeIconBtn("✎", Loc.T("Prog.ActEdit"), async () => await EditAsync(item)),
-                MakeIconBtn("↑", "上移", () => MoveItem(item, -1)),
-                MakeIconBtn("↓", "下移", () => MoveItem(item, +1)),
-                MakeIconBtn("×", Loc.T("Prog.FlySettingsRemove"), async () => await DeleteOneAsync(item), danger: true)
+                MakeIconBtn(IconCodes.Edit, Loc.T("Prog.ActEdit"), async () => await EditAsync(item)),
+                MakeIconBtn(IconCodes.ChevronUp, "上移", () => MoveItem(item, -1)),
+                MakeIconBtn(IconCodes.ChevronDown, "下移", () => MoveItem(item, +1)),
+                MakeIconBtn(IconCodes.Close, Loc.T("Prog.FlySettingsRemove"), async () => await DeleteOneAsync(item), danger: true)
             }
         };
         Grid.SetColumn(ops, 5);
@@ -195,25 +197,24 @@ public sealed class ProgramFlySettingsDesignerPage : ContentPage
         grid.Add(label);
     }
 
-    private static Button MakeIconBtn(string text, string tip, Func<Task> action, bool danger = false)
+    private static Button MakeIconBtn(string iconCode, string tip, Func<Task> action, bool danger = false)
     {
         var b = new Button
         {
-            Text = text,
             WidthRequest = 32,
             HeightRequest = 32,
             Padding = new Thickness(0),
-            FontSize = 14,
             BackgroundColor = Colors.Transparent,
             TextColor = danger ? Color.FromArgb("#EF4444") : Color.FromArgb("#2563EB")
         };
+        MauiAppIcons.SetIconOnly(b, iconCode, 16);
         ToolTipProperties.SetText(b, tip);
         b.Clicked += async (_, _) => await action();
         return b;
     }
 
-    private static Button MakeIconBtn(string text, string tip, Action action, bool danger = false)
-        => MakeIconBtn(text, tip, () => { action(); return Task.CompletedTask; }, danger);
+    private static Button MakeIconBtn(string iconCode, string tip, Action action, bool danger = false)
+        => MakeIconBtn(iconCode, tip, () => { action(); return Task.CompletedTask; }, danger);
 
     private void MoveItem(FlySettingsFieldEdit item, int delta)
     {

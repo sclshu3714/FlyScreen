@@ -700,6 +700,112 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 }
 .actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
 
+.icons-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+}
+.icons-toolbar input[type="search"] {
+  flex: 1;
+  min-width: 12rem;
+  max-width: 28rem;
+}
+
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 0.75rem;
+}
+
+.icon-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 0.9rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+html[data-theme="light"] .icon-card {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.icon-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
+}
+.icon-card-preview {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  color: var(--text);
+}
+.icon-card-preview svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.icon-card-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.icon-card-sub {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-family: var(--mono);
+  word-break: break-all;
+  line-height: 1.35;
+}
+.icon-card-more {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.4rem;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.72rem;
+  line-height: 1;
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.icon-card:hover .icon-card-more,
+.icon-card-more:focus-visible {
+  opacity: 1;
+}
+.icon-card-menu {
+  position: absolute;
+  top: 1.65rem;
+  right: 0.4rem;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 8.5rem;
+  padding: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+html[data-theme="light"] .icon-card-menu {
+  background: #ffffff;
+}
+.icon-card-menu button {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0.4rem 0.55rem;
+  font-size: 0.78rem;
+}
+.icon-grid-empty {
+  grid-column: 1 / -1;
+  padding: 1.25rem 0.5rem;
+}
+
 @media (max-width: 1100px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

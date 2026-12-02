@@ -137,6 +137,7 @@ function route() {
   if (parts[0] === "rooms" && parts[1]) return { name: "room", id: decodeURIComponent(parts[1]) };
   if (parts[0] === "rooms") return { name: "rooms" };
   if (parts[0] === "signals") return { name: "signals" };
+  if (parts[0] === "icons") return { name: "icons" };
   return { name: "home" };
 }
 
@@ -477,6 +478,8 @@ function setText(sel, text) {
 let stream = null;
 let lastSnap = null;
 let mountedKey = "";
+let iconsCache = null;
+let iconsSearchQ = "";
 
 function stopStream() {
   if (stream) {
@@ -680,6 +683,88 @@ function patchSignals(data) {
   });
 }
 
+function iconsShell() {
+  return `
+    <div class="page page-icons">
+      <div class="page-h">
+        <h1>${esc(t("icons.title"))}</h1>
+      </div>
+      <div class="panel">
+        <div class="icons-toolbar">
+          <input type="search" class="filter-input" data-icons-search placeholder="${esc(t("icons.search"))}" value="${esc(iconsSearchQ)}" />
+        </div>
+        <div class="icon-grid" data-icon-grid></div>
+      </div>
+    </div>`;
+}
+
+function iconMatches(item, q) {
+  const raw = (q || "").trim();
+  if (!raw) return true;
+  const needle = raw.toLowerCase();
+  return item.id.toLowerCase().includes(needle)
+    || String(item.en || "").toLowerCase().includes(needle)
+    || String(item.zh || "").includes(raw);
+}
+
+function iconCardHtml(item) {
+  const path = esc(item.path);
+  const id = esc(item.id);
+  return `
+    <article class="icon-card" data-icon-id="${id}">
+      <button type="button" class="ghost icon-card-more" data-icon-menu="${id}" aria-label="⋯">⋯</button>
+      <div class="icon-card-preview" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="${path}"/></svg>
+      </div>
+      <h3 class="icon-card-title">${esc(item.zh)}</h3>
+      <p class="icon-card-sub">${esc(item.en)}<br/>${id}</p>
+    </article>`;
+}
+
+function renderIconGrid(items) {
+  const grid = view.querySelector("[data-icon-grid]");
+  if (!grid) return;
+  const rows = (items || []).filter((x) => iconMatches(x, iconsSearchQ));
+  if (!rows.length) {
+    grid.innerHTML = `<div class="icon-grid-empty">${emptyNotice(t("icons.empty"))}</div>`;
+    return;
+  }
+  grid.innerHTML = rows.map(iconCardHtml).join("");
+}
+
+async function ensureIconsLoaded() {
+  if (!iconsCache) {
+    const data = await api("/api/icons");
+    iconsCache = data.icons || [];
+  }
+  return iconsCache;
+}
+
+async function mountIconsPage() {
+  stopUptime();
+  const r = { name: "icons" };
+  mountedKey = mountKeyOf(r);
+  setNav("icons");
+  view.innerHTML = iconsShell();
+  const grid = view.querySelector("[data-icon-grid]");
+  if (grid) grid.innerHTML = noticeHtml("info", t("lead.loading"), esc(t("msg.loading")));
+  try {
+    const items = await ensureIconsLoaded();
+    renderIconGrid(items);
+  } catch (e) {
+    if (grid) grid.innerHTML = noticeHtml("error", t("lead.error"), esc(e.message));
+  }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("OK", "ok");
+  } catch (e) {
+    showToast(e.message || String(e));
+  }
+}
+
 function prettyJson(raw) {
   if (!raw) return t("signal.noPayload");
   try { return JSON.stringify(JSON.parse(raw), null, 2); }
@@ -735,8 +820,23 @@ async function openSignalModal(id, focusContent) {
   }
 }
 
+function closeIconMenus() {
+  view.querySelectorAll(".icon-card-menu").forEach((el) => el.remove());
+}
+
+function openIconMenu(card, id, path) {
+  closeIconMenus();
+  const menu = document.createElement("div");
+  menu.className = "icon-card-menu";
+  menu.innerHTML = `
+    <button type="button" class="ghost" data-icon-copy-id="${esc(id)}">${esc(t("icons.copyId"))}</button>
+    <button type="button" class="ghost" data-icon-copy-path="${esc(path)}">${esc(t("icons.copyPath"))}</button>`;
+  card.appendChild(menu);
+}
+
 function applySnap(data) {
   const r = route();
+  if (r.name === "icons") return;
   setNav(r.name);
   const key = mountKeyOf(r);
 
@@ -796,11 +896,21 @@ function showLoading() {
   setNav(r.name);
   mountedKey = "";
   stopUptime();
-  const title = r.name === "signals" ? t("signals.title") : (r.name === "rooms" || r.name === "room" ? t("rooms.title") : t("home.title"));
+  const title = r.name === "signals" ? t("signals.title")
+    : (r.name === "icons" ? t("icons.title")
+      : (r.name === "rooms" || r.name === "room" ? t("rooms.title") : t("home.title")));
   view.innerHTML = `<div class="page"><div class="page-h"><h1>${esc(title)}</h1>${noticeHtml("info", t("lead.loading"), esc(t("msg.loading")))}</div></div>`;
 }
 
 function onRoute() {
+  const r = route();
+  if (r.name === "icons") {
+    const key = mountKeyOf(r);
+    if (mountedKey !== key) mountIconsPage();
+    else if (iconsCache) renderIconGrid(iconsCache);
+    syncStream();
+    return;
+  }
   if (lastSnap) applySnap(lastSnap);
   else showLoading();
   syncStream();
@@ -885,6 +995,12 @@ async function runClear(key) {
 }
 
 view.addEventListener("input", (ev) => {
+  const iconsSearch = ev.target.closest("[data-icons-search]");
+  if (iconsSearch && view.contains(iconsSearch)) {
+    iconsSearchQ = iconsSearch.value;
+    if (iconsCache) renderIconGrid(iconsCache);
+    return;
+  }
   const input = ev.target.closest("[data-filter]");
   if (!input || !view.contains(input)) return;
   const key = input.dataset.filter;
@@ -919,6 +1035,31 @@ view.addEventListener("change", (ev) => {
 });
 
 view.addEventListener("click", async (ev) => {
+  const copyIdBtn = ev.target.closest("[data-icon-copy-id]");
+  if (copyIdBtn && view.contains(copyIdBtn)) {
+    ev.preventDefault();
+    closeIconMenus();
+    await copyText(copyIdBtn.dataset.iconCopyId || "");
+    return;
+  }
+  const copyPathBtn = ev.target.closest("[data-icon-copy-path]");
+  if (copyPathBtn && view.contains(copyPathBtn)) {
+    ev.preventDefault();
+    closeIconMenus();
+    await copyText(copyPathBtn.dataset.iconCopyPath || "");
+    return;
+  }
+  const menuBtn = ev.target.closest("[data-icon-menu]");
+  if (menuBtn && view.contains(menuBtn)) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const card = menuBtn.closest(".icon-card");
+    const id = menuBtn.dataset.iconMenu;
+    const item = (iconsCache || []).find((x) => x.id === id);
+    if (card && item) openIconMenu(card, item.id, item.path);
+    return;
+  }
+
   const pageBtn = ev.target.closest("[data-page]");
   if (pageBtn && view.contains(pageBtn) && !pageBtn.disabled) {
     ev.preventDefault();

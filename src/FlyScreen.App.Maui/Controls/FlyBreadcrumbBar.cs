@@ -1,4 +1,6 @@
 using FlyScreen.Models;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.AppMaui.Controls;
@@ -59,17 +61,7 @@ public sealed class FlyBreadcrumbBar : HorizontalStackLayout
 
         if (seg.ShowClose)
         {
-            var closeGlyph = new Label
-            {
-                Text = "×",
-                FontSize = 12,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = TryColor("Muted"),
-                HorizontalTextAlignment = TextAlignment.Center,
-                VerticalTextAlignment = TextAlignment.Center,
-                HorizontalOptions = LayoutOptions.Center,
-                VerticalOptions = LayoutOptions.Center
-            };
+            var closeGlyph = MauiIcon.Create(IconCodes.Close, TryColor("Muted"), 10);
             var close = new Border
             {
                 WidthRequest = 16,
