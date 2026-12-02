@@ -14,7 +14,10 @@ public sealed class RemoteProjectDialogPage : ContentPage
     private readonly Picker _resolutionPicker = new();
     private readonly Picker _bitratePicker = new();
     private readonly Picker _qualityPicker = new();
-    private readonly IReadOnlyList<RemoteBindingHelper.LayoutTarget> _targets;
+    private readonly Switch _relaySwitch = new();
+    private IReadOnlyList<RemoteBindingHelper.LayoutTarget> _targets;
+    private readonly Func<bool, IReadOnlyList<RemoteBindingHelper.LayoutTarget>>? _targetsFactory;
+    private readonly string? _preferredDeviceId;
     private readonly List<(int W, int H)> _resolutions = [];
     private readonly List<int> _bitrates = [];
     private readonly List<int> _qualities = [];
@@ -23,31 +26,35 @@ public sealed class RemoteProjectDialogPage : ContentPage
         SizeMode = MauiDialogSize.Form,
         ShowClose = true
     };
+    private bool _suppressRelayReload;
 
     public RemoteProjectDialogPage(
         string remoteName,
         IReadOnlyList<RemoteBindingHelper.LayoutTarget> targets,
         string? currentDeviceId,
-        AppSettings settings)
+        AppSettings settings,
+        Func<bool, IReadOnlyList<RemoteBindingHelper.LayoutTarget>>? targetsFactory = null)
     {
         _targets = targets;
+        _targetsFactory = targetsFactory;
+        _preferredDeviceId = currentDeviceId;
         Title = Loc.T("Net.BindTitle");
         FlyScreen.AppMaui.Helpers.MauiThemeService.PrepareOverlayPage(this);
         _shell.Title = Title;
         _shell.CloseRequested += async (_, _) => await FinishAsync(null);
 
-        foreach (var t in targets)
-            _targetPicker.Items.Add(t.Label);
-        var tIdx = 0;
-        for (var i = 0; i < targets.Count; i++)
+        _suppressRelayReload = true;
+        _relaySwitch.IsToggled = settings.ProjectionOperatorRelay;
+        _suppressRelayReload = false;
+        _relaySwitch.Toggled += (_, _) =>
         {
-            if (string.Equals(targets[i].DeviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase))
-            {
-                tIdx = i;
-                break;
-            }
-        }
-        _targetPicker.SelectedIndex = tIdx;
+            if (_suppressRelayReload || _targetsFactory == null) return;
+            var list = _targetsFactory(_relaySwitch.IsToggled);
+            if (list.Count == 0) return;
+            ReloadTargets(list);
+        };
+
+        ReloadTargets(targets);
 
         _resolutions.Add((0, 0));
         _resolutionPicker.Items.Add(ProjectionDisplayPresets.ResolutionLabel(0, 0));
@@ -91,30 +98,47 @@ public sealed class RemoteProjectDialogPage : ContentPage
         var ok = MakePrimary(Loc.T("Net.BindOk"));
         ok.Clicked += async (_, _) => await FinishAsync(BuildChoice());
 
+        var bodyChildren = new List<IView>
+        {
+            new Label
+            {
+                Text = string.Format(Loc.T("Net.BindHint"), remoteName),
+                Style = TryStyle("DlgHint"),
+                Margin = new Thickness(0, 0, 0, 6)
+            },
+            FieldLabel(Loc.T("Net.BindTarget")),
+            _targetPicker
+        };
+        if (targetsFactory != null)
+        {
+            bodyChildren.Add(new HorizontalStackLayout
+            {
+                Spacing = 8,
+                Children =
+                {
+                    _relaySwitch,
+                    new Label
+                    {
+                        Text = "经本机中继（投到未直连的设备）",
+                        VerticalOptions = LayoutOptions.Center
+                    }
+                }
+            });
+        }
+        bodyChildren.Add(FieldLabel(Loc.T("Net.BindResolution")));
+        bodyChildren.Add(_resolutionPicker);
+        bodyChildren.Add(FieldLabel(Loc.T("Net.BindBitrate")));
+        bodyChildren.Add(_bitratePicker);
+        bodyChildren.Add(FieldLabel(Loc.T("Net.BindQuality")));
+        bodyChildren.Add(_qualityPicker);
+
+        var stack = new VerticalStackLayout { Spacing = 10 };
+        foreach (var c in bodyChildren)
+            stack.Children.Add(c);
         _shell.Body = new ScrollView
         {
             Padding = new Thickness(20, 16, 20, 8),
-            Content = new VerticalStackLayout
-            {
-                Spacing = 10,
-                Children =
-                {
-                    new Label
-                    {
-                        Text = string.Format(Loc.T("Net.BindHint"), remoteName),
-                        Style = TryStyle("DlgHint"),
-                        Margin = new Thickness(0, 0, 0, 6)
-                    },
-                    FieldLabel(Loc.T("Net.BindTarget")),
-                    _targetPicker,
-                    FieldLabel(Loc.T("Net.BindResolution")),
-                    _resolutionPicker,
-                    FieldLabel(Loc.T("Net.BindBitrate")),
-                    _bitratePicker,
-                    FieldLabel(Loc.T("Net.BindQuality")),
-                    _qualityPicker
-                }
-            }
+            Content = stack
         };
         _shell.Footer = new HorizontalStackLayout
         {
@@ -124,6 +148,24 @@ public sealed class RemoteProjectDialogPage : ContentPage
         };
 
         Content = _shell;
+    }
+
+    private void ReloadTargets(IReadOnlyList<RemoteBindingHelper.LayoutTarget> targets)
+    {
+        _targets = targets;
+        _targetPicker.Items.Clear();
+        foreach (var t in targets)
+            _targetPicker.Items.Add(t.Label);
+        var tIdx = 0;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            if (string.Equals(targets[i].DeviceId, _preferredDeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                tIdx = i;
+                break;
+            }
+        }
+        _targetPicker.SelectedIndex = targets.Count > 0 ? tIdx : -1;
     }
 
     public Task<RemoteProjectChoice?> WaitAsync() => _tcs.Task;
@@ -170,18 +212,22 @@ public sealed class RemoteProjectDialogPage : ContentPage
 
     private RemoteProjectChoice BuildChoice()
     {
-        var tIdx = Math.Clamp(_targetPicker.SelectedIndex, 0, _targets.Count - 1);
+        var tIdx = Math.Clamp(_targetPicker.SelectedIndex, 0, Math.Max(0, _targets.Count - 1));
         var rIdx = Math.Clamp(_resolutionPicker.SelectedIndex, 0, _resolutions.Count - 1);
         var bIdx = Math.Clamp(_bitratePicker.SelectedIndex, 0, _bitrates.Count - 1);
         var qIdx = Math.Clamp(_qualityPicker.SelectedIndex, 0, _qualities.Count - 1);
         var (w, h) = _resolutions[rIdx];
+        var t = _targets[tIdx];
         return new RemoteProjectChoice
         {
-            DeviceId = _targets[tIdx].DeviceId,
+            DeviceId = t.DeviceId,
             Width = w,
             Height = h,
             Fps = _bitrates[bIdx],
-            JpegQuality = _qualities[qIdx]
+            JpegQuality = _qualities[qIdx],
+            OperatorRelay = _relaySwitch.IsToggled,
+            ViaOperatorRelay = t.PositionLabel.Contains("relay", StringComparison.OrdinalIgnoreCase)
+                || t.Label.Contains("经本机", StringComparison.Ordinal)
         };
     }
 

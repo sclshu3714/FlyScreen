@@ -165,8 +165,9 @@ internal sealed class MacDesktopShellHost : IDesktopShellHost
             return (false, "请选择一台双向已连接的电脑");
 
         var peer = target.Id.Trim();
-        if (!_host.Connections.GetPeerStatus(peer).Bidirectional)
-            return (false, $"「{peer}」未双向连接，无法投影");
+        if (!_host.Connections.IsPeerReachable(peer)
+            && !_host.Connections.GetPeerStatus(peer).Bidirectional)
+            return (false, $"「{peer}」未连接，无法投影");
         if (!ScreenExtendTargets.IsEligiblePeer(_host.Connections, peer))
             return (false, $"「{peer}」不是可投影的电脑");
 

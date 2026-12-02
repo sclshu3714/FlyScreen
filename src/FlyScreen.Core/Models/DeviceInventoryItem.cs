@@ -41,7 +41,10 @@ public sealed class DeviceInventoryItem
         _ => "本地"
     };
 
-    /// <summary>主操作按钮文案（ToolTip / 无障碍）。</summary>
+    /// <summary>
+    /// 主操作按钮文案（ToolTip / 无障碍）。
+    /// 布局中的局域网电脑与远程/服务一样走「投影」：请对端作 Host，推到所选 Sink。
+    /// </summary>
     public string PrimaryActionText
     {
         get
@@ -49,7 +52,10 @@ public sealed class DeviceInventoryItem
             if (Kind == KindLocal)
             {
                 if (IsLocalMachine) return "定位";
-                return LayoutSlotIndex >= 0 ? "定位" : "添加";
+                // 已在布局：控制端可主动请对端投影（与远程/服务同一套 Toggle）
+                if (LayoutSlotIndex >= 0)
+                    return IsProjecting ? "停止投影" : "投影";
+                return "添加";
             }
             if (Kind is KindRemote or KindService)
                 return IsProjecting ? "停止投影" : "投影";
@@ -76,7 +82,12 @@ public sealed class DeviceInventoryItem
         get
         {
             if (Kind == KindLocal)
-                return LayoutSlotIndex >= 0 || IsLocalMachine ? "⌖" : "+";
+            {
+                if (IsLocalMachine) return "⌖";
+                if (LayoutSlotIndex >= 0)
+                    return IsProjecting ? "■" : "◎";
+                return "+";
+            }
             if (Kind is KindRemote or KindService)
                 return IsProjecting ? "■" : "◎";
             return "⚡";

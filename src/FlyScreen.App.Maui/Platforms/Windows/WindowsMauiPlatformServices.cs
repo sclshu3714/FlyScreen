@@ -155,6 +155,9 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
     public void OnCursorOwnerChanged(string ownerMachine)
         => _router?.OnCursorOwnerChanged(ownerMachine);
 
+    public void OnPeerDisconnected(string peer)
+        => _router?.OnPeerDisconnected(peer);
+
     public void RestoreCursorWhenLeavingCluster()
         => _router?.RestoreCursorWhenLeavingCluster();
 

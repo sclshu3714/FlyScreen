@@ -287,8 +287,15 @@ internal static class MauiProjectionTitleBar
             var wid = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(wid);
             var inset = (int)appWindow.TitleBar.RightInset;
+            // 投影+消息在同一右侧 StackPanel；边距落在容器上，避免只挤开投影按钮
             if (inset > 0)
-                btn.Margin = new WinThickness(0, 0, Math.Max(inset, 140), 0);
+            {
+                var right = Math.Max(inset, 140);
+                if (VisualTreeHelper.GetParent(btn) is FrameworkElement parent)
+                    parent.Margin = new WinThickness(0, 0, right, 0);
+                else
+                    btn.Margin = new WinThickness(0, 0, right, 0);
+            }
         }
         catch { /* keep default margin */ }
 

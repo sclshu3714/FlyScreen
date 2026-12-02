@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using FlyScreen.Helpers;
 using FlyScreen.Models;
 using FlyScreen.Services;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
@@ -26,6 +28,8 @@ public sealed class MauiAppHost : IAsyncDisposable
 #endif
     private ISharedDevicesRuntime? _sharedDevices;
     private ProjectionDisplayChoice _lastProjectionChoice = new();
+    private readonly ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public static MauiAppHost Instance =>
         _instance ?? throw new InvalidOperationException("MauiAppHost 未创建");
@@ -179,6 +183,7 @@ public sealed class MauiAppHost : IAsyncDisposable
         Connections.StatusMessage += PublishStatus;
         Transfers.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
 
         // 内联（文本/截图）：宣告后立即拉取写入，避免穿边后再拉与粘贴竞态
         Transfers.RemoteInlineAnnounced += () => _platform.PrefetchRemoteInline();
@@ -545,11 +550,9 @@ public sealed class MauiAppHost : IAsyncDisposable
             peer = target.Id.Trim();
             if (string.IsNullOrEmpty(peer))
                 return ProjectionStartResult.Fail("请选择目标电脑");
-            // 已在布局内：以槽位为准，发现来源误标 Remote 不再挡主窗投影
-            if (!Connections.IsLayoutPeer(peer) && Connections.IsLayoutIneligiblePeer(peer))
-                return ProjectionStartResult.Fail($"「{peer}」是远程/中转设备，请在设备管理中投影");
-            if (!Connections.GetPeerStatus(peer).Bidirectional)
-                return ProjectionStartResult.Fail($"「{peer}」未双向连接，无法投影");
+            if (!Connections.IsPeerReachable(peer)
+                && !Connections.GetPeerStatus(peer).Bidirectional)
+                return ProjectionStartResult.Fail($"「{peer}」未连接，无法投影");
             if (!ScreenExtendTargets.IsEligiblePeer(Connections, peer))
                 return ProjectionStartResult.Fail($"「{peer}」不支持投影接收");
             Settings.ScreenExtendPeer = peer;
@@ -774,16 +777,11 @@ public sealed class MauiAppHost : IAsyncDisposable
         return (false, "当前平台不支持作为远程投影主机");
 #else
         var sink = string.IsNullOrWhiteSpace(req.SinkPeer) ? fromPeer : req.SinkPeer.Trim();
-        if (string.IsNullOrWhiteSpace(sink))
-            return (false, "未指定接收端");
+        var (mediaPeer, finalSink, routeErr) = await ProjectionHostRequestMedia.ResolveAsync(
+            Connections, sink, req.RelayPeer, ct).ConfigureAwait(false);
+        if (routeErr != null)
+            return (false, routeErr);
         var sinkIsLocal = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-        {
-            try { await Connections.EnsureAdHocPeerAsync(sink, ct).ConfigureAwait(false); }
-            catch { /* ignore */ }
-        }
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-            return (false, $"接收端「{sink}」未连接");
 
 #if ANDROID
         var (capOk, capErr) = await Platform.PrepareScreenExtendCaptureAsync(ct).ConfigureAwait(false);
@@ -814,7 +812,7 @@ public sealed class MauiAppHost : IAsyncDisposable
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
-                       && string.Equals(ScreenExtend.Peer, sink, StringComparison.OrdinalIgnoreCase);
+                       && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
             Platform.SetScreenExtendProjectionMode(DisplayProjectionMode.Clone);
@@ -827,24 +825,29 @@ public sealed class MauiAppHost : IAsyncDisposable
         }
 
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                sink,
+                mediaPeer,
                 choice.Width,
                 choice.Height,
                 fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: req.AudioSync,
                 remoteControl: req.RemoteControl,
-                ct: ct)
+                ct: ct,
+                finalSinkPeer: finalSink)
             .ConfigureAwait(false);
         if (!ok)
         {
             if (!sinkIsLocal)
                 try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
+            if (finalSink != null)
+                try { await Connections.ReleaseAdHocPeerAsync(mediaPeer).ConfigureAwait(false); } catch { /* ignore */ }
 #if ANDROID
             await Platform.ReleaseScreenExtendHostDisplayAsync().ConfigureAwait(false);
 #endif
         }
         else
-            PublishStatus($"投影：复制主屏 → {sink}（应 {fromPeer} 请求）");
+            PublishStatus(finalSink == null
+                ? $"投影：复制主屏 → {mediaPeer}（应 {fromPeer} 请求）"
+                : $"投影：复制主屏 → {finalSink} 经 {mediaPeer}（应 {fromPeer} 请求）");
         return (ok, err);
 #endif
     }
@@ -1042,13 +1045,22 @@ public sealed class MauiAppHost : IAsyncDisposable
             }
             case MessageType.KeyEvent:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<KeyEventPayload>(msg.Payload);
                 if (p == null) return;
+                if (!p.Down && string.IsNullOrEmpty(p.Text))
+                {
+                    ObserveInjectedKey(peer, p);
+                    _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
+                    break;
+                }
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (!string.IsNullOrEmpty(p.Text))
                     _platform.InjectText(p.Text);
                 else
+                {
+                    ObserveInjectedKey(peer, p);
                     _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
+                }
                 break;
             }
             case MessageType.CompositionUpdate:
@@ -1171,6 +1183,28 @@ public sealed class MauiAppHost : IAsyncDisposable
             return false;
         }
         return _platform.AcceptsRemoteInput;
+    }
+
+    private void OnPeerLinkChangedForKeys(string peer, bool outbound, bool inbound)
+    {
+        if (outbound || inbound) return;
+        try { _platform.OnPeerDisconnected(peer); } catch { /* ignore */ }
+        FlushInjectedKeysFrom(peer);
+    }
+
+    private void ObserveInjectedKey(string peer, KeyEventPayload p)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || p.VirtualKey == 0) return;
+        var state = _injectedKeysByPeer.GetOrAdd(peer.Trim(), _ => new RemoteKeyboardState());
+        state.Observe(p.VirtualKey, p.Down, p.Extended);
+    }
+
+    private void FlushInjectedKeysFrom(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!_injectedKeysByPeer.TryRemove(peer.Trim(), out var state))
+            return;
+        state.Flush((vk, down, ext) => _platform.InjectKey(vk, down, ext));
     }
 
     private static bool IsLocalName(string? name)

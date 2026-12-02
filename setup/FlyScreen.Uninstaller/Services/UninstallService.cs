@@ -32,9 +32,9 @@ public sealed class UninstallService
             return;
         }
 
-        Report(progress, 40, "检查服务助手…");
+        Report(progress, 40, "检查控制增强服务助手…");
         TryRemoveLockInputHelperService(progress);
-        Report(progress, 42, "服务助手已处理");
+        Report(progress, 42, "控制增强服务助手已处理");
 
         Report(progress, 44, "移除快捷方式…");
         RemoveShortcuts(ctx.ProductName);
@@ -333,7 +333,7 @@ public sealed class UninstallService
     }
 
     /// <summary>
-    /// 仅当服务助手已安装时停止并删除；未启动/未安装则跳过。
+    /// 仅当控制增强服务助手已安装时停止并删除；未启动/未安装则跳过。
     /// </summary>
     private static void TryRemoveLockInputHelperService(IProgress<ProgressReport>? progress)
     {
@@ -344,7 +344,7 @@ public sealed class UninstallService
                 @"SYSTEM\CurrentControlSet\Services\" + serviceName);
             if (key == null)
             {
-                Report(progress, 14, "未安装服务助手，跳过");
+                Report(progress, 14, "未安装控制增强服务助手，跳过");
                 return;
             }
         }
@@ -353,11 +353,11 @@ public sealed class UninstallService
             return;
         }
 
-        Report(progress, 13.5, "正在停止服务助手…");
+        Report(progress, 13.5, "正在停止控制增强服务助手…");
         RunSc($"stop {serviceName}");
         // 等待短暂退出
         try { Thread.Sleep(800); } catch { /* ignore */ }
-        Report(progress, 14.5, "正在卸载服务助手…");
+        Report(progress, 14.5, "正在卸载控制增强服务助手…");
         RunSc($"delete {serviceName}");
     }
 

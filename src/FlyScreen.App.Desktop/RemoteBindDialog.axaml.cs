@@ -8,12 +8,15 @@ using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.DesktopUi;
 
-/// <summary>将远程/中转设备投影到电脑布局中的某台电脑。</summary>
+/// <summary>设备管理：请对端作 Host，投影到所选接收端（可选经本机中继）。</summary>
 public partial class RemoteBindDialog : Window
 {
     public RemoteProjectChoice? Result { get; private set; }
     private bool _accepted;
     private AppSettings? _settings;
+    private Func<bool, IReadOnlyList<RemoteBindingHelper.LayoutTarget>>? _targetsFactory;
+    private string? _preferredDeviceId;
+    private bool _suppressRelayReload;
 
     public RemoteBindDialog()
     {
@@ -22,7 +25,6 @@ public partial class RemoteBindDialog : Window
         Loaded += (_, _) => DesktopThemeService.ApplyToChildWindow(this);
     }
 
-    /// <summary>兼容仅需目标电脑 Id 的调用。</summary>
     public static async Task<string?> ShowAsync(
         Window owner,
         string remoteName,
@@ -39,14 +41,17 @@ public partial class RemoteBindDialog : Window
         string remoteName,
         IReadOnlyList<RemoteBindingHelper.LayoutTarget> targets,
         string? currentDeviceId = null,
-        AppSettings? settings = null)
+        AppSettings? settings = null,
+        Func<bool, IReadOnlyList<RemoteBindingHelper.LayoutTarget>>? targetsFactory = null)
     {
-        if (targets.Count == 0) return null;
+        if (targets.Count == 0 && targetsFactory == null) return null;
 
         var dlg = new RemoteBindDialog
         {
             Title = Loc.T("Net.BindTitle"),
-            _settings = settings
+            _settings = settings,
+            _targetsFactory = targetsFactory,
+            _preferredDeviceId = currentDeviceId
         };
         dlg.TitleText.Text = Loc.T("Net.BindTitle");
         dlg.HintText.Text = string.Format(Loc.T("Net.BindHint"), remoteName);
@@ -57,21 +62,45 @@ public partial class RemoteBindDialog : Window
         dlg.CancelBtn.Content = Loc.T("Dlg.Cancel");
         dlg.OkBtn.Content = Loc.T("Net.BindOk");
 
-        dlg.TargetCombo.ItemsSource = targets;
+        var relayOn = settings?.ProjectionOperatorRelay == true;
+        dlg._suppressRelayReload = true;
+        dlg.RelayCheck.IsChecked = relayOn;
+        dlg.RelayCheck.IsVisible = targetsFactory != null;
+        dlg._suppressRelayReload = false;
+        dlg.RelayCheck.IsCheckedChanged += dlg.RelayCheck_Changed;
+
+        var initial = targetsFactory != null ? targetsFactory(relayOn) : targets;
+        if (initial.Count == 0) return null;
+        dlg.LoadTargets(initial, currentDeviceId);
+        dlg.FillDisplayCombos();
+
+        await dlg.ShowDialog(owner).ConfigureAwait(true);
+        return dlg._accepted ? dlg.Result : null;
+    }
+
+    private void LoadTargets(IReadOnlyList<RemoteBindingHelper.LayoutTarget> targets, string? currentDeviceId)
+    {
+        TargetCombo.ItemsSource = targets;
         var idx = -1;
+        var prefer = currentDeviceId ?? _preferredDeviceId;
         for (var i = 0; i < targets.Count; i++)
         {
-            if (string.Equals(targets[i].DeviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(targets[i].DeviceId, prefer, StringComparison.OrdinalIgnoreCase))
             {
                 idx = i;
                 break;
             }
         }
-        dlg.TargetCombo.SelectedIndex = idx >= 0 ? idx : 0;
-        dlg.FillDisplayCombos();
+        TargetCombo.SelectedIndex = idx >= 0 ? idx : 0;
+    }
 
-        await dlg.ShowDialog(owner).ConfigureAwait(true);
-        return dlg._accepted ? dlg.Result : null;
+    private void RelayCheck_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressRelayReload || _targetsFactory == null) return;
+        var on = RelayCheck.IsChecked == true;
+        var list = _targetsFactory(on);
+        if (list.Count == 0) return;
+        LoadTargets(list, _preferredDeviceId);
     }
 
     private void FillDisplayCombos()
@@ -137,7 +166,10 @@ public partial class RemoteBindDialog : Window
             Width = res?.Width ?? 1920,
             Height = res?.Height ?? 1080,
             Fps = fps,
-            JpegQuality = quality
+            JpegQuality = quality,
+            OperatorRelay = RelayCheck.IsChecked == true,
+            ViaOperatorRelay = t.PositionLabel.Contains("relay", StringComparison.OrdinalIgnoreCase)
+                || t.Label.Contains("经本机", StringComparison.Ordinal)
         };
         _accepted = true;
         Close();

@@ -967,8 +967,8 @@
                           ToolTip="屏幕四角附近不触发边缘切换，减少误触（例如移向关闭按钮时）。"/>
                                 <CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"
                           ToolTip="启用后，将鼠标移出屏幕边缘即可切换到布局中相邻的电脑。"/>
-                                <CheckBox x:Name="LockInputHelperCheck" Content="服务助手"
-                          ToolTip="开启后安装本机服务助手，允许其它电脑在本机锁屏、登录界面与 UAC 提示时继续抓屏并使用键鼠（需管理员；有额外安全风险）。关闭则卸载服务。"/>
+                                <CheckBox x:Name="LockInputHelperCheck" Content="控制增强服务助手"
+                          ToolTip="开启后安装本机控制增强服务助手，允许其它电脑在本机锁屏、登录界面与 UAC 提示时继续抓屏并使用键鼠（需管理员；有额外安全风险）。关闭则卸载服务。"/>
                             </StackPanel>
                             <StackPanel x:Name="EdgeCrossColumn" Grid.Column="2" Margin="10,0,0,0">
                                 <TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,8"/>

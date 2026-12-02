@@ -35,6 +35,8 @@ public interface IMauiPlatformServices
     void InjectText(string text);
     void BeginReceivingRemoteControl(double entryX, double entryY);
     void OnCursorOwnerChanged(string ownerMachine);
+    /// <summary>对端断线：若正在控远端则补发 KeyUp。</summary>
+    void OnPeerDisconnected(string peer) { }
     /// <summary>布局仅剩本机或被踢出集群时恢复本机光标。</summary>
     void RestoreCursorWhenLeavingCluster();
 

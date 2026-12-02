@@ -1,11 +1,13 @@
 using FlyScreen.AppMaui.Services;
 using FlyScreen.Services.Messaging;
+using Microsoft.Maui.Layouts;
 
 namespace FlyScreen.AppMaui;
 
 /// <summary>应用内右下角投影申请提示（约 5 秒自动消失）。</summary>
 public static class ProjectionFeatureToast
 {
+    private const string ToastStyleId = "ProjectionFeatureToast";
     private static AbsoluteLayout? _host;
     private static CancellationTokenSource? _cts;
 
@@ -45,6 +47,7 @@ public static class ProjectionFeatureToast
         var accept = new Button { Text = "同意", WidthRequest = 64, HeightRequest = 30 };
         var card = new Border
         {
+            StyleId = ToastStyleId,
             BackgroundColor = Color.FromArgb("#F21F1F23"),
             Stroke = Color.FromArgb("#3F3F46"),
             StrokeThickness = 1,
@@ -68,13 +71,12 @@ public static class ProjectionFeatureToast
         };
 
         // 清掉旧 toast
-        foreach (var child in _host.Children.ToList())
+        foreach (var child in _host.Children.OfType<Element>().ToList())
         {
-            if (child.StyleId == "ProjectionFeatureToast")
-                _host.Children.Remove(child);
+            if (child is View v && string.Equals(v.StyleId, ToastStyleId, StringComparison.Ordinal))
+                _host.Children.Remove(v);
         }
 
-        card.StyleId = "ProjectionFeatureToast";
         card.InputTransparent = false;
         AbsoluteLayout.SetLayoutFlags(card, AbsoluteLayoutFlags.PositionProportional | AbsoluteLayoutFlags.WidthProportional);
         AbsoluteLayout.SetLayoutBounds(card, new Rect(1, 1, 0.86, AbsoluteLayout.AutoSize));

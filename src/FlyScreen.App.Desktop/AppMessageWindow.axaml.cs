@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.DesktopUi.Shell;
 using FlyScreen.Services.Messaging;
 
@@ -17,6 +18,8 @@ public partial class AppMessageWindow : Window
     {
         _host = host;
         InitializeComponent();
+        DesktopThemeService.ApplyToChildWindow(this);
+        Loaded += (_, _) => DesktopThemeService.ApplyToChildWindow(this);
         MessageList.ItemsSource = _items;
         Reload();
         AppMessageInbox.Shared.Changed += OnInboxChanged;

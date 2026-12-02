@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using FlyScreen.Helpers;
 using FlyScreen.Services;
 using FlyScreen.Services.Messaging;
 
@@ -15,6 +16,8 @@ public partial class AppMessageWindow : Window
     {
         _host = host;
         InitializeComponent();
+        ThemeService.ApplyToChildWindow(this);
+        Loaded += (_, _) => ThemeService.ApplyToChildWindow(this);
         MessageList.ItemsSource = _items;
         Reload();
         AppMessageInbox.Shared.Changed += OnInboxChanged;

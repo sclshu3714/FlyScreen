@@ -16,6 +16,10 @@ public sealed class AppMessagePage : ContentPage
     {
         _host = host;
         Title = "消息";
+        ToolbarItems.Add(new ToolbarItem("关闭", null, async () =>
+        {
+            try { await Navigation.PopModalAsync(); } catch { /* ignore */ }
+        }));
         _list = new CollectionView
         {
             ItemsSource = _items,

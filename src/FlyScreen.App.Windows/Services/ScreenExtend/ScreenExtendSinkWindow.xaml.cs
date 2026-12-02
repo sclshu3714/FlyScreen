@@ -13,6 +13,7 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Native;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 
 namespace FlyScreen.Services.ScreenExtend;
@@ -43,6 +44,7 @@ public partial class ScreenExtendSinkWindow : Window
     private bool _fsToolbarMoved;
     private Point _fsDragStart;
     private Point _fsToolbarOrigin;
+    private readonly RemoteKeyboardState _reverseKeys = new();
 
     private static readonly SolidColorBrush TabActiveBg = Brush("#2C2C30");
     private static readonly SolidColorBrush TabInactiveBg = Brush("#18181B");
@@ -460,16 +462,39 @@ public partial class ScreenExtendSinkWindow : Window
         var picture = new System.Windows.Controls.MenuItem { Header = "画面选项", IsEnabled = false, FontWeight = FontWeights.SemiBold };
         menu.Items.Add(picture);
 
-        var resRoot = new System.Windows.Controls.MenuItem { Header = "分辨率" };
+        var curW = state.PreferredWidth;
+        var curH = state.PreferredHeight;
+        var curFps = state.Fps;
+        var curQ = state.JpegQuality;
+
+        var resRoot = new System.Windows.Controls.MenuItem
+        {
+            Header = ProjectionSmartMenuLabels.ResolutionParent(curW, curH)
+        };
+        if (!ProjectionSmartMenuLabels.ResolutionInPresets(curW, curH) && curW > 0 && curH > 0)
+        {
+            resRoot.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(curW, curH), selected: true),
+                IsCheckable = true,
+                IsChecked = true,
+                IsEnabled = false
+            });
+        }
+
         foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
         {
             var ww = w;
             var hh = h;
+            var on = ProjectionSmartMenuLabels.IsCurrentResolution(curW, curH, w, h);
             var mi = new System.Windows.Controls.MenuItem
             {
-                Header = ProjectionDisplayPresets.ResolutionLabel(w, h),
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(w, h), on),
                 IsCheckable = true,
-                IsChecked = state.PreferredWidth == w && state.PreferredHeight == h
+                IsChecked = on,
+                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
             };
             mi.Click += async (_, _) =>
             {
@@ -485,15 +510,32 @@ public partial class ScreenExtendSinkWindow : Window
 
         menu.Items.Add(resRoot);
 
-        var fpsRoot = new System.Windows.Controls.MenuItem { Header = "帧率" };
+        var fpsRoot = new System.Windows.Controls.MenuItem
+        {
+            Header = ProjectionSmartMenuLabels.FpsParent(curFps)
+        };
+        if (!ProjectionSmartMenuLabels.FpsInPresets(curFps) && curFps > 0)
+        {
+            fpsRoot.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.FpsLabel(curFps), selected: true),
+                IsCheckable = true,
+                IsChecked = true,
+                IsEnabled = false
+            });
+        }
+
         foreach (var fps in ProjectionDisplayPresets.FrameRates)
         {
             var f = fps;
+            var on = ProjectionSmartMenuLabels.IsCurrentFps(curFps, fps);
             var mi = new System.Windows.Controls.MenuItem
             {
-                Header = ProjectionDisplayPresets.FpsLabel(fps),
+                Header = ProjectionSmartMenuLabels.Mark(ProjectionDisplayPresets.FpsLabel(fps), on),
                 IsCheckable = true,
-                IsChecked = state.Fps == fps
+                IsChecked = on,
+                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
             };
             mi.Click += async (_, _) =>
             {
@@ -508,15 +550,21 @@ public partial class ScreenExtendSinkWindow : Window
 
         menu.Items.Add(fpsRoot);
 
-        var qualityRoot = new System.Windows.Controls.MenuItem { Header = "画质" };
+        var qualityRoot = new System.Windows.Controls.MenuItem
+        {
+            Header = ProjectionSmartMenuLabels.QualityParent(curQ)
+        };
         foreach (var q in ProjectionDisplayPresets.JpegQualities)
         {
             var qq = q;
+            var on = ProjectionSmartMenuLabels.IsCurrentQuality(curQ, q);
             var mi = new System.Windows.Controls.MenuItem
             {
-                Header = ProjectionDisplayPresets.JpegQualityLabel(q),
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.JpegQualityLabel(q), on),
                 IsCheckable = true,
-                IsChecked = state.JpegQuality == q
+                IsChecked = on,
+                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
             };
             mi.Click += async (_, _) =>
             {
@@ -801,6 +849,7 @@ public partial class ScreenExtendSinkWindow : Window
     {
         if (!_captureBound) return;
         _captureBound = false;
+        FlushReverseKeys();
         _reverseGate.OnCaptureDetached();
         ContentHost.PreviewMouseMove -= OnPreviewMouseMove;
         ContentHost.PreviewMouseDown -= OnPreviewMouseDown;
@@ -808,6 +857,21 @@ public partial class ScreenExtendSinkWindow : Window
         ContentHost.PreviewMouseWheel -= OnPreviewMouseWheel;
         PreviewKeyDown -= OnPreviewKeyDown;
         PreviewKeyUp -= OnPreviewKeyUp;
+    }
+
+    private void FlushReverseKeys()
+    {
+        var svc = _service;
+        if (svc == null)
+        {
+            _reverseKeys.Clear();
+            return;
+        }
+
+        _reverseKeys.Flush((vk, down, ext) =>
+        {
+            _ = svc.SendReverseKeyReleaseAsync(vk, ext);
+        });
     }
 
     private bool TryMap(MouseEventArgs e, out double nx, out double ny)
@@ -868,6 +932,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: true, IsExtended(key));
         _ = _service.SendReverseKeyAsync(vk, down: true, extended: IsExtended(key));
     }
 
@@ -879,6 +944,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: false, IsExtended(key));
         _ = _service.SendReverseKeyAsync(vk, down: false, extended: IsExtended(key));
     }
 

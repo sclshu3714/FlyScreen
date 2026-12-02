@@ -45,8 +45,9 @@
       <Border Classes="dlgCard" Margin="0">
         <StackPanel Spacing="0">
           <TextBlock x:Name="HintText" Classes="dlgHint" Margin="0,0,0,14"/>
-          <TextBlock x:Name="TargetLabel" Text="布局电脑" Classes="dlgSectionTitle"/>
-          <ComboBox x:Name="TargetCombo" Margin="0,0,0,14"/>
+          <TextBlock x:Name="TargetLabel" Text="接收端" Classes="dlgSectionTitle"/>
+          <ComboBox x:Name="TargetCombo" Margin="0,0,0,10"/>
+          <CheckBox x:Name="RelayCheck" Content="经本机中继（投到未直连的设备）" Margin="0,0,0,14"/>
 
           <Grid ColumnDefinitions="*,10,*" RowDefinitions="Auto,Auto,10,Auto,Auto">
             <TextBlock x:Name="ResolutionLabel" Text="投影分辨率" FontSize="11"

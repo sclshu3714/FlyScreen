@@ -43,10 +43,10 @@ public interface IDesktopShellHost
     /// <summary>本机关机（托盘「全部关机」/ 对端 ShutdownComputer）。</summary>
     void ShutdownLocalScreen() { }
 
-    /// <summary>服务助手是否已实际运行（Mac：辅助功能+开关；Linux：uinput+开关）。</summary>
+    /// <summary>控制增强服务助手是否已实际运行（Mac：辅助功能+开关；Linux：uinput+开关）。</summary>
     bool IsLockInputHelperRunning => false;
 
-    /// <summary>应用服务助手开关。返回是否与期望一致。</summary>
+    /// <summary>应用控制增强服务助手开关。返回是否与期望一致。</summary>
     bool ApplyLockInputHelper(bool wantEnabled) => !wantEnabled;
 
     /// <summary>锁屏助手说明文案键（Tip.*）。</summary>

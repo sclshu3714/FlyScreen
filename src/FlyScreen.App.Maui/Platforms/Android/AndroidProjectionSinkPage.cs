@@ -14,7 +14,7 @@ namespace FlyScreen.AppMaui.Platforms.Android;
 /// Android 投影从机全屏页。
 /// 触摸绑在全屏 touchPad 平台 View 上（画面 Image 设 InputTransparent，避免抢事件）。
 /// - 单指移动/点按：远程控制（坐标反算缩放平移）
-/// - 双指：ScaleGestureDetector 缩放 + 中点平移
+/// - 双指：ScaleGestureDetector 以两指中点为锚缩放；捏合结束后可双指平移
 /// - 右下角 1:1 复位（不用双击）
 /// </summary>
 public sealed class AndroidProjectionSinkPage : ContentPage
@@ -175,13 +175,17 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     private async Task ShowSmartMenuAsync()
     {
         _service.TryGetSinkSessionState(_peer, out var state);
+        var curW = state.PreferredWidth;
+        var curH = state.PreferredHeight;
+        var curFps = state.Fps;
+        var curQ = state.JpegQuality;
         var action = await DisplayActionSheet(
             "智能",
             "取消",
             null,
-            "分辨率",
-            "帧率",
-            "画质",
+            ProjectionSmartMenuLabels.ResolutionParent(curW, curH),
+            ProjectionSmartMenuLabels.FpsParent(curFps),
+            ProjectionSmartMenuLabels.QualityParent(curQ),
             state.AudioSync ? "同步声音 ✓" : "同步声音",
             state.RemoteControl ? "远程控制 ✓" : "远程控制",
             state.CropBlackBars ? "去除黑边 ✓" : "去除黑边");
@@ -190,10 +194,13 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         if (action.StartsWith("分辨率", StringComparison.Ordinal))
         {
             var labels = ProjectionDisplayPresets.Resolutions
-                .Select(r => ProjectionDisplayPresets.ResolutionLabel(r.W, r.H))
+                .Select(r => ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(r.W, r.H),
+                    ProjectionSmartMenuLabels.IsCurrentResolution(curW, curH, r.W, r.H)))
                 .ToArray();
-            var pick = await DisplayActionSheet("分辨率", "取消", null, labels);
-            var idx = Array.IndexOf(labels, pick);
+            var pick = await DisplayActionSheet(
+                ProjectionSmartMenuLabels.ResolutionParent(curW, curH), "取消", null, labels);
+            var idx = Array.FindIndex(labels, l => l == pick);
             if (idx < 0) return;
             var (w, h) = ProjectionDisplayPresets.Resolutions[idx];
             await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
@@ -208,10 +215,13 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         if (action.StartsWith("帧率", StringComparison.Ordinal))
         {
             var labels = ProjectionDisplayPresets.FrameRates
-                .Select(ProjectionDisplayPresets.FpsLabel)
+                .Select(f => ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.FpsLabel(f),
+                    ProjectionSmartMenuLabels.IsCurrentFps(curFps, f)))
                 .ToArray();
-            var pick = await DisplayActionSheet("帧率", "取消", null, labels);
-            var idx = Array.IndexOf(labels, pick);
+            var pick = await DisplayActionSheet(
+                ProjectionSmartMenuLabels.FpsParent(curFps), "取消", null, labels);
+            var idx = Array.FindIndex(labels, l => l == pick);
             if (idx < 0) return;
             await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
             {
@@ -224,10 +234,13 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         if (action.StartsWith("画质", StringComparison.Ordinal))
         {
             var labels = ProjectionDisplayPresets.JpegQualities
-                .Select(ProjectionDisplayPresets.JpegQualityLabel)
+                .Select(q => ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.JpegQualityLabel(q),
+                    ProjectionSmartMenuLabels.IsCurrentQuality(curQ, q)))
                 .ToArray();
-            var pick = await DisplayActionSheet("画质", "取消", null, labels);
-            var idx = Array.IndexOf(labels, pick);
+            var pick = await DisplayActionSheet(
+                ProjectionSmartMenuLabels.QualityParent(curQ), "取消", null, labels);
+            var idx = Array.FindIndex(labels, l => l == pick);
             if (idx < 0) return;
             await ApplySettingsAsync(new ScreenExtendSettingsUpdatePayload
             {
@@ -384,6 +397,9 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                     var dy = my - _lastMidY;
                     _lastMidX = mx;
                     _lastMidY = my;
+                    // 捏合进行中由 OnScale 按焦点锚点处理，避免与中点平移叠加导致锚点漂移
+                    if (_scaleDetector?.IsInProgress == true)
+                        break;
                     if (Math.Abs(dx) > 0.2f || Math.Abs(dy) > 0.2f)
                     {
                         _tx += dx;
@@ -474,17 +490,38 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         var factor = detector.ScaleFactor;
         if (float.IsNaN(factor) || float.IsInfinity(factor) || factor <= 0) return;
 
-        var oldScale = _viewScale;
-        var newScale = Math.Clamp(oldScale * factor, MinScale, MaxScale);
-        if (Math.Abs(newScale - oldScale) < 0.0001f) return;
-
         var dens = Density();
         var focusX = detector.FocusX / dens;
         var focusY = detector.FocusY / dens;
+
+        var oldScale = _viewScale;
+        var newScale = Math.Clamp(oldScale * factor, MinScale, MaxScale);
+        if (Math.Abs(newScale - oldScale) < 0.0001f)
+        {
+            // 已到缩放极限：焦点位移转为平移，避免双指拖不动
+            var dx = focusX - _lastMidX;
+            var dy = focusY - _lastMidY;
+            _lastMidX = focusX;
+            _lastMidY = focusY;
+            if (Math.Abs(dx) > 0.2f || Math.Abs(dy) > 0.2f)
+            {
+                _tx += dx;
+                _ty += dy;
+                ClampTranslation();
+                ApplyViewTransform();
+            }
+            return;
+        }
+
+        // Image.AnchorX/Y=0.5：缩放绕视图中心；平移补偿使两指中点（Focus）下内容固定
+        var cx = (float)(ve.Width * 0.5);
+        var cy = (float)(ve.Height * 0.5);
         var ratio = newScale / Math.Max(0.01f, oldScale);
-        _tx = focusX - (focusX - _tx) * ratio;
-        _ty = focusY - (focusY - _ty) * ratio;
+        _tx = focusX - cx - (focusX - cx - _tx) * ratio;
+        _ty = focusY - cy - (focusY - cy - _ty) * ratio;
         _viewScale = newScale;
+        _lastMidX = focusX;
+        _lastMidY = focusY;
         _moved = true;
         ClampTranslation();
         ApplyViewTransform();

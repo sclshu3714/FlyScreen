@@ -1,6 +1,7 @@
 using FlyScreen.H264;
 using FlyScreen.Mac.Input;
 using FlyScreen.Mac.Native;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
@@ -27,6 +28,7 @@ public sealed class MacProjectionHost : IDisposable
     private long _hostReadyTick;
     private int _remoteDriving;
     private bool _disposed;
+    private readonly RemoteKeyboardState _reverseInjectedKeys = new();
 
     public MacProjectionHost(ScreenExtendService service, MacInputInjector injector)
     {
@@ -35,6 +37,7 @@ public sealed class MacProjectionHost : IDisposable
         _service.HostSessionReady += OnHostReady;
         _service.SessionEnded += OnSessionEnded;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.RemoteControlChanged += OnHostRemoteControlChanged;
     }
 
     public ProjectionDisplayChoice CurrentChoice
@@ -106,6 +109,8 @@ public sealed class MacProjectionHost : IDisposable
         _service.HostSessionReady -= OnHostReady;
         _service.SessionEnded -= OnSessionEnded;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.RemoteControlChanged -= OnHostRemoteControlChanged;
+        FlushReverseInjectedKeys();
         StopCapture();
         ReleaseExtend();
     }
@@ -122,9 +127,24 @@ public sealed class MacProjectionHost : IDisposable
 
     private void OnSessionEnded(string? peer)
     {
+        _ = peer;
+        FlushReverseInjectedKeys();
         StopCapture();
         ReleaseExtend();
         Interlocked.Exchange(ref _remoteDriving, 0);
+    }
+
+    private void OnHostRemoteControlChanged()
+    {
+        if (_service.Role != ScreenExtendRole.Host) return;
+        if (_service.RemoteControl) return;
+        FlushReverseInjectedKeys();
+    }
+
+    private void FlushReverseInjectedKeys()
+    {
+        _reverseInjectedKeys.Flush((vk, down, ext) =>
+            _injector.Key(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = ext }));
     }
 
     private void TryMatchPeerSize()
@@ -353,12 +373,15 @@ public sealed class MacProjectionHost : IDisposable
                     if (!string.IsNullOrEmpty(input.Text))
                         _injector.Key(new KeyEventPayload { Text = input.Text, Down = input.Down });
                     else
+                    {
+                        _reverseInjectedKeys.Observe(input.VirtualKey, input.Down, input.Extended);
                         _injector.Key(new KeyEventPayload
                         {
                             VirtualKey = input.VirtualKey,
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                    }
                     break;
             }
         }

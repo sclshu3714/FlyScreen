@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FlyScreen.Helpers;
 using FlyScreen.Linux.Audio;
 using FlyScreen.Linux.Environment;
@@ -9,6 +10,7 @@ using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Messaging;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -102,6 +104,8 @@ public sealed class LinuxAppHost : IAsyncDisposable
     public event Action<bool>? ReceivingRemoteControlChanged;
 
     private bool _receivingRemote;
+    private readonly ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private LinuxAppHost()
     {
@@ -217,6 +221,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
         };
         Connections.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
     }
 
     private void TryWireSharedDevices()
@@ -401,8 +406,21 @@ public sealed class LinuxAppHost : IAsyncDisposable
                         break;
                 }
 
+                if (!p.Down && string.IsNullOrEmpty(p.Text))
+                {
+                    ObserveInjectedKey(peer, p);
+                    Injector.Key(p);
+                    break;
+                }
+
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                Injector.Key(p);
+                if (!string.IsNullOrEmpty(p.Text))
+                    Injector.Key(p);
+                else
+                {
+                    ObserveInjectedKey(peer, p);
+                    Injector.Key(p);
+                }
                 break;
             }
             case MessageType.SwitchFocus:
@@ -482,6 +500,28 @@ public sealed class LinuxAppHost : IAsyncDisposable
         if (!Connections.PeerSupports(peer, PeerCaps.AbsPointer)) return false;
         SetReceivingRemote(true);
         return _receivingRemote;
+    }
+
+    private void OnPeerLinkChangedForKeys(string peer, bool outbound, bool inbound)
+    {
+        if (outbound || inbound) return;
+        FlushInjectedKeysFrom(peer);
+    }
+
+    private void ObserveInjectedKey(string peer, KeyEventPayload p)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || p.VirtualKey == 0) return;
+        var state = _injectedKeysByPeer.GetOrAdd(peer.Trim(), _ => new RemoteKeyboardState());
+        state.Observe(p.VirtualKey, p.Down, p.Extended);
+    }
+
+    private void FlushInjectedKeysFrom(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!_injectedKeysByPeer.TryRemove(peer.Trim(), out var state))
+            return;
+        state.Flush((vk, down, ext) =>
+            Injector.Key(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = ext }));
     }
 
     private static string DesktopDirectory()
@@ -576,17 +616,10 @@ public sealed class LinuxAppHost : IAsyncDisposable
             return (false, "当前 Linux 会话无法抓屏（需要 X11 或 Wayland+grim/ffmpeg）");
 
         var sink = string.IsNullOrWhiteSpace(req.SinkPeer) ? fromPeer : req.SinkPeer.Trim();
-        if (string.IsNullOrWhiteSpace(sink))
-            return (false, "未指定接收端");
-        var sinkIsLocal = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-        {
-            try { await Connections.EnsureAdHocPeerAsync(sink, ct).ConfigureAwait(false); }
-            catch { /* ignore */ }
-        }
-
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-            return (false, $"接收端「{sink}」未连接");
+        var (mediaPeer, finalSink, routeErr) = await ProjectionHostRequestMedia.ResolveAsync(
+            Connections, sink, req.RelayPeer, ct).ConfigureAwait(false);
+        if (routeErr != null)
+            return (false, routeErr);
 
         var d = DisplayInfo.GetLocalDisplayInfo?.Invoke();
         var choice = new ProjectionDisplayChoice
@@ -606,7 +639,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
-                       && string.Equals(ScreenExtend.Peer, sink, StringComparison.OrdinalIgnoreCase);
+                       && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
             Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
@@ -615,13 +648,14 @@ public sealed class LinuxAppHost : IAsyncDisposable
         }
 
         return await ScreenExtend.StartHostAsync(
-                sink,
+                mediaPeer,
                 choice.Width,
                 choice.Height,
                 fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: req.AudioSync,
                 remoteControl: req.RemoteControl,
-                ct: ct)
+                ct: ct,
+                finalSinkPeer: finalSink)
             .ConfigureAwait(false);
     }
 

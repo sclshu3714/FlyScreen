@@ -30,6 +30,8 @@ public sealed class ScreenExtendController : IDisposable
     private readonly ProjectionBlackBorderCrop _blackBorderCrop = new();
     private int _decodePosted;
     private long _hostReadyTick;
+    /// <summary>投影回控注入到本机仍 Down 的按键。</summary>
+    private readonly RemoteKeyboardState _reverseInjectedKeys = new();
 
     public ScreenExtendController(ScreenExtendService service, Dispatcher dispatcher)
     {
@@ -41,6 +43,7 @@ public sealed class ScreenExtendController : IDisposable
         _service.SessionEnded += OnSessionEnded;
         _service.FrameReceived += OnFrame;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.RemoteControlChanged += OnHostRemoteControlChanged;
         _service.ShouldAcceptOffer = (_, _) => true;
         _service.GetSinkDisplayInfo = () =>
         {
@@ -317,16 +320,40 @@ public sealed class ScreenExtendController : IDisposable
                     if (!string.IsNullOrEmpty(input.Text))
                         InputInjector.InsertText(input.Text);
                     else
+                    {
+                        _reverseInjectedKeys.Observe(input.VirtualKey, input.Down, input.Extended);
                         InputInjector.Key(new KeyEventPayload
                         {
                             VirtualKey = input.VirtualKey,
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                    }
                     break;
             }
         }
         catch { /* ignore inject errors */ }
+    }
+
+    private void OnHostRemoteControlChanged()
+    {
+        // 回控关闭后 sink 可能发不出 KeyUp：主机本地抬起残留修饰键
+        if (_service.Role != ScreenExtendRole.Host) return;
+        if (_service.RemoteControl) return;
+        FlushReverseInjectedKeys();
+    }
+
+    private void FlushReverseInjectedKeys()
+    {
+        _reverseInjectedKeys.Flush((vk, down, ext) =>
+        {
+            InputInjector.Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = down,
+                Extended = ext
+            });
+        });
     }
 
     private void EnsureSinkWindow()
@@ -441,6 +468,7 @@ public sealed class ScreenExtendController : IDisposable
     private void OnSessionEnded(string? peer)
     {
         _dispatcher.BeginInvoke(ProjectionHostCursor.EndSessionOnHookThread);
+        FlushReverseInjectedKeys();
 
         if (!string.IsNullOrWhiteSpace(peer))
         {
@@ -533,6 +561,8 @@ public sealed class ScreenExtendController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.RemoteControlChanged -= OnHostRemoteControlChanged;
+        FlushReverseInjectedKeys();
         foreach (var d in _h264ByPeer.Values) d.Dispose();
         _h264ByPeer.Clear();
         _h264Capture?.Dispose();

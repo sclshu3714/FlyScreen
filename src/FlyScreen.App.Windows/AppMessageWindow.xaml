@@ -4,25 +4,27 @@
         Title="消息"
         Width="460" Height="520"
         WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
         Background="{DynamicResource WinBg}"
-        FontFamily="Microsoft YaHei UI">
+        Foreground="{DynamicResource Text}"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontSize="13">
     <Grid Margin="16">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="消息中心" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
-
-        <ListBox x:Name="MessageList" Grid.Row="1"
+        <ListBox x:Name="MessageList"
                  BorderThickness="1" BorderBrush="{DynamicResource Line}"
                  Background="{DynamicResource PaneBg}"
+                 Foreground="{DynamicResource Text}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Border Padding="12,10" Margin="0,0,0,2">
+                    <Border Padding="12,10" Margin="0,0,0,2"
+                            Background="{DynamicResource SubtleBg}"
+                            CornerRadius="8">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -39,9 +41,11 @@
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal"
                                         VerticalAlignment="Center" Margin="12,0,0,0">
-                                <Button Content="拒绝" Width="56" Height="28" Margin="0,0,6,0"
+                                <Button Content="拒绝" Style="{StaticResource DlgNormalBtn}"
+                                        Width="56" Height="28" Margin="0,0,6,0" Padding="0"
                                         Tag="{Binding}" Click="Reject_Click"/>
-                                <Button Content="同意" Width="56" Height="28"
+                                <Button Content="同意" Style="{StaticResource DlgPrimaryBtn}"
+                                        Width="56" Height="28" Padding="0"
                                         Tag="{Binding}" Click="Accept_Click"/>
                             </StackPanel>
                         </Grid>
@@ -50,11 +54,13 @@
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <TextBlock x:Name="EmptyHint" Grid.Row="1" Text="暂无消息"
+        <TextBlock x:Name="EmptyHint" Text="暂无消息"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    Foreground="{DynamicResource Text}" Opacity="0.55" Visibility="Collapsed"/>
 
-        <Button Grid.Row="2" Content="关闭" Width="88" Height="32" Margin="0,12,0,0"
-                HorizontalAlignment="Right" IsCancel="True" Click="Close_Click"/>
+        <Border Grid.Row="1" Style="{StaticResource DlgFooter}" Margin="0,12,0,0" Padding="0">
+            <Button Content="关闭" Style="{StaticResource DlgNormalBtn}"
+                    HorizontalAlignment="Right" IsCancel="True" Click="Close_Click"/>
+        </Border>
     </Grid>
 </Window>

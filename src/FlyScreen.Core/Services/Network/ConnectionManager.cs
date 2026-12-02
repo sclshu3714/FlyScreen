@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using FlyScreen.Models;
 using FlyScreen.Services.Network.Relay;
+using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.Services.Network;
 
@@ -443,6 +444,39 @@ public sealed class ConnectionManager : IAsyncDisposable
         return list;
     }
 
+    /// <summary>
+    /// 本机当前可直连投影的对端（写入握手 / PeerInfo 的 ReachablePeers）。
+    /// 不含本机；须控制面可达且 <see cref="ScreenExtendTargets.IsEligiblePeer"/>。
+    /// </summary>
+    public string[] GetLocalReachableProjectionPeers()
+    {
+        var self = LocalMachine;
+        var set = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in ListLivePeerNames())
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            if (string.Equals(name, self, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsPeerReachable(name)) continue;
+            if (!ScreenExtendTargets.IsEligiblePeer(this, name)) continue;
+            set.Add(name.Trim());
+        }
+
+        return set.ToArray();
+    }
+
+    private HandshakePayload AttachReachablePeers(HandshakePayload payload)
+    {
+        try { payload.ReachablePeers = GetLocalReachableProjectionPeers(); }
+        catch { payload.ReachablePeers ??= []; }
+        return payload;
+    }
+
+    /// <summary>连通变化后广播邻居表（供对端过滤投影 Sink）。</summary>
+    public void ScheduleReachablePeersBroadcast()
+    {
+        _ = BroadcastLocalPeerInfoAsync();
+    }
+
     /// <summary>边缘切换要求对端可达且双方均具备 EdgeMouse。</summary>
     public bool IsPeerEdgeMouseCapable(string peerName)
         => IsPeerReachable(peerName) && PeerSupports(peerName, PeerCaps.EdgeMouse);
@@ -597,15 +631,15 @@ public sealed class ConnectionManager : IAsyncDisposable
         }
     }
 
-    /// <summary>向已连接对端广播本机最新 Platform/DeviceClass/Caps（工具安装后无需重连）。</summary>
+    /// <summary>向已连接对端广播本机最新 Platform/DeviceClass/Caps/ReachablePeers（工具安装后无需重连）。</summary>
     public Task BroadcastLocalPeerInfoAsync()
     {
-        var payload = LocalPeerIdentity.Enrich(new HandshakePayload
+        var payload = AttachReachablePeers(LocalPeerIdentity.Enrich(new HandshakePayload
         {
             MachineName = LocalMachine,
             LocalIp = AdvertisedLocalIp,
             IsReply = false
-        });
+        }));
         // 不带密钥：仅身份/能力刷新
         payload.SecurityKey = "";
         return BroadcastAsync(MessageType.PeerInfo, MessageCodec.JsonBytes(payload));
@@ -1249,7 +1283,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             var layoutJoin = !bulk && IsLayoutJoinArmed(peerName);
             // 控制面与 bulk 均可带 AdHoc：对端不在布局时靠此建临时链（投影）
             var adHoc = !layoutJoin && IsAdHocPeer(peerName);
-            var hs = MessageCodec.EncodeJson(MessageType.Handshake, LocalPeerIdentity.Enrich(new HandshakePayload
+            var hs = MessageCodec.EncodeJson(MessageType.Handshake, AttachReachablePeers(LocalPeerIdentity.Enrich(new HandshakePayload
             {
                 MachineName = LocalMachine,
                 SecurityKey = _settings.SecurityKey,
@@ -1257,7 +1291,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 Channel = bulk ? PeerChannel.Bulk : PeerChannel.Control,
                 RequestLayoutJoin = layoutJoin,
                 AdHocConnect = adHoc
-            }));
+            })));
             // Tailscale/VPN 握手回包也可能慢于局域网的 3s
             var ackTimeout = timeout > TimeSpan.FromSeconds(5)
                 ? TimeSpan.FromSeconds(8)
@@ -1695,7 +1729,8 @@ public sealed class ConnectionManager : IAsyncDisposable
                 Platform = string.IsNullOrWhiteSpace(next.Platform) ? prev.Platform : next.Platform,
                 DeviceClass = string.IsNullOrWhiteSpace(next.DeviceClass) ? prev.DeviceClass : next.DeviceClass,
                 Caps = prev.Caps,
-                AppVersion = string.IsNullOrWhiteSpace(next.AppVersion) ? prev.AppVersion : next.AppVersion
+                AppVersion = string.IsNullOrWhiteSpace(next.AppVersion) ? prev.AppVersion : next.AppVersion,
+                ReachablePeers = next.ReachablePeers ?? prev.ReachablePeers
             };
         else if (string.IsNullOrWhiteSpace(next.Platform) || string.IsNullOrWhiteSpace(next.DeviceClass))
             next = new PeerRemoteInfo
@@ -1704,7 +1739,18 @@ public sealed class ConnectionManager : IAsyncDisposable
                 Platform = string.IsNullOrWhiteSpace(next.Platform) ? prev.Platform : next.Platform,
                 DeviceClass = string.IsNullOrWhiteSpace(next.DeviceClass) ? prev.DeviceClass : next.DeviceClass,
                 Caps = next.Caps.Length > 0 ? next.Caps : prev.Caps,
-                AppVersion = string.IsNullOrWhiteSpace(next.AppVersion) ? prev.AppVersion : next.AppVersion
+                AppVersion = string.IsNullOrWhiteSpace(next.AppVersion) ? prev.AppVersion : next.AppVersion,
+                ReachablePeers = next.ReachablePeers ?? prev.ReachablePeers
+            };
+        else if (next.ReachablePeers == null && prev.ReachablePeers != null)
+            next = new PeerRemoteInfo
+            {
+                ProtocolVersion = next.ProtocolVersion,
+                Platform = next.Platform,
+                DeviceClass = next.DeviceClass,
+                Caps = next.Caps,
+                AppVersion = next.AppVersion,
+                ReachablePeers = prev.ReachablePeers
             };
 
         link.UpdateRemoteInfo(next);
@@ -1799,14 +1845,14 @@ public sealed class ConnectionManager : IAsyncDisposable
             return;
         }
 
-        var ack = MessageCodec.EncodeJson(MessageType.HandshakeAck, LocalPeerIdentity.Enrich(new HandshakePayload
+        var ack = MessageCodec.EncodeJson(MessageType.HandshakeAck, AttachReachablePeers(LocalPeerIdentity.Enrich(new HandshakePayload
         {
             MachineName = LocalMachine,
             SecurityKey = _settings.SecurityKey,
             LocalIp = AdvertisedLocalIp,
             Channel = isBulk ? PeerChannel.Bulk : PeerChannel.Control,
             IsReply = true
-        }));
+        })));
         await session.SendRawAsync(ack).ConfigureAwait(false);
         var remote = PeerRemoteInfo.FromHandshake(hs);
         session.SetPeerIdentity(hs.MachineName, remote, isBulkChannel: isBulk);
@@ -1854,6 +1900,8 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (outbound || inbound)
             ClearOutboundPause(name);
         PeerLinkChanged?.Invoke(name, outbound, inbound);
+        // 邻居变化后刷新 ReachablePeers，供对端投影 Sink 过滤
+        ScheduleReachablePeersBroadcast();
     }
 
     private bool IsLayoutJoinArmed(string peerName)

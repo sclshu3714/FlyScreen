@@ -5,16 +5,17 @@
         Title="消息"
         Width="460" Height="520"
         WindowStartupLocation="CenterOwner"
-        Background="{DynamicResource WinBg}">
-  <Grid Margin="16" RowDefinitions="Auto,*,Auto">
-    <TextBlock Text="消息中心" FontSize="16" FontWeight="SemiBold"
-               Foreground="{DynamicResource Text}" Margin="0,0,0,12"/>
-    <ListBox x:Name="MessageList" Grid.Row="1"
+        ShowInTaskbar="False"
+        Background="{DynamicResource WinBg}"
+        Foreground="{DynamicResource Text}">
+  <Grid Margin="16" RowDefinitions="*,Auto">
+    <ListBox x:Name="MessageList"
              BorderThickness="1" BorderBrush="{DynamicResource Line}"
-             Background="{DynamicResource PaneBg}">
+             Background="{DynamicResource PaneBg}"
+             Foreground="{DynamicResource Text}">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="msg:AppMessageItem">
-          <Border Padding="12,10">
+          <Border Padding="12,10" Background="{DynamicResource SubtleBg}" CornerRadius="8">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel>
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
@@ -25,18 +26,18 @@
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
                           VerticalAlignment="Center" Margin="12,0,0,0">
-                <Button Content="拒绝" Width="56" Height="28" Tag="{Binding}" Click="Reject_Click"/>
-                <Button Content="同意" Width="56" Height="28" Tag="{Binding}" Click="Accept_Click"/>
+                <Button Content="拒绝" Classes="dlgNormal" Width="56" Height="28" Tag="{Binding}" Click="Reject_Click"/>
+                <Button Content="同意" Classes="dlgPrimary" Width="56" Height="28" Tag="{Binding}" Click="Accept_Click"/>
               </StackPanel>
             </Grid>
           </Border>
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <TextBlock x:Name="EmptyHint" Grid.Row="1" Text="暂无消息"
+    <TextBlock x:Name="EmptyHint" Text="暂无消息"
                HorizontalAlignment="Center" VerticalAlignment="Center"
                Foreground="{DynamicResource Muted}" IsVisible="False"/>
-    <Button Grid.Row="2" Content="关闭" Width="88" Height="32" Margin="0,12,0,0"
+    <Button Grid.Row="1" Content="关闭" Classes="dlgNormal" Width="88" Height="32" Margin="0,12,0,0"
             HorizontalAlignment="Right" Click="Close_Click"/>
   </Grid>
 </Window>

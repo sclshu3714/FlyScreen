@@ -3,19 +3,26 @@ using FlyScreen.Services.Network;
 namespace FlyScreen.Services.ScreenExtend;
 
 /// <summary>
-/// 主窗体「投影」目标（与设备管理远程/中转投影完全分离）。
-/// 来源以「电脑布局」槽位为准；对端宣告 <see cref="PeerCaps.ScreenExtendSink"/> 即可接收（含手机）。
+/// 主窗体「投影」目标。以本机已连通且可作 Sink 的对端为准（含信令/远程直连），
+/// 与设备管理「请对端作 Host」路径分离。
 /// </summary>
 public static class ScreenExtendTargets
 {
-    /// <summary>可开始投影的布局内已连通对端。</summary>
+    /// <summary>可开始投影的已连通对端。</summary>
     public static IReadOnlyList<string> ListEligible(ConnectionManager connections)
     {
         var list = new List<string>();
         foreach (var name in ListForPicker(connections))
         {
-            if (!connections.GetPeerStatus(name).Bidirectional) continue;
-            list.Add(name);
+            if (!connections.GetPeerStatus(name).Bidirectional
+                && !connections.IsPeerReachable(name))
+                continue;
+            if (!connections.GetPeerStatus(name).Bidirectional
+                && !connections.GetPeerStatus(name).AnyAlive)
+                continue;
+            // 主窗发起仍偏好双向；仅可达也允许（AdHoc/信令）
+            if (connections.IsPeerReachable(name))
+                list.Add(name);
         }
 
         list.Sort(StringComparer.OrdinalIgnoreCase);
@@ -23,29 +30,23 @@ public static class ScreenExtendTargets
     }
 
     /// <summary>
-    /// 主窗投影下拉：布局槽位中的合格对端。
-    /// 手机槽位可能尚未写入对端名时，额外并入已连通且非远程的局域网对端。
+    /// 主窗投影下拉：本机直连可投对端（布局 + 信令/远程已连通）。
     /// </summary>
     public static IReadOnlyList<string> ListForPicker(ConnectionManager connections, string? preferPeer = null)
     {
         var set = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        foreach (var c in ProjectionRoutePolicy.ListLocalSinkCandidates(connections))
+            set.Add(c.PeerName);
+
+        // 兼容：布局内合格对端即使暂时未进 Reachable 列表也并入
         foreach (var name in connections.LayoutPeers())
         {
             if (!IsEligiblePeer(connections, name)) continue;
-            set.Add(name);
-        }
-
-        // 手机/平板：对端可能只在链路上（本机槽位未写入），补已连通的局域网对端
-        if (IsMobileClient())
-        {
-            foreach (var name in connections.ListLivePeerNames())
-            {
-                if (set.Contains(name)) continue;
-                if (connections.IsLayoutIneligiblePeer(name)) continue;
-                if (!IsEligiblePeer(connections, name)) continue;
+            if (connections.IsLayoutIneligiblePeer(name) && !connections.IsPeerReachable(name))
+                continue;
+            if (connections.IsPeerReachable(name))
                 set.Add(name);
-            }
         }
 
         _ = preferPeer;
@@ -78,8 +79,4 @@ public static class ScreenExtendTargets
         return string.Equals(dc, PeerDeviceClass.Desktop, StringComparison.OrdinalIgnoreCase)
                || string.Equals(dc, PeerDeviceClass.Tv, StringComparison.OrdinalIgnoreCase);
     }
-
-    private static bool IsMobileClient()
-        => string.Equals(LocalPeerIdentity.DeviceClass, PeerDeviceClass.Phone, StringComparison.OrdinalIgnoreCase)
-           || string.Equals(LocalPeerIdentity.DeviceClass, PeerDeviceClass.Tablet, StringComparison.OrdinalIgnoreCase);
 }

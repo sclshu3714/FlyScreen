@@ -10,6 +10,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FlyScreen.Helpers.Localization;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
@@ -23,6 +24,7 @@ public partial class ScreenExtendSinkWindow : Window
     private readonly Func<string, Task> _startProjection;
     private readonly SinkLocalCursorIdleHide _cursorIdle = new();
     private readonly ScreenExtendReverseMoveGate _reverseGate = new();
+    private readonly RemoteKeyboardState _reverseKeys = new();
     private readonly List<SinkTabState> _tabs = [];
     private string? _activePeer;
     private ScreenExtendService? _session;
@@ -375,14 +377,34 @@ public partial class ScreenExtendSinkWindow : Window
         _session.TryGetSinkSessionState(peer, out var state);
         var menu = new MenuFlyout();
 
-        var res = new MenuItem { Header = "分辨率" };
+        var curW = state.PreferredWidth;
+        var curH = state.PreferredHeight;
+        var curFps = state.Fps;
+        var curQ = state.JpegQuality;
+
+        menu.Items.Add(new MenuItem { Header = "画面选项", IsEnabled = false });
+
+        var res = new MenuItem { Header = ProjectionSmartMenuLabels.ResolutionParent(curW, curH) };
+        if (!ProjectionSmartMenuLabels.ResolutionInPresets(curW, curH) && curW > 0 && curH > 0)
+        {
+            res.Items.Add(new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(curW, curH), selected: true),
+                IsEnabled = false
+            });
+        }
+
         foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
         {
             var ww = w;
             var hh = h;
+            var on = ProjectionSmartMenuLabels.IsCurrentResolution(curW, curH, w, h);
             var mi = new MenuItem
             {
-                Header = ProjectionDisplayPresets.ResolutionLabel(w, h)
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(w, h), on),
+                FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal
             };
             mi.Click += async (_, _) =>
             {
@@ -396,14 +418,28 @@ public partial class ScreenExtendSinkWindow : Window
             res.Items.Add(mi);
         }
 
-        menu.Items.Add(new MenuItem { Header = "画面选项", IsEnabled = false });
         menu.Items.Add(res);
 
-        var fps = new MenuItem { Header = "帧率" };
+        var fps = new MenuItem { Header = ProjectionSmartMenuLabels.FpsParent(curFps) };
+        if (!ProjectionSmartMenuLabels.FpsInPresets(curFps) && curFps > 0)
+        {
+            fps.Items.Add(new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.FpsLabel(curFps), selected: true),
+                IsEnabled = false
+            });
+        }
+
         foreach (var rate in ProjectionDisplayPresets.FrameRates)
         {
             var f = rate;
-            var mi = new MenuItem { Header = ProjectionDisplayPresets.FpsLabel(rate) };
+            var on = ProjectionSmartMenuLabels.IsCurrentFps(curFps, rate);
+            var mi = new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(ProjectionDisplayPresets.FpsLabel(rate), on),
+                FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal
+            };
             mi.Click += async (_, _) =>
             {
                 await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
@@ -417,11 +453,17 @@ public partial class ScreenExtendSinkWindow : Window
 
         menu.Items.Add(fps);
 
-        var quality = new MenuItem { Header = "画质" };
+        var quality = new MenuItem { Header = ProjectionSmartMenuLabels.QualityParent(curQ) };
         foreach (var q in ProjectionDisplayPresets.JpegQualities)
         {
             var qq = q;
-            var mi = new MenuItem { Header = ProjectionDisplayPresets.JpegQualityLabel(q) };
+            var on = ProjectionSmartMenuLabels.IsCurrentQuality(curQ, q);
+            var mi = new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.JpegQualityLabel(q), on),
+                FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal
+            };
             mi.Click += async (_, _) =>
             {
                 await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
@@ -633,11 +675,28 @@ public partial class ScreenExtendSinkWindow : Window
     {
         if (!_captureBound) return;
         _captureBound = false;
+        FlushReverseKeys();
         _reverseGate.OnCaptureDetached();
         ContentHost.PointerMoved -= OnPointerMoved;
         ContentHost.PointerPressed -= OnPointerPressed;
         ContentHost.PointerReleased -= OnPointerReleased;
         ContentHost.PointerWheelChanged -= OnPointerWheel;
+    }
+
+    private void FlushReverseKeys()
+    {
+        var svc = _session;
+        if (svc == null)
+        {
+            _reverseKeys.Clear();
+            return;
+        }
+
+        _reverseKeys.Flush((vk, down, ext) =>
+        {
+            _ = down;
+            _ = svc.SendReverseKeyReleaseAsync(vk, ext);
+        });
     }
 
     private bool TryMap(PointerEventArgs e, out double nx, out double ny)
@@ -730,6 +789,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = ToWindowsVk(e.Key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: true, IsExtended(e.Key));
         _ = _session.SendReverseKeyAsync(vk, down: true, extended: IsExtended(e.Key));
     }
 
@@ -740,6 +800,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = ToWindowsVk(e.Key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: false, IsExtended(e.Key));
         _ = _session.SendReverseKeyAsync(vk, down: false, extended: IsExtended(e.Key));
     }
 

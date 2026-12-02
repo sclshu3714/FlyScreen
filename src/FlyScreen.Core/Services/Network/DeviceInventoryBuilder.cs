@@ -99,6 +99,10 @@ public static class DeviceInventoryBuilder
             else if (inLayout && !string.IsNullOrWhiteSpace(slot!.ResolvedIp))
                 address = slot.ResolvedIp;
 
+            var isProjecting = !isLocal
+                && !string.IsNullOrEmpty(projecting)
+                && string.Equals(name, projecting, StringComparison.OrdinalIgnoreCase);
+
             var status = online ? "在线" : "离线";
             if (inLayout)
                 status += $" · 已在布局：{slot!.PositionLabel}";
@@ -106,6 +110,8 @@ public static class DeviceInventoryBuilder
                 status += " · 本机";
             else
                 status += " · 未加入布局";
+            if (isProjecting)
+                status += " · 投影中";
 
             list.Add(new DeviceInventoryItem
             {
@@ -118,6 +124,7 @@ public static class DeviceInventoryBuilder
                 IsLocalMachine = isLocal,
                 LayoutSlotIndex = inLayout ? slotInfo.Index : -1,
                 LayoutPositionLabel = inLayout ? slot!.PositionLabel : "",
+                IsProjecting = isProjecting,
                 Peer = peer
             });
             listedNames.Add(name);

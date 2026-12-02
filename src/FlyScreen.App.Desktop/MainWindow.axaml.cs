@@ -3493,6 +3493,13 @@ public partial class MainWindow : Window
         switch (item.Kind)
         {
             case DeviceInventoryItem.KindLocal:
+                // 布局中的其它电脑：与远程/服务一样，请对端作 Host 推到所选 Sink
+                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
+                {
+                    _ = ToggleDeviceProjectAsync(item);
+                    break;
+                }
+
                 if (item.LayoutSlotIndex >= 0)
                     LocateLayoutSlot(item.LayoutSlotIndex);
                 else if (item.Peer != null)
@@ -3546,15 +3553,28 @@ public partial class MainWindow : Window
             return;
         }
 
-        var targets = RemoteBindingHelper.ListLayoutTargets(_slots);
+        IReadOnlyList<RemoteBindingHelper.LayoutTarget> BuildTargets(bool relayOn)
+        {
+            var cands = ProjectionRoutePolicy.ListSinkCandidatesForHost(
+                _host.Connections, remote, relayOn);
+            return cands.Select(c => new RemoteBindingHelper.LayoutTarget(
+                c.PeerName,
+                c.Label,
+                c.ViaOperatorRelay ? "relay" : "")).ToList();
+        }
+
+        var relayOn = _host.Settings.ProjectionOperatorRelay;
+        var targets = BuildTargets(relayOn);
+        if (targets.Count == 0 && !relayOn)
+            targets = BuildTargets(true);
         if (targets.Count == 0)
         {
-            StatusText.Text = Loc.T("Net.BindNoLayout");
+            StatusText.Text = "无可达接收端";
             return;
         }
 
         var choice = await RemoteBindDialog.ShowChoiceAsync(
-                this, remote, targets, LocalPeerIdentity.MachineName, _host.Settings)
+                this, remote, targets, LocalPeerIdentity.MachineName, _host.Settings, BuildTargets)
             .ConfigureAwait(true);
         if (choice == null || string.IsNullOrWhiteSpace(choice.DeviceId)) return;
 
@@ -3566,6 +3586,17 @@ public partial class MainWindow : Window
             || _slots.FirstOrDefault(s =>
                    string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase))?.IsLocal == true)
             sink = LocalPeerIdentity.MachineName;
+
+        var route = ProjectionRoutePolicy.ResolveRoute(
+            _host.Connections, remote, sink, choice.OperatorRelay);
+        if (route.Kind == ProjectionRouteKind.None)
+        {
+            StatusText.Text = "所选接收端当前不可达";
+            return;
+        }
+        var relayPeer = route.Kind == ProjectionRouteKind.ViaOperatorRelay
+            ? (route.RelayPeer ?? LocalPeerIdentity.MachineName)
+            : null;
 
         try
         {
@@ -3586,7 +3617,8 @@ public partial class MainWindow : Window
                 preferredHeight: choice.Height,
                 fps: choice.Fps,
                 remoteControl: true,
-                jpegQuality: choice.JpegQuality).ConfigureAwait(true);
+                jpegQuality: choice.JpegQuality,
+                relayPeer: relayPeer).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);

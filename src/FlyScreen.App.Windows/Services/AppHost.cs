@@ -47,6 +47,9 @@ public sealed class AppHost : IAsyncDisposable
     private FlyScreen.SharedDevices.WindowsSharedDevicesProviderMedia? _sharedDevicesProviderMedia;
     private DisplayInfoService? _displayInfo;
     private ISharedDevicesRuntime? _sharedDevices;
+    /// <summary>对端注入到本机仍处于 Down 的按键（断线时本地补 KeyUp）。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
     public ScreenSaverBlockService ScreenSaverBlock { get; }
     private AppHost()
     {
@@ -152,6 +155,7 @@ public sealed class AppHost : IAsyncDisposable
         Connections.StatusMessage += PublishStatus;
         Transfers.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
 
         // 鼠标回到本机：文件挂占位启用粘贴（粘贴时再传）；内联仍后台拉取
         Input.ControlTargetChanged += peer =>
@@ -340,11 +344,10 @@ public sealed class AppHost : IAsyncDisposable
             peer = target.Id.Trim();
             if (string.IsNullOrEmpty(peer))
                 return ProjectionStartResult.Fail("请选择目标电脑");
-            if (!Connections.GetPeerStatus(peer).Bidirectional)
-                return ProjectionStartResult.Fail($"「{peer}」未双向连接，无法投影");
-            // 已在布局内：以槽位为准，发现来源误标 Remote 不再挡主窗投影
-            if (!Connections.IsLayoutPeer(peer) && Connections.IsLayoutIneligiblePeer(peer))
-                return ProjectionStartResult.Fail($"「{peer}」是远程/中转设备，请在设备管理中投影");
+            if (!Connections.IsPeerReachable(peer)
+                && !Connections.GetPeerStatus(peer).Bidirectional)
+                return ProjectionStartResult.Fail($"「{peer}」未连接，无法投影");
+            // 本机作 Host：已连通且可作 Sink 即可（含信令/远程直连）；勿再挡 IsLayoutIneligiblePeer
             if (!ScreenExtendTargets.IsEligiblePeer(Connections, peer))
                 return ProjectionStartResult.Fail($"「{peer}」不是可投影的电脑/大屏");
             Settings.ScreenExtendPeer = peer;
@@ -581,17 +584,11 @@ public sealed class AppHost : IAsyncDisposable
         CancellationToken ct)
     {
         var sink = string.IsNullOrWhiteSpace(req.SinkPeer) ? fromPeer : req.SinkPeer.Trim();
-        if (string.IsNullOrWhiteSpace(sink))
-            return (false, "未指定接收端");
+        var (mediaPeer, finalSink, routeErr) = await ProjectionHostRequestMedia.ResolveAsync(
+            Connections, sink, req.RelayPeer, ct).ConfigureAwait(false);
+        if (routeErr != null)
+            return (false, routeErr);
         var sinkIsLocal = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-        {
-            // 投影目标不在布局：临时建连（AdHoc），不写布局
-            try { await Connections.EnsureAdHocPeerAsync(sink, ct).ConfigureAwait(false); }
-            catch { /* ignore */ }
-        }
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-            return (false, $"接收端「{sink}」未连接");
 
         var local = GetLocalDisplayInfo();
         var choice = new ProjectionDisplayChoice
@@ -615,10 +612,9 @@ public sealed class AppHost : IAsyncDisposable
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
-                       && string.Equals(ScreenExtend.Peer, sink, StringComparison.OrdinalIgnoreCase);
+                       && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
-            // 已在推同一 Sink：重新拉起采集，避免卡在无画面
             ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);
             ScreenExtendUi.SetDisplayChoice(choice);
             ScreenExtend.SetHostDisplayState(
@@ -629,18 +625,25 @@ public sealed class AppHost : IAsyncDisposable
 
         // 勿 waitForAccept：回执需尽快返回；Accept/推流在消息循环异步完成，否则易超时
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                sink,
+                mediaPeer,
                 choice.Width,
                 choice.Height,
                 fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: req.AudioSync,
                 remoteControl: req.RemoteControl,
-                ct: ct)
+                ct: ct,
+                finalSinkPeer: finalSink)
             .ConfigureAwait(false);
         if (ok)
-            PublishStatus($"投影：复制主屏 → {sink}（应 {fromPeer} 请求）");
+            PublishStatus(finalSink == null
+                ? $"投影：复制主屏 → {mediaPeer}（应 {fromPeer} 请求）"
+                : $"投影：复制主屏 → {finalSink} 经 {mediaPeer}（应 {fromPeer} 请求）");
         else if (!sinkIsLocal)
+        {
             try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
+            if (finalSink != null)
+                try { await Connections.ReleaseAdHocPeerAsync(mediaPeer).ConfigureAwait(false); } catch { /* ignore */ }
+        }
         return (ok, err);
     }
 
@@ -723,13 +726,23 @@ public sealed class AppHost : IAsyncDisposable
             }
             case MessageType.KeyEvent:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<KeyEventPayload>(msg.Payload);
                 if (p == null) return;
+                // KeyUp 允许在离边/断线补发时注入，勿因未在被控而丢弃或重新 BeginReceiving
+                if (!p.Down && string.IsNullOrEmpty(p.Text))
+                {
+                    ObserveInjectedKey(peer, p);
+                    InputInjector.Key(p);
+                    break;
+                }
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (!string.IsNullOrEmpty(p.Text))
                     InputInjector.InsertText(p.Text);
                 else
+                {
+                    ObserveInjectedKey(peer, p);
                     InputInjector.Key(p);
+                }
                 break;
             }
             case MessageType.SwitchFocus:
@@ -808,6 +821,36 @@ public sealed class AppHost : IAsyncDisposable
         if (!Connections.PeerSupports(peer, PeerCaps.AbsPointer)) return false;
         Input.BeginReceivingRemoteControl(0.5, 0.5);
         return Input.IsReceivingRemoteControl;
+    }
+
+    private void OnPeerLinkChangedForKeys(string peer, bool outbound, bool inbound)
+    {
+        if (outbound || inbound) return;
+        try { Input.OnPeerDisconnected(peer); } catch { /* ignore */ }
+        FlushInjectedKeysFrom(peer);
+    }
+
+    private void ObserveInjectedKey(string peer, KeyEventPayload p)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || p.VirtualKey == 0) return;
+        var state = _injectedKeysByPeer.GetOrAdd(peer.Trim(), _ => new RemoteKeyboardState());
+        state.Observe(p.VirtualKey, p.Down, p.Extended);
+    }
+
+    private void FlushInjectedKeysFrom(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!_injectedKeysByPeer.TryRemove(peer.Trim(), out var state))
+            return;
+        state.Flush((vk, down, ext) =>
+        {
+            InputInjector.Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = down,
+                Extended = ext
+            });
+        });
     }
 
     /// <summary>本机修改布局后权威替换广播（移除电脑）。</summary>

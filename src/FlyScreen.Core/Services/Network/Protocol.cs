@@ -204,6 +204,11 @@ public sealed class HandshakePayload
     public string? DeviceClass { get; set; }
     public string[]? Caps { get; set; }
     public string? AppVersion { get; set; }
+    /// <summary>
+    /// 本机当前可直连投影的对端机名（已连通且可作投影端；不含本机、不含纯信令服务）。
+    /// 旧端忽略；缺省 null 表示未宣告。
+    /// </summary>
+    public string[]? ReachablePeers { get; set; }
 }
 
 /// <summary>能力位常量，见 docs/device-matrix.md。</summary>
@@ -224,7 +229,7 @@ public static class PeerCaps
     /// <summary>可作为扩展屏从机（全屏收流）。</summary>
     public const string ScreenExtendSink = "ScreenExtendSink";
 
-    /// <summary>本机服务助手已启用：对端可在锁屏/登录界面与 UAC 安全桌面继续注入键鼠。</summary>
+    /// <summary>本机控制增强服务助手已启用：对端可在锁屏/登录界面与 UAC 安全桌面继续注入键鼠。</summary>
     public const string LockScreenInput = "LockScreenInput";
 
     /// <summary>已安装共享设备工具（扬声器/麦克风/摄像头）。</summary>
@@ -662,7 +667,7 @@ public sealed class BehaviorSyncPayload
     public bool BlockMouseAtCorners { get; set; }
     public bool EasyMouse { get; set; } = true;
     /// <summary>
-    /// 服务助手偏好。可空：旧端未发此字段时对端不改本地服务状态。
+    /// 控制增强服务助手偏好。可空：旧端未发此字段时对端不改本地服务状态。
     /// 各端收到后在本机 Apply（Win 装服务 / Mac·Linux 开 uinput 等）。
     /// </summary>
     public bool? LockScreenInputHelper { get; set; }
@@ -739,6 +744,11 @@ public sealed class ScreenExtendOfferPayload
     public bool CropBlackBars { get; set; }
     /// <summary>主机可发送的视频编码（位标志，见 <see cref="ScreenExtendVideoCodecFlags"/>）。旧端缺省 0 视为仅 JPEG。</summary>
     public int VideoCodecs { get; set; }
+    /// <summary>
+    /// 最终画面接收端。非空且与直连对端不同时，表示收 Offer 的一方作透明中继，再投到该机。
+    /// 旧端忽略（按普通从机 Accept，中继不会建立）。
+    /// </summary>
+    public string? FinalSinkPeer { get; set; }
 }
 
 /// <summary>
@@ -866,6 +876,11 @@ public sealed class ScreenExtendHostRequestPayload
     public string RequestId { get; set; } = "";
     /// <summary>画面接收端机器名；空则回推给请求方。</summary>
     public string SinkPeer { get; set; } = "";
+    /// <summary>
+    /// 可选媒体中继机（通常为请求方/操作机）。Sink 与 Host 未直连时经此机转发。
+    /// 空=直连 Sink。旧端忽略。
+    /// </summary>
+    public string? RelayPeer { get; set; }
     public int PreferredWidth { get; set; } = 1920;
     public int PreferredHeight { get; set; } = 1080;
     public int Fps { get; set; } = 12;

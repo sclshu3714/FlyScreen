@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using FlyScreen.Native;
 using FlyScreen.ScreenExtend;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -33,6 +34,7 @@ public sealed class MauiScreenExtendController : IDisposable
     private ProjectionH264Capture? _h264Capture;
     private readonly ProjectionBlackBorderCrop _blackBorderCrop = new();
     private int _decodePosted;
+    private readonly RemoteKeyboardState _reverseInjectedKeys = new();
 
     public Func<IReadOnlyList<string>>? ListAddablePeers { get; set; }
     public Func<string, Task>? StartExtraProjection { get; set; }
@@ -46,6 +48,7 @@ public sealed class MauiScreenExtendController : IDisposable
         _service.SessionEnded += OnSessionEnded;
         _service.FrameReceived += OnFrame;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.RemoteControlChanged += OnHostRemoteControlChanged;
         _service.ShouldAcceptOffer = (_, _) => true;
         _service.GetSinkDisplayInfo = () =>
         {
@@ -312,16 +315,37 @@ public sealed class MauiScreenExtendController : IDisposable
                     if (!string.IsNullOrEmpty(input.Text))
                         MauiInputInjector.InsertText(input.Text);
                     else
+                    {
+                        _reverseInjectedKeys.Observe(input.VirtualKey, input.Down, input.Extended);
                         MauiInputInjector.Key(new KeyEventPayload
                         {
                             VirtualKey = input.VirtualKey,
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                    }
                     break;
             }
         }
         catch { /* ignore inject errors */ }
+    }
+
+    private void OnHostRemoteControlChanged()
+    {
+        if (_service.Role != ScreenExtendRole.Host) return;
+        if (_service.RemoteControl) return;
+        FlushReverseInjectedKeys();
+    }
+
+    private void FlushReverseInjectedKeys()
+    {
+        _reverseInjectedKeys.Flush((vk, down, ext) =>
+            MauiInputInjector.Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = down,
+                Extended = ext
+            }));
     }
 
     private void EnsureSinkWindow()
@@ -468,6 +492,7 @@ public sealed class MauiScreenExtendController : IDisposable
     private void OnSessionEnded(string? peer)
     {
         MainThread.BeginInvokeOnMainThread(ProjectionHostCursor.EndSessionOnHookThread);
+        FlushReverseInjectedKeys();
 
         if (!string.IsNullOrWhiteSpace(peer))
         {
@@ -561,6 +586,8 @@ public sealed class MauiScreenExtendController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.RemoteControlChanged -= OnHostRemoteControlChanged;
+        FlushReverseInjectedKeys();
         foreach (var d in _h264ByPeer.Values) d.Dispose();
         _h264ByPeer.Clear();
         _h264Capture?.Dispose();
@@ -597,6 +624,7 @@ public sealed class MauiScreenExtendSinkWindow
     private readonly Func<string, Task> _startProjection;
     private readonly SinkLocalCursorIdleHide _cursorIdle = new();
     private readonly ScreenExtendReverseMoveGate _reverseGate = new();
+    private readonly RemoteKeyboardState _reverseKeys = new();
     private readonly List<SinkTabState> _tabs = [];
     private string? _activePeer;
     private readonly Microsoft.UI.Xaml.Window _window;
@@ -1268,14 +1296,37 @@ public sealed class MauiScreenExtendSinkWindow
             IsEnabled = false
         });
 
-        var res = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem { Text = "分辨率" };
+        var curW = state.PreferredWidth;
+        var curH = state.PreferredHeight;
+        var curFps = state.Fps;
+        var curQ = state.JpegQuality;
+
+        var res = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem
+        {
+            Text = ProjectionSmartMenuLabels.ResolutionParent(curW, curH)
+        };
+        if (!ProjectionSmartMenuLabels.ResolutionInPresets(curW, curH) && curW > 0 && curH > 0)
+        {
+            res.Items.Add(new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
+            {
+                Text = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(curW, curH), selected: true),
+                IsEnabled = false
+            });
+        }
+
         foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
         {
             var ww = w;
             var hh = h;
+            var on = ProjectionSmartMenuLabels.IsCurrentResolution(curW, curH, w, h);
             var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
             {
-                Text = ProjectionDisplayPresets.ResolutionLabel(w, h)
+                Text = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(w, h), on),
+                FontWeight = on
+                    ? Microsoft.UI.Text.FontWeights.SemiBold
+                    : Microsoft.UI.Text.FontWeights.Normal
             };
             item.Click += async (_, _) =>
             {
@@ -1291,13 +1342,30 @@ public sealed class MauiScreenExtendSinkWindow
 
         flyout.Items.Add(res);
 
-        var fps = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem { Text = "帧率" };
+        var fps = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem
+        {
+            Text = ProjectionSmartMenuLabels.FpsParent(curFps)
+        };
+        if (!ProjectionSmartMenuLabels.FpsInPresets(curFps) && curFps > 0)
+        {
+            fps.Items.Add(new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
+            {
+                Text = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.FpsLabel(curFps), selected: true),
+                IsEnabled = false
+            });
+        }
+
         foreach (var rate in ProjectionDisplayPresets.FrameRates)
         {
             var f = rate;
+            var on = ProjectionSmartMenuLabels.IsCurrentFps(curFps, rate);
             var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
             {
-                Text = ProjectionDisplayPresets.FpsLabel(rate)
+                Text = ProjectionSmartMenuLabels.Mark(ProjectionDisplayPresets.FpsLabel(rate), on),
+                FontWeight = on
+                    ? Microsoft.UI.Text.FontWeights.SemiBold
+                    : Microsoft.UI.Text.FontWeights.Normal
             };
             item.Click += async (_, _) =>
             {
@@ -1312,13 +1380,21 @@ public sealed class MauiScreenExtendSinkWindow
 
         flyout.Items.Add(fps);
 
-        var quality = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem { Text = "画质" };
+        var quality = new Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem
+        {
+            Text = ProjectionSmartMenuLabels.QualityParent(curQ)
+        };
         foreach (var q in ProjectionDisplayPresets.JpegQualities)
         {
             var qq = q;
+            var on = ProjectionSmartMenuLabels.IsCurrentQuality(curQ, q);
             var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem
             {
-                Text = ProjectionDisplayPresets.JpegQualityLabel(q)
+                Text = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.JpegQualityLabel(q), on),
+                FontWeight = on
+                    ? Microsoft.UI.Text.FontWeights.SemiBold
+                    : Microsoft.UI.Text.FontWeights.Normal
             };
             item.Click += async (_, _) =>
             {
@@ -1820,10 +1896,22 @@ public sealed class MauiScreenExtendSinkWindow
 
     public void BindSession(ScreenExtendService service)
     {
+        if (_session != null)
+            _session.RemoteControlChanged -= OnRemoteControlChanged;
         _session = service;
+        _session.RemoteControlChanged += OnRemoteControlChanged;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
+    }
+
+    private void OnRemoteControlChanged()
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            DetachCapture();
+            TryAttachCapture();
+        });
     }
 
     private void TryAttachCapture()
@@ -1842,11 +1930,28 @@ public sealed class MauiScreenExtendSinkWindow
     {
         if (!_captureBound) return;
         _captureBound = false;
+        FlushReverseKeys();
         _reverseGate.OnCaptureDetached();
         _contentHost.PointerMoved -= OnPointerMoved;
         _contentHost.PointerPressed -= OnPointerPressed;
         _contentHost.PointerReleased -= OnPointerReleased;
         _contentHost.PointerWheelChanged -= OnPointerWheel;
+    }
+
+    private void FlushReverseKeys()
+    {
+        var svc = _session;
+        if (svc == null)
+        {
+            _reverseKeys.Clear();
+            return;
+        }
+
+        _reverseKeys.Flush((vk, down, ext) =>
+        {
+            _ = down;
+            _ = svc.SendReverseKeyReleaseAsync(vk, ext);
+        });
     }
 
     private bool TryMap(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e, out double nx, out double ny)
@@ -1984,6 +2089,7 @@ public sealed class MauiScreenExtendSinkWindow
         var vk = (ushort)e.Key;
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: true, IsExtended(e.Key));
         _ = _session.SendReverseKeyAsync(vk, down: true, extended: IsExtended(e.Key));
     }
 
@@ -1994,6 +2100,7 @@ public sealed class MauiScreenExtendSinkWindow
         var vk = (ushort)e.Key;
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: false, IsExtended(e.Key));
         _ = _session.SendReverseKeyAsync(vk, down: false, extended: IsExtended(e.Key));
     }
 
