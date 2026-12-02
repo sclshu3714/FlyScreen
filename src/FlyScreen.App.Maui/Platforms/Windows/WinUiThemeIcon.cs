@@ -10,10 +10,8 @@ internal static class WinUiThemeIcon
 {
     public static WinPath Create(string iconCode, WinBrush fill, double size = 14)
     {
-        var data = IconCatalog.GetPath(iconCode);
-        return new WinPath
+        var path = new WinPath
         {
-            Data = WinUiPathGeometry.Parse(data),
             Fill = fill,
             Width = size,
             Height = size,
@@ -21,6 +19,8 @@ internal static class WinUiThemeIcon
             HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
             VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center
         };
+        TrySetData(path, IconCatalog.GetPath(iconCode));
+        return path;
     }
 
     public static WinButton CreateChromeButton(string iconCode, double width, Action click, WinBrush? fill = null)
@@ -46,13 +46,25 @@ internal static class WinUiThemeIcon
             global::Windows.UI.Color.FromArgb(255, 0xD1, 0xD5, 0xDB));
         if (button.Content is WinPath path)
         {
-            var data = IconCatalog.GetPath(iconCode);
-            path.Data = WinUiPathGeometry.Parse(data);
+            TrySetData(path, IconCatalog.GetPath(iconCode));
             path.Fill = fill;
             return;
         }
 
         button.Content = Create(iconCode, fill, 14);
+    }
+
+    private static void TrySetData(WinPath path, string pathData)
+    {
+        try
+        {
+            // 每次 Parse 新 Geometry；勿复用已挂到其他 Path 的实例
+            path.Data = WinUiPathGeometry.Parse(pathData);
+        }
+        catch
+        {
+            path.Data = null;
+        }
     }
 }
 #endif

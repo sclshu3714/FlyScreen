@@ -171,8 +171,8 @@ public sealed class MauiDialogShell : ContentView
             VerticalOptions = LayoutOptions.Fill
         };
         _closeBtn.Clicked += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
-        _closeBtn.SetValue(ContentView.ContentProperty,
-            MauiIcon.Create(IconCodes.Close, ColorOf("Muted") ?? Colors.Gray, 12));
+        MauiIconImage.ApplyToButton(
+            _closeBtn, IconCodes.Close, ColorOf("Muted") ?? Colors.Gray, 12);
         ApplyCloseVisualStates(_closeBtn);
 
         _titleGrid = new Grid

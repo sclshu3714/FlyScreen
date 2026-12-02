@@ -11,7 +11,7 @@ public sealed class ProgListRowView : ContentView
     public static double[]? SharedColWidths;
 
     private readonly Grid _grid;
-    private readonly Button _toggleBtn;
+    private readonly Border _toggleHit;
     private readonly ShapePath _toggleIcon;
     private UserProgram? _bound;
 
@@ -32,45 +32,51 @@ public sealed class ProgListRowView : ContentView
         var status = new Label { FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
         status.SetBinding(Label.TextProperty, nameof(UserProgram.StatusText));
 
-        _toggleIcon = MauiIcon.Create(IconCodes.Play, Color.FromArgb("#059669"), 14);
-        _toggleBtn = new Button
+        _toggleIcon = MauiIcon.Create(IconCodes.Play, Color.FromArgb("#059669"), 16);
+        _toggleHit = new Border
         {
-            Text = string.Empty,
-            BackgroundColor = Colors.Transparent,
-            BorderWidth = 0,
             WidthRequest = 28,
             HeightRequest = 28,
+            BackgroundColor = Colors.Transparent,
+            StrokeThickness = 0,
             Padding = 0,
+            VerticalOptions = LayoutOptions.Center,
+            Content = _toggleIcon
         };
-        _toggleBtn.SetValue(ContentView.ContentProperty, _toggleIcon);
-        _toggleBtn.Clicked += async (_, _) =>
+        _toggleHit.GestureRecognizers.Add(new TapGestureRecognizer
         {
-            if (BindingContext is UserProgram prog && FindMainPage() is { } page)
-                await page.ProgRowToggleAsync(prog);
-        };
+            Command = new Command(async () =>
+            {
+                if (BindingContext is UserProgram prog && FindMainPage() is { } page)
+                    await page.ProgRowToggleAsync(prog);
+            })
+        });
 
-        var moreBtn = new Button
+        var moreIcon = MauiIcon.Create(IconCodes.MoreVertical, Color.FromArgb("#6B7280"), 16);
+        var moreHit = new Border
         {
-            Text = string.Empty,
-            BackgroundColor = Colors.Transparent,
-            BorderWidth = 0,
             WidthRequest = 28,
             HeightRequest = 28,
+            BackgroundColor = Colors.Transparent,
+            StrokeThickness = 0,
             Padding = 0,
+            VerticalOptions = LayoutOptions.Center,
+            Content = moreIcon
         };
-        moreBtn.SetValue(ContentView.ContentProperty,
-            MauiIcon.Create(IconCodes.MoreVertical, Color.FromArgb("#6B7280"), 16));
-        moreBtn.Clicked += (_, _) =>
+        moreHit.GestureRecognizers.Add(new TapGestureRecognizer
         {
-            if (BindingContext is UserProgram prog && FindMainPage() is { } page)
-                page.ProgRowMoreAsync(prog, moreBtn);
-        };
+            Command = new Command(() =>
+            {
+                if (BindingContext is UserProgram prog && FindMainPage() is { } page)
+                    page.ProgRowMoreAsync(prog, moreHit);
+            })
+        });
 
         var actions = new HorizontalStackLayout
         {
             Spacing = 0,
             VerticalOptions = LayoutOptions.Center,
-            Children = { _toggleBtn, moreBtn }
+            Children = { _toggleHit, moreHit }
         };
 
         _grid = new Grid
@@ -130,12 +136,10 @@ public sealed class ProgListRowView : ContentView
             new(new GridLength(SharedColWidths[4])),
             new(new GridLength(SharedColWidths[5])),
         };
-        // 与表头一致：语言始终显示；仅大小列可在窄屏隐藏
-        if (_grid.Children.Count >= 6)
-        {
-            if (_grid.Children[2] is View lang) lang.IsVisible = true;
-            if (_grid.Children[3] is View size) size.IsVisible = SharedColWidths[3] > 1;
-        }
+        if (_grid.Children.Count > 2 && _grid.Children[2] is View lang)
+            lang.IsVisible = SharedColWidths[2] > 1;
+        if (_grid.Children.Count > 3 && _grid.Children[3] is View size)
+            size.IsVisible = SharedColWidths[3] > 1;
     }
 
     private MainPage? FindMainPage()

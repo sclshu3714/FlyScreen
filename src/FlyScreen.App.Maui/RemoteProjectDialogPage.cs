@@ -14,8 +14,8 @@ public sealed class RemoteProjectDialogPage : ContentPage
     private readonly Picker _resolutionPicker = new();
     private readonly Picker _bitratePicker = new();
     private readonly Picker _qualityPicker = new();
-    private readonly Switch _relaySwitch = new();
-    private readonly Switch _privacySwitch = new();
+    private readonly CheckBox _relayCheck = new() { VerticalOptions = LayoutOptions.Center };
+    private readonly CheckBox _privacyCheck = new() { VerticalOptions = LayoutOptions.Center };
     private IReadOnlyList<RemoteBindingHelper.LayoutTarget> _targets;
     private readonly Func<bool, IReadOnlyList<RemoteBindingHelper.LayoutTarget>>? _targetsFactory;
     private readonly string? _preferredDeviceId;
@@ -45,13 +45,13 @@ public sealed class RemoteProjectDialogPage : ContentPage
         _shell.CloseRequested += async (_, _) => await FinishAsync(null);
 
         _suppressRelayReload = true;
-        _relaySwitch.IsToggled = settings.ProjectionOperatorRelay;
-        _privacySwitch.IsToggled = settings.ProjectionPrivacyHostShield;
+        _relayCheck.IsChecked = settings.ProjectionOperatorRelay;
+        _privacyCheck.IsChecked = settings.ProjectionPrivacyHostShield;
         _suppressRelayReload = false;
-        _relaySwitch.Toggled += (_, _) =>
+        _relayCheck.CheckedChanged += (_, _) =>
         {
             if (_suppressRelayReload || _targetsFactory == null) return;
-            var list = _targetsFactory(_relaySwitch.IsToggled);
+            var list = _targetsFactory(_relayCheck.IsChecked == true);
             if (list.Count == 0) return;
             ReloadTargets(list);
         };
@@ -113,34 +113,13 @@ public sealed class RemoteProjectDialogPage : ContentPage
         };
         if (targetsFactory != null)
         {
-            bodyChildren.Add(new HorizontalStackLayout
-            {
-                Spacing = 8,
-                Children =
-                {
-                    _relaySwitch,
-                    new Label
-                    {
-                        Text = "经本机中继（投到未直连的设备）",
-                        VerticalOptions = LayoutOptions.Center
-                    }
-                }
-            });
+            bodyChildren.Add(CheckRow(
+                _relayCheck,
+                "经本机中继（投到未直连的设备）"));
         }
-        bodyChildren.Add(new HorizontalStackLayout
-        {
-            Spacing = 8,
-            Children =
-            {
-                _privacySwitch,
-                new Label
-                {
-                    Text = "启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）",
-                    VerticalOptions = LayoutOptions.Center,
-                    LineBreakMode = LineBreakMode.WordWrap
-                }
-            }
-        });
+        bodyChildren.Add(CheckRow(
+            _privacyCheck,
+            "启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"));
         bodyChildren.Add(FieldLabel(Loc.T("Net.BindResolution")));
         bodyChildren.Add(_resolutionPicker);
         bodyChildren.Add(FieldLabel(Loc.T("Net.BindBitrate")));
@@ -241,11 +220,34 @@ public sealed class RemoteProjectDialogPage : ContentPage
             Height = h,
             Fps = _bitrates[bIdx],
             JpegQuality = _qualities[qIdx],
-            OperatorRelay = _relaySwitch.IsToggled,
+            OperatorRelay = _relayCheck.IsChecked == true,
             ViaOperatorRelay = t.PositionLabel.Contains("relay", StringComparison.OrdinalIgnoreCase)
                 || t.Label.Contains("经本机", StringComparison.Ordinal),
-            PrivacyHostShield = _privacySwitch.IsToggled
+            PrivacyHostShield = _privacyCheck.IsChecked == true
         };
+    }
+
+    /// <summary>复选框 + 可换行标签（对齐 Win CheckBox Content，避免 Switch 宽占位与截断）。</summary>
+    private static Grid CheckRow(CheckBox check, string text)
+    {
+        var row = new Grid
+        {
+            ColumnSpacing = 8,
+            Margin = new Thickness(0, 0, 0, 4),
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Star)
+            }
+        };
+        row.Add(check, 0, 0);
+        row.Add(new Label
+        {
+            Text = text,
+            VerticalOptions = LayoutOptions.Center,
+            LineBreakMode = LineBreakMode.WordWrap
+        }, 1, 0);
+        return row;
     }
 
     private static int IndexOf(IReadOnlyList<int> values, int want)

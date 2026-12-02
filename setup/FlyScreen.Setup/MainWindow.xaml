@@ -260,18 +260,30 @@
 
                     <StackPanel x:Name="DockerRemoteAuthPanel">
                       <!-- 认证方式：Ribbon 单选，控制下方用户名与密钥/密码 -->
+                      <!-- 不用 RadioButton：StackPanel 内星号列测宽会按内容收缩，选中蓝底无法占满 1/3 -->
                       <Border Style="{StaticResource SegHost}" Margin="0,0,0,8">
-                        <UniformGrid Columns="3">
-                          <RadioButton x:Name="DockerAuthTcpRadio" Style="{StaticResource SegBtn}"
-                                       GroupName="DockerAuthMode" Content="无认证 (TCP)"
-                                       IsChecked="True" Checked="DockerAuthMode_Changed"/>
-                          <RadioButton x:Name="DockerAuthKeyRadio" Style="{StaticResource SegBtn}"
-                                       GroupName="DockerAuthMode" Content="SSH 密钥"
-                                       Checked="DockerAuthMode_Changed"/>
-                          <RadioButton x:Name="DockerAuthPasswordRadio" Style="{StaticResource SegBtn}"
-                                       GroupName="DockerAuthMode" Content="SSH 密码"
-                                       Checked="DockerAuthMode_Changed"/>
-                        </UniformGrid>
+                        <Grid MinHeight="30">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                          </Grid.ColumnDefinitions>
+                          <Border x:Name="DockerAuthTcpSeg" Grid.Column="0"
+                                  Style="{StaticResource SegPill}" Tag="tcp"
+                                  MouseLeftButtonDown="DockerAuthSeg_Click">
+                            <TextBlock Text="无认证 (TCP)" Style="{StaticResource SegPillText}"/>
+                          </Border>
+                          <Border x:Name="DockerAuthKeySeg" Grid.Column="1"
+                                  Style="{StaticResource SegPill}" Tag="key"
+                                  MouseLeftButtonDown="DockerAuthSeg_Click">
+                            <TextBlock Text="SSH 密钥" Style="{StaticResource SegPillText}"/>
+                          </Border>
+                          <Border x:Name="DockerAuthPasswordSeg" Grid.Column="2"
+                                  Style="{StaticResource SegPill}" Tag="password"
+                                  MouseLeftButtonDown="DockerAuthSeg_Click">
+                            <TextBlock Text="SSH 密码" Style="{StaticResource SegPillText}"/>
+                          </Border>
+                        </Grid>
                       </Border>
 
                       <StackPanel x:Name="DockerCredentialPanel">

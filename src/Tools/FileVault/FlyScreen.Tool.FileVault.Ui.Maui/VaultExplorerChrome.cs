@@ -981,7 +981,7 @@ internal static class VaultExplorerChrome
             BorderWidth = 0,
             VerticalOptions = LayoutOptions.Center
         };
-        b.SetValue(ContentView.ContentProperty, MauiIcon.Create(iconCode, ColorOf("Muted"), iconSize));
+        MauiIconImage.ApplyToButton(b, iconCode, ColorOf("Muted"), iconSize);
         ToolTipProperties.SetText(b, tip);
         b.Clicked += (_, _) => click();
         return b;

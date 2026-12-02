@@ -1482,6 +1482,9 @@ public sealed class MauiScreenExtendSinkWindow
         };
         flyout.Items.Add(crop);
 
+        // 勿对 MenuFlyoutItem/Toggle 设 Foreground：WinUI 上易触发 E_NOINTERFACE / STOWED_EXCEPTION。
+        // 投影窗常为 Dark：仅设 Presenter.Foreground 深色字、背景仍深 → 黑底黑字。
+        // 整棵菜单强制 Light，用系统浅色项刷 + 浅色 Presenter。
         StyleSinkFlyout(flyout);
 
         var tab = FindTab(peer);
@@ -1489,31 +1492,44 @@ public sealed class MauiScreenExtendSinkWindow
             flyout.ShowAt(tab.TabBorder);
     }
 
-    private static void StyleSinkFlyoutItem(Microsoft.UI.Xaml.Controls.MenuFlyoutItemBase item, bool header = false)
+    private static void StyleSinkFlyout(Microsoft.UI.Xaml.Controls.MenuFlyout flyout)
     {
-        var fg = header ? HexBrush("#A1A1AA") : HexBrush("#F3F4F6");
-        switch (item)
+        try
         {
-            case Microsoft.UI.Xaml.Controls.MenuFlyoutItem mi:
-                mi.Foreground = fg;
-                break;
-            case Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem sub:
-                sub.Foreground = fg;
-                foreach (var child in sub.Items)
-                    StyleSinkFlyoutItem(child, child is Microsoft.UI.Xaml.Controls.MenuFlyoutItem { IsEnabled: false });
-                break;
-            case Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem toggle:
-                toggle.Foreground = fg;
-                break;
+            flyout.RequestedTheme = Microsoft.UI.Xaml.ElementTheme.Light;
+            ApplySinkFlyoutItemTheme(flyout.Items);
+
+            var style = new Microsoft.UI.Xaml.Style(typeof(Microsoft.UI.Xaml.Controls.MenuFlyoutPresenter));
+            style.Setters.Add(new Microsoft.UI.Xaml.Setter(
+                Microsoft.UI.Xaml.Controls.Control.BackgroundProperty, HexBrush("#F8FAFC")));
+            style.Setters.Add(new Microsoft.UI.Xaml.Setter(
+                Microsoft.UI.Xaml.Controls.Control.BorderBrushProperty, HexBrush("#CBD5E1")));
+            style.Setters.Add(new Microsoft.UI.Xaml.Setter(
+                Microsoft.UI.Xaml.Controls.Control.BorderThicknessProperty,
+                new Microsoft.UI.Xaml.Thickness(1)));
+            style.Setters.Add(new Microsoft.UI.Xaml.Setter(
+                Microsoft.UI.Xaml.Controls.Control.CornerRadiusProperty,
+                new Microsoft.UI.Xaml.CornerRadius(8)));
+            style.Setters.Add(new Microsoft.UI.Xaml.Setter(
+                Microsoft.UI.Xaml.Controls.Control.PaddingProperty,
+                new Microsoft.UI.Xaml.Thickness(4)));
+            flyout.MenuFlyoutPresenterStyle = style;
+        }
+        catch
+        {
+            /* ignore */
         }
     }
 
-    private static void StyleSinkFlyout(Microsoft.UI.Xaml.Controls.MenuFlyout flyout)
+    private static void ApplySinkFlyoutItemTheme(
+        System.Collections.Generic.IList<Microsoft.UI.Xaml.Controls.MenuFlyoutItemBase> items)
     {
-        foreach (var item in flyout.Items)
+        foreach (var item in items)
         {
-            if (item is Microsoft.UI.Xaml.Controls.MenuFlyoutItemBase mi)
-                StyleSinkFlyoutItem(mi, mi is Microsoft.UI.Xaml.Controls.MenuFlyoutItem { IsEnabled: false });
+            try { item.RequestedTheme = Microsoft.UI.Xaml.ElementTheme.Light; }
+            catch { /* ignore */ }
+            if (item is Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem sub)
+                ApplySinkFlyoutItemTheme(sub.Items);
         }
     }
 
@@ -1627,6 +1643,7 @@ public sealed class MauiScreenExtendSinkWindow
             }
         }
 
+        StyleSinkFlyout(flyout);
         flyout.ShowAt(_addTabBtn);
     }
 
@@ -1634,13 +1651,16 @@ public sealed class MauiScreenExtendSinkWindow
     {
         var data = FlyScreen.Ui.Theme.Icons.IconCatalog.GetPath(
             FlyScreen.Ui.Theme.Icons.IconCodes.Computer);
-        return new Microsoft.UI.Xaml.Controls.PathIcon
+        // 浅色菜单上用深灰图标
+        var icon = new Microsoft.UI.Xaml.Controls.PathIcon
         {
-            Data = WinUiPathGeometry.Parse(data),
-            Foreground = HexBrush(muted ? "#6B7280" : "#D1D5DB"),
+            Foreground = HexBrush(muted ? "#9CA3AF" : "#374151"),
             Width = 14,
             Height = 14
         };
+        try { icon.Data = WinUiPathGeometry.Parse(data); }
+        catch { /* ignore bad/shared geometry */ }
+        return icon;
     }
 
     private void ToggleFullscreen()

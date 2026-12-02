@@ -38,7 +38,7 @@
                 <Button x:Name="PhoneMsgBtn" Text="" Style="{StaticResource NormalBtn}"
                         WidthRequest="44" MinimumWidthRequest="44" HeightRequest="40" Margin="0"
                         Padding="0" Clicked="PhoneMsg_Clicked" />
-                <Border x:Name="PhoneMsgBadge" StrokeThickness="0" WidthRequest="16" HeightRequest="16"
+                <Border x:Name="PhoneMsgBadge" StrokeThickness="0" WidthRequest="14" HeightRequest="14"
                         HorizontalOptions="End" VerticalOptions="Start" Margin="0,2,0,0"
                         BackgroundColor="#EF4444" IsVisible="False" InputTransparent="True"
                         StrokeShape="RoundRectangle 8">
@@ -381,7 +381,8 @@
                                                TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
                                     <Button x:Name="AddEndpointBtn" Grid.Column="1" Text="" Style="{StaticResource NetIconOpBtn}"
-                                            WidthRequest="32" FontSize="16" Clicked="AddEndpoint_Clicked" />
+                                            WidthRequest="96" HeightRequest="28" Margin="8,0,0,0"
+                                            Clicked="AddEndpoint_Clicked" />
                                 </Grid>
                                 <Border Grid.Row="1" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
                                         StrokeThickness="1" StrokeShape="RoundRectangle 8">
@@ -404,7 +405,9 @@
                                                         <Picker x:Name="NicPicker" Grid.Column="1" HeightRequest="36"
                                                                 ItemDisplayBinding="{Binding ShortDisplay}" />
                                                         <Button x:Name="RefreshNicsBtn" Grid.Column="2" Text=""
-                                                                Style="{StaticResource NetIconOpBtn}" Clicked="RefreshNics_Clicked" />
+                                                                Style="{StaticResource NetIconOpBtn}"
+                                                                WidthRequest="96" HorizontalOptions="Fill"
+                                                                Clicked="RefreshNics_Clicked" />
                                                     </Grid>
                                                 </Border>
                                                 <VerticalStackLayout x:Name="EndpointList">
@@ -850,10 +853,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="basic" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavHome}"
-                                      Fill="#F59E0B" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#F59E0B" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavBasicText" Text="基础" Style="{StaticResource SideNavLabelActive}"
-                                       Margin="10,0,0,0" Padding="0,2,0,0" />
+                                       Margin="8,0,0,0" Padding="0,2,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -861,10 +864,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="network" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavNetwork}"
-                                      Fill="#2563EB" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#2563EB" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavNetworkText" Text="网络" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -872,10 +875,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="share" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavShare}"
-                                      Fill="#10B981" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#10B981" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavShareText" Text="共享" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -883,10 +886,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="security" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavSecurity}"
-                                      Fill="#8B5CF6" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#8B5CF6" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavSecurityText" Text="安全" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -894,10 +897,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="advanced" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavAdvanced}"
-                                      Fill="#64748B" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#64748B" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavAdvancedText" Text="高级" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -905,10 +908,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="programs" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavPrograms}"
-                                      Fill="#14B8A6" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#14B8A6" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavProgramsText" Text="程序" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -916,10 +919,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="tools" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavAdvanced}"
-                                      Fill="#8B5CF6" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#8B5CF6" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavToolsText" Text="工具" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <BoxView HeightRequest="1" Color="{DynamicResource Line}" Margin="16,10,16,6" />
@@ -928,10 +931,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="log" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavLog}"
-                                      Fill="#F97316" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#F97316" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="NavLogText" Text="日志" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -939,10 +942,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="about" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavAbout}"
-                                      Fill="#0EA5E9" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#0EA5E9" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="AboutBtnText" Text="关于" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                         <Grid HeightRequest="40" Margin="8,2">
@@ -950,10 +953,10 @@
                                     Margin="0" Clicked="Nav_Clicked" CommandParameter="help" />
                             <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
                                 <Path Data="{x:Static mauiIcons:MauiIcon.NavHelp}"
-                                      Fill="#EC4899" Aspect="Uniform" WidthRequest="22" HeightRequest="22"
+                                      Fill="#EC4899" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
                                       VerticalOptions="Center" />
                                 <Label x:Name="HelpBtnText" Text="帮助" Style="{StaticResource SideNavLabel}"
-                                       Margin="10,0,0,0" />
+                                       Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
                     </VerticalStackLayout>

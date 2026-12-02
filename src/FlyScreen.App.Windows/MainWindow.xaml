@@ -1140,7 +1140,7 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <DockPanel Margin="0,0,0,8" LastChildFill="True">
-                                <Button x:Name="AddEndpointBtn" DockPanel.Dock="Right" Width="32" Height="28" Padding="0"
+                                <Button x:Name="AddEndpointBtn" DockPanel.Dock="Right" Width="96" Height="28" Padding="0"
                                         ToolTip="添加配置" Click="AddEndpoint_Click" Margin="8,0,0,0"
                                         Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource Blue}" BorderThickness="1"
                                         Foreground="{DynamicResource Blue}">

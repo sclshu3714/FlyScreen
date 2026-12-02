@@ -1,3 +1,4 @@
+# 构建上下文为 src/（见 Dockerfile / pack-docker.*）
 **/bin/
 **/obj/
 **/data/
@@ -11,7 +12,7 @@
 **/*.tar.gz
 .git/
 .gitignore
-.dockerignore
-README.md
-tools/
-*.md
+**/.dockerignore
+**/README.md
+FlyScreen.Relay/tools/
+**/*.md

@@ -78,7 +78,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RelayRoot = Split-Path -Parent $PSScriptRoot
-Set-Location $RelayRoot
+# 上下文为 src/：需同时包含 FlyScreen.Relay 与 Theme/FlyScreen.Ui.Theme
+$SrcRoot = Split-Path -Parent $RelayRoot
+Set-Location $SrcRoot
 $script:_sshTmpDir = $null
 
 function Add-DockerToPath {
@@ -451,11 +453,17 @@ try {
   $imageRefs = Get-ImageRefs $ImageName $resolvedTag $Registry
   $primary = $imageRefs[0]
 
+  $dockerfile = Join-Path $RelayRoot "Dockerfile"
+  $ignoreFile = Join-Path $RelayRoot ".dockerignore"
   Write-Host "==> 工程目录: $RelayRoot"
+  Write-Host "==> 构建上下文: $SrcRoot（含 Theme）"
   Write-Host "==> 镜像标签: $($imageRefs -join ', ')"
 
-  if (-not (Test-Path -LiteralPath (Join-Path $RelayRoot "Dockerfile"))) {
-    throw "未找到 Dockerfile: $RelayRoot"
+  if (-not (Test-Path -LiteralPath $dockerfile)) {
+    throw "未找到 Dockerfile: $dockerfile"
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $SrcRoot "Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj"))) {
+    throw "未找到 Theme 工程（Docker 构建需要）: $SrcRoot\Theme\FlyScreen.Ui.Theme"
   }
 
   if ($Mirror) {
@@ -476,7 +484,11 @@ try {
   foreach ($ref in $imageRefs) {
     $buildArgs += @("-t", $ref)
   }
-  $buildArgs += "."
+  $buildArgs += @("-f", $dockerfile)
+  if (Test-Path -LiteralPath $ignoreFile) {
+    $buildArgs += @("--ignorefile", $ignoreFile)
+  }
+  $buildArgs += $SrcRoot
 
   Invoke-DockerBuild $buildArgs
 

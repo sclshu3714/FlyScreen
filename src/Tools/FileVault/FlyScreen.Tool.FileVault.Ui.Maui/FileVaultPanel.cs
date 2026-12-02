@@ -146,8 +146,7 @@ public sealed class FileVaultPanel : ContentView
             BorderWidth = 0,
             VerticalOptions = LayoutOptions.Center
         };
-        searchBtn.SetValue(ContentView.ContentProperty,
-            MauiIcon.Create(IconCodes.Search, TryMuted() ?? Colors.Gray, 14));
+        MauiIconImage.ApplyToButton(searchBtn, IconCodes.Search, TryMuted() ?? Colors.Gray, 14);
         ToolTipProperties.SetText(searchBtn, Loc.T("Tool.FileVault.SearchIn"));
         searchBtn.Clicked += (_, _) =>
         {

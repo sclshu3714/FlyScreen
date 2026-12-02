@@ -119,8 +119,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
     public MainPage()
     {
         InitializeComponent();
-        MauiAppIcons.SetIconOnly(MenuBtn, IconCodes.Menu, 20);
-        MauiAppIcons.SetIconOnly(PhoneMsgBtn, IconCodes.Message, 18);
+        MauiAppIcons.SetIconOnly(MenuBtn, IconCodes.Menu, 18);
+        MauiAppIcons.SetIconOnly(PhoneMsgBtn, IconCodes.Message, 16);
         MauiAppIcons.SetIconOnly(AddEndpointBtn, IconCodes.Add, 16);
         _host = MauiAppHost.EnsureCreated();
 #if WINDOWS
@@ -744,6 +744,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
     }
 
     // 方向 / 文件名 / 状态 / 操作必显；窄屏先藏大小，再藏对端；状态与操作固定窄宽
+    /// <summary>WinUI CollectionView 滚动条叠在内容上，列宽计算预留沟槽避免挡住操作列。</summary>
+    private const double ListScrollGutter = 18;
     private const double XferWDir = 40;
     private const double XferWStatus = 52;
     private const double XferWAction = 36;
@@ -814,6 +816,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             var pageW = Width > 0 ? Width : 360;
             hostW = Math.Max(240, pageW - (_compactLayout ? 48 : 168 + 48));
         }
+
+        hostW = Math.Max(40, hostW - ListScrollGutter);
 
         // 必显：方向 + 状态 + 操作 + 5 段间距；余量给文件名（+可选对端/大小）
         var must = XferWDir + XferWStatus + XferWAction + XferColSpacing * 5;
@@ -916,6 +920,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             var pageW = Width > 0 ? Width : 360;
             hostW = Math.Max(260, pageW - (_compactLayout ? 48 : 168 + 48));
         }
+
+        hostW = Math.Max(40, hostW - ListScrollGutter);
 
         // 必显：勾选 + 语言 + 状态 + 操作 + 间距
         var must = ProgWCheck + ProgWLangMin + ProgWStatus + ProgWActions + ProgColSpacing * 5;
@@ -5249,7 +5255,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (PhoneProjectBtn == null) return;
         var phase = ProjectionUi.Resolve(_host.ScreenExtend);
         var chrome = ProjectionUi.Title(phase);
-        MauiAppIcons.SetIconButton(PhoneProjectBtn, chrome.IconCode, ProjectionUi.FormatLine(chrome), 16, 6);
+        MauiAppIcons.SetIconButton(PhoneProjectBtn, chrome.IconCode, ProjectionUi.FormatLine(chrome), 16, 3);
         PhoneProjectBtn.Style = (Style)Application.Current!.Resources[
             chrome.Emphasized ? "SegBtnActive" : "NormalBtn"];
 #if WINDOWS

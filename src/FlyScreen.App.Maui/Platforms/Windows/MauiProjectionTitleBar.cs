@@ -129,9 +129,16 @@ internal static class MauiProjectionTitleBar
         if (_iconPath != null)
         {
             var pathData = IconCatalog.GetPath(chrome.IconCode);
-            _iconPath.Data = string.IsNullOrEmpty(pathData)
-                ? null
-                : WinUiPathGeometry.Parse(pathData);
+            try
+            {
+                _iconPath.Data = string.IsNullOrEmpty(pathData)
+                    ? null
+                    : WinUiPathGeometry.Parse(pathData);
+            }
+            catch
+            {
+                _iconPath.Data = null;
+            }
             _iconPath.Fill = brush;
         }
 

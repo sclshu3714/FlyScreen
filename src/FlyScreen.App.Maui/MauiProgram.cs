@@ -60,6 +60,12 @@ public static class MauiProgram
         Microsoft.Maui.Handlers.EditorHandler.Mapper.AppendToMapping("FlyScreenScrollBar", (handler, _) =>
             Platforms.Android.MauiAndroidScrollChrome.Apply(handler.PlatformView));
 
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("FlyIconSize", (handler, view) =>
+        {
+            if (view is not Button button) return;
+            Platforms.Android.MauiButtonIconSize.Apply(button, handler.PlatformView);
+        });
+
         // StyleClass=Mono → 系统等宽；勿用 FontFamily=Consolas（Win 未打包会炸 FontManager）
         Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenMono", (handler, view) =>
         {
@@ -76,6 +82,14 @@ public static class MauiProgram
 #endif
 
 #if WINDOWS
+        // Button.ImageSource：强制 WinUI Image 为 Theme 逻辑边长（否则按位图像素显示偏大）
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("FlyIconSize", (handler, view) =>
+        {
+            if (view is not Button button) return;
+            if (handler.PlatformView is not Microsoft.UI.Xaml.Controls.Button native) return;
+            Platforms.Windows.MauiButtonIconSize.Hook(button, native);
+        });
+
         // 确保每个 Window 都套上图标（含后续再开的窗口）
         Microsoft.Maui.Handlers.WindowHandler.Mapper.AppendToMapping("FlyScreenIcon", (handler, _) =>
         {

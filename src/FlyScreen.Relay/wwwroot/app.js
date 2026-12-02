@@ -126,9 +126,16 @@ document.getElementById("lang-dropdown")?.addEventListener("click", (ev) => {
   setLang(btn.dataset.setLang);
 });
 document.getElementById("btn-theme")?.addEventListener("click", () => setTheme(currentTheme() === "dark" ? "light" : "dark"));
-document.addEventListener("click", () => setLangDropdown(false));
+document.addEventListener("click", (ev) => {
+  setLangDropdown(false);
+  if (!ev.target.closest(".icon-card-menu") && !ev.target.closest("[data-icon-menu]"))
+    closeIconMenus();
+});
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") setLangDropdown(false);
+  if (ev.key === "Escape") {
+    setLangDropdown(false);
+    closeIconMenus();
+  }
 });
 applyChromeLabels();
 
@@ -689,10 +696,21 @@ function iconsShell() {
       <div class="page-h">
         <h1>${esc(t("icons.title"))}</h1>
       </div>
-      <div class="panel">
-        <div class="icons-toolbar">
-          <input type="search" class="filter-input" data-icons-search placeholder="${esc(t("icons.search"))}" value="${esc(iconsSearchQ)}" />
+      <div class="icons-toolbar">
+        <div class="icons-toolbar-note" data-icons-note>
+          ${noticeHtml("info", t("lead.note"), esc(t("icons.hint")))}
         </div>
+        <label class="icons-search">
+          <svg class="icons-search-ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/>
+          </svg>
+          <input type="search" data-icons-search
+                 placeholder="${esc(t("icons.search"))}"
+                 value="${esc(iconsSearchQ)}"
+                 autocomplete="off" />
+        </label>
+      </div>
+      <div class="panel icons-panel">
         <div class="icon-grid" data-icon-grid></div>
       </div>
     </div>`;
@@ -742,12 +760,18 @@ async function ensureIconsLoaded() {
 
 async function mountIconsPage() {
   stopUptime();
+  clearTimeout(iconsNoteTimer);
+  iconsNoteTimer = null;
   const r = { name: "icons" };
   mountedKey = mountKeyOf(r);
   setNav("icons");
+  closeIconMenus();
   view.innerHTML = iconsShell();
   const grid = view.querySelector("[data-icon-grid]");
-  if (grid) grid.innerHTML = noticeHtml("info", t("lead.loading"), esc(t("msg.loading")));
+  if (grid) {
+    grid.innerHTML = noticeHtml("info", t("lead.loading"), esc(t("msg.loading")));
+    grid.addEventListener("scroll", () => closeIconMenus(), { passive: true });
+  }
   try {
     const items = await ensureIconsLoaded();
     renderIconGrid(items);
@@ -756,12 +780,49 @@ async function mountIconsPage() {
   }
 }
 
+let iconsNoteTimer = null;
+
+function defaultIconsNoteHtml() {
+  return noticeHtml("info", t("lead.note"), esc(t("icons.hint")));
+}
+
+function showIconsNote(kind, message) {
+  const el = view?.querySelector("[data-icons-note]");
+  if (!el) return false;
+  const lead = (kind === "error" ? t("lead.error") : t("lead.note")) + ":";
+  const noticeKind = kind === "ok" ? "info" : kind;
+  el.innerHTML = noticeHtml(noticeKind, lead, esc(message));
+  clearTimeout(iconsNoteTimer);
+  iconsNoteTimer = setTimeout(() => {
+    const cur = view?.querySelector("[data-icons-note]");
+    if (cur) cur.innerHTML = defaultIconsNoteHtml();
+    iconsNoteTimer = null;
+  }, 5000);
+  return true;
+}
+
 async function copyText(text) {
+  const value = String(text ?? "");
+  const flash = (kind, message) => {
+    if (!showIconsNote(kind, message)) showToast(message, kind === "ok" ? "ok" : "error");
+  };
   try {
-    await navigator.clipboard.writeText(text);
-    showToast("OK", "ok");
+    if (navigator.clipboard?.writeText)
+      await navigator.clipboard.writeText(value);
+    else {
+      const ta = document.createElement("textarea");
+      ta.value = value;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    flash("ok", "OK");
   } catch (e) {
-    showToast(e.message || String(e));
+    flash("error", e.message || String(e));
   }
 }
 
@@ -820,8 +881,22 @@ async function openSignalModal(id, focusContent) {
   }
 }
 
+let iconMenuIdleTimer = 0;
+
 function closeIconMenus() {
+  if (iconMenuIdleTimer) {
+    clearTimeout(iconMenuIdleTimer);
+    iconMenuIdleTimer = 0;
+  }
   view.querySelectorAll(".icon-card-menu").forEach((el) => el.remove());
+}
+
+function scheduleIconMenuIdleClose() {
+  if (iconMenuIdleTimer) clearTimeout(iconMenuIdleTimer);
+  iconMenuIdleTimer = setTimeout(() => {
+    iconMenuIdleTimer = 0;
+    closeIconMenus();
+  }, 5000);
 }
 
 function openIconMenu(card, id, path) {
@@ -832,6 +907,7 @@ function openIconMenu(card, id, path) {
     <button type="button" class="ghost" data-icon-copy-id="${esc(id)}">${esc(t("icons.copyId"))}</button>
     <button type="button" class="ghost" data-icon-copy-path="${esc(path)}">${esc(t("icons.copyPath"))}</button>`;
   card.appendChild(menu);
+  scheduleIconMenuIdleClose();
 }
 
 function applySnap(data) {
@@ -1055,9 +1131,18 @@ view.addEventListener("click", async (ev) => {
     ev.stopPropagation();
     const card = menuBtn.closest(".icon-card");
     const id = menuBtn.dataset.iconMenu;
+    const existing = card?.querySelector(".icon-card-menu");
+    if (existing) {
+      closeIconMenus();
+      return;
+    }
     const item = (iconsCache || []).find((x) => x.id === id);
     if (card && item) openIconMenu(card, item.id, item.path);
     return;
+  }
+  if (view.querySelector(".icon-card-menu")
+      && !ev.target.closest(".icon-card-menu")) {
+    closeIconMenus();
   }
 
   const pageBtn = ev.target.closest("[data-page]");

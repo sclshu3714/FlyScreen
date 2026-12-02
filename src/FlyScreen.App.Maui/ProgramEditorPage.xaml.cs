@@ -702,7 +702,7 @@ public partial class ProgramEditorPage : ContentPage
     private void RefreshFilePicker()
     {
         var name = ProgramEditorFileBadge.DisplayName(_currentRelativePath);
-        MauiAppIcons.SetIconButton(BtnFileSwitch, IconCodes.ChevronDown, name, 12, 4);
+        MauiAppIcons.SetIconButton(BtnFileSwitch, IconCodes.ChevronDown, name, 12, 3);
         Title = $"{Loc.T("Prog.EditorTitle")} — {_program.Name} · {_program.LanguageText} · {_currentRelativePath}";
         RebuildFileSwitchList();
     }
