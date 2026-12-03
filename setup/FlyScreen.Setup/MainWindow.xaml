@@ -415,7 +415,9 @@
                                          TextTrimming="CharacterEllipsis"/>
                               <TextBlock Text="{Binding StatusLine}" FontSize="12" Margin="0,2,0,0"
                                          Foreground="{StaticResource MutedBrush}"
-                                         TextTrimming="CharacterEllipsis"/>
+                                         TextWrapping="NoWrap"
+                                         TextTrimming="CharacterEllipsis"
+                                         MaxHeight="18"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal"
                                         VerticalAlignment="Center">

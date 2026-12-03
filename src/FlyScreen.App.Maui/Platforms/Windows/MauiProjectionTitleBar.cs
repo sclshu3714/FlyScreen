@@ -28,6 +28,8 @@ internal static class MauiProjectionTitleBar
     public static Action? OpenProjection { get; set; }
     public static Action? OpenMessages { get; set; }
     public static Func<ProjectionUiPhase>? ResolvePhase { get; set; }
+    /// <summary>可选：覆盖 tip（中继时带上下游路径）。</summary>
+    public static Func<string?>? ResolveTooltip { get; set; }
 
     private static readonly HashSet<int> Hooked = [];
     private static WinButton? _btn;
@@ -157,10 +159,11 @@ internal static class MauiProjectionTitleBar
             : new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
 
         // ToolTip 也是 COM 出站；仅在文案变化时更新，避免悬停风暴
-        if (!string.Equals(_lastTooltip, chrome.Tooltip, StringComparison.Ordinal))
+        var tip = ResolveTooltip?.Invoke() ?? chrome.Tooltip;
+        if (!string.Equals(_lastTooltip, tip, StringComparison.Ordinal))
         {
-            _lastTooltip = chrome.Tooltip;
-            ToolTipService.SetToolTip(_btn, chrome.Tooltip);
+            _lastTooltip = tip;
+            ToolTipService.SetToolTip(_btn, tip);
         }
     }
 

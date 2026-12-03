@@ -64,6 +64,11 @@ public sealed class AppSettings
     /// <summary>上次是否开启去黑边。</summary>
     public bool ScreenExtendCropBlackBars { get; set; }
     /// <summary>
+    /// 上次采集屏键：primary / monitor:… / bounds:… / virtual-new；空=按模式默认。
+    /// 仅本机记忆，不进 BehaviorSync。
+    /// </summary>
+    public string ScreenExtendCaptureMonitor { get; set; } = "";
+    /// <summary>
     /// 设备管理请对端投影时：是否经本机作媒体中继（Host 与 Sink 未直连时）。
     /// </summary>
     public bool ProjectionOperatorRelay { get; set; }

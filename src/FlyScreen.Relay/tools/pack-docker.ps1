@@ -485,12 +485,34 @@ try {
     $buildArgs += @("-t", $ref)
   }
   $buildArgs += @("-f", $dockerfile)
+  # Docker 只读「上下文根」的 .dockerignore；--ignorefile 在部分远端/旧引擎不可用。
+  # 将 Relay 的忽略规则暂拷到 src/.dockerignore，避免把整个 src（含 Windows obj）打进上下文。
+  $contextIgnore = Join-Path $SrcRoot ".dockerignore"
+  $stagedIgnore = $false
+  $prevIgnore = $null
   if (Test-Path -LiteralPath $ignoreFile) {
-    $buildArgs += @("--ignorefile", $ignoreFile)
+    if (Test-Path -LiteralPath $contextIgnore) {
+      $prevIgnore = Get-Content -LiteralPath $contextIgnore -Raw -ErrorAction SilentlyContinue
+    }
+    Copy-Item -LiteralPath $ignoreFile -Destination $contextIgnore -Force
+    $stagedIgnore = $true
+    Write-Host "==> 已放置上下文 .dockerignore（排除 bin/obj 与其它工程）"
   }
   $buildArgs += $SrcRoot
 
-  Invoke-DockerBuild $buildArgs
+  try {
+    Invoke-DockerBuild $buildArgs
+  }
+  finally {
+    if ($stagedIgnore) {
+      if ($null -ne $prevIgnore) {
+        Set-Content -LiteralPath $contextIgnore -Value $prevIgnore -NoNewline -Encoding utf8
+      }
+      else {
+        Remove-Item -LiteralPath $contextIgnore -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
 
   if (-not $NoPrune) {
     Write-Host "==> docker image prune -f  （清理悬空 <none> 镜像）"

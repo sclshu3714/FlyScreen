@@ -35,7 +35,7 @@ docker compose up -d --build
 
 脚本默认开启 **BuildKit**，构建成功后执行 `docker image prune -f`，避免多阶段构建的 SDK 中间层、以及重复打包顶掉标签后的悬空 `<none>` 镜像堆积。若不需要清理，加 `-NoPrune` / `--no-prune`。
 
-> Docker 构建上下文为 `src/`（需同时带上 `Theme/FlyScreen.Ui.Theme`）。请用下方脚本；手动构建示例：在 `src/` 下执行 `docker build -f FlyScreen.Relay/Dockerfile -t flyscreen-relay .`
+> Docker 构建上下文为 `src/`（需同时带上 `Theme/FlyScreen.Ui.Theme`）。请用下方脚本（会自动放置上下文根 `.dockerignore`，排除宿主 `bin/obj`，避免 Windows NuGet 路径毒死 Linux 构建）。手动构建时请先把 `FlyScreen.Relay/.dockerignore` 拷到 `src/.dockerignore`，再在 `src/` 下执行 `docker build -f FlyScreen.Relay/Dockerfile -t flyscreen-relay .`
 
 ```powershell
 cd src/FlyScreen.Relay

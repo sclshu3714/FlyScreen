@@ -849,6 +849,13 @@ public partial class MainWindow : Window
     private static string NormalizeProjectKey(string? projectPath)
         => (projectPath ?? "").Replace('/', '\\').Trim().ToLowerInvariant();
 
+    private static string FirstLine(string? message, int max = 160)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return "失败";
+        var line = message.Split('\r', '\n')[0].Trim();
+        return line.Length <= max ? line : line[..max] + "…";
+    }
+
     private async Task RunJobAsync(PublishJobItem job)
     {
         var service = new PublishService(_repoRoot);
@@ -889,7 +896,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             job.Status = PublishJobStatus.Failed;
-            job.Message = ex.Message;
+            job.Message = FirstLine(ex.Message);
             AppendJobLog(job, "错误: " + ex.Message, SetupLogLevel.Error);
         }
         finally

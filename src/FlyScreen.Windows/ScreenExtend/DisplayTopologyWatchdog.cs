@@ -352,18 +352,31 @@ public static class DisplayTopologyWatchdog
 
     private static void CollapseTopologyBestEffort()
     {
+        // 先撤 VDD
         try
         {
-            DisplayProjection.TryApply(DisplayProjectionMode.Internal);
-        }
-        catch { /* ignore */ }
-
-        try
-        {
+            MttVddEnvironment.TrySetXmlMonitorCount(0);
             if (MttVddPipeClient.IsPipePresentAsync().GetAwaiter().GetResult())
                 _ = MttVddPipeClient.SetDisplayCountAsync(0).GetAwaiter().GetResult();
         }
         catch { /* ignore */ }
+
+        // 当前无物理副屏时才 /internal（拆残留虚拟桌面；有真副屏则保护）
+        var hasPhysical = false;
+        try
+        {
+            hasPhysical = DisplayMonitorEnum.GetAll().Any(m => !m.IsPrimary && !m.IsVirtual);
+        }
+        catch { /* ignore */ }
+
+        if (!hasPhysical)
+        {
+            try
+            {
+                DisplayProjection.TryApply(DisplayProjectionMode.Internal);
+            }
+            catch { /* ignore */ }
+        }
 
         try { DisplayTopologyDirty.Clear(); } catch { /* ignore */ }
     }

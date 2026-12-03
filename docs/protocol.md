@@ -65,7 +65,7 @@ Clipboard* / DirectTransfer → 按位启用（后续路径继续收紧）
 |------|------|----------|
 | 连接 / 心跳 | 保活与身份 | 移动端后台可能更长心跳间隔，可配置但默认兼容 |
 | 键鼠事件 | 相对/按键/滚轮 | Phone 触控板发相对 `MouseMove` + `MouseButton`/`MouseWheel`/`KeyEvent`；桌面以 `SwitchFocus` 或 AbsPointer 自动进入被控后注入 |
-| 焦点 / 布局 | 切换与同步 | `SwitchFocus`：EdgeMouse 切入与 AbsPointer 会话；`LayoutSync` 仅 Desktop 交集 |
+| 焦点 / 布局 | 切换与同步 | `SwitchFocus`：EdgeMouse 切入与 AbsPointer 会话；`LayoutSync`：布局成员（含手机）双向顺序同步 |
 | 剪贴板宣告 / 拉取 | 内联 Text/Html/Rtf/Csv/Png + 文件（见 [clipboard.md](clipboard.md)） | 电视端可能缺省 |
 | 直接传输 | 推路径 | 发送端按对端 Platform/DeviceClass 过滤：目标为手机时只显示收件箱+自定义；目标为电脑仍 5 项。手机本机上报也可只填 Inbox |
 | 发现 UDP | 局域网 | 移动端注意省电与权限 |
@@ -115,7 +115,8 @@ Caps：`ScreenExtendHost` / `ScreenExtendSink`（桌面双宣告；手机仅 Hos
 | 2026-10-14 | W3：Android 握手 Platform=Android、DeviceClass=Phone/Tablet、Caps=AbsPointer+… |
 | 2026-10-14 | W5：HarmonyOS Phone/Tablet/Desktop Caps；Platform=HarmonyOS |
 | 2026-10-14 | W0 收口：Caps 交集门控 + Core.Tests |
-| 2026-10-16 | MAUI `AndroidMobile` / `HarmonyMobile`：AbsPointer+ClipboardText+DirectTransfer，另含 **EdgeMouse+InjectInput**（无 LayoutSync）；桌面 AbsPointer 接收侧 `EnsureAcceptsRemoteInput`（Win/MAUI/Linux/Mac） |
+| 2026-10-16 | MAUI `AndroidMobile` / `HarmonyMobile`：AbsPointer+ClipboardText+DirectTransfer，另含 **EdgeMouse+InjectInput**；桌面 AbsPointer 接收侧 `EnsureAcceptsRemoteInput`（Win/MAUI/Linux/Mac） |
+| 2026-12-03 | `AndroidMobile` / `HarmonyMobile` 增加 **LayoutSync**；出站门控改 `PeerAdvertises`，电脑↔手机布局顺序可双向同步 |
 | 2026-10-27 | 文档同步：`ProgramShare`（同 Id 覆盖源码）；用户程序本机 Fly 控制不进协议 |
 | 2026-10-29 | 剪贴板内联格式说明链到 [clipboard.md](clipboard.md) |
 | 2026-10-29 | 扩展屏 `ScreenExtend*`（80–84）+ Caps；见 [extended-display.md](extended-display.md) |

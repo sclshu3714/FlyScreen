@@ -21,7 +21,11 @@ COPY FlyScreen.Relay/FlyScreen.Relay.csproj FlyScreen.Relay/
 RUN dotnet restore FlyScreen.Relay/FlyScreen.Relay.csproj
 COPY Theme/FlyScreen.Ui.Theme/ Theme/FlyScreen.Ui.Theme/
 COPY FlyScreen.Relay/ FlyScreen.Relay/
-RUN dotnet publish FlyScreen.Relay/FlyScreen.Relay.csproj -c Release -o /app/publish --no-restore /p:UseAppHost=false
+# 若上下文误带宿主 Windows obj/assets，会指向 C:\...\NuGetPackages；清掉后在 Linux 内重 restore
+RUN rm -rf Theme/FlyScreen.Ui.Theme/bin Theme/FlyScreen.Ui.Theme/obj \
+           FlyScreen.Relay/bin FlyScreen.Relay/obj \
+ && dotnet restore FlyScreen.Relay/FlyScreen.Relay.csproj \
+ && dotnet publish FlyScreen.Relay/FlyScreen.Relay.csproj -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
 FROM ${RUNTIME_IMAGE} AS final
 WORKDIR /app
@@ -32,6 +36,5 @@ LABEL org.opencontainers.image.title="FlyScreen.Relay" \
 # TCP：边缘 / 管理 / Peer。UDP 15156：发现。
 # STUN 与边缘同号 UDP 8443：勿写 EXPOSE 8443/udp——群晖等面板会把容器端口填成字面量「8443/udp」；
 # 创建容器时请再加一条 8443→8443 / UDP（或 compose 已写好）。
-EXPOSE 8443 9080 15155
-EXPOSE 15156/udp
+EXPOSE 8443/tcp 8443/udp 9080 15155 15156/udp
 ENTRYPOINT ["dotnet", "FlyScreen.Relay.dll"]

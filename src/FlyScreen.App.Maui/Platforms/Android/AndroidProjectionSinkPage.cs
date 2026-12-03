@@ -5,6 +5,7 @@ using Android.Widget;
 using FlyScreen.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using Microsoft.Maui.Devices;
 using AView = Android.Views.View;
 using MotionEventArgs = Android.Views.View.TouchEventArgs;
 
@@ -747,6 +748,21 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         catch { /* ignore */ }
     }
 
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        // 收流期间禁止变暗/息屏
+        try { DeviceDisplay.Current.KeepScreenOn = true; }
+        catch { /* ignore */ }
+    }
+
+    protected override void OnDisappearing()
+    {
+        try { DeviceDisplay.Current.KeepScreenOn = false; }
+        catch { /* ignore */ }
+        base.OnDisappearing();
+    }
+
     protected override bool OnBackButtonPressed()
     {
         _ = CloseAsync();
@@ -757,6 +773,7 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     {
         if (_closing) return;
         _closing = true;
+        try { DeviceDisplay.Current.KeepScreenOn = false; } catch { /* ignore */ }
         try { _service.RemoteControlChanged -= OnRemoteControlChanged; } catch { /* ignore */ }
         try
         {

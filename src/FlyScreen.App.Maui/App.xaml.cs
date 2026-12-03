@@ -65,39 +65,26 @@ public partial class App : Application
                 return FlyScreen.Helpers.ProjectionUiPhase.Idle;
             }
         };
+        Platforms.Windows.MauiProjectionTitleBar.ResolveTooltip = () =>
+        {
+            try
+            {
+                var se = Services.MauiAppHost.EnsureCreated().ScreenExtend;
+                if (se.IsRelaying)
+                    return FlyScreen.Helpers.ProjectionUi.RelayTooltip(se);
+            }
+            catch { /* ignore */ }
+            return null;
+        };
         Platforms.Windows.MauiProjectionTitleBar.OpenProjection = () =>
             MainThread.BeginInvokeOnMainThread(async () =>
             {
                 try
                 {
-                    var host = Services.MauiAppHost.EnsureCreated();
-                    if (host.ScreenExtend.IsActive
-                        && host.ScreenExtend.Role == FlyScreen.Services.ScreenExtend.ScreenExtendRole.Host)
-                    {
-                        await host.StopProjectionAsync();
-                        Platforms.Windows.MauiProjectionTitleBar.Refresh();
-                        return;
-                    }
-
-                    if (host.ScreenExtend.IsActive
-                        && host.ScreenExtend.Role == FlyScreen.Services.ScreenExtend.ScreenExtendRole.Sink)
-                    {
-                        if (Current?.Windows.FirstOrDefault()?.Page is Page sinkPage)
-                        {
-                            await sinkPage.DisplayAlertAsync(
-                                "投影",
-                                FlyScreen.Services.ScreenExtend.ScreenExtendConflict.DescribeLocalBusy(
-                                    FlyScreen.Services.ScreenExtend.ScreenExtendRole.Sink,
-                                    host.ScreenExtend.Peer),
-                                "确定");
-                        }
-                        return;
-                    }
-
                     if (Current?.Windows.FirstOrDefault()?.Page is not Page root) return;
                     var main = FindMainPage(root);
                     if (main != null)
-                        await main.OpenProjectionDialogAsync();
+                        await main.HandleProjectionTitleClickAsync();
                     Platforms.Windows.MauiProjectionTitleBar.Refresh();
                 }
                 catch { /* ignore */ }

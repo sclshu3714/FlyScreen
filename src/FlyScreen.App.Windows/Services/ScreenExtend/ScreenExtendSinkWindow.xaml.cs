@@ -453,10 +453,7 @@ public partial class ScreenExtendSinkWindow : Window
         var menu = new System.Windows.Controls.ContextMenu
         {
             PlacementTarget = anchor,
-            Placement = PlacementMode.Bottom,
-            Background = Brush("#1F1F23"),
-            BorderBrush = Brush("#3F3F46"),
-            Foreground = Brush("#F3F4F6")
+            Placement = PlacementMode.Bottom
         };
 
         var picture = new System.Windows.Controls.MenuItem { Header = "画面选项", IsEnabled = false, FontWeight = FontWeights.SemiBold };
@@ -646,12 +643,20 @@ public partial class ScreenExtendSinkWindow : Window
         menu.IsOpen = true;
     }
 
-    private static readonly SolidColorBrush SinkMenuFg = Brush("#F3F4F6");
-    private static readonly SolidColorBrush SinkMenuHeaderFg = Brush("#A1A1AA");
+    // 与 Maui-Win 智能菜单一致：浅底深字（投影深色窗下系统菜单易黑底黑字）
+    private static readonly SolidColorBrush SinkMenuBg = Brush("#F8FAFC");
+    private static readonly SolidColorBrush SinkMenuBorder = Brush("#CBD5E1");
+    private static readonly SolidColorBrush SinkMenuFg = Brush("#111827");
+    private static readonly SolidColorBrush SinkMenuHeaderFg = Brush("#6B7280");
+    private static readonly SolidColorBrush SinkMenuHover = Brush("#DBEAFE");
 
     private static void StyleSinkMenuItem(System.Windows.Controls.MenuItem mi, bool header = false)
     {
         mi.Foreground = header || !mi.IsEnabled ? SinkMenuHeaderFg : SinkMenuFg;
+        mi.Background = SinkMenuBg;
+        mi.FontSize = 13;
+        // 子菜单弹出层也吃这些系统键
+        ApplySinkMenuSystemBrushes(mi.Resources);
         foreach (var child in mi.Items)
         {
             if (child is System.Windows.Controls.MenuItem childMi)
@@ -661,11 +666,31 @@ public partial class ScreenExtendSinkWindow : Window
 
     private static void StyleSinkContextMenu(System.Windows.Controls.ContextMenu menu)
     {
+        menu.Background = SinkMenuBg;
+        menu.BorderBrush = SinkMenuBorder;
+        menu.BorderThickness = new Thickness(1);
+        menu.Foreground = SinkMenuFg;
+        menu.Padding = new Thickness(4);
+        ApplySinkMenuSystemBrushes(menu.Resources);
         foreach (var item in menu.Items)
         {
             if (item is System.Windows.Controls.MenuItem mi)
                 StyleSinkMenuItem(mi, header: !mi.IsEnabled);
         }
+    }
+
+    private static void ApplySinkMenuSystemBrushes(ResourceDictionary rd)
+    {
+        rd[System.Windows.SystemColors.MenuBrushKey] = SinkMenuBg;
+        rd[System.Windows.SystemColors.MenuBarBrushKey] = SinkMenuBg;
+        rd[System.Windows.SystemColors.MenuTextBrushKey] = SinkMenuFg;
+        rd[System.Windows.SystemColors.HighlightBrushKey] = SinkMenuHover;
+        rd[System.Windows.SystemColors.HighlightTextBrushKey] = SinkMenuFg;
+        rd[System.Windows.SystemColors.ControlBrushKey] = SinkMenuBg;
+        rd[System.Windows.SystemColors.ControlTextBrushKey] = SinkMenuFg;
+        rd[System.Windows.SystemColors.WindowBrushKey] = SinkMenuBg;
+        rd[System.Windows.SystemColors.WindowTextBrushKey] = SinkMenuFg;
+        rd[System.Windows.SystemColors.GrayTextBrushKey] = SinkMenuHeaderFg;
     }
 
     private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
@@ -778,11 +803,7 @@ public partial class ScreenExtendSinkWindow : Window
         try { items = _listAddablePeers(); }
         catch { items = []; }
 
-        var menu = new System.Windows.Controls.ContextMenu
-        {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1F, 0x1F, 0x23)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x3F, 0x3F, 0x46))
-        };
+        var menu = new System.Windows.Controls.ContextMenu();
         if (items.Count == 0)
         {
             menu.Items.Add(new System.Windows.Controls.MenuItem
@@ -802,7 +823,6 @@ public partial class ScreenExtendSinkWindow : Window
                     Tag = name,
                     FontSize = 12,
                     Padding = new Thickness(4, 2, 10, 2),
-                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF3, 0xF4, 0xF6)),
                     Icon = CreateAddMenuDeviceIcon(muted: false)
                 };
                 mi.Click += async (_, _) =>
@@ -817,6 +837,7 @@ public partial class ScreenExtendSinkWindow : Window
             }
         }
 
+        StyleSinkContextMenu(menu);
         menu.PlacementTarget = AddTabBtn;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
@@ -825,9 +846,10 @@ public partial class ScreenExtendSinkWindow : Window
     /// <summary>菜单设备图标固定 14px，避免系统默认 Icon 槽位被撑得过大。</summary>
     private static System.Windows.Controls.Viewbox CreateAddMenuDeviceIcon(bool muted)
     {
+        // 浅色菜单：深灰描边
         var stroke = muted
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6B, 0x72, 0x80))
-            : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xD1, 0xD5, 0xDB));
+            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x9C, 0xA3, 0xAF))
+            : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x37, 0x41, 0x51));
         var path = FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.Create(
             FlyScreen.Ui.Theme.Icons.IconCodes.Computer, stroke, 14);
         return new System.Windows.Controls.Viewbox

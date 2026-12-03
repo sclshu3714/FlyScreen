@@ -1,4 +1,5 @@
 using FlyScreen.AppMaui.Services;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Network;
 
 namespace FlyScreen.AppMaui;
@@ -68,6 +69,7 @@ public partial class PhoneTouchpadPage : ContentPage
         _host.StatusMessage += OnHostStatus;
         _host.ScreenExtend.HostSessionReady += OnProjectionSessionChanged;
         _host.ScreenExtend.SessionEnded += OnProjectionSessionChanged;
+        _host.ScreenExtend.RelayChanged += OnProjectionSessionChanged;
         await _host.StartAsync();
         ResolveActivePeer();
         RefreshStatus();
@@ -82,6 +84,7 @@ public partial class PhoneTouchpadPage : ContentPage
         _host.StatusMessage -= OnHostStatus;
         _host.ScreenExtend.HostSessionReady -= OnProjectionSessionChanged;
         _host.ScreenExtend.SessionEnded -= OnProjectionSessionChanged;
+        _host.ScreenExtend.RelayChanged -= OnProjectionSessionChanged;
         _keyboardCommitCts?.Cancel();
         _modReleaseCts?.Cancel();
         EnqueueAlways(ReleaseLatchedModsAsync);
@@ -783,6 +786,19 @@ public partial class PhoneTouchpadPage : ContentPage
     {
         try
         {
+            if (_host.ScreenExtend.IsRelaying)
+            {
+                var ok = await DisplayAlertAsync(
+                    Loc.T("ProjUi.Relay.StopTitle"),
+                    Loc.T("ProjUi.Relay.StopConfirm"),
+                    Loc.T("ProjUi.Relay.StopPrimary"),
+                    Loc.T("Dlg.Cancel"));
+                if (!ok) return;
+                await _host.StopProjectionAsync();
+                RefreshProjectButton();
+                return;
+            }
+
             if (_host.ScreenExtend.IsActive
                 && _host.ScreenExtend.Role == FlyScreen.Services.ScreenExtend.ScreenExtendRole.Host)
             {

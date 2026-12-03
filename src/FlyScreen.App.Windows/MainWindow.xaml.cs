@@ -192,9 +192,22 @@ public partial class MainWindow : Window
         TitleMsgBadge.Visibility = Visibility.Visible;
     }
 
-    /// <summary>标题栏 / 托盘「投影」：与主界面同一流程（进行中则停止，接收中则提示，否则弹窗）。</summary>
+    /// <summary>标题栏 / 托盘「投影」：与主界面同一流程（进行中则停止，中继确认停止，接收中则提示，否则弹窗）。</summary>
     private async Task OpenProjectionFromUiAsync()
     {
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            var confirm = ConfirmDialog.Show(this,
+                Loc.T("ProjUi.Relay.StopTitle"),
+                Loc.T("ProjUi.Relay.StopConfirm"),
+                Loc.T("ProjUi.Relay.StopPrimary"),
+                secondaryText: null);
+            if (confirm != UiConfirmChoice.Primary) return;
+            await _host.StopProjectionAsync();
+            RefreshTitleProjectButton();
+            return;
+        }
+
         if (_host.ScreenExtend.IsActive && _host.ScreenExtend.Role == ScreenExtendRole.Host)
         {
             await _host.StopProjectionAsync();
@@ -239,7 +252,9 @@ public partial class MainWindow : Window
         EnsureTitleProjectHoverHooks();
         var phase = ProjectionUi.Resolve(_host.ScreenExtend);
         var chrome = ProjectionUi.Title(phase, _titleProjectHovered);
-        TitleProjectBtn.ToolTip = chrome.Tooltip;
+        TitleProjectBtn.ToolTip = phase == ProjectionUiPhase.Relaying
+            ? ProjectionUi.RelayTooltip(_host.ScreenExtend)
+            : chrome.Tooltip;
         TitleProjectBtn.Width = chrome.SuggestedWidth;
         TitleProjectBtn.Padding = new Thickness(8, 0, 8, 0);
         TitleProjectBtn.Foreground = TryFindResource(chrome.Emphasized ? "Blue" : "Text") as System.Windows.Media.Brush
@@ -387,10 +402,15 @@ public partial class MainWindow : Window
             RefreshTitleProjectButton();
             RefreshDiscovery();
         });
-        _host.ScreenExtend.SessionEnded += _ => Dispatcher.Invoke(() =>
+        _host.ScreenExtend.SessionEnded += peer => Dispatcher.Invoke(() =>
         {
             RefreshTitleProjectButton();
-            OnDeviceProjectSessionEnded();
+            OnDeviceProjectSessionEnded(peer);
+        });
+        _host.ScreenExtend.RelayChanged += () => Dispatcher.BeginInvoke(() =>
+        {
+            RefreshTitleProjectButton();
+            RefreshDiscovery();
         });
         RefreshTitleProjectButton();
         AppLog.Changed += () => Dispatcher.Invoke(() =>
@@ -1810,7 +1830,7 @@ public partial class MainWindow : Window
             _endpoints.ToList(),
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
-            CurrentDeviceProjectingPeer(),
+            CollectDeviceProjectingPeers(),
             _host.Connections.LocalAnnounceIp);
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
@@ -1829,27 +1849,64 @@ public partial class MainWindow : Window
             DiscoveryList.ItemsSource = UnusedDiscoveredPeers();
     }
 
-    /// <summary>设备管理发起的投影源（含投到布局内其它电脑时本机未必在会话中）。</summary>
-    private string? _deviceMgmtProjectRemote;
+    /// <summary>设备管理发起的投影源（可多路；含投到布局内其它电脑时本机未必在会话中）。</summary>
+    private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>设备管理直接投影：本机作 Sink，或本机发起投到其它电脑时记下的远程源。</summary>
-    private string? CurrentDeviceProjectingPeer()
+    /// <summary>正在向本机投影 / 经本机中继的 Host 集合（多路并存）。</summary>
+    private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
     {
-        if (!string.IsNullOrWhiteSpace(_deviceMgmtProjectRemote))
-            return _deviceMgmtProjectRemote;
-        var se = _host.ScreenExtend;
-        if (!se.IsActive || se.Role != ScreenExtendRole.Sink)
-            return null;
-        return string.IsNullOrWhiteSpace(se.Peer) ? null : se.Peer;
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in _deviceMgmtProjectRemotes)
+        {
+            var t = (n ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        foreach (var p in _host.ScreenExtend.GetSinkPeers())
+        {
+            var t = (p ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        if (_host.ScreenExtend.TryGetRelayPeers(out var upstream, out _)
+            && !string.IsNullOrWhiteSpace(upstream))
+            set.Add(upstream.Trim());
+
+        return set;
     }
 
-    private void OnDeviceProjectSessionEnded()
+    private bool IsDeviceProjectingPeer(string remote)
+        => CollectDeviceProjectingPeers().Contains(remote);
+
+    private void OnDeviceProjectSessionEnded(string? peer = null)
     {
+        // 中继仍在：勿清设备管理「投影中」
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            RefreshDiscovery();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(peer))
+        {
+            _deviceMgmtProjectRemotes.Remove(peer);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
+            RefreshDiscovery();
+            return;
+        }
+
+        // 全部结束
+        if (_host.ScreenExtend.IsActive || _host.ScreenExtend.GetSinkPeers().Count > 0)
+        {
+            RefreshDiscovery();
+            return;
+        }
+
         foreach (var item in _deviceInventory.Where(i => i.IsProjecting).ToList())
             _ = _host.Connections.ReleaseAdHocPeerAsync(item.Name);
-        if (!string.IsNullOrWhiteSpace(_deviceMgmtProjectRemote))
-            _ = _host.Connections.ReleaseAdHocPeerAsync(_deviceMgmtProjectRemote);
-        _deviceMgmtProjectRemote = null;
+        foreach (var n in _deviceMgmtProjectRemotes.ToList())
+            _ = _host.Connections.ReleaseAdHocPeerAsync(n);
+        _deviceMgmtProjectRemotes.Clear();
         RefreshDiscovery();
     }
 
@@ -2109,19 +2166,27 @@ public partial class MainWindow : Window
         var remote = (item.Name ?? "").Trim();
         if (string.IsNullOrWhiteSpace(remote)) return;
 
-        if (item.IsProjecting
-            || string.Equals(CurrentDeviceProjectingPeer(), remote, StringComparison.OrdinalIgnoreCase))
+        if (item.IsProjecting || IsDeviceProjectingPeer(remote))
         {
             try
             {
                 await _host.ScreenExtend.RequestPeerEndHostAsync(remote).ConfigureAwait(true);
-                await _host.ScreenExtend.StopAsync("device-mgmt-stop").ConfigureAwait(true);
+                // 只停这一路，勿 StopAsync 拆掉其它同时接收的投影
+                await _host.ScreenExtend.StopSessionAsync(remote, "device-mgmt-stop").ConfigureAwait(true);
             }
             catch { /* ignore */ }
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             RefreshDiscovery();
             StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
+            return;
+        }
+
+        // 本机已在中继：禁止再开一路，且勿清掉上游「投影中」停止按钮
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
+            RefreshDiscovery();
             return;
         }
 
@@ -2194,27 +2259,27 @@ public partial class MainWindow : Window
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                _deviceMgmtProjectRemote = null;
+                _deviceMgmtProjectRemotes.Remove(remote);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 RefreshDiscovery();
                 return;
             }
 
-            _deviceMgmtProjectRemote = remote;
+            _deviceMgmtProjectRemotes.Add(remote);
             RefreshDiscovery();
             StatusText.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             RefreshDiscovery();
         }

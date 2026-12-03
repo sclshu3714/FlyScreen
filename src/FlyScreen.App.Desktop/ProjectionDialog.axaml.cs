@@ -281,24 +281,32 @@ public partial class ProjectionDialog : Window
 
     private void UpdateHints()
     {
-        if (ModeHint == null || TargetHint == null || _host == null) return;
+        if (_host == null) return;
         var mode = ReadMode();
-        ModeHint.Text = DisplayProjectionModeInfo.Description(mode);
+        if (ModeLabel != null)
+            ModeLabel.Text = DisplayProjectionModeInfo.LabeledDescription("投影方式", mode);
+        if (TargetLabel != null)
+        {
+            TargetLabel.Text = mode == DisplayProjectionMode.Extend
+                ? "目标电脑 - 只把虚拟屏画面推到该电脑"
+                : "目标电脑 - 将所选本机屏幕画面推到该电脑";
+        }
 
+        if (TargetHint == null) return;
         var t = ReadTarget();
+        string? warn = null;
         if (t == null)
-            TargetHint.Text = "暂无布局内电脑。请先把局域网电脑加入「电脑布局」（远程/中转请用设备管理投影）。";
+            warn = "暂无布局内电脑。请先把局域网电脑加入「电脑布局」（远程/中转请用设备管理投影）。";
         else if (t.Kind == ProjectionTargetKind.Peer
                  && !_host.Connections.GetPeerStatus(t.Id).Bidirectional)
-            TargetHint.Text = "该电脑在布局中但尚未连通，请等待连接后再投影。";
-        else if (_host.CanStartProjection && mode == DisplayProjectionMode.Extend)
-            TargetHint.Text = "扩展：采集虚拟副屏或已连接的第二块屏幕，推到所选电脑。";
-        else if (_host.CanStartProjection)
-            TargetHint.Text = "复制：采集本机主屏，推到所选电脑。";
-        else if (mode == DisplayProjectionMode.Extend)
-            TargetHint.Text = "本端不发起扩展投影；请在 Windows 或 Mac 主机操作。";
-        else
-            TargetHint.Text = "本端不发起复制投影；可接收来自 Windows 或 Mac 的投影。";
+            warn = "该电脑在布局中但尚未连通，请等待连接后再投影。";
+        else if (!_host.CanStartProjection)
+            warn = mode == DisplayProjectionMode.Extend
+                ? "本端不发起扩展投影；请在 Windows 或 Mac 主机操作。"
+                : "本端不发起复制投影；可接收来自 Windows 或 Mac 的投影。";
+
+        TargetHint.Text = warn ?? "";
+        TargetHint.IsVisible = !string.IsNullOrEmpty(warn);
     }
 
     private void UpdateStartEnabled()

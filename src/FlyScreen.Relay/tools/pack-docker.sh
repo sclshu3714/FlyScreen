@@ -130,8 +130,31 @@ for ref in "${REFS[@]}"; do
   BUILD_ARGS+=(-t "$ref")
 done
 BUILD_ARGS+=(-f "$DOCKERFILE")
-[[ -f "$IGNOREFILE" ]] && BUILD_ARGS+=(--ignorefile "$IGNOREFILE")
 BUILD_ARGS+=("$SRC_ROOT")
+
+# Docker 只读上下文根 .dockerignore；将 Relay 规则暂拷到 src/
+CONTEXT_IGNORE="$SRC_ROOT/.dockerignore"
+STAGED_IGNORE=0
+PREV_IGNORE=""
+if [[ -f "$IGNOREFILE" ]]; then
+  if [[ -f "$CONTEXT_IGNORE" ]]; then
+    PREV_IGNORE="$(cat "$CONTEXT_IGNORE")"
+  fi
+  cp -f "$IGNOREFILE" "$CONTEXT_IGNORE"
+  STAGED_IGNORE=1
+  echo "==> 已放置上下文 .dockerignore（排除 bin/obj 与其它工程）"
+fi
+
+cleanup_ignore() {
+  if [[ "$STAGED_IGNORE" -eq 1 ]]; then
+    if [[ -n "$PREV_IGNORE" ]]; then
+      printf '%s' "$PREV_IGNORE" > "$CONTEXT_IGNORE"
+    else
+      rm -f "$CONTEXT_IGNORE"
+    fi
+  fi
+}
+trap cleanup_ignore EXIT
 
 echo "==> docker ${BUILD_ARGS[*]}"
 set +e

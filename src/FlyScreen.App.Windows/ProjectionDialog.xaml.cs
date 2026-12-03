@@ -131,6 +131,7 @@ public partial class ProjectionDialog : Window
         RemoteControlCheck.IsChecked = _host.Settings.ScreenExtendRemoteControl;
         CropBlackBarsCheck.IsChecked = _host.Settings.ScreenExtendCropBlackBars;
         RefreshTargets();
+        RefreshMonitors();
         UpdateHints();
         ApplyEnvChrome();
         _ = RefreshDisplayDefaultsAsync();
@@ -138,10 +139,10 @@ public partial class ProjectionDialog : Window
 
         MttVddRepairSession.AttachProgress(_repairProgress);
         MttVddRepairSession.Changed += OnRepairSessionChanged;
-        if (ReadMode() == DisplayProjectionMode.Clone)
-            ApplyCloneEnvReady();
-        else
+        if (NeedsVirtualEnvCheck())
             _ = BootstrapEnvAsync();
+        else
+            ApplyCloneEnvReady();
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -219,14 +220,26 @@ public partial class ProjectionDialog : Window
 
     private void Mode_Changed(object sender, SelectionChangedEventArgs e)
     {
+        RefreshMonitors();
         UpdateHints();
         ApplyEnvChrome();
         _ = RefreshDisplayDefaultsAsync();
         if (_host.IsProjectionEnvironmentRepairing) return;
-        if (ReadMode() == DisplayProjectionMode.Clone)
-            ApplyCloneEnvReady();
-        else
+        if (NeedsVirtualEnvCheck())
             _ = RefreshEnvCheckAsync();
+        else
+            ApplyCloneEnvReady();
+    }
+
+    private void Monitor_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateHints();
+        ApplyEnvChrome();
+        if (_host.IsProjectionEnvironmentRepairing) return;
+        if (NeedsVirtualEnvCheck())
+            _ = RefreshEnvCheckAsync();
+        else
+            ApplyCloneEnvReady();
     }
 
     private void Target_Changed(object sender, SelectionChangedEventArgs e)
@@ -234,20 +247,59 @@ public partial class ProjectionDialog : Window
         UpdateHints();
         _ = RefreshDisplayDefaultsAsync();
         if (_host.IsProjectionEnvironmentRepairing) return;
-        if (ReadMode() == DisplayProjectionMode.Clone)
-            ApplyCloneEnvReady();
-        else
+        if (NeedsVirtualEnvCheck())
             _ = RefreshEnvCheckAsync();
+        else
+            ApplyCloneEnvReady();
     }
+
+    private bool NeedsVirtualEnvCheck()
+        => ProjectionCaptureMonitor.NeedsVirtualDisplay(ReadCaptureMonitorKey());
 
     private void ApplyEnvChrome()
     {
-        var showEnv = ReadMode() == DisplayProjectionMode.Extend;
+        var showEnv = NeedsVirtualEnvCheck();
         if (EnvTitleStatus != null)
             EnvTitleStatus.Visibility = showEnv ? Visibility.Visible : Visibility.Collapsed;
         if (EnvPanel != null)
             EnvPanel.Visibility = showEnv ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void RefreshMonitors()
+    {
+        if (MonitorCombo == null) return;
+        var mode = ReadMode();
+        // 扩展只建虚拟屏；物理屏归复制
+        var prefer = ProjectionCaptureMonitor.ClampForMode(
+            mode, _host.Settings.ScreenExtendCaptureMonitor);
+
+        var items = new List<MonitorItem>();
+        if (mode == DisplayProjectionMode.Extend)
+        {
+            items.Add(new MonitorItem(ProjectionCaptureMonitor.VirtualNew, "新建虚拟屏（需虚拟显示驱动）"));
+        }
+        else
+        {
+            foreach (var m in DisplayMonitorEnum.ListForCapturePicker())
+                items.Add(new MonitorItem(m.Key, m.Label));
+        }
+
+        MonitorCombo.ItemsSource = items;
+        var idx = items.FindIndex(i =>
+            string.Equals(i.Key, prefer, StringComparison.OrdinalIgnoreCase));
+        if (idx < 0)
+            idx = items.FindIndex(i => ProjectionCaptureMonitor.IsPrimary(i.Key));
+        if (idx < 0)
+            idx = items.FindIndex(i => i.Key.StartsWith("monitor:", StringComparison.OrdinalIgnoreCase)
+                                       || i.Key.StartsWith("bounds:", StringComparison.OrdinalIgnoreCase));
+        if (idx < 0) idx = 0;
+        MonitorCombo.SelectedIndex = items.Count == 0 ? -1 : idx;
+    }
+
+    private string ReadCaptureMonitorKey()
+        => MonitorCombo?.SelectedItem is MonitorItem mi
+            ? mi.Key
+            : ProjectionCaptureMonitor.Primary;
 
     private void ApplyCloneEnvReady()
     {
@@ -494,6 +546,7 @@ public partial class ProjectionDialog : Window
         var local = _host.GetLocalDisplayInfo();
         var res = ResolutionCombo.SelectedItem as ResItem;
         var scale = ScaleCombo.SelectedItem is ScaleItem si ? si.Percent : 100;
+        var monitorKey = ReadCaptureMonitorKey();
         if (res == null)
         {
             return new ProjectionDisplayChoice
@@ -505,7 +558,8 @@ public partial class ProjectionDialog : Window
                 RefreshHz = local.RefreshHz,
                 CropBlackBars = CropBlackBarsCheck.IsChecked == true,
                 Fps = ReadNamed(FpsCombo, ProjectionDisplayPresets.DefaultFps),
-                JpegQuality = ReadNamed(QualityCombo, ProjectionDisplayPresets.DefaultJpegQuality)
+                JpegQuality = ReadNamed(QualityCombo, ProjectionDisplayPresets.DefaultJpegQuality),
+                CaptureMonitorKey = monitorKey
             };
         }
 
@@ -518,7 +572,8 @@ public partial class ProjectionDialog : Window
             RefreshHz = res.RefreshHz > 0 ? res.RefreshHz : 60,
             CropBlackBars = CropBlackBarsCheck.IsChecked == true,
             Fps = ReadNamed(FpsCombo, ProjectionDisplayPresets.DefaultFps),
-            JpegQuality = ReadNamed(QualityCombo, ProjectionDisplayPresets.DefaultJpegQuality)
+            JpegQuality = ReadNamed(QualityCombo, ProjectionDisplayPresets.DefaultJpegQuality),
+            CaptureMonitorKey = monitorKey
         };
     }
 
@@ -528,32 +583,58 @@ public partial class ProjectionDialog : Window
         var mode = ReadMode();
         var choice = ReadDisplayChoice();
         var rate = $"{choice.Fps} 帧 · {ProjectionDisplayPresets.JpegQualityLabel(choice.JpegQuality)}";
+        var monitor = MonitorCombo?.SelectedItem is MonitorItem mi ? mi.Label : "所选屏幕";
         if (mode == DisplayProjectionMode.Clone)
-            DisplayHint.Text = $"复制本机主屏，不改变主屏。当前 {choice.ResolutionLabel} · {choice.ScaleLabel} · {rate}。";
-        else if (choice.Source == ProjectionDisplaySource.TargetPeer)
-            DisplayHint.Text = $"扩展副屏设为目标电脑 {choice.ResolutionLabel} · {rate}，主屏不变。";
+            DisplayHint.Text = $"复制采集「{monitor}」。当前 {choice.ResolutionLabel} · {choice.ScaleLabel} · {rate}。";
         else
-            DisplayHint.Text = $"扩展副屏设为 {choice.ResolutionLabel} · {choice.ScaleLabel} · {rate}，主屏不变。";
+            DisplayHint.Text =
+                $"扩展只采虚拟屏推流；有真屏时不切 Win+P。{choice.ResolutionLabel} · {rate}。";
         UpdateOptionsSummary();
     }
 
     private void UpdateHints()
     {
-        if (ModeHint == null || TargetHint == null) return;
         var mode = ReadMode();
-        ModeHint.Text = DisplayProjectionModeInfo.Description(mode);
+        if (ModeLabel != null)
+            ModeLabel.Text = DisplayProjectionModeInfo.LabeledDescription("投影方式", mode);
+        if (MonitorLabel != null)
+        {
+            MonitorLabel.Text = mode == DisplayProjectionMode.Extend
+                ? "采集显示器 - 扩展仅新建虚拟屏（不改真屏拓扑；物理屏请用复制）"
+                : "采集显示器 - 选择要镜像的本机屏幕";
+        }
 
-        var t = ReadTarget();
-        if (t == null)
-            TargetHint.Text = "暂无布局内电脑。请先把局域网电脑加入「电脑布局」（远程/中转请用设备管理投影）。";
-        else if (t.Kind == ProjectionTargetKind.Peer
-                 && !_host.Connections.GetPeerStatus(t.Id).Bidirectional)
-            TargetHint.Text = "该电脑在布局中但尚未连通，请等待连接后再投影。";
-        else if (mode == DisplayProjectionMode.Extend)
-            TargetHint.Text = "扩展到该电脑：需本机真副屏或虚拟显示驱动。";
-        else
-            TargetHint.Text = "复制：将本机主屏镜像到该电脑（无需虚拟驱动）。";
+        if (TargetLabel != null)
+        {
+            TargetLabel.Text = mode == DisplayProjectionMode.Extend
+                ? "目标电脑 - 只把虚拟屏画面推到该电脑"
+                : "目标电脑 - 将所选本机屏幕画面推到该电脑";
+        }
+
+        if (TargetHint != null)
+        {
+            var t = ReadTarget();
+            string? warn = null;
+            if (t == null)
+                warn = "暂无布局内电脑。请先把局域网电脑加入「电脑布局」（远程/中转请用设备管理投影）。";
+            else if (t.Kind == ProjectionTargetKind.Peer
+                     && !_host.Connections.GetPeerStatus(t.Id).Bidirectional)
+                warn = "该电脑在布局中但尚未连通，请等待连接后再投影。";
+
+            TargetHint.Text = warn ?? "";
+            TargetHint.Visibility = string.IsNullOrEmpty(warn)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
         UpdateDisplayHint();
+    }
+
+    private sealed class MonitorItem(string key, string label)
+    {
+        public string Key { get; } = key;
+        public string Label { get; } = label;
+        public override string ToString() => Label;
     }
 
     private sealed class ResItem(

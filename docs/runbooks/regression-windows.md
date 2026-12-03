@@ -58,7 +58,7 @@
 （细节 [extended-display.md](../extended-display.md)。）
 
 - [ ] 标题栏投影：复制模式 → 对端全屏收流；Esc 停止后双方恢复
-- [ ] 扩展模式（有副屏或 MTT）：虚拟副屏方位合理；停止后主屏分辨率/缩放未坏
+- [ ] 扩展模式（需 MTT，弹窗仅虚拟屏）：虚拟副屏方位合理；停止后主屏分辨率/缩放未坏；有物理副屏时不得误采物理屏
 - [ ] 声音同步开：Host 静音、Sink 出声；停投后 Host 声音恢复
 - [ ] 远程控制开：仅 Sink 全屏播放器内键鼠可回控 Host；Esc 只停投影
 - [ ] 1 对 1 互斥：Host/Sink 忙时再发起或再被投均被拒绝并有中文提示
@@ -91,7 +91,7 @@
 - [ ] 对端 Caps **无** `EdgeMouse` 时：布局中不因边缘切换切到该对端
 - [ ] 对端为 MAUI Android（Caps 含 `EdgeMouse`+`InjectInput`）且已开无障碍：边缘可切入；点击/滑动可用
 - [ ] 手机触控板：滑动移光标；轻点=左键；中区轻点=中键；系统键盘输入出现在本机（AbsPointer / SwitchFocus）
-- [ ] `dotnet test tests/FlyScreen.Core.Tests` 通过（握手 / Caps 交集；`AndroidMobile` 含 EdgeMouse/Inject、无 LayoutSync）
+- [ ] `dotnet test tests/FlyScreen.Core.Tests` 通过（握手 / Caps 交集；`AndroidMobile` 含 EdgeMouse/Inject/LayoutSync）
 
 ## I. 用户程序（抽样，非 Win stable 硬门禁）
 

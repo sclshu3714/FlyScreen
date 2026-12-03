@@ -85,22 +85,33 @@ public sealed class PublishJobItem : INotifyPropertyChanged
         get
         {
             var pct = (int)Math.Round(Percent);
+            var brief = Brief(Message);
             return Status switch
             {
                 PublishJobStatus.Waiting => "等待执行",
-                PublishJobStatus.Running => string.IsNullOrWhiteSpace(Message)
+                PublishJobStatus.Running => string.IsNullOrWhiteSpace(brief)
                     ? $"打包中  {pct}%"
-                    : $"{Message}  {pct}%",
-                PublishJobStatus.Completed => string.IsNullOrWhiteSpace(Message)
+                    : $"{brief}  {pct}%",
+                PublishJobStatus.Completed => string.IsNullOrWhiteSpace(brief)
                     ? "已完成"
-                    : Message,
-                PublishJobStatus.Failed => string.IsNullOrWhiteSpace(Message)
+                    : brief,
+                PublishJobStatus.Failed => string.IsNullOrWhiteSpace(brief)
                     ? "失败"
-                    : $"失败：{Message}",
+                    : "失败：" + brief,
                 PublishJobStatus.Cancelled => "已取消",
-                _ => Message
+                _ => brief
             };
         }
+    }
+
+    /// <summary>队列卡片只显示一行摘要；完整输出在下方日志。</summary>
+    private static string Brief(string? message, int max = 72)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return "";
+        var line = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        while (line.Contains("  ", StringComparison.Ordinal))
+            line = line.Replace("  ", " ", StringComparison.Ordinal);
+        return line.Length <= max ? line : line[..max] + "…";
     }
 
     public bool CanDelete => true;

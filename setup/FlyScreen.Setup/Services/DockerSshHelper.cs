@@ -254,8 +254,9 @@ internal static class DockerSshHelper
         WriteLines(log, cmd.Error);
         if (cmd.ExitStatus != 0)
         {
+            // 明细已逐行写入日志；异常只留一行，避免队列卡片铺开整段构建输出
             throw new InvalidOperationException(
-                $"远端命令失败 (exit {cmd.ExitStatus})：{TrimForError(command)}\n{TrimForError(cmd.Error)}");
+                $"远端命令失败 (exit {cmd.ExitStatus})：{SummarizeRemoteFailure(command, cmd.Error)}");
         }
     }
 
@@ -413,6 +414,30 @@ internal static class DockerSshHelper
             if (line.Length == 0) continue;
             log(line);
         }
+    }
+
+    private static string SummarizeRemoteFailure(string command, string? stderr)
+    {
+        var lines = (stderr ?? "")
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .ToList();
+        var hit = lines.LastOrDefault(l =>
+                      l.Contains("ERROR:", StringComparison.OrdinalIgnoreCase)
+                      || l.Contains("error CS", StringComparison.OrdinalIgnoreCase)
+                      || l.Contains("not found", StringComparison.OrdinalIgnoreCase))
+                  ?? lines.LastOrDefault()
+                  ?? "";
+        if (hit.Length > 160) hit = hit[..160] + "…";
+        if (string.IsNullOrEmpty(hit))
+        {
+            var cmd = command.Trim();
+            return cmd.Length <= 120 ? cmd : cmd[..120] + "…";
+        }
+
+        return hit;
     }
 
     private static string TrimForError(string? s)

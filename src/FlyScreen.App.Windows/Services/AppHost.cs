@@ -344,8 +344,8 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// 开始投影：复制推主屏；扩展需真副屏或 MTT。缺环境时返回 NeedEnvironmentRepair。
-    /// 扩展模式下在此创建虚拟显示通道；停止投影时再收拢为仅电脑屏幕。
+    /// 开始投影：按所选本机屏采集推流。不驱动 Win+P；
+    /// 仅当采集源为「新建虚拟屏」时才创建 VDD，停止时再收拢。
     /// </summary>
     public async Task<ProjectionStartResult> StartProjectionAsync(
         ProjectionTarget? target,
@@ -396,10 +396,14 @@ public sealed class AppHost : IAsyncDisposable
         }
 
         var choice = ResolveDisplayChoice(mode, display, peer);
-        // 扩展：HostPrimary 只表示分辨率模板，选屏由 Mode 决定；纠正语义避免误采主屏
+        // 扩展：HostPrimary 只表示分辨率模板；纠正语义避免与采集屏混淆
         if (mode == DisplayProjectionMode.Extend
             && choice.Source == ProjectionDisplaySource.HostPrimary)
             choice.Source = ProjectionDisplaySource.TargetPeer;
+        // 扩展强制虚拟新建；复制不得带 virtual-new（旧记忆钳制）
+        choice.CaptureMonitorKey = ProjectionCaptureMonitor.ClampForMode(
+            mode, choice.CaptureMonitorKey);
+
         Settings.ScreenExtendProjectionMode = (int)mode;
         ProjectionDisplayPresets.WriteRemembered(Settings, choice, audioSync, remoteControl);
         Settings.Save();
@@ -408,25 +412,19 @@ public sealed class AppHost : IAsyncDisposable
         ScreenExtend.SetHostDisplayState(
             choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
-        // 任何 DisplaySwitch / 改模式前先快照主屏
-        FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
+        var needsVirtual = ProjectionCaptureMonitor.NeedsVirtualDisplay(choice.CaptureMonitorKey);
+        if (needsVirtual)
+            FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
 
-        if (mode == DisplayProjectionMode.Extend)
+        if (needsVirtual)
         {
-            progress?.Report("② 检查扩展环境（驱动/控制台）…");
-            if (target.Kind == ProjectionTargetKind.Peer)
-            {
-                var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
-                    .ConfigureAwait(false);
-                if (!ready)
-                    return ProjectionStartResult.NeedRepair(detail);
-            }
-            else if (!FlyScreen.ScreenExtend.MttVddEnvironment.HasSecondaryMonitor())
-            {
-                return ProjectionStartResult.Fail("未找到本机副屏，请刷新或改选电脑目标");
-            }
+            progress?.Report("② 检查虚拟屏环境（驱动/控制台）…");
+            var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
+                .ConfigureAwait(false);
+            if (!ready)
+                return ProjectionStartResult.NeedRepair(detail);
 
-            progress?.Report("③ 创建虚拟显示通道并配置拓扑…");
+            progress?.Report("③ 创建虚拟显示通道…");
             var layoutSide = target.Kind == ProjectionTargetKind.Peer
                 ? LayoutPeerDirection.Resolve(
                     Settings.MachineSlots,
@@ -439,22 +437,24 @@ public sealed class AppHost : IAsyncDisposable
                 .ConfigureAwait(false);
             if (!dispOk)
             {
-                // 已装驱动但通道拉不起（黄叹号/冲突/控制台未起）→ 可自动修复
                 var canRepair = FlyScreen.ScreenExtend.MttVddEnvironment.IsProductInstalled()
                     || FlyScreen.ScreenExtend.MttVddInstaller.HasAnyControlExecutable();
                 return canRepair
-                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建第二输出（通道）")
-                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建第二输出（通道）");
+                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建虚拟屏")
+                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建虚拟屏");
             }
-            PublishStatus($"投影：本机第二输出已就绪 {dispInfo}"
+            PublishStatus($"投影：虚拟屏已就绪 {dispInfo}"
                           + (layoutSide == LayoutEdgeSide.Unknown
                               ? ""
                               : $"，方位={layoutSide}"));
         }
         else
         {
-            progress?.Report("② 切换为复制模式…");
-            FlyScreen.ScreenExtend.DisplayProjection.TryApply(DisplayProjectionMode.Clone);
+            progress?.Report("② 绑定采集显示器…");
+            var (bindOk, bindInfo) = await ScreenExtendUi.EnsureHostDisplayAsync().ConfigureAwait(false);
+            if (!bindOk)
+                return ProjectionStartResult.Fail(bindInfo ?? "无法绑定采集显示器");
+            PublishStatus($"投影：采集 {bindInfo} → {peer}");
         }
 
         if (sameHostPeer
@@ -501,10 +501,13 @@ public sealed class AppHost : IAsyncDisposable
         ProjectionDisplayChoice? display,
         string peer)
     {
+        var rememberedMonitor = (Settings.ScreenExtendCaptureMonitor ?? "").Trim();
         if (display != null && display.Width > 0 && display.Height > 0)
         {
             display.ScalePercent = ProjectionDisplayPresets.ClampScale(
                 display.ScalePercent > 0 ? display.ScalePercent : 100);
+            if (string.IsNullOrWhiteSpace(display.CaptureMonitorKey))
+                display.CaptureMonitorKey = rememberedMonitor;
             return display;
         }
 
@@ -517,7 +520,10 @@ public sealed class AppHost : IAsyncDisposable
                 Width = local.Width,
                 Height = local.Height,
                 ScalePercent = local.ScalePercent,
-                RefreshHz = local.RefreshHz
+                RefreshHz = local.RefreshHz,
+                CaptureMonitorKey = string.IsNullOrEmpty(rememberedMonitor)
+                    ? ProjectionCaptureMonitor.Primary
+                    : rememberedMonitor
             };
         }
 
@@ -531,7 +537,8 @@ public sealed class AppHost : IAsyncDisposable
                 Width = Settings.ScreenExtendWidth,
                 Height = Settings.ScreenExtendHeight,
                 ScalePercent = ProjectionDisplayPresets.ClampScale(
-                    Settings.ScreenExtendScalePercent > 0 ? Settings.ScreenExtendScalePercent : 100)
+                    Settings.ScreenExtendScalePercent > 0 ? Settings.ScreenExtendScalePercent : 100),
+                CaptureMonitorKey = rememberedMonitor
             };
         }
 
@@ -542,6 +549,7 @@ public sealed class AppHost : IAsyncDisposable
             Width = primary.Width,
             Height = primary.Height,
             ScalePercent = primary.ScalePercent,
+            CaptureMonitorKey = rememberedMonitor,
             RefreshHz = primary.RefreshHz
         };
     }
@@ -552,7 +560,7 @@ public sealed class AppHost : IAsyncDisposable
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
         // ReleaseHostDisplay 内：释放 VDD → /internal 收回窗口 → 恢复主屏快照
         await ScreenExtendUi.ReleaseHostDisplayAsync().ConfigureAwait(false);
-        PublishStatus("投影：已停止（已切回仅电脑屏幕）");
+        PublishStatus("投影：已停止");
     }
 
     /// <summary>投影中途热更画面参数：更新采集 choice 并重拉推流，不断开。</summary>

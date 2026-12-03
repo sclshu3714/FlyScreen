@@ -38,22 +38,20 @@
       </StackPanel>
     </Border>
     <ScrollViewer x:Name="BodyScroll" Padding="20,16,20,8" HorizontalScrollBarVisibility="Disabled" ClipToBounds="True">
-      <Grid x:Name="BodyGrid" ColumnDefinitions="*" RowDefinitions="Auto,12,Auto,12,Auto" ClipToBounds="True">
+      <Grid x:Name="BodyGrid" ColumnDefinitions="*" RowDefinitions="Auto,12,Auto" ClipToBounds="True">
         <Border Grid.Row="0" Classes="dlgCard" Margin="0" ClipToBounds="True">
           <StackPanel Spacing="8">
-            <TextBlock Text="投影方式" Classes="dlgSectionTitle" Margin="0"/>
-            <ComboBox x:Name="ModeCombo" SelectionChanged="Mode_Changed"/>
-            <TextBlock x:Name="ModeHint" Classes="dlgHint" Margin="0"/>
+            <TextBlock Text="投影" Classes="dlgSectionTitle" Margin="0"/>
+            <TextBlock x:Name="ModeLabel" Text="投影方式" FontSize="11" Foreground="{DynamicResource Muted}"
+                       TextWrapping="Wrap" Margin="0"/>
+            <ComboBox x:Name="ModeCombo" SelectionChanged="Mode_Changed" Margin="0,0,0,8"/>
+            <TextBlock x:Name="TargetLabel" Text="目标电脑" FontSize="11" Foreground="{DynamicResource Muted}"
+                       TextWrapping="Wrap" Margin="0"/>
+            <ComboBox x:Name="TargetCombo" SelectionChanged="Target_Changed"/>
+            <TextBlock x:Name="TargetHint" Classes="dlgHint" Margin="0" IsVisible="False"/>
           </StackPanel>
         </Border>
         <Border Grid.Row="2" Classes="dlgCard" Margin="0" ClipToBounds="True">
-          <StackPanel Spacing="8">
-            <TextBlock Text="目标" Classes="dlgSectionTitle" Margin="0"/>
-            <ComboBox x:Name="TargetCombo" SelectionChanged="Target_Changed"/>
-            <TextBlock x:Name="TargetHint" Classes="dlgHint" Margin="0"/>
-          </StackPanel>
-        </Border>
-        <Border Grid.Row="4" Classes="dlgCard" Margin="0" ClipToBounds="True">
           <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <TextBlock Text="选项" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"

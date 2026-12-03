@@ -16,8 +16,31 @@ public static class DeviceInventoryBuilder
         string localMachineName,
         string? projectingPeerName = null,
         string? localDisplayIp = null)
+        => Build(peers, slots, endpoints, bindings, localMachineName,
+            string.IsNullOrWhiteSpace(projectingPeerName)
+                ? null
+                : new[] { projectingPeerName.Trim() },
+            localDisplayIp);
+
+    public static List<DeviceInventoryItem> Build(
+        IEnumerable<DiscoveredPeer> peers,
+        IReadOnlyList<MachineSlot> slots,
+        IReadOnlyList<ConnectionEndpoint>? endpoints,
+        IReadOnlyList<RemoteBinding>? bindings,
+        string localMachineName,
+        IEnumerable<string>? projectingPeerNames,
+        string? localDisplayIp = null)
     {
-        var projecting = (projectingPeerName ?? "").Trim();
+        var projecting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (projectingPeerNames != null)
+        {
+            foreach (var n in projectingPeerNames)
+            {
+                var t = (n ?? "").Trim();
+                if (t.Length > 0) projecting.Add(t);
+            }
+        }
+
         var localIp = (localDisplayIp ?? "").Trim();
         var list = new List<DeviceInventoryItem>();
         var peerByName = peers
@@ -99,9 +122,7 @@ public static class DeviceInventoryBuilder
             else if (inLayout && !string.IsNullOrWhiteSpace(slot!.ResolvedIp))
                 address = slot.ResolvedIp;
 
-            var isProjecting = !isLocal
-                && !string.IsNullOrEmpty(projecting)
-                && string.Equals(name, projecting, StringComparison.OrdinalIgnoreCase);
+            var isProjecting = !isLocal && projecting.Contains(name);
 
             var status = online ? "在线" : "离线";
             if (inLayout)
@@ -183,8 +204,7 @@ public static class DeviceInventoryBuilder
                     string.Equals(b.EndpointId, ep.Id, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(b.RemoteName, key, StringComparison.OrdinalIgnoreCase));
                 var isBound = bound != null && !string.IsNullOrWhiteSpace(bound.BoundLocalDeviceId);
-                var isProjecting = !string.IsNullOrEmpty(projecting)
-                    && string.Equals(key, projecting, StringComparison.OrdinalIgnoreCase);
+                var isProjecting = projecting.Contains(key);
 
                 var status = d.Online ? "在线" : "离线";
                 if (d.RttMs is int ms) status += $" · {ms}ms";
@@ -226,8 +246,7 @@ public static class DeviceInventoryBuilder
 
             var bound = !string.IsNullOrWhiteSpace(b.BoundLocalDeviceId);
             var online = b.State is RemoteBinding.StateBound or RemoteBinding.StateProjecting;
-            var isProjecting = !string.IsNullOrEmpty(projecting)
-                && string.Equals(name, projecting, StringComparison.OrdinalIgnoreCase);
+            var isProjecting = projecting.Contains(name);
             var status = online ? "在线" : "离线";
             status += FormatProjectStatus(isProjecting, bound, bound ? b : null, slots);
 
@@ -283,7 +302,7 @@ public static class DeviceInventoryBuilder
         IReadOnlyList<MachineSlot> slots,
         IReadOnlyList<RemoteBinding>? bindings,
         IReadOnlyList<ConnectionEndpoint>? endpoints,
-        string projectingPeerName)
+        HashSet<string> projectingPeerNames)
     {
         var name = peer.MachineName.Trim();
         var address = peer.TcpPort > 0 ? $"{peer.Ip}:{peer.TcpPort}" : peer.Ip;
@@ -296,8 +315,7 @@ public static class DeviceInventoryBuilder
                 || string.IsNullOrWhiteSpace(b.EndpointId)
                 || string.Equals(b.EndpointId, epId, StringComparison.OrdinalIgnoreCase)));
         var isBound = bound != null && !string.IsNullOrWhiteSpace(bound.BoundLocalDeviceId);
-        var isProjecting = !string.IsNullOrEmpty(projectingPeerName)
-            && string.Equals(name, projectingPeerName, StringComparison.OrdinalIgnoreCase);
+        var isProjecting = projectingPeerNames.Contains(name);
 
         var status = "在线";
         status += $" · {sourceHint}";

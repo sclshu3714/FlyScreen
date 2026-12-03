@@ -57,13 +57,13 @@
 | ClipboardText | ✅ | ✅ | ⚠️ | ✅ | ✅ |
 | ClipboardFiles | ⚠️ | ⚠️ | ❌ | ⚠️ | ⚠️ |
 | DirectTransfer | ✅ 收件箱 | ✅ | ⚠️ | ✅ | ✅ |
-| LayoutSync | ❌ | ❌ | ❌ | ❌ | ❌ |
+| LayoutSync | ✅ | ✅ | ✅ | ✅ | ✅ |
 | InjectInput（被桌面控） | ⚠️→✅² | ⚠️→✅² | ⚠️ | ⚠️ | ⚠️ |
 | CaptureInput（当主机） | ❌→触控板充当 | 同左 | 遥控主机 | 同左 | 同左 |
 | ScreenExtendHost | ✅ 复制投屏 | ✅ 复制投屏 | — | — | — |
 | ScreenExtendSink | ❌ | ❌ | ❌ | ❌ | ❌ |
 
-² **MAUI Android（`App.Maui`）**：握手宣告 `EdgeMouse` + `InjectInput` + `ScreenExtendHost`；桌面边缘切入手机后，经**无障碍服务「玄鸟键鼠注入」**派发点击/滑动（须用户授权）。完整键码注入仍受限。Kotlin 独立工程（`mobile/android`）仍为旧 Caps，不含此项。  
+² **MAUI Android（`App.Maui`）**：握手宣告 `EdgeMouse` + `InjectInput` + `LayoutSync` + `ScreenExtendHost`/`Sink`；桌面边缘切入手机后，经**无障碍服务「玄鸟键鼠注入」**派发点击/滑动（须用户授权）。完整键码注入仍受限。Kotlin 独立工程（`mobile/android`）仍为旧 Caps，不含此项。  
 ³ Mac/Linux 本期以 **Sink** 为主；电脑发起扩展/VDD 仍以 Windows（含 Maui-Win）为主。详见 [extended-display.md](extended-display.md)。
 
 ### 3.3 一期主路径（产品默认）
@@ -76,8 +76,7 @@
 
 ## 4. 布局与槽位
 
-- 具备 `LayoutSync` 的 `Desktop` 进入 1×4 / 2×2 布局槽并参与布局同步。  
-- Phone / Tablet **不宣告** `LayoutSync`，但可出现在布局槽中以便边缘邻接（MAUI/WPF 当前行为）；不参与布局广播主路径。  
+- 具备 `LayoutSync` 的 Desktop / Phone / Tablet 进入 1×4 / 2×2 布局槽并参与布局顺序双向同步（须为布局成员且已连通）。
 - 若未来允许多于 4 台桌面，另开版本与协议变更。
 
 ## 5. 形态差异验收要点
@@ -111,3 +110,4 @@ Android `ClipboardFiles`：开启传文件时可物化非图 URI 后宣告；粘
 | 2026-10-27 | 补充本机用户程序（Fly/OCR）说明；非 Caps |
 | 2026-10-29 | 剪贴板实现对齐说明；链到 [clipboard.md](clipboard.md)；Android/Desktop 半通与尽力语义 |
 | 2026-11-03 | 增补 ScreenExtendHost/Sink；Android 复制投屏；链到穿边拖 |
+| 2026-12-03 | Phone/Tablet 宣告 LayoutSync；电脑↔手机布局顺序双向同步 |

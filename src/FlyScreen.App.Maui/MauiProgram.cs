@@ -174,15 +174,10 @@ public static class MauiProgram
 #if WINDOWS
         host.AttachPlatform(new Platforms.Windows.WindowsMauiPlatformServices(
             host.Settings, host.Connections, host.Transfers, host.ScreenExtend));
-        // 软退出兜底：UI 未 Dispose 时尽量 /internal（任务管理器结束进程无法触发）
+        // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            try
-            {
-                if (FlyScreen.ScreenExtend.DisplayTopologyDirty.IsMarked)
-                    FlyScreen.ScreenExtend.DisplayProjection.TryApply(
-                        FlyScreen.Services.ScreenExtend.DisplayProjectionMode.Internal);
-            }
+            try { FlyScreen.ScreenExtend.DisplayTopologyGuard.TryCollapseOnProcessExitBestEffort(); }
             catch { /* ignore */ }
         };
 #elif ANDROID

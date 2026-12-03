@@ -15,9 +15,9 @@
 
 | 能力 | MAUI-Windows | MAUI-Android | MAUI-Mac Catalyst |
 |------|--------------|--------------|-------------------|
-| Caps | `DesktopFull` | `AndroidMobile`（含 `EdgeMouse`/`InjectInput`/`AbsPointer`；无 `LayoutSync`） | `MacDesktopW1`（壳） |
+| Caps | `DesktopFull` | `AndroidMobile`（含 `EdgeMouse`/`InjectInput`/`AbsPointer`/`LayoutSync`） | `MacDesktopW1`（壳） |
 | 设置 / 布局 / 发现 | ✅ | ✅（手机以触控板为主；发现支持双击添加） | ✅ UI 壳 |
-| 布局同步（LayoutSync） | ✅ | ❌ 不宣告 | ⏳ |
+| 布局同步（LayoutSync） | ✅ | ✅ 布局成员双向同步 | ⏳ |
 | 边缘键鼠 / 热键（主机） | ✅ | —（被控见下） | ❌（走 Null；正式 Mac 见 Avalonia） |
 | 被控注入（收 AbsPointer / SwitchFocus） | ✅ `EnsureAcceptsRemoteInput` | ✅ 无障碍服务（须授权） | ⏳ |
 | 剪贴板内联（文/HTML/RTF/CSV/PNG） | ✅ 对齐 WPF（`MauiWinClipboardInline`） | ✅ 文/HTML/PNG；RTF·CSV 粘贴降级 | ⏳ |

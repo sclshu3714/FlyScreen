@@ -626,10 +626,16 @@ public sealed class MauiAppHost : IAsyncDisposable
 
         choice.ScalePercent = ProjectionDisplayPresets.ClampScale(
             choice.ScalePercent > 0 ? choice.ScalePercent : 100);
-        // 扩展：HostPrimary 只表示分辨率模板，选屏由 Mode 决定；纠正语义避免误采主屏
+        // 扩展：HostPrimary 只表示分辨率模板；纠正语义避免与采集屏混淆
         if (mode == DisplayProjectionMode.Extend
             && choice.Source == ProjectionDisplaySource.HostPrimary)
             choice.Source = ProjectionDisplaySource.TargetPeer;
+        // 扩展强制虚拟新建；复制不得带 virtual-new（旧记忆钳制）
+        if (string.IsNullOrWhiteSpace(choice.CaptureMonitorKey))
+            choice.CaptureMonitorKey = Settings.ScreenExtendCaptureMonitor;
+        choice.CaptureMonitorKey = ProjectionCaptureMonitor.ClampForMode(
+            mode, choice.CaptureMonitorKey);
+
         Settings.ScreenExtendProjectionMode = (int)mode;
         ProjectionDisplayPresets.WriteRemembered(Settings, choice, audioSync, remoteControl);
         Settings.Save();
@@ -640,21 +646,19 @@ public sealed class MauiAppHost : IAsyncDisposable
             choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
 #if WINDOWS
-        // 任何 DisplaySwitch / 改模式前先快照主屏
-        FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
+        var needsVirtual = ProjectionCaptureMonitor.NeedsVirtualDisplay(choice.CaptureMonitorKey);
+        if (needsVirtual)
+            FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
 
-        if (mode == DisplayProjectionMode.Extend)
+        if (needsVirtual)
         {
-            progress?.Report("② 检查扩展环境（安装就绪）…");
-            if (target.Kind == ProjectionTargetKind.Peer)
-            {
-                var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
-                    .ConfigureAwait(false);
-                if (!ready)
-                    return ProjectionStartResult.NeedRepair(detail);
-            }
+            progress?.Report("② 检查虚拟屏环境（安装就绪）…");
+            var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
+                .ConfigureAwait(false);
+            if (!ready)
+                return ProjectionStartResult.NeedRepair(detail);
 
-            progress?.Report("③ 创建虚拟显示通道并配置拓扑…");
+            progress?.Report("③ 创建虚拟显示通道…");
             var layoutSide = target.Kind == ProjectionTargetKind.Peer
                 ? LayoutPeerDirection.Resolve(
                     Settings.MachineSlots,
@@ -667,23 +671,25 @@ public sealed class MauiAppHost : IAsyncDisposable
                 .ConfigureAwait(false);
             if (!dispOk)
             {
-                // 已装驱动但通道拉不起（黄叹号/冲突/控制台未起）→ 可自动修复
                 var canRepair = FlyScreen.ScreenExtend.MttVddEnvironment.IsProductInstalled()
                     || FlyScreen.ScreenExtend.MttVddInstaller.HasAnyControlExecutable();
                 return canRepair
-                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建第二输出（通道）")
-                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建第二输出（通道）");
+                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建虚拟屏")
+                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建虚拟屏");
             }
-            PublishStatus($"投影：本机第二输出已就绪 {dispInfo}"
+            PublishStatus($"投影：虚拟屏已就绪 {dispInfo}"
                           + (layoutSide == LayoutEdgeSide.Unknown
                               ? ""
                               : $"，方位={layoutSide}"));
-            // Ensure 内已按需 DisplaySwitch 一次；勿再重复 /extend
         }
         else
         {
-            progress?.Report("② 切换为复制模式…");
-            FlyScreen.ScreenExtend.DisplayProjection.TryApply(DisplayProjectionMode.Clone);
+            progress?.Report("② 绑定采集显示器…");
+            var (bindOk, bindInfo) = await Platform.EnsureScreenExtendHostDisplayAsync(LayoutEdgeSide.Unknown)
+                .ConfigureAwait(false);
+            if (!bindOk)
+                return ProjectionStartResult.Fail(bindInfo ?? "无法绑定采集显示器");
+            PublishStatus($"投影：采集 {bindInfo} → {peer}");
         }
 #endif
 

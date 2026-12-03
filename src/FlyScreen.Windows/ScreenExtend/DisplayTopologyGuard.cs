@@ -3,8 +3,9 @@ using System.Runtime.InteropServices;
 namespace FlyScreen.ScreenExtend;
 
 /// <summary>
-/// 投影前记下主屏模式；停止后只恢复主屏，绝不调用 DisplaySwitch /internal。
-/// /internal 会重写系统显示配置，曾导致主屏缩放/分辨率错乱（图标重叠、任务栏异常）。
+/// 投影前记下主屏模式；停投后恢复主屏。
+/// 仅当本会话可能切过 Win+P 扩展且当前无物理副屏时，才 DisplaySwitch /internal 收回「仅电脑屏幕」；
+/// 有真屏时禁止 /internal（避免打断真屏扩展、DPI/任务栏错乱）。
 /// </summary>
 public static class DisplayTopologyGuard
 {
@@ -64,52 +65,84 @@ public static class DisplayTopologyGuard
     }
 
     /// <summary>
-    /// 扩展投影结束后收拢拓扑：先释放虚拟屏，再 <c>/internal</c> 把窗口收回主屏，
-    /// 最后用投影前快照覆盖主屏模式（避免 /internal 改坏缩放）。
-    /// 物理真副屏会话不要传 <paramref name="usedVirtualDriver"/> = true。
+    /// 扩展投影结束/中断后收拢拓扑：先等 VDD 释放；
+    /// 若本会话可能切过 Win+P 扩展且当前无物理副屏，再用 /internal 收回「仅电脑屏幕」
+    ///（xml count=0 后虚拟头仍可能挂在扩展拓扑上）。
+    /// 开始时已有真屏、或当前仍有真屏：禁止 /internal。
     /// </summary>
     public static async Task FinalizeAfterExtendStopAsync(
         bool usedVirtualDriver,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool preservePhysicalSecondary = false)
     {
+        _ = preservePhysicalSecondary; // 以当前拓扑 + 脏标记为准
+        var dirty = DisplayTopologyDirty.IsMarked;
+        var protectPhysical = preservePhysicalSecondary
+                              || DisplayTopologyDirty.HadPhysicalSecondary
+                              || HasPhysicalSecondary();
         try
         {
-            if (usedVirtualDriver)
+            if (usedVirtualDriver || dirty)
             {
-                // 等 VDD 消失；残留副屏时 /internal 才能把其上的窗口收回
-                for (var i = 0; i < 15; i++)
+                for (var i = 0; i < 20; i++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (DisplayMonitorEnum.FindBestExtendTarget() == null)
+                    // 已无副屏，或只剩物理副屏：不必再等
+                    if (!HasAnySecondary() || HasPhysicalSecondary())
                         break;
                     await Task.Delay(100, ct).ConfigureAwait(false);
                 }
 
-                try
+                // 无真屏时 /internal → Win+P「仅电脑屏幕」；有真屏绝不切
+                protectPhysical = protectPhysical || HasPhysicalSecondary();
+                if (!protectPhysical)
                 {
-                    DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Internal);
-                }
-                catch { /* ignore */ }
+                    try
+                    {
+                        DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Internal);
+                    }
+                    catch { /* ignore */ }
 
-                try { await Task.Delay(450, ct).ConfigureAwait(false); }
-                catch (OperationCanceledException) { /* ignore */ }
+                    try { await Task.Delay(450, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { /* ignore */ }
+                }
             }
 
             TryRestorePrimary();
         }
         finally
         {
-            // 无论快照是否恢复成功，都清脏标记，避免反复 /internal
             if (usedVirtualDriver || DisplayTopologyDirty.IsMarked)
                 DisplayTopologyDirty.Clear();
-            // 正常收拢完成：解除监视子进程，避免它再打一次 /internal
             DisplayTopologyWatchdog.Disarm();
         }
     }
 
     /// <summary>
-    /// 启动时：若上次扩展投影未正常收拢（杀进程/崩溃），补一次仅电脑屏幕。
-    /// 无内存快照时仍会 /internal；有快照则再覆盖主屏模式。
+    /// 进程退出兜底：脏标记且无真屏保护时，尽量 /internal 收回仅电脑屏幕。
+    /// </summary>
+    public static void TryCollapseOnProcessExitBestEffort()
+    {
+        if (!DisplayTopologyDirty.IsMarked)
+            return;
+        if (DisplayTopologyDirty.HadPhysicalSecondary)
+            return;
+        try
+        {
+            if (HasPhysicalSecondary())
+                return;
+        }
+        catch { /* ignore */ }
+
+        try
+        {
+            DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Internal);
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// 启动时：若上次扩展投影未正常收拢，撤 VDD；当前无物理副屏时才允许 /internal。
     /// </summary>
     public static async Task TryRecoverOrphanedExtendAsync(CancellationToken ct = default)
     {
@@ -118,18 +151,29 @@ public static class DisplayTopologyGuard
 
         try
         {
-            await FinalizeAfterExtendStopAsync(usedVirtualDriver: true, ct).ConfigureAwait(false);
+            await FinalizeAfterExtendStopAsync(usedVirtualDriver: true, ct: ct)
+                .ConfigureAwait(false);
         }
         catch
         {
-            try
+            if (!HasPhysicalSecondary())
             {
-                DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Internal);
+                try
+                {
+                    DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Internal);
+                }
+                catch { /* ignore */ }
             }
-            catch { /* ignore */ }
+
             DisplayTopologyDirty.Clear();
         }
     }
+
+    private static bool HasAnySecondary()
+        => DisplayMonitorEnum.GetAll().Any(m => !m.IsPrimary);
+
+    private static bool HasPhysicalSecondary()
+        => DisplayMonitorEnum.GetAll().Any(m => !m.IsPrimary && !m.IsVirtual);
 
     public static void Clear()
     {

@@ -98,6 +98,24 @@ public sealed class ScreenExtendService : IDisposable
         get { lock (_gate) return _relay != null; }
     }
 
+    /// <summary>读取当前中继上下游对端（显示名/peer id）。</summary>
+    public bool TryGetRelayPeers(out string upstreamHost, out string downstreamSink)
+    {
+        lock (_gate)
+        {
+            if (_relay == null)
+            {
+                upstreamHost = "";
+                downstreamSink = "";
+                return false;
+            }
+
+            upstreamHost = _relay.UpstreamHost;
+            downstreamSink = _relay.DownstreamSink;
+            return true;
+        }
+    }
+
     public Func<string, ScreenExtendOfferPayload, bool>? ShouldAcceptOffer { get; set; }
     public Func<(int Width, int Height, int ScalePercent)>? GetSinkDisplayInfo { get; set; }
     public Func<(int Width, int Height)>? GetSinkDisplaySize { get; set; }
@@ -120,6 +138,8 @@ public sealed class ScreenExtendService : IDisposable
     public event Action<string>? SinkSessionReady;
     /// <summary>某路结束；peer 为空表示 Host 结束或全部清空。</summary>
     public event Action<string?>? SessionEnded;
+    /// <summary>本机投影媒体中继建立或拆除（不全屏；供标题栏「正在中继」刷新）。</summary>
+    public event Action? RelayChanged;
     /// <summary>从机收到一帧（载荷、宽、高、采集 UTC ms、peer、编码）。</summary>
     public event Action<ReadOnlyMemory<byte>, int, int, long, string, ScreenExtendVideoCodec>? FrameReceived;
     /// <summary>从机收到一块 PCM（含 peer）。</summary>
@@ -1369,6 +1389,7 @@ public sealed class ScreenExtendService : IDisposable
             await _connections.SendToAsync(upstreamHost, MessageType.ScreenExtendAccept,
                 MessageCodec.JsonBytes(acc)).ConfigureAwait(false);
             Publish($"投影中继：{upstreamHost} → 本机 → {finalSink}");
+            try { RelayChanged?.Invoke(); } catch { /* ignore */ }
         }
         catch (Exception ex)
         {
@@ -1414,6 +1435,7 @@ public sealed class ScreenExtendService : IDisposable
         catch { /* ignore */ }
 
         Publish($"投影中继已结束（{reason}）：{relay.UpstreamHost} ↔ {relay.DownstreamSink}");
+        try { RelayChanged?.Invoke(); } catch { /* ignore */ }
         FinishSession(null, "relay-" + reason);
     }
 

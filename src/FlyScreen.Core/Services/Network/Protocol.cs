@@ -291,19 +291,18 @@ public static class PeerCaps
     /// 另宣告 EdgeMouse/InjectInput，便于桌面边缘切入并由无障碍服务注入键鼠（须用户授权）。
     /// ScreenExtendHost：可「复制」投屏到电脑（MediaProjection）；
     /// ScreenExtendSink：可全屏接收电脑/其它端投影（JPEG）。
-    /// 不含 LayoutSync（不参与桌面布局同步主路径）。
-    /// 功能/行为同步（BehaviorSync）不依赖 LayoutSync，手机仍会收到穿边模式等设置。
+    /// LayoutSync：参与「电脑布局」槽位顺序双向同步（须已在布局成员中）。
     /// </summary>
     public static readonly string[] AndroidMobile =
     [
-        EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, InjectInput, BulkTransfer,
+        EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
         ScreenExtendHost, ScreenExtendSink
     ];
 
     /// <summary>鸿蒙手机/平板（W5a）：对标 AndroidMobile。</summary>
     public static readonly string[] HarmonyMobile =
     [
-        EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, InjectInput, BulkTransfer,
+        EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
         ScreenExtendHost, ScreenExtendSink
     ];
 

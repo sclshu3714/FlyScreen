@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |----|------|
-| 文档版本 | 1.4 |
+| 文档版本 | 1.5 |
 | 状态 | E1 已交付；**目标态**：整包投影为独立工具 `projection`（复制+扩展）；VDD 为其依赖（文档已写，代码未迁） |
 | 范围 | **电脑↔电脑**真扩展屏；**手机↔电脑**：手机可 Host 复制投屏，亦可 Sink 全屏收流 |
 | 统计日 | 2026-11-03 |
@@ -13,12 +13,12 @@
 
 1. **标题栏**（最小化左侧）投影按钮 → 弹窗：先选 **投影方式**（复制 / 扩展），再选 **目标**（本机真副屏 + 双向已连接电脑）。扩展且本机缺可用 MTT / 管道未就绪时显示 **环境修复**。本机作 **Host**。
 2. 投影中标题栏变为「投影中」，再点即 **停止**。
-3. A **采集**（复制=主屏；扩展=副屏/VDD）经局域网推到 B；B **全屏显示**。
-4. 会话期内，B 从 **穿边拓扑摘除**。手机可作 Host（复制→电脑）或 Sink（全屏收电脑/其它端画面）。Mac / Linux 可发起复制（Mac 扩展走副屏或 CGVirtualDisplay；Linux 扩展需真副屏）。Windows 扩展仍用 MTT VDD。
+3. A **采集**（复制=所选物理屏；扩展=新建虚拟屏）经局域网推到 B；B **全屏显示**。物理屏只走复制；扩展专为多屏（虚拟桌面）。
+4. 会话期内，B 从 **穿边拓扑摘除**。手机可作 Host（复制→电脑）或 Sink（全屏收电脑/其它端画面）。Mac / Linux 可发起复制（Mac 扩展走 CGVirtualDisplay；Linux 扩展能力因平台而异）。Windows 扩展用 MTT VDD。
 5. **设备管理**（控制端主动）：远程 / 信令已连通机 / **电脑布局中的局域网电脑** 主按钮均为「投影」→ 弹窗按 **Host 可达** 选 Sink（直连邻居；可选「经本机中继」并入操作机邻居）→ `RequestPeerBecomeHostAsync`（可带 `RelayPeer`）请对端作 Host。本机行仍为「定位」；未入布局的局域网发现仍为「添加」。
 6. **投影拓扑**：除纯信令服务外，已连通设备可互投。Host↔Sink **直连优先**；未直连但二者都连着**当前操作机**时，可启用操作机作**媒体中继**（透明转发帧/声/回控，操作机不全屏）。选择列表不展示不可达目标。多局域网前提：各网至少有一台桥接连通；不通且未开中继则不可选。
 
-> 真扩展 ≠ 把所有电脑当成扩展屏。无第二输出时无法「凭空」扩展；须虚拟 IDD 或第二物理显示器。复制模式不强制 MTT。
+> 真扩展 ≠ 把所有电脑当成扩展屏。扩展须虚拟显示驱动新建输出；物理多屏请用复制采集。复制模式不强制 MTT。
 
 **目标态（工具系统，见 [tools.md](tools.md) 1.0）：**
 
@@ -34,7 +34,7 @@
 | 阶段 | 目标 | 验收 |
 |------|------|------|
 | **E0** | 协议 + 会话信令 + 文档 | Offer/Accept/Reject/Stop；Caps；未知消息忽略 |
-| **E1**（本期） | Win ↔ Win / Maui-Win：第二输出 + JPEG 推流 + 从机全屏 + 穿边排除 | 有 VDD 或第二物理屏时可扩展；停止后恢复穿边 |
+| **E1**（本期） | Win ↔ Win / Maui-Win：第二输出 + JPEG 推流 + 从机全屏 + 穿边排除 | 有 MTT VDD 时可扩展（物理屏用复制）；停止后恢复穿边 |
 | **E2** | 更低延迟（可选 H.264）、分辨率/帧率协商、失败提示完善 | 延迟与带宽可配置 |
 | **E3** | Mac/Linux 从机或主机（按平台采集能力） | 能力位降级，不拖垮 Win |
 | **E3b**（进行中） | Mac CG 抓屏+箭头光标；Linux X11 / Wayland(grim·PipeWire) 可作 Host | JPEG + H.264（Win MF / 跨端 SoftH264 / Mac VideoToolbox） |
@@ -62,11 +62,29 @@
 
 ## 4. 主机第二输出策略（Windows）
 
-按优先级：
+业务规则：**复制** = 采集本机物理屏（主/副）；**扩展** = 仅新建虚拟屏（多屏推流），弹窗不再列出物理屏。
 
-1. 若本机已有 **非主显示器**（真副屏），扩展时可直接采集，不强制 MTT。
-2. 否则 **MTT Virtual Display Driver** 管道 `\\.\pipe\MTTVirtualDisplayPipe`：`PING` → `SETDISPLAYCOUNT N`。
-3. 仅一块物理屏且管道不可用 → 返回 `NeedEnvironmentRepair`（弹窗环境修复 → **目标态调用工具「虚拟扩展屏」的修复**）。
+### 4.0 软方案：Win+P 与推流两层
+
+Win+P「扩展」是**整机一份**拓扑（本机多块屏拼成大桌面）；飞鸟「扩展投影」是**只截取虚拟屏那一块**推到对端。二者不要混成「扩展=整机都投出去」。
+
+| 场景 | 程序怎么做 |
+|------|------------|
+| 已有物理副屏 | **禁止** `DisplaySwitch /extend`；只 `SETDISPLAYCOUNT` 附加虚拟，等 IDD 自挂；真屏布局尽量不动 |
+| 无物理副屏 | 虚拟进不了桌面时，才允许**一次** `/extend` 挂虚拟 |
+| 投影中再插真屏 | **接受系统限制**：若 Win+P 已是扩展，真屏可能并入本机大桌面；程序**不**用 CCD 拆真屏（硬方案以后再说） |
+| 推流 | 始终只采**虚拟屏** bounds；真屏进桌面 ≠ 推到对端 |
+| 停投 / 任一中断 | 先撤 VDD；若本会话可能切过 Win+P 扩展且**无真屏** → `/internal` 收回「仅电脑屏幕」；**仍有物理副屏则禁止** `/internal`（含启动失败、对端断开、退出、崩溃兜底） |
+
+```text
+有真屏:  [真副屏尽量不动] + [附加虚拟] ──采虚拟──► 对端
+无真屏:  必要时 /extend 挂虚拟 ──采虚拟──► 对端
+         （之后若插真屏，系统可能把它并进扩展 —— 属系统行为）
+```
+
+1. 扩展开始时走 **MTT Virtual Display Driver** 管道 `\\.\pipe\MTTVirtualDisplayPipe`：`PING` → `SETDISPLAYCOUNT N`（即使已有物理副屏也**附加**虚拟屏，期望主屏+物理副屏+虚拟屏共存）。
+2. **已有物理副屏时禁止** `DisplaySwitch /extend`（避免打断真屏扩展、防止虚拟屏抢 Win+P 优先级）；仅无物理副屏且虚拟屏未进桌面时才允许一次 `/extend`。分辨率/方位只改新建虚拟屏设备，不碰物理副屏。
+3. 管道不可用 → 返回 `NeedEnvironmentRepair`（弹窗环境修复 → **目标态调用工具「虚拟扩展屏」的修复**）。物理副屏**不能**充当扩展就绪捷径。
 4. 安装 / 修复路径（工具与弹窗共用）：离线 `v25.05.03` setup（`/VERYSILENT`）→ `winget --silent` → 启动 `VDDControl-v25.05.03` 拉管道。发布进包仅 **setup + VDDControl**（`tools/VddOffline/`；清单 [mtt_vdd/README.md](mtt_vdd/README.md)）。**不再下载** `Driver.Only`。**仅管道真正就绪**才写入 `%AppData%/FlyScreen/mtt-vdd-installed-by-app.flag`。
 5. **卸载**：目标态在工具页；仅本程序安装标记存在时可「卸载并清理」。现网仍可能在投影弹窗显示卸载，迁移后弹窗不再承担卸载入口（可保留「去工具页管理」链接）。
 
@@ -88,17 +106,21 @@
 
 > 说明：统一使用离线包 **v25.05.03**（`Virtual.Display.Driver-v25.05.03-setup-x64.exe` + `VDDControl-v25.05.03.exe`）。历史误下的 `VirtualDisplayDriver-*-Driver.Only.zip` 会在检测/修复时自动清理。
 
-虚拟副屏创建后会：写入 `vdd_settings.xml`（主屏分辨率置顶、`HardwareCursor=false`）→ `SETDISPLAYCOUNT` → 必要时 `DisplaySwitch /extend` → **仅临时**调整副屏分辨率/方位（不写注册表、不改主屏 DPI）。
+**投影与 Win+P（软解耦）：** 「复制 / 扩展」是网络推流语义，**不**调用 `DisplaySwitch /clone`。扩展固定「新建虚拟屏」并创建 MTT VDD；**有物理副屏时绝不** `/extend`。仅当无真副屏、虚拟头进不了桌面时，才临时一次 `/extend`（此时整机 Win+P 会变成扩展——属软方案取舍，不是「鼓励真屏并入」）。
 
-**严禁影响主屏：** 投影前快照主屏模式。停止虚拟扩展时：释放 VDD → `DisplaySwitch /internal` 收回副屏窗口 → **再用快照恢复主屏**（单独 /internal 曾改坏缩放，故必须「先收拢、后恢复」）。
+虚拟副屏创建后会：写入 `vdd_settings.xml`（主屏分辨率置顶、`HardwareCursor=false`）→ `SETDISPLAYCOUNT` →（无真副屏时）必要时 `DisplaySwitch /extend` → **仅临时**调整该虚拟屏分辨率/方位（不写注册表、不改主屏 DPI）。
 
-**环境检测只读：** 打开投影弹窗时的检查不得调用 `DisplaySwitch` / `EnsureVirtualMonitorVisible`；副屏仅在用户点「开始」时创建。检测阶段反复改拓扑会导致 DWM/显示驱动卡死至需重启。
+**严禁影响主屏/真副屏：** 自建虚拟屏会话停止时：先 `count→0` + `SETDISPLAYCOUNT 0`。若停后**仍无物理副屏**（含真屏已拔、或 xml 已是 0 但拓扑仍挂着虚拟屏），再用 `/internal` 拆掉残留虚拟桌面；**当前仍有物理副屏则禁止** `/internal`。复制（物理屏）会话不接管拓扑。
 
-**扩展方位：** 以连接布局中「投影目标电脑」相对本机的槽位为准（`LayoutPeerDirection`）。虚拟副屏临时摆到主屏左/右/上/下。
+**安装路径说明：** MTT 官方 setup 默认装到 `C:\VirtualDisplayDriver`（非本程序自选）。本程序离线包/控制台在 `%AppData%\FlyScreen\VddOffline`。勿手动删 `C:\VirtualDisplayDriver`，易导致驱动残缺；卸载请走投影环境修复里的卸载或系统「已安装的应用」。
 
-采集：GDI 按**副屏**边界抓取（扩展模式禁止回退主屏）→ **叠加软件光标**（BitBlt 本身不含指针）→ JPEG（质量约 80）。
+**环境检测只读：** 打开投影弹窗时的检查不得调用 `DisplaySwitch` / `EnsureVirtualMonitorVisible`；虚拟屏仅在用户点「开始」且选扩展时创建。检测阶段反复改拓扑会导致 DWM/显示驱动卡死至需重启。
 
-投影弹窗在目标下提供**分辨率与缩放**：复制默认本机主屏；扩展默认目标电脑（`DisplayInfoQuery` / Accept 上报）。扩展时仅改虚拟副屏模式，**不改主屏**分辨率/DPI。手机端仅「复制」：系统 MediaProjection 授权 → 前台采集 → Offer/Accept → JPEG 推到电脑全屏；无扩展/环境修复。
+**扩展方位：** 新建虚拟屏时，以连接布局中「投影目标电脑」相对本机的槽位为准（`LayoutPeerDirection`）临时摆放。
+
+采集：按用户所选监视器边界抓取（DXGI H.264 或 GDI JPEG）→ **叠加软件光标**（BitBlt 本身不含指针）。
+
+投影弹窗提供**采集显示器**与**分辨率/缩放**：复制默认主屏（可选各物理屏）；扩展仅「新建虚拟屏」。手机端仅「复制」：系统 MediaProjection 授权 → 前台采集 → Offer/Accept → JPEG 推到电脑全屏；无扩展/环境修复。
 
 ## 5. 从机行为（接收投影）
 
@@ -173,6 +195,8 @@
 | 2026-12-02 | 投影拓扑：ReachablePeers + 按 Host 可达过滤 Sink；可选操作机一跳媒体中继（Offer.FinalSinkPeer / HostRequest.RelayPeer）；主窗可投已连通信令对端 |
 | 2026-12-02 | 设备管理：布局中的局域网电脑也显示「投影」，控制端可主动请对端 Host 推到所选 Sink（与远程/服务同路径） |
 | 2026-12-01 | 投影智能菜单热更：SettingsUpdate/FeatureRequest/SessionState；主窗消息中心+角标+5s Toast；推翻「中途改 RC 非目标」 |
+| 2026-12-03 | 停投/中断：无真屏时 `/internal` 收回仅电脑屏幕；有真屏禁 `/internal`；修 ProcessExit 误切与 Ensure 失败未收拢 |
+| 2026-12-03 | 软方案：有真屏禁 `/extend`；无真屏才临时 `/extend`；推流只采虚拟；文档/弹窗写清 Win+P 全局限制；不做 CCD 拆真屏 |
 | 2026-11-30 | Host 投影（含回控）不再整机暂停 EasyMouse；只摘除 Sink，保留与其它布局机穿边 |
 | 2026-11-30 | 全端 H.264：`FlyScreen.H264`（OpenH264）+ Mac VideoToolbox；Win 仍 MF 硬编/软解；协商钩子 Jpeg\|H264 |
 | 2026-11-30 | Android：停用 OpenH264（探测会 SIGABRT）；Sink 改 MediaCodec 解 H.264；Host 暂 JPEG |

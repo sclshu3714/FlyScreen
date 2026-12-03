@@ -18,14 +18,24 @@ public sealed class ProjectionDialogPage : ContentPage
     private readonly MauiAppHost _host;
     private readonly bool _phoneOnlyClone;
     private readonly Picker _modePicker = new();
+    private readonly Picker _monitorPicker = new();
     private readonly Picker _targetPicker = new();
     private readonly Picker _resolutionPicker = new();
     private readonly Picker _scalePicker = new();
     private readonly Picker _fpsPicker = new();
     private readonly Picker _qualityPicker = new();
     private readonly List<Label> _fieldCaptions = [];
-    private readonly Label _modeHint = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
-    private readonly Label _targetHint = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
+    private Label _modeCaption = null!;
+    private Label _monitorCaption = null!;
+    private Label _targetCaption = null!;
+    private readonly Label _targetHint = new()
+    {
+        FontSize = 12,
+        LineBreakMode = LineBreakMode.WordWrap,
+        IsVisible = false
+    };
+    private readonly List<(string Key, string Label)> _monitorOptions = [];
+    private View? _monitorSection;
     private readonly Label _displayHint = new()
     {
         FontSize = 12,
@@ -48,8 +58,7 @@ public sealed class ProjectionDialogPage : ContentPage
     private readonly Label _uninstallStatus = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
     private readonly HorizontalStackLayout _repairActions = new() { Spacing = 8, IsVisible = false };
     private MauiDialogShell _dialogShell = null!;
-    private Border _modeCard = null!;
-    private Border _targetCard = null!;
+    private Border _setupCard = null!;
     private Border _optionsCard = null!;
     private Border _pictureCard = null!;
     private Border _featuresCard = null!;
@@ -127,22 +136,35 @@ public sealed class ProjectionDialogPage : ContentPage
 
         _modePicker.SelectedIndexChanged += (_, _) =>
         {
+            RefreshMonitors();
             UpdateHints();
             ApplyEnvChrome();
             _ = RefreshDisplayDefaultsAsync();
             if (!_phoneOnlyClone && !_host.IsProjectionEnvironmentRepairing)
             {
-                if (ReadMode() == DisplayProjectionMode.Clone)
-                    ApplyCloneEnvReady();
-                else
+                if (NeedsVirtualEnvCheck())
                     _ = RefreshEnvCheckAsync();
+                else
+                    ApplyCloneEnvReady();
+            }
+        };
+        _monitorPicker.SelectedIndexChanged += (_, _) =>
+        {
+            UpdateHints();
+            ApplyEnvChrome();
+            if (!_phoneOnlyClone && !_host.IsProjectionEnvironmentRepairing)
+            {
+                if (NeedsVirtualEnvCheck())
+                    _ = RefreshEnvCheckAsync();
+                else
+                    ApplyCloneEnvReady();
             }
         };
         _targetPicker.SelectedIndexChanged += (_, _) =>
         {
             UpdateHints();
             _ = RefreshDisplayDefaultsAsync();
-            if (_phoneOnlyClone || ReadMode() == DisplayProjectionMode.Clone)
+            if (_phoneOnlyClone || !NeedsVirtualEnvCheck())
                 ApplyCloneEnvReady();
             else if (!_host.IsProjectionEnvironmentRepairing)
                 _ = RefreshEnvCheckAsync();
@@ -218,9 +240,23 @@ public sealed class ProjectionDialogPage : ContentPage
         };
         _envTitleStatus.GestureRecognizers.Add(envTitleTap);
 
-        _modeCard = MakeCard("投影方式", _modePicker, _modeHint);
-        // 勿设 Picker.Title：Maui-Win 会多出一行标题并把下拉框高度压扁
-        _targetCard = MakeCard("目标电脑", _targetPicker, _targetHint);
+        // 投影方式 / 采集显示器 / 目标电脑 合并为一张卡；说明跟在标签后
+        _monitorSection = FieldBlock("采集显示器", _monitorPicker, out _monitorCaption);
+        _setupCard = new Border
+        {
+            Style = TryGetAppStyle("DlgCard"),
+            Content = new VerticalStackLayout
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new Label { Text = "投影", Style = TryGetAppStyle("DlgSectionTitle") },
+                    FieldBlock("投影方式", _modePicker, out _modeCaption),
+                    _monitorSection,
+                    FieldBlock("目标电脑", _targetPicker, out _targetCaption, _targetHint)
+                }
+            }
+        };
         var pictureGrid = new Grid
         {
             ColumnDefinitions =
@@ -424,17 +460,17 @@ public sealed class ProjectionDialogPage : ContentPage
         {
             Padding = new Thickness(16, 8, 16, 8),
             Spacing = 12,
-            Children = { _modeCard, _targetCard, _optionsCard }
+            Children = { _setupCard, _optionsCard }
         };
 
-        // 理想尺寸 520×480；统一壳负责遮罩/顶栏/底栏
+        // 理想尺寸：合并卡 + 选项
         _dialogShell = new MauiDialogShell
         {
             ShowTitle = false,
             ShowClose = true,
             SizeMode = MauiDialogSize.Fixed,
             IdealWidth = 520,
-            IdealHeight = 480,
+            IdealHeight = 520,
             TitleAccessory = _envTitleStatus,
             Body = new ScrollView
             {
@@ -477,10 +513,11 @@ public sealed class ProjectionDialogPage : ContentPage
         Platforms.Windows.MauiWindowChrome.RefreshAfterModal();
 #endif
         RefreshTargets();
+        RefreshMonitors();
         UpdateHints();
         ApplyEnvChrome();
         _ = RefreshDisplayDefaultsAsync();
-        if (_phoneOnlyClone || ReadMode() == DisplayProjectionMode.Clone)
+        if (_phoneOnlyClone || !NeedsVirtualEnvCheck())
         {
             ApplyCloneEnvReady();
             return;
@@ -543,6 +580,7 @@ public sealed class ProjectionDialogPage : ContentPage
         // 壳外全透明，不跟主题 WinBg
         BackgroundColor = Colors.Transparent;
         StylePicker(_modePicker, text, card);
+        StylePicker(_monitorPicker, text, card);
         StylePicker(_targetPicker, text, card);
         StylePicker(_resolutionPicker, text, card);
         StylePicker(_scalePicker, text, card);
@@ -550,7 +588,6 @@ public sealed class ProjectionDialogPage : ContentPage
         StylePicker(_qualityPicker, text, card);
         foreach (var caption in _fieldCaptions)
             caption.TextColor = muted;
-        _modeHint.TextColor = muted;
         _targetHint.TextColor = muted;
         _displayHint.TextColor = muted;
         _optionsHint.TextColor = muted;
@@ -572,8 +609,7 @@ public sealed class ProjectionDialogPage : ContentPage
         _dialogShell.TitleBar.BackgroundColor = winBg;
         _dialogShell.FooterBar.BackgroundColor = winBg;
 
-        PaintCard(_modeCard, card, line, text);
-        PaintCard(_targetCard, card, line, text);
+        PaintCard(_setupCard, card, line, text);
         PaintCard(_optionsCard, card, line, text);
         PaintCard(_pictureCard, subtle, line, text);
         PaintCard(_featuresCard, subtle, line, text);
@@ -638,23 +674,27 @@ public sealed class ProjectionDialogPage : ContentPage
         return null;
     }
 
-    private static Border MakeCard(string title, View body, Label hint)
+    private View FieldBlock(string caption, View input, out Label captionLabel, Label? statusHint = null)
     {
-        var card = new Border
+        captionLabel = new Label
         {
-            Style = TryGetAppStyle("DlgCard"),
-            Content = new VerticalStackLayout
-            {
-                Spacing = 8,
-                Children =
-                {
-                    new Label { Text = title, Style = TryGetAppStyle("DlgSectionTitle") },
-                    body,
-                    hint
-                }
-            }
+            Text = caption,
+            FontSize = 12,
+            LineBreakMode = LineBreakMode.WordWrap
         };
-        return card;
+        _fieldCaptions.Add(captionLabel);
+        var stack = new VerticalStackLayout
+        {
+            Spacing = 4,
+            Children = { captionLabel, input }
+        };
+        if (statusHint != null)
+        {
+            statusHint.Margin = new Thickness(0, 0, 0, 4);
+            stack.Children.Add(statusHint);
+        }
+
+        return stack;
     }
 
     private static Border WrapCard(View inner)
@@ -797,13 +837,59 @@ public sealed class ProjectionDialogPage : ContentPage
         UpdateHints();
     }
 
-    /// <summary>复制模式不展示环境检查；扩展模式才显示标题栏环境态与选项内环境区。</summary>
+    /// <summary>仅「新建虚拟屏」才显示环境检查。</summary>
     private void ApplyEnvChrome()
     {
-        var showEnv = !_phoneOnlyClone && ReadMode() == DisplayProjectionMode.Extend;
+        var showEnv = !_phoneOnlyClone && NeedsVirtualEnvCheck();
         _envTitleStatus.IsVisible = showEnv;
         if (_envInner != null)
             _envInner.IsVisible = showEnv;
+        if (_monitorSection != null)
+            _monitorSection.IsVisible = !_phoneOnlyClone;
+    }
+
+    private bool NeedsVirtualEnvCheck()
+        => !_phoneOnlyClone && ProjectionCaptureMonitor.NeedsVirtualDisplay(ReadCaptureMonitorKey());
+
+    private void RefreshMonitors()
+    {
+        if (_phoneOnlyClone || _monitorPicker == null) return;
+        _monitorOptions.Clear();
+        _monitorPicker.Items.Clear();
+        var mode = ReadMode();
+#if WINDOWS
+        // 扩展只建虚拟屏；物理屏归复制
+        if (mode == DisplayProjectionMode.Extend)
+            _monitorOptions.Add((ProjectionCaptureMonitor.VirtualNew, "新建虚拟屏（需虚拟显示驱动）"));
+        else
+        {
+            foreach (var m in DisplayMonitorEnum.ListForCapturePicker())
+                _monitorOptions.Add((m.Key, m.Label));
+        }
+#else
+        _monitorOptions.Add((ProjectionCaptureMonitor.Primary, "本机主屏"));
+#endif
+        foreach (var m in _monitorOptions)
+            _monitorPicker.Items.Add(m.Label);
+
+        var prefer = ProjectionCaptureMonitor.ClampForMode(
+            mode, _host.Settings.ScreenExtendCaptureMonitor);
+
+        var idx = _monitorOptions.FindIndex(m =>
+            string.Equals(m.Key, prefer, StringComparison.OrdinalIgnoreCase));
+        if (idx < 0)
+            idx = _monitorOptions.FindIndex(m => ProjectionCaptureMonitor.IsPrimary(m.Key));
+        if (idx < 0) idx = 0;
+        _monitorPicker.SelectedIndex = _monitorOptions.Count == 0 ? -1 : idx;
+    }
+
+    private string ReadCaptureMonitorKey()
+    {
+        if (_phoneOnlyClone) return ProjectionCaptureMonitor.Primary;
+        var i = _monitorPicker.SelectedIndex;
+        return i >= 0 && i < _monitorOptions.Count
+            ? _monitorOptions[i].Key
+            : ProjectionCaptureMonitor.Primary;
     }
 
     private void ApplyCloneEnvReady()
@@ -924,6 +1010,7 @@ public sealed class ProjectionDialogPage : ContentPage
         var scale = scaleIdx >= 0 && scaleIdx < ProjectionDisplayPresets.ScalePercents.Count
             ? ProjectionDisplayPresets.ScalePercents[scaleIdx]
             : 100;
+        var monitorKey = ReadCaptureMonitorKey();
         if (i < 0 || i >= _resOptions.Count)
         {
             var local = _host.TryGetLocalDisplayInfo();
@@ -936,7 +1023,8 @@ public sealed class ProjectionDialogPage : ContentPage
                 RefreshHz = local?.RefreshHz ?? 60,
                 CropBlackBars = _cropBlackBarsCheck.IsChecked == true,
                 Fps = ReadPickerValue(ProjectionDisplayPresets.FrameRates, _fpsPicker.SelectedIndex, ProjectionDisplayPresets.DefaultFps),
-                JpegQuality = ReadPickerValue(ProjectionDisplayPresets.JpegQualities, _qualityPicker.SelectedIndex, ProjectionDisplayPresets.DefaultJpegQuality)
+                JpegQuality = ReadPickerValue(ProjectionDisplayPresets.JpegQualities, _qualityPicker.SelectedIndex, ProjectionDisplayPresets.DefaultJpegQuality),
+                CaptureMonitorKey = monitorKey
             };
         }
 
@@ -950,7 +1038,8 @@ public sealed class ProjectionDialogPage : ContentPage
             RefreshHz = opt.Hz > 0 ? opt.Hz : 60,
             CropBlackBars = _cropBlackBarsCheck.IsChecked == true,
             Fps = ReadPickerValue(ProjectionDisplayPresets.FrameRates, _fpsPicker.SelectedIndex, ProjectionDisplayPresets.DefaultFps),
-            JpegQuality = ReadPickerValue(ProjectionDisplayPresets.JpegQualities, _qualityPicker.SelectedIndex, ProjectionDisplayPresets.DefaultJpegQuality)
+            JpegQuality = ReadPickerValue(ProjectionDisplayPresets.JpegQualities, _qualityPicker.SelectedIndex, ProjectionDisplayPresets.DefaultJpegQuality),
+            CaptureMonitorKey = monitorKey
         };
     }
 
@@ -1059,37 +1148,59 @@ public sealed class ProjectionDialogPage : ContentPage
         var mode = ReadMode();
         var c = ReadDisplayChoice();
         var rate = $"{c.Fps} 帧 · {ProjectionDisplayPresets.JpegQualityLabel(c.JpegQuality)}";
+        var monitor = _monitorPicker.SelectedIndex >= 0 && _monitorPicker.SelectedIndex < _monitorOptions.Count
+            ? _monitorOptions[_monitorPicker.SelectedIndex].Label
+            : "所选屏幕";
         if (mode == DisplayProjectionMode.Clone)
         {
             _displayHint.Text = _phoneOnlyClone
                 ? $"复制本机画面。{c.ResolutionLabel} · {c.ScaleLabel} · {rate}。"
-                : $"复制本机主屏。{c.ResolutionLabel} · {c.ScaleLabel} · {rate}。";
+                : $"复制采集「{monitor}」。{c.ResolutionLabel} · {c.ScaleLabel} · {rate}。";
         }
         else
-            _displayHint.Text = $"扩展副屏 {c.ResolutionLabel} · {c.ScaleLabel} · {rate}，主屏不变。";
+            _displayHint.Text =
+                $"扩展只采虚拟屏推流；有真屏时不切 Win+P。{c.ResolutionLabel} · {c.ScaleLabel} · {rate}。";
         UpdateOptionsSummary();
     }
 
     private void UpdateHints()
     {
         var mode = ReadMode();
-        _modeHint.Text = _phoneOnlyClone
-            ? "手机端仅支持复制投影"
-            : DisplayProjectionModeInfo.Description(mode);
+        if (_modeCaption != null)
+        {
+            _modeCaption.Text = _phoneOnlyClone
+                ? "投影方式 - 手机端仅支持复制投影"
+                : DisplayProjectionModeInfo.LabeledDescription("投影方式", mode);
+        }
+
+        if (_monitorCaption != null)
+        {
+            _monitorCaption.Text = mode == DisplayProjectionMode.Extend
+                ? "采集显示器 - 扩展仅新建虚拟屏（不改真屏拓扑；物理屏请用复制）"
+                : "采集显示器 - 选择要镜像的本机屏幕";
+        }
+
+        if (_targetCaption != null)
+        {
+            _targetCaption.Text = mode == DisplayProjectionMode.Extend
+                ? "目标电脑 - 只把虚拟屏画面推到该电脑"
+                : "目标电脑 - 将所选本机屏幕画面推到该电脑";
+        }
+
         var t = ReadTarget();
+        string? warn = null;
         if (t == null)
         {
-            _targetHint.Text = _targets.Count == 0
+            warn = _targets.Count == 0
                 ? "暂无布局内电脑。请先把局域网电脑加入「电脑布局」并连通（远程/中转请用设备管理投影）。"
                 : "请选择目标电脑。";
         }
         else if (t.Kind == ProjectionTargetKind.Peer
                  && !_host.Connections.GetPeerStatus(t.Id).Bidirectional)
-            _targetHint.Text = "该电脑尚未连通，请等待连接后再投影。";
-        else if (mode == DisplayProjectionMode.Extend)
-            _targetHint.Text = "扩展到该电脑：需真副屏或虚拟显示驱动。";
-        else
-            _targetHint.Text = "复制主屏到该电脑（无需虚拟驱动）。";
+            warn = "该电脑尚未连通，请等待连接后再投影。";
+
+        _targetHint.Text = warn ?? "";
+        _targetHint.IsVisible = !string.IsNullOrEmpty(warn);
         UpdateDisplayHint();
     }
 
@@ -1099,7 +1210,7 @@ public sealed class ProjectionDialogPage : ContentPage
         var hasTarget = t != null;
         var peerReady = t is not { Kind: ProjectionTargetKind.Peer }
                         || _host.Connections.GetPeerStatus(t.Id).Bidirectional;
-        if (_phoneOnlyClone || ReadMode() == DisplayProjectionMode.Clone)
+        if (_phoneOnlyClone || !NeedsVirtualEnvCheck())
         {
             _startBtn.IsEnabled = !_busy && hasTarget && peerReady;
         }
