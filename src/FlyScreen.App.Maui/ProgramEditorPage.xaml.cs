@@ -587,14 +587,13 @@ public partial class ProgramEditorPage : ContentPage
         // 工具条统一图标钮（36 宽）；文案只放 ToolTip，避免返回钮被文字撑宽
         _toolsCompact = compact;
         BtnClose.Text = " ";
-        MauiAppIcons.SetIconOnly(BtnSave, IconCodes.Save, 18);
-        MauiAppIcons.SetIconOnly(BtnFind, IconCodes.Search, 18);
-        MauiAppIcons.SetIconOnly(BtnPaste, IconCodes.Paste, 18);
-        MauiAppIcons.SetIconOnly(BtnBuild, IconCodes.Build, 18);
+        BtnSave.Text = " ";
+        BtnFind.Text = " ";
+        BtnPaste.Text = " ";
+        BtnBuild.Text = " ";
         BtnDebug.Text = " ";
-        MauiAppIcons.SetIconOnly(BtnRun, IconCodes.Play, 18);
-        BtnStop.TextColor = Color.FromArgb("#DC2626");
-        MauiAppIcons.SetIconOnly(BtnStop, IconCodes.Stop, 18);
+        BtnRun.Text = " ";
+        BtnStop.Text = " ";
         foreach (var b in new[] { BtnClose, BtnSave, BtnFind, BtnPaste, BtnBuild, BtnDebug, BtnRun, BtnStop })
         {
             b.Padding = new Thickness(0);
@@ -702,7 +701,8 @@ public partial class ProgramEditorPage : ContentPage
     private void RefreshFilePicker()
     {
         var name = ProgramEditorFileBadge.DisplayName(_currentRelativePath);
-        MauiAppIcons.SetIconButton(BtnFileSwitch, IconCodes.ChevronDown, name, 12, 3);
+        FileSwitchLabel.Text = name;
+        BtnFileSwitch.Text = " ";
         Title = $"{Loc.T("Prog.EditorTitle")} — {_program.Name} · {_program.LanguageText} · {_currentRelativePath}";
         RebuildFileSwitchList();
     }

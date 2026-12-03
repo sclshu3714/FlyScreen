@@ -34,6 +34,15 @@ public static class MauiIcon
     public static Geometry NavHelp { get; } = Require(IconCodes.NavHelp);
 
     public static Geometry Search { get; } = Require(IconCodes.Search);
+    public static Geometry Save { get; } = Require(IconCodes.Save);
+    public static Geometry Paste { get; } = Require(IconCodes.Paste);
+    public static Geometry Build { get; } = Require(IconCodes.Build);
+    public static Geometry Deps { get; } = Require(IconCodes.Deps);
+    public static Geometry ChevronLeft { get; } = Require(IconCodes.ChevronLeft);
+    public static Geometry ChevronRight { get; } = Require(IconCodes.ChevronRight);
+    public static Geometry ChevronUp { get; } = Require(IconCodes.ChevronUp);
+    public static Geometry ChevronDown { get; } = Require(IconCodes.ChevronDown);
+    public static Geometry Pause { get; } = Require(IconCodes.Pause);
     public static Geometry Bolt { get; } = Require(IconCodes.Bolt);
     public static Geometry Minus { get; } = Require(IconCodes.Minus);
     public static Geometry Refresh { get; } = Require(IconCodes.Refresh);
