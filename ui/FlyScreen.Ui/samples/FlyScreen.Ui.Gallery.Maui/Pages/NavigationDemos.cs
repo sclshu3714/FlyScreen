@@ -1,5 +1,6 @@
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Gallery.Maui.Demo;
+using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Maui;
 using FlyScreen.Ui.Navigation;
 using Fui = FlyScreen.Ui.Maui.Controls;
@@ -13,26 +14,21 @@ internal static class NavigationDemos
     {
         var nav = new Fui.NavigationView { PaneTitle = "Demo", Content = DemoUi.Body("Select an item", 16) };
 
-        void AddItem(string name, string glyph)
+        void AddItem(string name, Symbol symbol)
         {
             var item = new Fui.NavigationViewItem
             {
                 Text = name,
                 Appearance = ControlAppearance.Transparent,
-                Icon = DemoUi.Glyph(glyph),
+                Icon = symbol,
                 HorizontalOptions = LayoutOptions.Fill,
                 Margin = new Thickness(4, 0)
-            };
-            item.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(Fui.NavigationViewItem.IsSelected))
-                    item.Icon = DemoUi.Glyph(glyph, item.IsSelected ? ThemeColors.Get("TextOnAccent", Colors.White) : null);
             };
             nav.MenuItems.Add(item);
         }
 
-        AddItem("Home", "\uE80F");
-        AddItem("Settings", "\uE713");
+        AddItem("Home", Symbol.Home);
+        AddItem("Settings", Symbol.Settings);
         nav.SelectionChanged += (_, _) =>
         {
             if (nav.SelectedItem is Fui.NavigationViewItem item)
@@ -41,13 +37,13 @@ internal static class NavigationDemos
 
         var back = new Fui.Button
         {
-            Icon = DemoUi.Glyph("\uE72B"),
+            Icon = Symbol.ChevronLeft,
             Appearance = ControlAppearance.Transparent,
             Padding = new Thickness(8, 6),
             IsEnabled = false
         };
         back.Clicked += (_, _) => nav.GoBack();
-        var toggle = new Fui.Button { Icon = DemoUi.Glyph("\uE700"), Appearance = ControlAppearance.Transparent, Padding = new Thickness(8, 6) };
+        var toggle = new Fui.Button { Icon = Symbol.Menu, Appearance = ControlAppearance.Transparent, Padding = new Thickness(8, 6) };
         toggle.Clicked += (_, _) => nav.IsPaneOpen = !nav.IsPaneOpen;
         nav.PropertyChanged += (_, e) =>
         {
@@ -104,8 +100,7 @@ internal static class NavigationDemos
                 {
                     Text = title,
                     Appearance = ControlAppearance.Transparent,
-                    Padding = new Thickness(6, 2),
-                    FontSize = 18
+                    Padding = new Thickness(6, 2)
                 });
         }
 
@@ -265,7 +260,7 @@ internal static class NavigationDemos
 
         var add = new Fui.Button
         {
-            Icon = DemoUi.Glyph("\uE710", size: 12),
+            Icon = Symbol.Add,
             Appearance = ControlAppearance.Transparent,
             Padding = new Thickness(8, 6),
             HorizontalOptions = LayoutOptions.End,

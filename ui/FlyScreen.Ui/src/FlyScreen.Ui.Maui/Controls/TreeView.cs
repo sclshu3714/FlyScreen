@@ -11,11 +11,12 @@ public class TreeViewItem
     public ObservableCollection<TreeViewItem> Items { get; } = new();
 }
 
-/// <summary>MAUI TreeView：对标 HC 展开/选中。</summary>
+/// <summary>MAUI TreeView：对标 HC 展开/选中；悬停与主题色；选中不整树重建。</summary>
 public class TreeView : Border
 {
     private readonly VerticalStackLayout _body = new() { Spacing = 2 };
     private readonly ObservableCollection<TreeViewItem> _items = new();
+    private readonly Dictionary<TreeViewItem, Border> _rowMap = new();
     private TreeViewItem? _selected;
     private bool _small;
 
@@ -29,7 +30,7 @@ public class TreeView : Border
         ThemeService.Changed += (_, _) =>
         {
             ApplyChrome();
-            Rebuild();
+            RefreshAllRows();
         };
         ApplyChrome();
     }
@@ -48,13 +49,14 @@ public class TreeView : Border
 
     private void ApplyChrome()
     {
-        Stroke = ThemeColors.Get("StrokePrimary");
-        BackgroundColor = ThemeColors.Get("CardBackground");
+        Stroke = ThemeColors.Get("StrokePrimary", Colors.Gray);
+        BackgroundColor = ThemeColors.Get("CardBackground", Colors.White);
     }
 
     private void Rebuild()
     {
         _body.Children.Clear();
+        _rowMap.Clear();
         foreach (var item in _items)
             AddItem(item, 0);
     }
@@ -67,41 +69,45 @@ public class TreeView : Border
             Padding = new Thickness(10 + depth * 19, 0, 10, 0),
             MinimumHeightRequest = _small ? 24 : 32,
             StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(4) },
-            BackgroundColor = ReferenceEquals(item, _selected)
-                ? ThemeColors.Get("Accent")
-                : Colors.Transparent
+            BindingContext = item
         };
         var line = new HorizontalStackLayout { Spacing = 6 };
         var expander = new Label
         {
             Text = item.Items.Count == 0 ? " " : (item.IsExpanded ? "▾" : "▸"),
             WidthRequest = 16,
-            VerticalTextAlignment = TextAlignment.Center,
-            TextColor = ReferenceEquals(item, _selected)
-                ? ThemeColors.Get("TextOnAccent", Colors.White)
-                : ThemeColors.Get("TextPrimary")
+            VerticalTextAlignment = TextAlignment.Center
         };
         var header = new Label
         {
             Text = item.Header?.ToString() ?? string.Empty,
-            VerticalTextAlignment = TextAlignment.Center,
-            TextColor = ReferenceEquals(item, _selected)
-                ? ThemeColors.Get("TextOnAccent", Colors.White)
-                : ThemeColors.Get("TextPrimary")
+            VerticalTextAlignment = TextAlignment.Center
         };
         line.Children.Add(expander);
         line.Children.Add(header);
         row.Content = line;
 
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += (_, _) =>
+        var expandTap = new TapGestureRecognizer();
+        expandTap.Tapped += (_, _) =>
         {
-            if (item.Items.Count > 0)
-                item.IsExpanded = !item.IsExpanded;
-            _selected = item;
+            if (item.Items.Count == 0) return;
+            item.IsExpanded = !item.IsExpanded;
             Rebuild();
         };
-        row.GestureRecognizers.Add(tap);
+        expander.GestureRecognizers.Add(expandTap);
+
+        var selectTap = new TapGestureRecognizer();
+        selectTap.Tapped += (_, _) =>
+        {
+            _selected = item;
+            RefreshAllRows();
+        };
+        header.GestureRecognizers.Add(selectTap);
+        row.GestureRecognizers.Add(selectTap);
+
+        ListRowChrome.WireHover(row, () => ApplyRow(row, item));
+        _rowMap[item] = row;
+        ApplyRow(row, item);
         _body.Children.Add(row);
 
         if (item.IsExpanded)
@@ -109,5 +115,20 @@ public class TreeView : Border
             foreach (var child in item.Items)
                 AddItem(child, depth + 1);
         }
+    }
+
+    private void RefreshAllRows()
+    {
+        foreach (var (item, row) in _rowMap)
+            ApplyRow(row, item);
+    }
+
+    private void ApplyRow(Border row, TreeViewItem item)
+    {
+        var selected = ReferenceEquals(item, _selected);
+        var hovered = ListRowChrome.GetIsHovered(row);
+        row.BackgroundColor = ListRowChrome.Background(selected, hovered);
+        if (row.Content is HorizontalStackLayout line)
+            ListRowChrome.ApplyLabels(line.Children.OfType<Label>(), selected);
     }
 }

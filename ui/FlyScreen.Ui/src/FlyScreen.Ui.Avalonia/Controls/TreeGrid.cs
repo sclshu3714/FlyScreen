@@ -47,15 +47,17 @@ public class TreeGridItem : AvaloniaObject
     public ObservableCollection<TreeGridItem> Items { get; } = new();
 }
 
-/// <summary>树表：HC 无对应；表头区分 + 行底部分割线。</summary>
+/// <summary>树表：HC 无对应；表头区分 + 行底部分割线 + 主题悬停。</summary>
 public class TreeGrid : Border
 {
     public static readonly StyledProperty<ObservableCollection<TreeGridHeader>?> HeadersProperty =
         AvaloniaProperty.Register<TreeGrid, ObservableCollection<TreeGridHeader>?>(nameof(Headers));
 
     private readonly StackPanel _header = new() { Orientation = Orientation.Horizontal, MinHeight = 32 };
+    private readonly Border _headerBorder = new();
     private readonly StackPanel _body = new();
     private readonly ObservableCollection<TreeGridItem> _items = new();
+    private readonly List<WeakReference<Border>> _rows = new();
 
     public TreeGrid()
     {
@@ -63,10 +65,10 @@ public class TreeGrid : Border
         Headers.CollectionChanged += (_, _) => Rebuild();
         _items.CollectionChanged += OnItemsChanged;
 
+        _headerBorder.Child = _header;
         var root = new DockPanel();
-        var headerBorder = new Border { Child = _header };
-        DockPanel.SetDock(headerBorder, Dock.Top);
-        root.Children.Add(headerBorder);
+        DockPanel.SetDock(_headerBorder, Dock.Top);
+        root.Children.Add(_headerBorder);
         root.Children.Add(new ScrollViewer
         {
             Content = _body,
@@ -77,16 +79,11 @@ public class TreeGrid : Border
 
         AttachedToVisualTree += (_, _) =>
         {
-            Background = Brush("FillSecondaryBrush");
-            BorderBrush = Brush("StrokePrimaryBrush");
-            BorderThickness = new Thickness(1);
-            CornerRadius = new CornerRadius(4);
-            Padding = new Thickness(6);
-            headerBorder.Background = Brush("ListViewHeaderBackgroundBrush");
-            headerBorder.BorderBrush = Brush("ListViewGridLineBrush");
-            headerBorder.BorderThickness = new Thickness(0, 0, 0, 1);
+            ThemeService.Changed += OnThemeChanged;
+            ApplyChrome();
             Rebuild();
         };
+        DetachedFromVisualTree += (_, _) => ThemeService.Changed -= OnThemeChanged;
     }
 
     public ObservableCollection<TreeGridHeader>? Headers
@@ -99,10 +96,37 @@ public class TreeGrid : Border
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e) => Rebuild();
 
+    private void OnThemeChanged(object? sender, Appearance.ApplicationTheme theme)
+    {
+        ApplyChrome();
+        RefreshHeaderColors();
+        RefreshVisibleRows();
+    }
+
+    private void ApplyChrome()
+    {
+        Background = Brush("FillSecondaryBrush");
+        BorderBrush = Brush("StrokePrimaryBrush");
+        BorderThickness = new Thickness(1);
+        CornerRadius = new CornerRadius(4);
+        Padding = new Thickness(6);
+        _headerBorder.Background = Brush("ListViewHeaderBackgroundBrush");
+        _headerBorder.BorderBrush = Brush("ListViewGridLineBrush");
+        _headerBorder.BorderThickness = new Thickness(0, 0, 0, 1);
+    }
+
+    private void RefreshHeaderColors()
+    {
+        var fg = Brush("ListViewHeaderForegroundBrush");
+        foreach (var tb in _header.Children.OfType<TextBlock>())
+            tb.Foreground = fg;
+    }
+
     private void Rebuild()
     {
         _header.Children.Clear();
         _body.Children.Clear();
+        _rows.Clear();
 
         var fg = Brush("ListViewHeaderForegroundBrush");
         _header.Children.Add(new Border { Width = 22 });
@@ -137,12 +161,12 @@ public class TreeGrid : Border
         var panel = new StackPanel();
         var row = new Border
         {
-            Background = Brush("CardBackgroundBrush"),
-            BorderBrush = Brush("ListViewGridLineBrush"),
+            BorderBrush = ListRowChrome.GridLine(this),
             BorderThickness = new Thickness(0, 0, 0, 1),
             MinHeight = 44,
             Padding = new Thickness(6, 0)
         };
+        _rows.Add(new WeakReference<Border>(row));
 
         var line = new StackPanel { Orientation = Orientation.Horizontal };
         var expander = new Button
@@ -166,7 +190,8 @@ public class TreeGrid : Border
             Text = item.Header?.ToString() ?? string.Empty,
             MinWidth = 120,
             Margin = new Thickness(0, 0, 12, 0),
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = ListRowChrome.Foreground(this, selected: false)
         });
         foreach (var h in Headers ?? Enumerable.Empty<TreeGridHeader>())
         {
@@ -179,11 +204,14 @@ public class TreeGrid : Border
                 Width = h.Width,
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = ListRowChrome.Foreground(this, selected: false)
             });
         }
 
         row.Child = line;
+        ListRowChrome.WireHover(row, () => ApplyRowChrome(row));
+        ApplyRowChrome(row);
         panel.Children.Add(row);
         if (item.IsExpanded)
         {
@@ -191,6 +219,25 @@ public class TreeGrid : Border
                 panel.Children.Add(BuildRow(child, depth + 1));
         }
         return panel;
+    }
+
+    private void RefreshVisibleRows()
+    {
+        _rows.RemoveAll(w => !w.TryGetTarget(out _));
+        foreach (var weak in _rows)
+        {
+            if (weak.TryGetTarget(out var border))
+                ApplyRowChrome(border);
+        }
+    }
+
+    private void ApplyRowChrome(Border border)
+    {
+        var hovered = ListRowChrome.GetIsHovered(border);
+        border.Background = ListRowChrome.Background(this, hovered);
+        border.BorderBrush = ListRowChrome.GridLine(this);
+        if (border.Child is not Panel panel) return;
+        ListRowChrome.ApplyLabels(panel.Children.OfType<TextBlock>(), this, selected: false);
     }
 
     private IBrush Brush(string key)

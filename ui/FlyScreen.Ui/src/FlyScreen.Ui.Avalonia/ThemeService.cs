@@ -13,6 +13,9 @@ public static class ThemeService
 {
     public static ApplicationTheme Current { get; private set; } = ApplicationTheme.Light;
 
+    /// <summary>主题切换后触发；代码绘制的列表行需据此刷新刷子。</summary>
+    public static event EventHandler<ApplicationTheme>? Changed;
+
     public static void Apply(ApplicationTheme theme, Application? app = null)
     {
         Current = theme;
@@ -51,6 +54,8 @@ public static class ThemeService
         app.RequestedThemeVariant = theme == ApplicationTheme.Dark
             ? ThemeVariant.Dark
             : ThemeVariant.Light;
+
+        Changed?.Invoke(null, theme);
     }
 
     public static void Toggle(Application? app = null)

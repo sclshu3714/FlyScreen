@@ -21,6 +21,14 @@ public class ListView : global::Avalonia.Controls.ListBox
     {
         _columns.CollectionChanged += OnColumnsChanged;
         SelectionMode = global::Avalonia.Controls.SelectionMode.Single;
+        AttachedToVisualTree += (_, _) => ThemeService.Changed += OnThemeChanged;
+        DetachedFromVisualTree += (_, _) => ThemeService.Changed -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, Appearance.ApplicationTheme theme)
+    {
+        // 表头单元格用代码刷，需随主题刷新；行容器走 ControlTheme DynamicResource
+        RebuildHeader();
     }
 
     public new CornerRadius CornerRadius

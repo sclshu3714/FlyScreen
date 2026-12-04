@@ -1,15 +1,21 @@
 using System.Globalization;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.Ui.Maui.Controls;
 
-public class CalendarDatePicker : Microsoft.Maui.Controls.DatePicker
+/// <summary>
+/// 日期选择：对标 WPF CalendarDatePicker。
+/// 不继承 MAUI DatePicker，避免库与宿主 MAUI 主版本不一致时出现 Date 签名 MissingMethodException。
+/// </summary>
+public class CalendarDatePicker : Border
 {
     public static readonly BindableProperty SelectedDateProperty =
         BindableProperty.Create(nameof(SelectedDate), typeof(DateTime?), typeof(CalendarDatePicker), null,
             BindingMode.TwoWay, propertyChanged: OnSelectedDateChanged);
 
     public static readonly BindableProperty PlaceholderTextProperty =
-        BindableProperty.Create(nameof(PlaceholderText), typeof(string), typeof(CalendarDatePicker), string.Empty);
+        BindableProperty.Create(nameof(PlaceholderText), typeof(string), typeof(CalendarDatePicker), string.Empty,
+            propertyChanged: (b, _, _) => ((CalendarDatePicker)b).RefreshText());
 
     public static readonly BindableProperty IsCalendarOpenProperty =
         BindableProperty.Create(nameof(IsCalendarOpen), typeof(bool), typeof(CalendarDatePicker), false,
@@ -17,22 +23,63 @@ public class CalendarDatePicker : Microsoft.Maui.Controls.DatePicker
 
     public static readonly BindableProperty CornerRadiusProperty =
         BindableProperty.Create(nameof(CornerRadius), typeof(CornerRadius), typeof(CalendarDatePicker),
-            new CornerRadius(6));
+            new CornerRadius(6), propertyChanged: (b, _, n) =>
+                ((CalendarDatePicker)b).StrokeShape = new RoundRectangle { CornerRadius = (CornerRadius)n });
 
+    public static readonly BindableProperty FormatProperty =
+        BindableProperty.Create(nameof(Format), typeof(string), typeof(CalendarDatePicker),
+            CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern,
+            propertyChanged: (b, _, _) => ((CalendarDatePicker)b).RefreshText());
+
+    private readonly Label _label = new()
+    {
+        VerticalTextAlignment = TextAlignment.Center,
+        LineBreakMode = LineBreakMode.NoWrap,
+        HorizontalOptions = LayoutOptions.Fill
+    };
+    private readonly DatePicker _picker = new()
+    {
+        Opacity = 0.01,
+        HorizontalOptions = LayoutOptions.Fill,
+        VerticalOptions = LayoutOptions.Fill
+    };
     private bool _syncing;
 
     public CalendarDatePicker()
     {
-        Format = CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern;
-        DateSelected += (_, e) =>
+        HeightRequest = 32;
+        MinimumHeightRequest = 32;
+        Padding = new Thickness(12, 6);
+        StrokeThickness = 1;
+        StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(6) };
+
+        // 透明原生 DatePicker 叠在标签上，承接系统日历；外观由外框 + Label 呈现
+        var grid = new Grid();
+        grid.Add(_label);
+        grid.Add(_picker);
+        Content = grid;
+
+        _picker.DateSelected += (_, e) =>
         {
             if (_syncing) return;
             SelectedDate = e.NewDate.Date;
+            IsCalendarOpen = false;
         };
-        Focused += (_, _) => SetValue(IsCalendarOpenProperty, true);
-        Unfocused += (_, _) => SetValue(IsCalendarOpenProperty, false);
+        _picker.Focused += (_, _) => SetValue(IsCalendarOpenProperty, true);
+        _picker.Unfocused += (_, _) => SetValue(IsCalendarOpenProperty, false);
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) =>
+        {
+            IsCalendarOpen = true;
+            _picker.Focus();
+        };
+        _label.GestureRecognizers.Add(tap);
+
         ThemeService.Changed += (_, _) => ApplyTheme();
         ApplyTheme();
+        RefreshText();
+        SyncPickerDate(SelectedDate);
     }
 
     public DateTime? SelectedDate
@@ -59,32 +106,69 @@ public class CalendarDatePicker : Microsoft.Maui.Controls.DatePicker
         set => SetValue(CornerRadiusProperty, value);
     }
 
+    public string Format
+    {
+        get => (string)GetValue(FormatProperty);
+        set => SetValue(FormatProperty, value);
+    }
+
     private static void OnSelectedDateChanged(BindableObject bindable, object oldValue, object newValue)
     {
         var picker = (CalendarDatePicker)bindable;
-        if (newValue is not DateTime date) return;
-        picker._syncing = true;
-        picker.Date = date.Date;
-        picker._syncing = false;
+        picker.SyncPickerDate(newValue as DateTime?);
+        picker.RefreshText();
     }
 
     private static void OnCalendarOpenChanged(BindableObject bindable, object oldValue, object newValue)
     {
         var picker = (CalendarDatePicker)bindable;
         if ((bool)newValue)
-            picker.Focus();
+            picker._picker.Focus();
         else
-            picker.Unfocus();
+            picker._picker.Unfocus();
+    }
+
+    private void SyncPickerDate(DateTime? date)
+    {
+        _syncing = true;
+        try
+        {
+            // 通过 SetValue 写 Date，避免直接调用可能因 MAUI 8/10 签名不一致而 MissingMethod 的 set_Date
+            if (date is { } d)
+                _picker.SetValue(DatePicker.DateProperty, d.Date);
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    private void RefreshText()
+    {
+        if (SelectedDate is { } date)
+        {
+            _label.Text = date.ToString(Format, CultureInfo.CurrentCulture);
+            _label.TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
+        }
+        else
+        {
+            _label.Text = string.IsNullOrEmpty(PlaceholderText) ? " " : PlaceholderText;
+            _label.TextColor = ThemeColors.Get("TextSecondary", Colors.Gray);
+        }
     }
 
     private void ApplyTheme()
     {
-        BackgroundColor = ThemeColors.Get("ControlFill", Colors.Transparent);
-        TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
+        BackgroundColor = ThemeColors.Get("ControlFill", Colors.White);
+        Stroke = ThemeColors.Get("ControlStroke", Colors.LightGray);
+        RefreshText();
     }
 }
 
-public class TimePicker : Microsoft.Maui.Controls.TimePicker
+/// <summary>
+/// 时间选择：对标 WPF TimePicker。组合壳 + 原生 TimePicker，规避宿主 MAUI 版本 API 漂移。
+/// </summary>
+public class TimePicker : Border
 {
     public const string Clock12Hour = "12HourClock";
     public const string Clock24Hour = "24HourClock";
@@ -102,26 +186,62 @@ public class TimePicker : Microsoft.Maui.Controls.TimePicker
             BindingMode.TwoWay, propertyChanged: OnDropDownOpenChanged);
 
     public static readonly BindableProperty PlaceholderTextProperty =
-        BindableProperty.Create(nameof(PlaceholderText), typeof(string), typeof(TimePicker), string.Empty);
+        BindableProperty.Create(nameof(PlaceholderText), typeof(string), typeof(TimePicker), string.Empty,
+            propertyChanged: (b, _, _) => ((TimePicker)b).UpdateDisplay());
 
     public static readonly BindableProperty DisplayTextProperty =
         BindableProperty.Create(nameof(DisplayText), typeof(string), typeof(TimePicker), string.Empty);
 
     public static readonly BindableProperty CornerRadiusProperty =
-        BindableProperty.Create(nameof(CornerRadius), typeof(CornerRadius), typeof(TimePicker), new CornerRadius(6));
+        BindableProperty.Create(nameof(CornerRadius), typeof(CornerRadius), typeof(TimePicker),
+            new CornerRadius(6), propertyChanged: (b, _, n) =>
+                ((TimePicker)b).StrokeShape = new RoundRectangle { CornerRadius = (CornerRadius)n });
 
+    private readonly Label _label = new()
+    {
+        VerticalTextAlignment = TextAlignment.Center,
+        LineBreakMode = LineBreakMode.NoWrap,
+        HorizontalOptions = LayoutOptions.Fill
+    };
+    private readonly Microsoft.Maui.Controls.TimePicker _picker = new()
+    {
+        Opacity = 0.01,
+        HorizontalOptions = LayoutOptions.Fill,
+        VerticalOptions = LayoutOptions.Fill
+    };
     private bool _syncing;
 
     public TimePicker()
     {
-        PropertyChanged += (_, e) =>
+        HeightRequest = 32;
+        MinimumHeightRequest = 32;
+        Padding = new Thickness(12, 6);
+        StrokeThickness = 1;
+        StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(6) };
+
+        var grid = new Grid();
+        grid.Add(_label);
+        grid.Add(_picker);
+        Content = grid;
+
+        _picker.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName != nameof(Time) || _syncing) return;
-            SelectedTime = Time;
+            if (e.PropertyName != nameof(Microsoft.Maui.Controls.TimePicker.Time) || _syncing)
+                return;
+            SelectedTime = ReadPickerTime();
             UpdateDisplay();
         };
-        Focused += (_, _) => SetValue(IsDropDownOpenProperty, true);
-        Unfocused += (_, _) => SetValue(IsDropDownOpenProperty, false);
+        _picker.Focused += (_, _) => SetValue(IsDropDownOpenProperty, true);
+        _picker.Unfocused += (_, _) => SetValue(IsDropDownOpenProperty, false);
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) =>
+        {
+            IsDropDownOpen = true;
+            _picker.Focus();
+        };
+        _label.GestureRecognizers.Add(tap);
+
         ThemeService.Changed += (_, _) => ApplyTheme();
         ApplyTheme();
         UpdateDisplay();
@@ -169,12 +289,7 @@ public class TimePicker : Microsoft.Maui.Controls.TimePicker
     private static void OnSelectedTimeChanged(BindableObject bindable, object oldValue, object newValue)
     {
         var picker = (TimePicker)bindable;
-        if (newValue is TimeSpan time)
-        {
-            picker._syncing = true;
-            picker.Time = time;
-            picker._syncing = false;
-        }
+        picker.SyncPickerTime(newValue as TimeSpan?);
         picker.UpdateDisplay();
     }
 
@@ -182,22 +297,52 @@ public class TimePicker : Microsoft.Maui.Controls.TimePicker
     {
         var picker = (TimePicker)bindable;
         if ((bool)newValue)
-            picker.Focus();
+            picker._picker.Focus();
         else
-            picker.Unfocus();
+            picker._picker.Unfocus();
+    }
+
+    private void SyncPickerTime(TimeSpan? time)
+    {
+        _syncing = true;
+        try
+        {
+            if (time is { } t)
+                _picker.SetValue(Microsoft.Maui.Controls.TimePicker.TimeProperty, t);
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    private TimeSpan? ReadPickerTime()
+    {
+        var value = _picker.GetValue(Microsoft.Maui.Controls.TimePicker.TimeProperty);
+        return value as TimeSpan? ?? (value is TimeSpan ts ? ts : null);
     }
 
     private void UpdateDisplay()
     {
-        Format = Is12Hour ? "h:mm tt" : "HH:mm";
-        DisplayText = SelectedTime is { } time
-            ? DateTime.Today.Add(time).ToString(Format, CultureInfo.CurrentCulture)
-            : string.Empty;
+        var format = Is12Hour ? "h:mm tt" : "HH:mm";
+        if (SelectedTime is { } time)
+        {
+            DisplayText = DateTime.Today.Add(time).ToString(format, CultureInfo.CurrentCulture);
+            _label.Text = DisplayText;
+            _label.TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
+        }
+        else
+        {
+            DisplayText = string.Empty;
+            _label.Text = string.IsNullOrEmpty(PlaceholderText) ? " " : PlaceholderText;
+            _label.TextColor = ThemeColors.Get("TextSecondary", Colors.Gray);
+        }
     }
 
     private void ApplyTheme()
     {
-        BackgroundColor = ThemeColors.Get("ControlFill", Colors.Transparent);
-        TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
+        BackgroundColor = ThemeColors.Get("ControlFill", Colors.White);
+        Stroke = ThemeColors.Get("ControlStroke", Colors.LightGray);
+        UpdateDisplay();
     }
 }

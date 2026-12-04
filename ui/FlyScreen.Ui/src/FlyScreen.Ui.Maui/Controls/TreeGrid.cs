@@ -19,7 +19,7 @@ public class TreeGridItem
     public ObservableCollection<TreeGridItem> Items { get; } = new();
 }
 
-/// <summary>MAUI TreeGrid：表头区分 + 行分割线。</summary>
+/// <summary>MAUI TreeGrid：表头区分 + 行分割线 + 主题悬停。</summary>
 public class TreeGrid : Border
 {
     private readonly Grid _header = new();
@@ -27,6 +27,7 @@ public class TreeGrid : Border
     private readonly VerticalStackLayout _body = new() { Spacing = 0 };
     private readonly ObservableCollection<TreeGridHeader> _headers = new();
     private readonly ObservableCollection<TreeGridItem> _items = new();
+    private readonly List<WeakReference<Border>> _rows = new();
 
     public TreeGrid()
     {
@@ -44,7 +45,8 @@ public class TreeGrid : Border
         ThemeService.Changed += (_, _) =>
         {
             ApplyChrome();
-            Rebuild();
+            RefreshHeaderColors();
+            RefreshVisibleRows();
         };
         ApplyChrome();
     }
@@ -61,11 +63,18 @@ public class TreeGrid : Border
         _headerHost.StrokeThickness = 1;
     }
 
+    private void RefreshHeaderColors()
+    {
+        foreach (var child in _header.Children.OfType<Label>())
+            child.TextColor = ThemeColors.Get("ListViewHeaderForeground", ThemeColors.Get("TextPrimary"));
+    }
+
     private void Rebuild()
     {
         _header.Children.Clear();
         _header.ColumnDefinitions.Clear();
         _body.Children.Clear();
+        _rows.Clear();
 
         var col = 0;
         _header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(142) });
@@ -104,11 +113,10 @@ public class TreeGrid : Border
         var grid = new Grid { MinimumHeightRequest = 44 };
         var border = new Border
         {
-            Stroke = ThemeColors.Get("ListViewGridLine"),
             StrokeThickness = 1,
-            BackgroundColor = ThemeColors.Get("CardBackground"),
             Content = grid
         };
+        _rows.Add(new WeakReference<Border>(border));
 
         var col = 0;
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(142) });
@@ -116,8 +124,7 @@ public class TreeGrid : Border
         {
             Text = (item.Items.Count == 0 ? "  " : (item.IsExpanded ? "▾ " : "▸ ")) + (item.Header?.ToString() ?? string.Empty),
             Padding = new Thickness(6 + depth * 16, 0, 6, 0),
-            VerticalTextAlignment = TextAlignment.Center,
-            TextColor = ThemeColors.Get("TextPrimary")
+            VerticalTextAlignment = TextAlignment.Center
         };
         var tap = new TapGestureRecognizer();
         tap.Tapped += (_, _) =>
@@ -142,18 +149,38 @@ public class TreeGrid : Border
                 WidthRequest = h.Width,
                 Padding = new Thickness(8, 0),
                 VerticalTextAlignment = TextAlignment.Center,
-                LineBreakMode = LineBreakMode.TailTruncation,
-                TextColor = ThemeColors.Get("TextPrimary")
+                LineBreakMode = LineBreakMode.TailTruncation
             };
             Grid.SetColumn(cell, col++);
             grid.Children.Add(cell);
         }
 
+        ListRowChrome.WireHover(border, () => ApplyRowChrome(border));
+        ApplyRowChrome(border);
         _body.Children.Add(border);
         if (item.IsExpanded)
         {
             foreach (var child in item.Items)
                 AddRow(child, depth + 1);
         }
+    }
+
+    private void RefreshVisibleRows()
+    {
+        _rows.RemoveAll(w => !w.TryGetTarget(out _));
+        foreach (var weak in _rows)
+        {
+            if (weak.TryGetTarget(out var border))
+                ApplyRowChrome(border);
+        }
+    }
+
+    private static void ApplyRowChrome(Border border)
+    {
+        var hovered = ListRowChrome.GetIsHovered(border);
+        border.BackgroundColor = ListRowChrome.Background(selected: false, hovered);
+        border.Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray));
+        if (border.Content is not Layout layout) return;
+        ListRowChrome.ApplyLabels(layout.Children.OfType<Label>(), selected: false);
     }
 }

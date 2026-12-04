@@ -16,15 +16,15 @@ public enum NavigationViewPaneDisplayMode
 public class NavigationView : Grid
 {
     public static readonly BindableProperty PaneDisplayModeProperty =
-        BindableProperty.Create(nameof(PaneDisplayMode), typeof(NavigationViewPaneDisplayMode), typeof(NavigationView), NavigationViewPaneDisplayMode.Left, propertyChanged: Changed);
+        BindableProperty.Create(nameof(PaneDisplayMode), typeof(NavigationViewPaneDisplayMode), typeof(NavigationView), NavigationViewPaneDisplayMode.Left, propertyChanged: OnLayoutChanged);
     public static readonly BindableProperty IsPaneOpenProperty =
-        BindableProperty.Create(nameof(IsPaneOpen), typeof(bool), typeof(NavigationView), true, propertyChanged: Changed);
+        BindableProperty.Create(nameof(IsPaneOpen), typeof(bool), typeof(NavigationView), true, propertyChanged: OnPaneOpenChanged);
     public static readonly BindableProperty PaneTitleProperty =
-        BindableProperty.Create(nameof(PaneTitle), typeof(string), typeof(NavigationView), string.Empty, propertyChanged: Changed);
+        BindableProperty.Create(nameof(PaneTitle), typeof(string), typeof(NavigationView), string.Empty, propertyChanged: OnTitleChanged);
     public static readonly BindableProperty HeaderProperty =
-        BindableProperty.Create(nameof(Header), typeof(object), typeof(NavigationView), propertyChanged: Changed);
+        BindableProperty.Create(nameof(Header), typeof(object), typeof(NavigationView), propertyChanged: OnContentChanged);
     public static readonly BindableProperty ContentProperty =
-        BindableProperty.Create(nameof(Content), typeof(object), typeof(NavigationView), propertyChanged: Changed);
+        BindableProperty.Create(nameof(Content), typeof(object), typeof(NavigationView), propertyChanged: OnContentChanged);
     public static readonly BindableProperty SelectedItemProperty =
         BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(NavigationView), defaultBindingMode: BindingMode.TwoWay, propertyChanged: OnSelectedChanged);
     public static readonly BindableProperty IsBackEnabledProperty =
@@ -37,15 +37,30 @@ public class NavigationView : Grid
     private readonly VerticalStackLayout _menu = new() { Spacing = 2 };
     private readonly VerticalStackLayout _footer = new() { Spacing = 2, VerticalOptions = LayoutOptions.End };
     private readonly ContentView _contentHost = new();
+    private readonly ContentView _headerHost = new() { IsVisible = false };
     private readonly Label _title = new() { FontAttributes = FontAttributes.Bold, Margin = new Thickness(12, 8) };
+    private readonly Grid _pane = new();
 
     public NavigationView()
     {
         MenuItems = new ObservableCollection<object>();
         FooterMenuItems = new ObservableCollection<object>();
-        MenuItems.CollectionChanged += (_, _) => Rebuild();
-        FooterMenuItems.CollectionChanged += (_, _) => Rebuild();
-        Rebuild();
+        MenuItems.CollectionChanged += (_, _) => RebuildMenu();
+        FooterMenuItems.CollectionChanged += (_, _) => RebuildMenu();
+
+        _pane.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        _pane.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+        _pane.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        _pane.Children.Add(_title);
+        Grid.SetRow(_menu, 1);
+        _pane.Children.Add(_menu);
+        Grid.SetRow(_footer, 2);
+        _pane.Children.Add(_footer);
+
+        ApplyLayout();
+        ApplyPaneChrome();
+        RebuildMenu();
+        ApplyContent();
     }
 
     public ObservableCollection<object> MenuItems { get; }
@@ -88,7 +103,29 @@ public class NavigationView : Grid
         SetValue(CanGoBackPropertyKey, false);
     }
 
-    private static void Changed(BindableObject bindable, object oldValue, object newValue) => ((NavigationView)bindable).Rebuild();
+    private static void OnLayoutChanged(BindableObject bindable, object oldValue, object newValue)
+    {
+        var nav = (NavigationView)bindable;
+        // 延后改布局，避免在点击事件栈内 Children.Clear 触发 WinUI COMException
+        nav.Dispatcher.Dispatch(() =>
+        {
+            nav.ApplyLayout();
+            nav.ApplyPaneChrome();
+        });
+    }
+
+    private static void OnPaneOpenChanged(BindableObject bindable, object oldValue, object newValue) =>
+        ((NavigationView)bindable).ApplyPaneChrome();
+
+    private static void OnTitleChanged(BindableObject bindable, object oldValue, object newValue)
+    {
+        var nav = (NavigationView)bindable;
+        nav._title.Text = nav.PaneTitle;
+    }
+
+    private static void OnContentChanged(BindableObject bindable, object oldValue, object newValue) =>
+        ((NavigationView)bindable).ApplyContent();
+
     private static void OnSelectedChanged(BindableObject bindable, object oldValue, object newValue)
     {
         var nav = (NavigationView)bindable;
@@ -98,41 +135,78 @@ public class NavigationView : Grid
         nav.SelectionChanged?.Invoke(nav, EventArgs.Empty);
     }
 
-    private void Rebuild()
+    private void ApplyLayout()
     {
         Children.Clear();
         RowDefinitions.Clear();
         ColumnDefinitions.Clear();
-        _menu.Children.Clear();
-        _footer.Children.Clear();
-        foreach (var item in MenuItems) _menu.Children.Add(ToMenuView(item));
-        foreach (var item in FooterMenuItems) _footer.Children.Add(ToMenuView(item));
-        _title.Text = PaneTitle;
-        _contentHost.Content = FlyVisuals.ToView(Content);
-
-        var pane = new Grid { IsVisible = IsPaneOpen, WidthRequest = PaneDisplayMode == NavigationViewPaneDisplayMode.LeftCompact ? 56 : 240 };
-        pane.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        pane.RowDefinitions.Add(new RowDefinition(GridLength.Star));
-        pane.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        pane.Children.Add(_title);
-        Grid.SetRow(_menu, 1); pane.Children.Add(_menu);
-        Grid.SetRow(_footer, 2); pane.Children.Add(_footer);
+        Grid.SetRow(_pane, 0);
+        Grid.SetColumn(_pane, 0);
+        Grid.SetRow(_headerHost, 0);
+        Grid.SetColumn(_headerHost, 0);
+        Grid.SetRow(_contentHost, 0);
+        Grid.SetColumn(_contentHost, 0);
 
         if (PaneDisplayMode == NavigationViewPaneDisplayMode.Top)
         {
             RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             RowDefinitions.Add(new RowDefinition(GridLength.Star));
-            pane.WidthRequest = -1;
-            Children.Add(pane);
-            Grid.SetRow(_contentHost, 1); Children.Add(_contentHost);
+            Children.Add(_pane);
+            Grid.SetRow(_headerHost, 1);
+            Children.Add(_headerHost);
+            Grid.SetRow(_contentHost, 2);
+            Children.Add(_contentHost);
         }
         else
         {
             ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            Children.Add(pane);
-            Grid.SetColumn(_contentHost, 1); Children.Add(_contentHost);
+            RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            RowDefinitions.Add(new RowDefinition(GridLength.Star));
+            Children.Add(_pane);
+            Grid.SetColumn(_headerHost, 1);
+            Children.Add(_headerHost);
+            Grid.SetColumn(_contentHost, 1);
+            Grid.SetRow(_contentHost, 1);
+            Children.Add(_contentHost);
         }
+    }
+
+    private void ApplyPaneChrome()
+    {
+        _pane.IsVisible = IsPaneOpen;
+        _pane.WidthRequest = PaneDisplayMode switch
+        {
+            NavigationViewPaneDisplayMode.Top => -1,
+            NavigationViewPaneDisplayMode.LeftCompact => 56,
+            NavigationViewPaneDisplayMode.LeftMinimal => IsPaneOpen ? 240 : 0,
+            _ => 240
+        };
+        _title.Text = PaneTitle;
+        _title.IsVisible = PaneDisplayMode != NavigationViewPaneDisplayMode.LeftCompact;
+    }
+
+    private void ApplyContent()
+    {
+        var header = FlyVisuals.ToView(Header);
+        _headerHost.Content = header;
+        _headerHost.IsVisible = header is not null;
+        _contentHost.Content = FlyVisuals.ToView(Content);
+    }
+
+    private void RebuildMenu()
+    {
+        // 菜单项本身保持同一实例；只同步 Children，避免点击时整树拆卸
+        SyncMenuChildren(_menu, MenuItems);
+        SyncMenuChildren(_footer, FooterMenuItems);
+    }
+
+    private void SyncMenuChildren(VerticalStackLayout host, ObservableCollection<object> items)
+    {
+        host.Children.Clear();
+        foreach (var item in items)
+            host.Children.Add(ToMenuView(item));
     }
 
     private View ToMenuView(object item)
@@ -288,7 +362,7 @@ public class PathBreadcrumbBar : Grid
     public static readonly BindableProperty RootIconGeometryProperty =
         BindableProperty.Create(nameof(RootIconGeometry), typeof(string), typeof(PathBreadcrumbBar));
     private readonly HorizontalStackLayout _segments = new() { Spacing = 2 };
-    private readonly Entry _editor = new() { IsVisible = false };
+    private readonly Entry _editor = FlyInput.Configure(new Entry() { IsVisible = false });
     private readonly Microsoft.Maui.Controls.Button _back = new() { Text = "‹", WidthRequest = 34 };
     private readonly Microsoft.Maui.Controls.Button _forward = new() { Text = "›", WidthRequest = 34 };
     private readonly Microsoft.Maui.Controls.Button _up = new() { Text = "↑", WidthRequest = 34 };

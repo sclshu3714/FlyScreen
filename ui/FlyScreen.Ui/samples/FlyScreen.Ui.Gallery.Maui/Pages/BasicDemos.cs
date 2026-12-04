@@ -14,18 +14,13 @@ internal static class BasicDemos
 
     public static View Button()
     {
-        var demo = new Fui.Button { Text = "Hello World", Appearance = ControlAppearance.Primary };
-        var showIcon = true;
-
-        void ApplyIcon()
+        var demo = new Fui.Button
         {
-            var onAccent = demo.Appearance is not (ControlAppearance.Secondary or ControlAppearance.Transparent or ControlAppearance.Light);
-            demo.Icon = showIcon
-                ? DemoUi.Glyph(SaveGlyph, onAccent ? ThemeColors.Get("TextOnAccent", Colors.White) : null)
-                : null;
-        }
-
-        ApplyIcon();
+            Text = "Hello World",
+            Appearance = ControlAppearance.Primary,
+            Icon = DemoUi.Icon(Symbol.Save)
+        };
+        var showIcon = true;
         var log = DemoUi.Hint("", 16);
         log.HorizontalOptions = LayoutOptions.Center;
         var clicks = 0;
@@ -37,27 +32,20 @@ internal static class BasicDemos
                 DemoUi.Label("Content"),
                 DemoUi.TextEditor(demo.Text ?? "", t => demo.Text = t),
                 DemoUi.Label("Appearance", 12),
-                DemoUi.EnumPicker(ControlAppearance.Primary, a =>
-                {
-                    demo.Appearance = a;
-                    ApplyIcon();
-                }),
+                DemoUi.EnumPicker(ControlAppearance.Primary, a => demo.Appearance = a),
                 DemoUi.BoundCheck("IsEnabled", demo, VisualElement.IsEnabledProperty, 12),
                 DemoUi.Check("Show Icon", true, on =>
                 {
                     showIcon = on;
-                    ApplyIcon();
+                    demo.Icon = showIcon ? DemoUi.Icon(Symbol.Save) : null;
                 }),
                 DemoUi.BoundCheck("Show Content", demo, Fui.Button.ShowContentProperty)),
             () => $$"""
                     <ui:Button Text="{{demo.Text}}"
                                Appearance="{{demo.Appearance}}"
                                IsEnabled="{{demo.IsEnabled}}"
-                               ShowContent="{{demo.ShowContent}}">
-                      <ui:Button.Icon>
-                        <FontImageSource FontFamily="Segoe Fluent Icons" Glyph="&#xE74E;"/>
-                      </ui:Button.Icon>
-                    </ui:Button>
+                               ShowContent="{{demo.ShowContent}}"
+                               Icon="{ui:SymbolIcon Symbol=Save}" />
                     """,
             () => $$"""
                     var button = new Button
@@ -65,7 +53,7 @@ internal static class BasicDemos
                         Text = "Hello World",
                         Appearance = ControlAppearance.{{demo.Appearance}},
                         ShowContent = {{(demo.ShowContent ? "true" : "false")}},
-                        Icon = new FontImageSource { FontFamily = "Segoe Fluent Icons", Glyph = "\uE74E" }
+                        Icon = new SymbolIcon(Symbol.Save)
                     };
                     """);
     }
@@ -176,14 +164,14 @@ internal static class BasicDemos
     public static View ToolBar()
     {
         var bar = new Fui.ToolBar { WidthRequest = 420, DisplayMode = Fui.ToolBarDisplayMode.Auto };
-        void Add(string header, string glyph, Fui.ToolBarItemDock dock) =>
-            bar.Items.Add(new Fui.ToolBarItem { Header = header, Icon = DemoUi.Glyph(glyph), Dock = dock });
-        Add("主页", "\uE80F", Fui.ToolBarItemDock.Left);
-        Add("搜索", "\uE721", Fui.ToolBarItemDock.Left);
-        Add("新建", "\uE710", Fui.ToolBarItemDock.Left);
-        Add("保存", SaveGlyph, Fui.ToolBarItemDock.Left);
-        Add("设置", "\uE713", Fui.ToolBarItemDock.Right);
-        Add("更多设置", "\uE712", Fui.ToolBarItemDock.Right);
+        void Add(string header, Symbol symbol, Fui.ToolBarItemDock dock) =>
+            bar.Items.Add(new Fui.ToolBarItem { Header = header, Icon = symbol, Dock = dock });
+        Add("主页", Symbol.Home, Fui.ToolBarItemDock.Left);
+        Add("搜索", Symbol.Search, Fui.ToolBarItemDock.Left);
+        Add("新建", Symbol.Add, Fui.ToolBarItemDock.Left);
+        Add("保存", Symbol.Save, Fui.ToolBarItemDock.Left);
+        Add("设置", Symbol.Settings, Fui.ToolBarItemDock.Right);
+        Add("更多设置", Symbol.More, Fui.ToolBarItemDock.Right);
 
         return DemoUi.Build(
             bar,
@@ -227,7 +215,8 @@ internal static class BasicDemos
     public static View DropDownButton()
     {
         var log = DemoUi.Hint("", 12);
-        var btn = new Fui.DropDownButton { Text = "操作  \u2304", Appearance = ControlAppearance.Secondary };
+        // 控件模板已带 ChevronDown，Text 勿再附带 ▼ / ⌄
+        var btn = new Fui.DropDownButton { Text = "操作", Appearance = ControlAppearance.Secondary };
         var menu = Menu(btn, log, ("复制", "\uE8C8"), ("粘贴", "\uE77F"));
         btn.Flyout = menu;
         Wire(menu, () => btn.IsDropDownOpen, open => btn.IsDropDownOpen = open, btn, Fui.DropDownButton.IsDropDownOpenProperty);
@@ -249,7 +238,12 @@ internal static class BasicDemos
     public static View SplitButton()
     {
         var log = DemoUi.Hint("点击主区触发主操作；点右侧展开菜单。", 12);
-        var btn = new Fui.SplitButton { Text = "保存", HorizontalOptions = LayoutOptions.Start };
+        var btn = new Fui.SplitButton
+        {
+            Text = "保存",
+            Appearance = ControlAppearance.Primary,
+            HorizontalOptions = LayoutOptions.Start
+        };
         var menu = Menu(btn, log, ("另存为…", SaveGlyph), ("导出…", "\uE72D"));
         btn.Flyout = menu;
         btn.Clicked += (_, _) => log.Text = "主按钮：保存";
@@ -257,23 +251,25 @@ internal static class BasicDemos
 
         return DemoUi.Build(
             DemoUi.Stack(btn, log),
-            "主按钮点击 + 右侧下拉（需设置 Flyout）",
-            () => """
-                  <ui:SplitButton Text="保存">
+            DemoUi.Stack(
+                DemoUi.Label("Appearance"),
+                DemoUi.EnumPicker(ControlAppearance.Primary, a => btn.Appearance = a),
+                DemoUi.BoundCheck("IsDropDownOpen", btn, Fui.SplitButton.IsDropDownOpenProperty, 12),
+                DemoUi.BoundCheck("IsEnabled", btn, VisualElement.IsEnabledProperty)),
+            () => $$"""
+                  <ui:SplitButton Text="{{btn.Text}}" Appearance="{{btn.Appearance}}">
                     <ui:SplitButton.Flyout>
-                      <ui:Flyout>
-                        <VerticalStackLayout>
-                          <ui:Button Text="另存为…"/>
-                          <ui:Button Text="导出…"/>
-                        </VerticalStackLayout>
-                      </ui:Flyout>
+                      <ui:Flyout>...</ui:Flyout>
                     </ui:SplitButton.Flyout>
                   </ui:SplitButton>
                   """,
-            () => """
-                  var btn = new SplitButton { Text = "保存" };
-                  btn.Flyout = new Flyout { Content = menuItems };
-                  btn.IsDropDownOpen = true;
+            () => $$"""
+                  var btn = new SplitButton
+                  {
+                      Text = "保存",
+                      Appearance = ControlAppearance.{{btn.Appearance}},
+                      Flyout = menu
+                  };
                   """);
     }
 
@@ -299,7 +295,7 @@ internal static class BasicDemos
         return DemoUi.Build(
             combo,
             DemoUi.Stack(
-                DemoUi.Hint("可选 Icon（Symbol）：列表与选中态共用。MAUI Picker 仅渲染文本，Icon 保留为 API。"),
+                DemoUi.Hint("可选 Icon（Symbol）：列表与选中态共用。"),
                 showIcons),
             () => icons
                 ? """
@@ -417,8 +413,17 @@ internal static class BasicDemos
     /// <summary>下拉菜单：ui:Flyout 承载一列透明按钮，锚定在触发按钮下方。</summary>
     private static Fui.Flyout Menu(VisualElement anchor, Fui.TextBlock log, params (string Header, string Glyph)[] items)
     {
-        var flyout = new Fui.Flyout { PlacementTarget = anchor, Placement = Fui.FlyoutPlacementMode.Bottom };
-        var list = new VerticalStackLayout { Spacing = 2, MinimumWidthRequest = 140 };
+        var flyout = new Fui.Flyout
+        {
+            PlacementTarget = anchor,
+            Placement = Fui.FlyoutPlacementMode.Bottom,
+            Padding = new Thickness(4)
+        };
+        var list = new VerticalStackLayout
+        {
+            Spacing = 2,
+            HorizontalOptions = LayoutOptions.Start
+        };
         foreach (var (header, glyph) in items)
         {
             var item = new Fui.Button
@@ -426,8 +431,10 @@ internal static class BasicDemos
                 Text = header,
                 Icon = DemoUi.Glyph(glyph),
                 Appearance = ControlAppearance.Transparent,
-                HorizontalOptions = LayoutOptions.Fill
+                HorizontalOptions = LayoutOptions.Fill,
+                Padding = new Thickness(10, 6)
             };
+            item.SetContentAlignment(LayoutOptions.Start, TextAlignment.Start);
             item.Clicked += (_, _) =>
             {
                 log.Text = $"菜单：{header}";
@@ -435,6 +442,16 @@ internal static class BasicDemos
             };
             list.Children.Add(item);
         }
+
+        // 宽度：至少与锚点同宽，否则按内容收紧（去掉原先固定 MinWidth=140）
+        flyout.Opened += (_, _) =>
+        {
+            list.Measure(double.PositiveInfinity, double.PositiveInfinity);
+            var contentW = list.DesiredSize.Width;
+            var anchorW = anchor.Width > 0 ? anchor.Width : 0;
+            list.WidthRequest = Math.Max(contentW, anchorW);
+        };
+
         flyout.Content = list;
         return flyout;
     }

@@ -115,12 +115,12 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| — | ListBox / ListBoxItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 控件结构对标 HandyControl；主题色板；Small/Custom |
-| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头区分 + 行分割线；三端 Gallery 同款 Demo |
+| — | ListBox / ListBoxItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | HandyControl 结构；主题色板；悬停/选中；Small/Custom |
+| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头区分 + 行分割线；ListViewRowHover；选中无整表重建 |
 | GridView / Column | GridView + GridViewColumn + GridViewAttach | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ListView 多列；三端 Gallery 同款 Demo |
-| DataGrid | DataGrid + DataGridAttach | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头区分/行分割线/行号；三端 Gallery 同款 Demo |
-| TreeViewItem | TreeView / TreeViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 展开/缩进/选中/Small；三端 Gallery 同款 Demo |
-| TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头区分 + 行分割线；三端 Gallery 同款 Demo |
+| DataGrid | DataGrid + DataGridAttach | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头/行线/行号；ListView* 令牌 + 行悬停；主题切换不闪烁 |
+| TreeViewItem | TreeView / TreeViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 展开/缩进/选中/悬停/Small；三端 Gallery 同款 Demo |
+| TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头/行线；ListViewRowHover；主题 Changed 刷新 |
 | — | PaginationBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 独立控件，不挂接列表模板 |
 | DynamicScrollBar / Viewer | DynamicScrollBar + DynamicScrollViewer | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | ScrollBarInteracted / IsScrolling；MAUI 滚动条以 Slider 近似 |
 | Virtualizing* | VirtualizingPanelHelpers | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | IsVirtualizing 附加属性；平台容器决定实际回收 |
@@ -147,6 +147,7 @@
 - FluentWindow（WindowBackdropType） / TitleBar / ClientAreaBorder
 - Button / HyperlinkButton / Anchor / DropDownButton / SplitButton / ToolBar
 - ToggleSwitch / TextBox / PasswordBox / NumberBox / RichTextBox
+- MAUI 单行输入垂直居中：`FlyInput.Configure` + Gallery `EntryVerticalCenter`（WinUI ContentElement / Placeholder）
 - AutoSuggestBox / CalendarDatePicker / TimePicker / MenuItem
 - Card / CardControl / CardAction / CardExpander / CardColor
 - InfoBar / Snackbar / ProgressRing / ProgressBar / ContentDialog（Host）

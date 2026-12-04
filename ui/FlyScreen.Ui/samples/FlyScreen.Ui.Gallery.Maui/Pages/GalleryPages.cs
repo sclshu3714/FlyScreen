@@ -1,5 +1,6 @@
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Gallery.Maui.Demo;
+using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Maui;
 using FlyScreen.Ui.Typography;
 using Microsoft.Maui.Controls.Shapes;
@@ -31,13 +32,13 @@ internal static class GalleryPages
             .OfType<DemoPageInfo>()
             .ToList();
         panel.Children.Add(UniformGrid(4, hits.Select((info, i) =>
-            DashboardCard(info.Title, info.Category, Color.FromArgb(PopularColors[i % PopularColors.Length]), () => openDemo(info)))));
+            DashboardCard(info, Color.FromArgb(PopularColors[i % PopularColors.Length]), () => openDemo(info)))));
 
         panel.Children.Add(new Fui.TextBlock { Text = "Categories", FontTypography = FontTypography.Subtitle, Margin = new Thickness(0, 28, 0, 16) });
         var categories = pages
             .GroupBy(p => p.Category)
             .OrderBy(g => Array.IndexOf(CategoryOrder, g.Key))
-            .Select(g => DashboardCard(g.Key, $"{g.Count()} 个控件", Color.FromArgb("#60A5FA"), () => openCategory(g.Key)));
+            .Select(g => DashboardCard(g.Key, $"{g.Count()} 个控件", DemoCatalog.ResolveIcon(g.First()), Color.FromArgb("#60A5FA"), () => openCategory(g.Key)));
         panel.Children.Add(UniformGrid(3, categories));
 
         return Scroll(panel);
@@ -63,7 +64,8 @@ internal static class GalleryPages
                 new Fui.TextBlock { Text = local.Category, FontTypography = FontTypography.Caption, Margin = new Thickness(0, 4, 0, 0) }),
                 () => openDemo(local));
             tile.WidthRequest = 220;
-            tile.HeightRequest = 112;
+            // 勿写死 HeightRequest：112 刚好塞满内容，WinUI Border 底边描边会被裁切
+            tile.MinimumHeightRequest = 120;
             wrap.Children.Add(tile);
         }
         panel.Children.Add(wrap);
@@ -187,21 +189,19 @@ internal static class GalleryPages
         };
     }
 
-    private static View DashboardCard(string title, string subtitle, Color accent, Action onClick)
-    {
-        Border Bar(double height, float alpha) => new()
-        {
-            WidthRequest = 10,
-            HeightRequest = height,
-            StrokeThickness = 0,
-            StrokeShape = new RoundRectangle { CornerRadius = 3 },
-            VerticalOptions = LayoutOptions.End,
-            BackgroundColor = accent.WithAlpha(alpha)
-        };
+    private static View DashboardCard(DemoPageInfo info, Color accent, Action onClick) =>
+        DashboardCard(info.Title, info.Category, DemoCatalog.ResolveIcon(info), accent, onClick);
 
-        var bars = new HorizontalStackLayout { Spacing = 4, HeightRequest = 52, Margin = new Thickness(0, 0, 0, 16), Children = { Bar(40, 1f), Bar(52, 0.7f), Bar(32, 0.47f) } };
+    private static View DashboardCard(string title, string subtitle, Symbol icon, Color accent, Action onClick)
+    {
         var tile = Tile(DemoUi.Stack(
-            bars,
+            new Fui.SymbolIcon(icon)
+            {
+                IconSize = 28,
+                Foreground = accent,
+                HorizontalOptions = LayoutOptions.Start,
+                Margin = new Thickness(0, 0, 0, 12)
+            },
             new Fui.TextBlock { Text = title, FontTypography = FontTypography.BodyStrong },
             new Fui.TextBlock { Text = subtitle, FontTypography = FontTypography.Caption, Margin = new Thickness(0, 4, 0, 0) }), onClick);
         tile.MinimumHeightRequest = 120;

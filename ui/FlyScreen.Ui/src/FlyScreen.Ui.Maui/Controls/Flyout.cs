@@ -36,8 +36,16 @@ public class Flyout : ContentView
 
         _panel = FlyVisuals.CreateBorder(8);
         _panel.Padding = new Thickness(12);
+        _panel.HorizontalOptions = LayoutOptions.Start;
+        _panel.VerticalOptions = LayoutOptions.Start;
         _panel.Shadow = new Shadow { Brush = Colors.Black, Opacity = 0.15f, Radius = 12, Offset = new Point(0, 4) };
         _panel.SizeChanged += (_, _) => PositionPanel();
+        // ContentView.Padding 映射到浮层面板内边距
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Padding))
+                _panel.Padding = Padding;
+        };
 
         var dismiss = new BoxView { Color = Colors.Transparent };
         var tap = new TapGestureRecognizer();
@@ -98,11 +106,33 @@ public class Flyout : ContentView
 
         _panel.BackgroundColor = ThemeColors.Get("PopupBackground", Colors.White);
         _panel.Stroke = ThemeColors.Get("StrokePrimary", Colors.LightGray);
+        _panel.Padding = Padding;
+        _panel.HorizontalOptions = LayoutOptions.Start;
+        _panel.VerticalOptions = LayoutOptions.Start;
         _panel.BindingContext = BindingContext;
         _panel.Content = Content;
         OverlayHost.Add(_host, _layer);
-        PositionPanel();
+        // 等内容测出尺寸后再定位，避免面板被铺满宿主宽度
+        Dispatcher.Dispatch(() =>
+        {
+            FitPanelToContent();
+            PositionPanel();
+        });
         Opened?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void FitPanelToContent()
+    {
+        if (Content is not VisualElement content)
+            return;
+
+        content.Measure(double.PositiveInfinity, double.PositiveInfinity);
+        var w = content.DesiredSize.Width;
+        var h = content.DesiredSize.Height;
+        if (w > 0 && !double.IsInfinity(w) && !double.IsNaN(w))
+            _panel.WidthRequest = w + Padding.Left + Padding.Right + _panel.StrokeThickness * 2;
+        if (h > 0 && !double.IsInfinity(h) && !double.IsNaN(h))
+            _panel.HeightRequest = h + Padding.Top + Padding.Bottom + _panel.StrokeThickness * 2;
     }
 
     private void Close()
@@ -110,6 +140,8 @@ public class Flyout : ContentView
         if (_layer.Parent is null) return;
         OverlayHost.Remove(_layer);
         _panel.Content = null;
+        _panel.WidthRequest = -1;
+        _panel.HeightRequest = -1;
         _host = null;
         Closed?.Invoke(this, EventArgs.Empty);
     }

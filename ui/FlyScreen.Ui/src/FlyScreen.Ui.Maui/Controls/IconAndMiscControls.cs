@@ -116,7 +116,8 @@ public class FontIcon : Label
 
     public FontIcon()
     {
-        FontFamily = "Segoe Fluent Icons,Segoe MDL2 Assets";
+        // MAUI 单字体名；系统无 Fluent Icons 时再回退到 MDL2 需在平台侧处理
+        FontFamily = "Segoe Fluent Icons";
         HorizontalTextAlignment = TextAlignment.Center;
         VerticalTextAlignment = TextAlignment.Center;
     }

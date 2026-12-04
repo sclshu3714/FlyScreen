@@ -6,6 +6,7 @@ using FlyScreen.Ui.Maui;
 using FlyScreen.Ui.Typography;
 using Microsoft.Maui.Controls.Shapes;
 using Fui = FlyScreen.Ui.Maui.Controls;
+using MauiTitleBar = Microsoft.Maui.Controls.TitleBar;
 
 namespace FlyScreen.Ui.Gallery.Maui;
 
@@ -25,13 +26,43 @@ public partial class MainPage : ContentPage
     private NavLayout _navLayout = NavLayout.Fluent;
     private Func<View>? _currentPage;
     private Border? _helpItem;
+    private Fui.Button? _themeToggle;
 
     public MainPage()
     {
         InitializeComponent();
         ApplyNavLayout();
         NavigateHome();
+    }
+
+    /// <summary>创建并挂到 <see cref="Window.TitleBar"/> 的系统标题栏内容（对标 WPF ui:TitleBar）。</summary>
+    public MauiTitleBar CreateAppTitleBar()
+    {
+        _themeToggle = new Fui.Button
+        {
+            Text = "深色",
+            Appearance = ControlAppearance.Transparent,
+            Padding = new Thickness(10, 4),
+            MinimumHeightRequest = 28
+        };
+        _themeToggle.Clicked += OnToggleTheme;
         UpdateThemeButton();
+
+        var titleBar = new MauiTitleBar
+        {
+            HeightRequest = 40,
+            Title = "FlyScreen.Ui Gallery",
+            BackgroundColor = ThemeColors.Get("Layer", Colors.Transparent),
+            ForegroundColor = ThemeColors.Get("TextPrimary", Colors.Black),
+            LeadingContent = new Fui.SymbolIcon(Symbol.Home)
+            {
+                IconSize = 16,
+                VerticalOptions = LayoutOptions.Center,
+                Margin = new Thickness(8, 0, 0, 0)
+            },
+            TrailingContent = _themeToggle
+        };
+        return titleBar;
     }
 
     private void ApplyNavLayout()
@@ -217,6 +248,11 @@ public partial class MainPage : ContentPage
     {
         ThemeService.Toggle(ThemeResources.Apply);
         UpdateThemeButton();
+        if (Window?.TitleBar is MauiTitleBar titleBar)
+        {
+            titleBar.BackgroundColor = ThemeColors.Get("Layer", Colors.Transparent);
+            titleBar.ForegroundColor = ThemeColors.Get("TextPrimary", Colors.Black);
+        }
         // 演示页的表面色在构建时取自当前色板，切换后重建导航与当前页
         ApplyNavLayout();
         if (_currentPage is not null)
@@ -225,7 +261,8 @@ public partial class MainPage : ContentPage
 
     private void UpdateThemeButton()
     {
-        ThemeToggle.Text = ThemeService.Current switch
+        if (_themeToggle is null) return;
+        _themeToggle.Text = ThemeService.Current switch
         {
             ApplicationTheme.Light => "深色",
             ApplicationTheme.Dark => "背景图",

@@ -11,8 +11,17 @@ public partial class App : Application
         ThemeService.Apply(ApplicationTheme.Light, ThemeResources.Apply);
     }
 
-    protected override Window CreateWindow(IActivationState? activationState) =>
-        new(new MainPage());
+    protected override Window CreateWindow(IActivationState? activationState)
+    {
+        var page = new MainPage();
+        var window = new Window(page)
+        {
+            Title = "FlyScreen.Ui Gallery"
+        };
+        // Windows / Mac Catalyst：自定义标题栏（图标 + 标题 + 主题切换）
+        window.TitleBar = page.CreateAppTitleBar();
+        return window;
+    }
 }
 
 internal static class ThemeResources

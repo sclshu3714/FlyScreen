@@ -50,10 +50,11 @@
                   BorderThickness="{TemplateBinding BorderThickness}"
                   Padding="{TemplateBinding Padding}">
             <Grid>
+              <!-- 左项 | 弹性空白 | 右项 | 更多（永远最右） -->
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
 
@@ -62,11 +63,18 @@
                           Orientation="Horizontal"
                           VerticalAlignment="Center"/>
 
+              <StackPanel x:Name="PART_RightHost"
+                          Grid.Column="2"
+                          Orientation="Horizontal"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Right"/>
+
               <ToggleButton x:Name="PART_MoreButton"
-                            Grid.Column="1"
+                            Grid.Column="3"
                             Width="32" Height="32"
-                            Margin="4,0"
+                            Margin="4,0,0,0"
                             VerticalAlignment="Center"
+                            HorizontalAlignment="Right"
                             Focusable="False"
                             Cursor="Hand"
                             Visibility="Collapsed"
@@ -113,6 +121,7 @@
               <Popup x:Name="PART_OverflowPopup"
                      PlacementTarget="{Binding ElementName=PART_MoreButton}"
                      Placement="Bottom"
+                     HorizontalOffset="-4"
                      StaysOpen="False"
                      AllowsTransparency="True"
                      controls:PopupAssist.AutoDismiss="True"
@@ -127,12 +136,6 @@
                   <StackPanel x:Name="PART_OverflowHost" Orientation="Vertical"/>
                 </Border>
               </Popup>
-
-              <StackPanel x:Name="PART_RightHost"
-                          Grid.Column="3"
-                          Orientation="Horizontal"
-                          VerticalAlignment="Center"
-                          HorizontalAlignment="Right"/>
             </Grid>
           </Border>
           <ControlTemplate.Triggers>

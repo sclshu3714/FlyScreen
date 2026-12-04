@@ -1,13 +1,12 @@
 using System.Collections;
 using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.Reflection;
 using Microsoft.Maui.Controls.Shapes;
 using SharedListBoxSize = FlyScreen.Ui.Controls.ListBoxSize;
 
 namespace FlyScreen.Ui.Maui.Controls;
 
-/// <summary>MAUI ListView：HandyControl 卡片行；Columns 非空时显示表头多列。</summary>
+/// <summary>MAUI ListView：HandyControl 卡片行；Columns 非空时显示表头多列。选中/悬停不重建模板。</summary>
 public class ListView : Border
 {
     public static readonly BindableProperty ItemsSourceProperty =
@@ -20,14 +19,16 @@ public class ListView : Border
 
     public static readonly BindableProperty SizeProperty =
         BindableProperty.Create(nameof(Size), typeof(SharedListBoxSize), typeof(ListView),
-            SharedListBoxSize.Default, propertyChanged: OnItemsChanged);
+            SharedListBoxSize.Default, propertyChanged: OnStructureChanged);
 
     private readonly VerticalStackLayout _root = new() { Spacing = 0 };
     private readonly Border _headerHost = new() { StrokeThickness = 0, Padding = 0 };
     private readonly Grid _header = new() { Padding = 0 };
     private readonly CollectionView _list = new();
     private readonly ObservableCollection<GridViewColumn> _columns = new();
+    private readonly List<WeakReference<Border>> _rows = new();
     private bool _syncing;
+    private bool _structureReady;
 
     private bool IsSmall => Size == SharedListBoxSize.Small;
     private double RowMinHeight => IsSmall ? 24 : 44;
@@ -45,15 +46,21 @@ public class ListView : Border
         _root.Children.Add(_list);
         _headerHost.IsVisible = false;
 
-        _columns.CollectionChanged += (_, _) => Rebuild();
+        _columns.CollectionChanged += (_, _) =>
+        {
+            _structureReady = false;
+            RebuildStructure();
+        };
         _list.SelectionMode = SelectionMode.Single;
         _list.SelectionChanged += OnCollectionSelectionChanged;
         ThemeService.Changed += (_, _) =>
         {
             ApplyChrome();
-            Rebuild();
+            RefreshHeaderChrome();
+            RefreshAllRows();
         };
         ApplyChrome();
+        RebuildStructure();
     }
 
     public IEnumerable? ItemsSource
@@ -78,29 +85,33 @@ public class ListView : Border
 
     private void ApplyChrome()
     {
-        Stroke = ThemeColors.Get("StrokePrimary");
-        BackgroundColor = ThemeColors.Get("FillSecondary");
+        Stroke = ThemeColors.Get("StrokePrimary", Colors.Gray);
+        BackgroundColor = ThemeColors.Get("FillSecondary", ThemeColors.Get("CardBackground", Colors.White));
         Padding = new Thickness(6);
     }
 
     private static void OnItemsChanged(BindableObject b, object o, object n)
     {
-        if (b is ListView lv)
-        {
-            lv._list.ItemsSource = lv.ItemsSource;
-            lv.Rebuild();
-        }
+        if (b is not ListView lv) return;
+        lv.RebuildStructure();
+        lv._list.ItemsSource = lv.ItemsSource;
+    }
+
+    private static void OnStructureChanged(BindableObject b, object o, object n)
+    {
+        if (b is not ListView lv) return;
+        lv._structureReady = false;
+        lv.RebuildStructure();
+        lv._list.ItemsSource = lv.ItemsSource;
     }
 
     private static void OnSelectedChanged(BindableObject b, object o, object n)
     {
-        if (b is ListView { _syncing: false } lv)
-        {
-            lv._syncing = true;
-            lv._list.SelectedItem = n;
-            lv._syncing = false;
-            lv.Rebuild();
-        }
+        if (b is not ListView { _syncing: false } lv) return;
+        lv._syncing = true;
+        lv._list.SelectedItem = n;
+        lv._syncing = false;
+        lv.RefreshAllRows();
     }
 
     private void OnCollectionSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -109,21 +120,26 @@ public class ListView : Border
         _syncing = true;
         SelectedItem = _list.SelectedItem;
         _syncing = false;
-        Rebuild();
+        RefreshAllRows();
     }
 
-    private void Rebuild()
+    private void RebuildStructure()
     {
+        if (_structureReady && _list.ItemTemplate is not null)
+        {
+            RefreshHeaderChrome();
+            return;
+        }
+
+        _structureReady = true;
         var grid = _columns.Count > 0;
         _headerHost.IsVisible = grid;
         _header.Children.Clear();
         _header.ColumnDefinitions.Clear();
+        RefreshHeaderChrome();
 
         if (grid)
         {
-            _headerHost.BackgroundColor = ThemeColors.Get("ListViewHeaderBackground");
-            _headerHost.Stroke = ThemeColors.Get("ListViewGridLine");
-            _headerHost.StrokeThickness = 1;
             var col = 0;
             foreach (var c in _columns)
             {
@@ -133,7 +149,6 @@ public class ListView : Border
                     Text = c.Header ?? string.Empty,
                     FontAttributes = FontAttributes.Bold,
                     FontSize = IsSmall ? 11 : 12,
-                    TextColor = ThemeColors.Get("ListViewHeaderForeground", ThemeColors.Get("TextPrimary")),
                     Padding = HeaderCellPadding,
                     VerticalTextAlignment = TextAlignment.Center
                 };
@@ -148,8 +163,16 @@ public class ListView : Border
         {
             _list.ItemTemplate = new DataTemplate(BuildCardItem);
         }
+    }
 
-        _list.ItemsSource = ItemsSource;
+    private void RefreshHeaderChrome()
+    {
+        if (_columns.Count == 0) return;
+        _headerHost.BackgroundColor = ThemeColors.Get("ListViewHeaderBackground", ThemeColors.Get("Layer", Colors.White));
+        _headerHost.Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray));
+        _headerHost.StrokeThickness = 1;
+        foreach (var child in _header.Children.OfType<Label>())
+            child.TextColor = ThemeColors.Get("ListViewHeaderForeground", ThemeColors.Get("TextPrimary", Colors.Black));
     }
 
     private View BuildCardItem()
@@ -159,14 +182,19 @@ public class ListView : Border
             Padding = RowPadding,
             Margin = new Thickness(0),
             MinimumHeightRequest = RowMinHeight,
-            Stroke = ThemeColors.Get("ListViewGridLine"),
+            Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray)),
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(0) }
         };
         var label = new Label { VerticalTextAlignment = TextAlignment.Center };
         label.SetBinding(Label.TextProperty, ".");
         border.Content = label;
-        border.BindingContextChanged += (_, _) => ApplySelection(border, label);
+        border.BindingContextChanged += (_, _) =>
+        {
+            TrackRow(border);
+            ApplyRow(border);
+        };
+        ListRowChrome.WireHover(border, () => ApplyRow(border));
         return border;
     }
 
@@ -175,7 +203,7 @@ public class ListView : Border
         var grid = new Grid { Padding = 0 };
         var border = new Border
         {
-            Stroke = ThemeColors.Get("ListViewGridLine"),
+            Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray)),
             StrokeThickness = 1,
             Margin = new Thickness(0),
             MinimumHeightRequest = RowMinHeight,
@@ -197,27 +225,53 @@ public class ListView : Border
             var member = c.DisplayMember;
             label.BindingContextChanged += (_, _) =>
                 label.Text = ResolveMember(label.BindingContext, member);
-            border.BindingContextChanged += (_, _) =>
-            {
-                label.BindingContext = border.BindingContext;
-                ApplySelection(border, label);
-            };
             Grid.SetColumn(label, col++);
             grid.Children.Add(label);
         }
 
+        border.BindingContextChanged += (_, _) =>
+        {
+            foreach (var label in grid.Children.OfType<Label>())
+                label.BindingContext = border.BindingContext;
+            TrackRow(border);
+            ApplyRow(border);
+        };
+        ListRowChrome.WireHover(border, () => ApplyRow(border));
         return border;
     }
 
-    private void ApplySelection(Border border, Label label)
+    private void TrackRow(Border border)
+    {
+        _rows.RemoveAll(w => !w.TryGetTarget(out _));
+        if (_rows.Any(w => w.TryGetTarget(out var existing) && ReferenceEquals(existing, border)))
+            return;
+        _rows.Add(new WeakReference<Border>(border));
+    }
+
+    private void RefreshAllRows()
+    {
+        _rows.RemoveAll(w => !w.TryGetTarget(out _));
+        foreach (var weak in _rows)
+        {
+            if (weak.TryGetTarget(out var border))
+                ApplyRow(border);
+        }
+    }
+
+    private void ApplyRow(Border border)
     {
         var selected = Equals(border.BindingContext, SelectedItem);
-        border.BackgroundColor = selected
-            ? ThemeColors.Get("Accent")
-            : ThemeColors.Get("CardBackground");
-        label.TextColor = selected
-            ? ThemeColors.Get("TextOnAccent", Colors.White)
-            : ThemeColors.Get("TextPrimary");
+        var hovered = ListRowChrome.GetIsHovered(border);
+        border.BackgroundColor = ListRowChrome.Background(selected, hovered);
+        border.Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray));
+
+        IEnumerable<Label> labels = border.Content switch
+        {
+            Label one => new[] { one },
+            Layout layout => layout.Children.OfType<Label>(),
+            _ => Array.Empty<Label>()
+        };
+        ListRowChrome.ApplyLabels(labels, selected);
     }
 
     private static string ResolveMember(object? item, string? member)

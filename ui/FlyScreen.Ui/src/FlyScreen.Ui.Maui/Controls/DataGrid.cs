@@ -34,6 +34,7 @@ public class DataGrid : Border
     private readonly Border _headerHost = new() { StrokeThickness = 0 };
     private readonly CollectionView _list = new();
     private readonly ObservableCollection<DataGridColumn> _columns = new();
+    private readonly List<WeakReference<Border>> _rows = new();
 
     public DataGrid()
     {
@@ -50,7 +51,9 @@ public class DataGrid : Border
         ThemeService.Changed += (_, _) =>
         {
             ApplyChrome();
-            Rebuild();
+            // 仅刷新表头色；行色靠模板内主题令牌 + 悬停回调，避免整表闪烁
+            RebuildHeaderOnly();
+            RefreshVisibleRows();
         };
         ApplyChrome();
     }
@@ -79,11 +82,17 @@ public class DataGrid : Border
 
     private void ApplyChrome()
     {
-        Stroke = ThemeColors.Get("StrokePrimary");
-        BackgroundColor = ThemeColors.Get("FillSecondary");
-        _headerHost.BackgroundColor = ThemeColors.Get("ListViewHeaderBackground");
-        _headerHost.Stroke = ThemeColors.Get("ListViewGridLine");
+        Stroke = ThemeColors.Get("StrokePrimary", Colors.Gray);
+        BackgroundColor = ThemeColors.Get("FillSecondary", ThemeColors.Get("CardBackground", Colors.White));
+        _headerHost.BackgroundColor = ThemeColors.Get("ListViewHeaderBackground", ThemeColors.Get("Layer", Colors.White));
+        _headerHost.Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray));
         _headerHost.StrokeThickness = 1;
+    }
+
+    private void RebuildHeaderOnly()
+    {
+        foreach (var child in _header.Children.OfType<Label>())
+            child.TextColor = ThemeColors.Get("ListViewHeaderForeground", ThemeColors.Get("TextPrimary", Colors.Black));
     }
 
     private void Rebuild()
@@ -113,6 +122,26 @@ public class DataGrid : Border
         _list.ItemsSource = ItemsSource;
     }
 
+    private void RefreshVisibleRows()
+    {
+        _rows.RemoveAll(w => !w.TryGetTarget(out _));
+        foreach (var weak in _rows)
+        {
+            if (weak.TryGetTarget(out var border))
+                ApplyRowChrome(border);
+        }
+    }
+
+    private static void ApplyRowChrome(Border border)
+    {
+        var hovered = ListRowChrome.GetIsHovered(border);
+        border.BackgroundColor = ListRowChrome.Background(selected: false, hovered);
+        border.Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray));
+        if (border.Content is not Layout layout) return;
+        foreach (var label in layout.Children.OfType<Label>())
+            label.TextColor = ListRowChrome.Foreground(selected: false);
+    }
+
     private static Label HeaderLabel(string text, double width) => new()
     {
         Text = text,
@@ -129,13 +158,21 @@ public class DataGrid : Border
         var grid = new Grid();
         var border = new Border
         {
-            Stroke = ThemeColors.Get("ListViewGridLine"),
+            Stroke = ThemeColors.Get("ListViewGridLine", ThemeColors.Get("StrokeSecondary", Colors.LightGray)),
             StrokeThickness = 1,
             MinimumHeightRequest = 44,
             Padding = new Thickness(0),
-            BackgroundColor = ThemeColors.Get("CardBackground"),
             Content = grid
         };
+        border.BindingContextChanged += (_, _) =>
+        {
+            _rows.RemoveAll(w => !w.TryGetTarget(out _));
+            if (!_rows.Any(w => w.TryGetTarget(out var existing) && ReferenceEquals(existing, border)))
+                _rows.Add(new WeakReference<Border>(border));
+            ApplyRowChrome(border);
+        };
+        ListRowChrome.WireHover(border, () => ApplyRowChrome(border));
+        ApplyRowChrome(border);
 
         var col = 0;
         if (showNum)
