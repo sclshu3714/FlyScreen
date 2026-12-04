@@ -64,21 +64,30 @@
     </Setter>
   </ControlTheme>
 
-  <!-- MessageBox（Window） -->
+  <!-- MessageBox（Overlay，同 ContentDialog 呈现，避免 Window.ShowDialog 假死） -->
   <ControlTheme x:Key="{x:Type controls:MessageBox}" TargetType="controls:MessageBox">
-    <Setter Property="Background" Value="{DynamicResource PopupBackgroundBrush}"/>
+    <Setter Property="IsVisible" Value="False"/>
+    <Setter Property="Focusable" Value="True"/>
+    <Setter Property="Background" Value="#80000000"/>
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Stretch"/>
     <Setter Property="Template">
       <ControlTemplate>
         <Panel>
-          <Border Name="PART_TransparencyFallback" IsHitTestVisible="False"/>
-          <Border Background="{TemplateBinding Background}"
+          <Border Background="{TemplateBinding Background}"/>
+          <Border Name="PART_DialogPanel"
+                  Background="{DynamicResource PopupBackgroundBrush}"
                   BorderBrush="{DynamicResource StrokePrimaryBrush}"
                   BorderThickness="1"
-                  IsHitTestVisible="False"/>
-          <VisualLayerManager>
-            <DockPanel Margin="24">
+                  CornerRadius="12"
+                  Padding="24"
+                  MinWidth="360"
+                  MaxWidth="560"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  BoxShadow="0 8 32 0 #40000000">
+            <DockPanel>
               <StackPanel DockPanel.Dock="Bottom"
                           Orientation="Horizontal"
                           HorizontalAlignment="Right"
@@ -115,7 +124,7 @@
                                 ContentTemplate="{TemplateBinding ContentTemplate}"
                                 TextWrapping="Wrap"/>
             </DockPanel>
-          </VisualLayerManager>
+          </Border>
         </Panel>
       </ControlTemplate>
     </Setter>

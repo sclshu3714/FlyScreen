@@ -86,7 +86,7 @@
 | ProgressRing | ProgressRing | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | 不确定动画 + Progress 确定弧；MAUI 用 GraphicsView 绘制近似 |
 | ProgressBar | ProgressBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Value 确定进度 + IsIndeterminate |
 | ContentDialog | ContentDialog + ContentDialogHost / Service | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | ShowAsync；Host 隔离浮层；Avalonia 无 Host 时挂 OverlayLayer，MAUI 挂当前页覆盖层 |
-| MessageBox | MessageBox | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ShowDialogAsync；扩展 Severity / ShowAsync；Avalonia 为 Window，MAUI 为页内覆盖层 |
+| MessageBox | MessageBox | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ShowDialogAsync；扩展 Severity / ShowAsync；WPF 为 Window，Avalonia/MAUI 为 Overlay 覆盖层 |
 | Badge | Badge | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Appearance；扩展 CornerRadius |
 | InfoBadge | InfoBadge | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Severity + Value |
 | Flyout | Flyout | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | IsOpen/Placement；扩展 PlacementTarget + 实心浮层；MAUI Placement 为 FlyoutPlacementMode |

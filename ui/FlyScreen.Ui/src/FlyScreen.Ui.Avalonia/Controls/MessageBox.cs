@@ -25,15 +25,20 @@ public enum MessageBoxButton
 }
 
 /// <summary>
-/// 主题化消息框窗口，对标 WPF MessageBox（无系统边框，可拖动）。
+/// 主题化消息框，对标 WPF MessageBox。
+/// Avalonia 以 OverlayLayer 模态呈现（避免 FluentWindow + ShowDialog 主窗被禁用后对话框不可见导致假死）。
 /// 扩展：<see cref="Severity"/> 影响标题强调色。
 /// </summary>
+[TemplatePart("PART_DialogPanel", typeof(Border))]
 [TemplatePart("PART_PrimaryButton", typeof(global::Avalonia.Controls.Button))]
 [TemplatePart("PART_SecondaryButton", typeof(global::Avalonia.Controls.Button))]
 [TemplatePart("PART_CloseButton", typeof(global::Avalonia.Controls.Button))]
 [PseudoClasses(":informational", ":success", ":warning", ":error")]
-public class MessageBox : Window
+public class MessageBox : ContentControl
 {
+    public static readonly StyledProperty<string> TitleProperty =
+        AvaloniaProperty.Register<MessageBox, string>(nameof(Title), string.Empty);
+
     public static readonly StyledProperty<bool> ShowTitleProperty =
         AvaloniaProperty.Register<MessageBox, bool>(nameof(ShowTitle), true);
 
@@ -74,16 +79,19 @@ public class MessageBox : Window
     private global::Avalonia.Controls.Button? _primaryButton;
     private global::Avalonia.Controls.Button? _secondaryButton;
     private global::Avalonia.Controls.Button? _closeButton;
+    private OverlayLayer? _overlay;
 
     public MessageBox()
     {
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        CanResize = false;
-        ShowInTaskbar = false;
-        SystemDecorations = SystemDecorations.BorderOnly;
-        Width = 420;
-        SizeToContent = SizeToContent.Height;
+        IsVisible = false;
+        Focusable = true;
         UpdateSeverity();
+    }
+
+    public string Title
+    {
+        get => GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
     }
 
     public bool ShowTitle
@@ -158,21 +166,29 @@ public class MessageBox : Window
         set => SetValue(SeverityProperty, value);
     }
 
-    /// <summary>异步显示对话框并返回结果；owner 为空时取当前活动窗口。</summary>
+    /// <summary>
+    /// 异步显示对话框并返回结果。
+    /// <paramref name="owner"/> 用于解析 TopLevel；为空时取当前活动窗口。
+    /// </summary>
     public Task<MessageBoxResult> ShowDialogAsync(Window? owner = null)
     {
+        _tcs?.TrySetResult(MessageBoxResult.None);
         _tcs = new TaskCompletionSource<MessageBoxResult>();
         var task = _tcs.Task;
-        owner ??= ContentDialog.ResolveTopLevel() as Window;
-        Closed += OnClosedOnce;
-        if (owner is not null && !ReferenceEquals(owner, this))
-            _ = ShowDialog(owner);
-        else
-        {
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Show();
-        }
 
+        if (VisualRoot is null)
+            AttachToOverlay(owner);
+
+        IsVisible = true;
+        Focus();
+        var target = DefaultFocusedButton switch
+        {
+            MessageBoxButton.Primary => _primaryButton,
+            MessageBoxButton.Secondary => _secondaryButton,
+            MessageBoxButton.Close => _closeButton,
+            _ => _primaryButton ?? _closeButton
+        };
+        target?.Focus();
         return task;
     }
 
@@ -201,31 +217,11 @@ public class MessageBox : Window
         _closeButton = Hook(e, "PART_CloseButton", OnCloseClick);
     }
 
-    protected override void OnOpened(EventArgs e)
-    {
-        base.OnOpened(e);
-        var target = DefaultFocusedButton switch
-        {
-            MessageBoxButton.Primary => _primaryButton,
-            MessageBoxButton.Secondary => _secondaryButton,
-            MessageBoxButton.Close => _closeButton,
-            _ => null
-        };
-        target?.Focus();
-    }
-
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == SeverityProperty)
             UpdateSeverity();
-    }
-
-    protected override void OnPointerPressed(PointerPressedEventArgs e)
-    {
-        base.OnPointerPressed(e);
-        if (!e.Handled && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            BeginMoveDrag(e);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -244,20 +240,46 @@ public class MessageBox : Window
         PseudoClasses.Set(":error", Severity == InfoBarSeverity.Error);
     }
 
-    private void OnClosedOnce(object? sender, EventArgs e)
-    {
-        Closed -= OnClosedOnce;
-        // 未点按钮直接关窗时回 None；已 CloseWith 则 _tcs 已空
-        _tcs?.TrySetResult(MessageBoxResult.None);
-        _tcs = null;
-    }
-
     private void CloseWith(MessageBoxResult result)
     {
+        IsVisible = false;
+        DetachFromOverlay();
         var tcs = _tcs;
         _tcs = null;
         tcs?.TrySetResult(result);
-        Close();
+    }
+
+    private void AttachToOverlay(Window? owner)
+    {
+        var topLevel = (TopLevel?)owner ?? ContentDialog.ResolveTopLevel();
+        if (topLevel is null || OverlayLayer.GetOverlayLayer(topLevel) is not { } layer)
+            throw new InvalidOperationException("MessageBox 找不到可用的 TopLevel/OverlayLayer。");
+
+        _overlay = layer;
+        layer.Children.Add(this);
+        SizeToOverlay();
+        layer.PropertyChanged += OnOverlayPropertyChanged;
+    }
+
+    private void DetachFromOverlay()
+    {
+        if (_overlay is null) return;
+        _overlay.PropertyChanged -= OnOverlayPropertyChanged;
+        _overlay.Children.Remove(this);
+        _overlay = null;
+    }
+
+    private void OnOverlayPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == BoundsProperty)
+            SizeToOverlay();
+    }
+
+    private void SizeToOverlay()
+    {
+        if (_overlay is null) return;
+        Width = _overlay.Bounds.Width;
+        Height = _overlay.Bounds.Height;
     }
 
     private void OnPrimaryClick(object? sender, RoutedEventArgs e) => CloseWith(MessageBoxResult.Primary);
