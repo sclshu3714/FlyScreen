@@ -96,8 +96,14 @@ public class TextBox : global::Avalonia.Controls.TextBox
             Watermark = PlaceholderText;
         else if (change.Property == IconProperty || change.Property == IconPlacementProperty)
         {
-            InnerLeftContent = IconPlacement == IconPlacement.Left ? Icon : null;
-            InnerRightContent = IconPlacement == IconPlacement.Right ? Icon : null;
+            // 先卸下再挂载：同一 Visual 不能同时作为左右 ContentPresenter 的子节点
+            InnerLeftContent = null;
+            InnerRightContent = null;
+            if (Icon is null) return;
+            if (IconPlacement == IconPlacement.Left)
+                InnerLeftContent = Icon;
+            else
+                InnerRightContent = Icon;
         }
     }
 }
