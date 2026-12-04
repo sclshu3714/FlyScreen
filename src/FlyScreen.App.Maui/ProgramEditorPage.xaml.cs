@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Maui;
 using FlyScreen.Ui.Theme.Maui.Icons;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services;
@@ -81,7 +82,7 @@ public partial class ProgramEditorPage : ContentPage
         ToolTipProperties.SetText(BtnStop, _stopLabel);
         ToolTipProperties.SetText(BtnAddFile, Loc.T("Prog.NewFile"));
         ToolTipProperties.SetText(BtnDeps, Loc.T("Prog.DepsTitle"));
-        BtnDepsHost.IsVisible = _program.Language == ProgramLanguage.CSharp;
+        BtnDeps.IsVisible = _program.Language == ProgramLanguage.CSharp;
         ToolTipProperties.SetText(BtnFlySettings, Loc.T("Prog.FlySettingsTitle"));
         ToolTipProperties.SetText(BtnFileSwitch, Loc.T("Prog.SwitchFile"));
         OutputTitleText.Text = Loc.T("Prog.Output");
@@ -584,29 +585,8 @@ public partial class ProgramEditorPage : ContentPage
 
     private void ApplyToolLabels(bool compact)
     {
-        // 工具条统一图标钮（36 宽）；文案只放 ToolTip，避免返回钮被文字撑宽
+        // 图标与正方形尺寸由 Theme 的 ButtonHelper.TextMode=Never 决定
         _toolsCompact = compact;
-        BtnClose.Text = " ";
-        BtnSave.Text = " ";
-        BtnFind.Text = " ";
-        BtnPaste.Text = " ";
-        BtnBuild.Text = " ";
-        BtnDebug.Text = " ";
-        BtnRun.Text = " ";
-        BtnStop.Text = " ";
-        foreach (var b in new[] { BtnClose, BtnSave, BtnFind, BtnPaste, BtnBuild, BtnDebug, BtnRun, BtnStop })
-        {
-            b.Padding = new Thickness(0);
-            b.WidthRequest = 36;
-            b.MinimumWidthRequest = 36;
-            b.MaximumWidthRequest = 36;
-        }
-        BtnCloseHost.WidthRequest = 36;
-        BtnCloseHost.MinimumWidthRequest = 36;
-        BtnCloseHost.MaximumWidthRequest = 36;
-        BtnDebugHost.WidthRequest = 36;
-        BtnDebugHost.MinimumWidthRequest = 36;
-        BtnDebugHost.MaximumWidthRequest = 36;
         RefreshDebugUi();
     }
 
@@ -701,8 +681,7 @@ public partial class ProgramEditorPage : ContentPage
     private void RefreshFilePicker()
     {
         var name = ProgramEditorFileBadge.DisplayName(_currentRelativePath);
-        FileSwitchLabel.Text = name;
-        BtnFileSwitch.Text = " ";
+        BtnFileSwitch.Text = name;
         Title = $"{Loc.T("Prog.EditorTitle")} — {_program.Name} · {_program.LanguageText} · {_currentRelativePath}";
         RebuildFileSwitchList();
     }
@@ -1141,13 +1120,8 @@ public partial class ProgramEditorPage : ContentPage
 
     private void SetDebugIcon(bool pausedBars, string tip, string colorHex)
     {
-        BtnDebug.Text = " ";
-        BtnDebugIconPlay.IsVisible = !pausedBars;
-        BtnDebugIconPause.IsVisible = pausedBars;
-        if (!pausedBars)
-            BtnDebugIconPlay.Fill = new SolidColorBrush(Color.FromArgb(colorHex));
-        else
-            BtnDebugIconPause.Fill = new SolidColorBrush(Color.FromArgb(colorHex));
+        ButtonHelper.SetIcon(BtnDebug, pausedBars ? MauiIcon.Pause : MauiIcon.Play);
+        ButtonHelper.SetIconColor(BtnDebug, Color.FromArgb(colorHex));
         ToolTipProperties.SetText(BtnDebug, tip);
     }
 

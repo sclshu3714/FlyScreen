@@ -16,6 +16,7 @@ public static class MauiProgram
 
         var builder = MauiApp.CreateBuilder();
         builder.UseMauiApp<App>();
+
         // Android：LibVLCSharp + VideoLAN.LibVLC.Android 由工程引用进 APK，ALC 与宿主共享绑定；
         // 桌面仍用 .flytool 旁路 LibVLCSharp（热拔插）。
 

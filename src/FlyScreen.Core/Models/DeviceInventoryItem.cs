@@ -1,33 +1,111 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using FlyScreen.Services.Network;
 
 namespace FlyScreen.Models;
 
 /// <summary>
 /// 设备管理全量清单行（本地 / 远程 / 服务）。纯 UI 模型，不进协议。
+/// 同一行原地改属性，避免列表把整行拆掉重画导致闪烁。
 /// </summary>
-public sealed class DeviceInventoryItem
+public sealed class DeviceInventoryItem : INotifyPropertyChanged
 {
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private string _id = "";
+    public string Id { get => _id; set => Set(ref _id, value); }
+
+    private string _name = "";
+    public string Name { get => _name; set => Set(ref _name, value); }
+
     /// <summary>0=本地 1=远程 2=服务。</summary>
-    public int Kind { get; set; }
-    public string Address { get; set; } = "—";
-    public string StatusText { get; set; } = "";
-    public bool IsOnline { get; set; }
-    public bool IsLocalMachine { get; set; }
+    private int _kind;
+    public int Kind
+    {
+        get => _kind;
+        set
+        {
+            if (!Set(ref _kind, value)) return;
+            Notify(nameof(KindLabel));
+            Notify(nameof(IsKindRemote));
+            Notify(nameof(IsKindService));
+            NotifyActions();
+        }
+    }
+
+    private string _address = "—";
+    public string Address { get => _address; set => Set(ref _address, value); }
+
+    private string _statusText = "";
+    public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
+
+    private bool _isOnline;
+    public bool IsOnline { get => _isOnline; set => Set(ref _isOnline, value); }
+
+    private bool _isLocalMachine;
+    public bool IsLocalMachine
+    {
+        get => _isLocalMachine;
+        set
+        {
+            if (!Set(ref _isLocalMachine, value)) return;
+            NotifyActions();
+        }
+    }
+
     /// <summary>本地：布局槽位索引；-1 未加入。</summary>
-    public int LayoutSlotIndex { get; set; } = -1;
-    public string LayoutPositionLabel { get; set; } = "";
+    private int _layoutSlotIndex = -1;
+    public int LayoutSlotIndex
+    {
+        get => _layoutSlotIndex;
+        set
+        {
+            if (!Set(ref _layoutSlotIndex, value)) return;
+            NotifyActions();
+        }
+    }
+
+    private string _layoutPositionLabel = "";
+    public string LayoutPositionLabel { get => _layoutPositionLabel; set => Set(ref _layoutPositionLabel, value); }
+
     /// <summary>远程：是否已绑定到布局（旧路径；设备管理直接投影不再依赖）。</summary>
-    public bool IsBound { get; set; }
+    private bool _isBound;
+    public bool IsBound
+    {
+        get => _isBound;
+        set
+        {
+            if (!Set(ref _isBound, value)) return;
+            NotifyActions();
+        }
+    }
+
     /// <summary>远程：当前是否正在向本机投影。</summary>
-    public bool IsProjecting { get; set; }
-    public string BoundPositionLabel { get; set; } = "";
-    public string BoundLocalDeviceId { get; set; } = "";
+    private bool _isProjecting;
+    public bool IsProjecting
+    {
+        get => _isProjecting;
+        set
+        {
+            if (!Set(ref _isProjecting, value)) return;
+            NotifyActions();
+        }
+    }
+
+    private string _boundPositionLabel = "";
+    public string BoundPositionLabel { get => _boundPositionLabel; set => Set(ref _boundPositionLabel, value); }
+
+    private string _boundLocalDeviceId = "";
+    public string BoundLocalDeviceId { get => _boundLocalDeviceId; set => Set(ref _boundLocalDeviceId, value); }
+
     /// <summary>服务：ConnectionEndpoint.Id。</summary>
-    public string EndpointId { get; set; } = "";
-    public int? RttMs { get; set; }
+    private string _endpointId = "";
+    public string EndpointId { get => _endpointId; set => Set(ref _endpointId, value); }
+
+    private int? _rttMs;
+    public int? RttMs { get => _rttMs; set => Set(ref _rttMs, value); }
+
     public DiscoveredPeer? Peer { get; set; }
 
     public const int KindLocal = 0;
@@ -40,6 +118,9 @@ public sealed class DeviceInventoryItem
         KindService => "服务",
         _ => "本地"
     };
+
+    public bool IsKindRemote => Kind == KindRemote;
+    public bool IsKindService => Kind == KindService;
 
     /// <summary>
     /// 主操作按钮文案（ToolTip / 无障碍）。
@@ -114,9 +195,29 @@ public sealed class DeviceInventoryItem
     /// <summary>操作区 3 列网格中主按钮的 ColumnSpan（单钮=3，双钮=1）。</summary>
     public int PrimaryActionColumnSpan => PrimaryActionStretch ? 3 : 1;
 
+    /// <summary>同一 Id 的行只改字段，不换对象。</summary>
+    public void CopyFrom(DeviceInventoryItem other)
+    {
+        Id = other.Id;
+        Name = other.Name;
+        Kind = other.Kind;
+        Address = other.Address;
+        StatusText = other.StatusText;
+        IsOnline = other.IsOnline;
+        IsLocalMachine = other.IsLocalMachine;
+        LayoutSlotIndex = other.LayoutSlotIndex;
+        LayoutPositionLabel = other.LayoutPositionLabel;
+        IsBound = other.IsBound;
+        IsProjecting = other.IsProjecting;
+        BoundPositionLabel = other.BoundPositionLabel;
+        BoundLocalDeviceId = other.BoundLocalDeviceId;
+        EndpointId = other.EndpointId;
+        RttMs = other.RttMs;
+        Peer = other.Peer;
+    }
+
     /// <summary>
-    /// 内容未变则跳过。变更时用 Replace/Add/Remove 差分更新，避免 Clear（Reset）
-    /// 与 ListBox CollectionView 枚举冲突，也避免 DeferRefresh 期间改集合抛错。
+    /// 内容未变则跳过。同一 Id 原地改属性；只在增删或换行时改集合，避免整行重画闪烁。
     /// </summary>
     public static bool ReplaceIfChanged(
         ObservableCollection<DeviceInventoryItem> dest,
@@ -125,22 +226,53 @@ public sealed class DeviceInventoryItem
         if (RowsEqual(dest, next))
             return false;
 
-        var i = 0;
-        for (; i < next.Count; i++)
+        var changed = false;
+        for (var i = 0; i < next.Count; i++)
         {
-            if (i < dest.Count)
+            var incoming = next[i];
+            if (i < dest.Count && string.Equals(dest[i].Id, incoming.Id, StringComparison.Ordinal))
             {
-                if (!RowEqual(dest[i], next[i]))
-                    dest[i] = next[i];
+                if (!RowEqual(dest[i], incoming))
+                {
+                    dest[i].CopyFrom(incoming);
+                    changed = true;
+                }
+                continue;
             }
+
+            var found = -1;
+            for (var j = i + 1; j < dest.Count; j++)
+            {
+                if (string.Equals(dest[j].Id, incoming.Id, StringComparison.Ordinal))
+                {
+                    found = j;
+                    break;
+                }
+            }
+
+            if (found >= 0)
+            {
+                var item = dest[found];
+                dest.RemoveAt(found);
+                if (!RowEqual(item, incoming))
+                    item.CopyFrom(incoming);
+                dest.Insert(i, item);
+            }
+            else if (i < dest.Count)
+                dest[i] = incoming;
             else
-                dest.Add(next[i]);
+                dest.Add(incoming);
+
+            changed = true;
         }
 
         while (dest.Count > next.Count)
+        {
             dest.RemoveAt(dest.Count - 1);
+            changed = true;
+        }
 
-        return true;
+        return changed;
     }
 
     private static bool RowsEqual(
@@ -167,6 +299,31 @@ public sealed class DeviceInventoryItem
            && x.IsBound == y.IsBound
            && x.IsProjecting == y.IsProjecting
            && x.LayoutSlotIndex == y.LayoutSlotIndex
+           && x.IsLocalMachine == y.IsLocalMachine
            && string.Equals(x.PrimaryActionText, y.PrimaryActionText, StringComparison.Ordinal)
            && string.Equals(x.SecondaryActionText, y.SecondaryActionText, StringComparison.Ordinal);
+
+    private void NotifyActions()
+    {
+        Notify(nameof(PrimaryActionText));
+        Notify(nameof(SecondaryActionText));
+        Notify(nameof(PrimaryActionIcon));
+        Notify(nameof(SecondaryActionIcon));
+        Notify(nameof(PrimaryActionVisible));
+        Notify(nameof(SecondaryActionVisible));
+        Notify(nameof(PrimaryActionStretch));
+        Notify(nameof(PrimaryActionColumnSpan));
+    }
+
+    private void Notify(string name)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+            return false;
+        field = value;
+        Notify(name!);
+        return true;
+    }
 }

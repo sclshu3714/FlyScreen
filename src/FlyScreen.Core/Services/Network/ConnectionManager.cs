@@ -1813,10 +1813,12 @@ public sealed class ConnectionManager : IAsyncDisposable
         // AdHocConnect：仅放行本次握手，不写入 _adHocPeers（保活由发起方 EnsureAdHoc 负责），
         // 否则停投后本机 MaintainLoop 仍会经中继拨回对端。
         var configured = ConfiguredPeers().Contains(hs.MachineName, StringComparer.OrdinalIgnoreCase);
-        if (!configured && hs.AdHocConnect)
+        // 本机已把对端标成临时投影：对端回拨不必再带 AdHocConnect，否则信令发现的电脑会被判成未授权。
+        var alreadyAdHoc = IsAdHocPeer(hs.MachineName);
+        if (!configured && (hs.AdHocConnect || alreadyAdHoc))
         {
             configured = true;
-            if (!isBulk)
+            if (!isBulk && hs.AdHocConnect && !alreadyAdHoc)
                 StatusMessage?.Invoke($"已接受临时连接 ← {hs.MachineName}（投影/直连，不进布局）");
         }
         if (!configured && !isBulk && hs.RequestLayoutJoin && TryAcceptLayoutJoin != null)

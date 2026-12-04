@@ -1329,11 +1329,18 @@
                             </Border>
                             <ListBox x:Name="DeviceInventoryList" Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,1,1"
                                      Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
+                                     VirtualizingPanel.IsVirtualizing="False"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
                                 <ListBox.ItemContainerStyle>
-                                    <Style TargetType="ListBoxItem">
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                         <Setter Property="Padding" Value="0"/>
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                     </Style>
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>

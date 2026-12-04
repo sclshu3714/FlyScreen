@@ -12,6 +12,7 @@ namespace FlyScreen.Ui.Theme.Maui.Icons;
 public static class MauiIcon
 {
     private static readonly PathGeometryConverter Converter = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Geometry, string> PathData = new();
 
     public static Geometry? Parse(string iconCode)
     {
@@ -74,7 +75,22 @@ public static class MauiIcon
     public static void SetData(ShapePath path, string iconCode)
         => path.Data = Parse(iconCode);
 
+    /// <summary>取回创建该几何时的路径数据，供各端原生矢量绘制。</summary>
+    public static bool TryGetPathData(Geometry? geometry, out string data)
+    {
+        data = "";
+        if (geometry == null || !PathData.TryGetValue(geometry, out var stored) || stored == null)
+            return false;
+        data = stored;
+        return true;
+    }
+
     private static Geometry Require(string iconCode)
-        => Parse(iconCode)
-           ?? throw new InvalidOperationException($"无法解析图标几何: {iconCode}");
+    {
+        var data = IconCatalog.GetPath(iconCode);
+        var geometry = Parse(iconCode)
+            ?? throw new InvalidOperationException($"无法解析图标几何: {iconCode}");
+        PathData.Add(geometry, data);
+        return geometry;
+    }
 }

@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
              xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Theme.Maui.Icons;assembly=FlyScreen.Ui.Theme.Maui"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
              x:Class="FlyScreen.AppMaui.ProgramEditorPage"
              Title="编辑程序"
              NavigationPage.HasNavigationBar="False"
@@ -11,164 +12,69 @@
     <!-- 单工具条：窄屏 FlexLayout 自动换行 -->
     <FlexLayout x:Name="ToolBar" Wrap="Wrap" Direction="Row" AlignItems="Center"
                 JustifyContent="Start" AlignContent="Start">
-        <Grid x:Name="BtnCloseHost" WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnClose" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Close_Clicked" ToolTipProperties.Text="关闭并返回" />
-          <Path x:Name="BtnCloseIcon" InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.ChevronLeft}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnAddFile" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="AddFile_Clicked" ToolTipProperties.Text="新建" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Add}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnSave" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Save_Clicked" ToolTipProperties.Text="保存" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Save}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid x:Name="BtnDepsHost" WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnDeps" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Deps_Clicked" ToolTipProperties.Text="C# 依赖" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Deps}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnFlySettings" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="FlySettings_Clicked" ToolTipProperties.Text="fly-settings 配置" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Settings}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnFind" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Find_Clicked" ToolTipProperties.Text="查找 (Ctrl+F)" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Search}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnPaste" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Paste_Clicked" ToolTipProperties.Text="粘贴" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Paste}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnBuild" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Build_Clicked" ToolTipProperties.Text="生成" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Build}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid x:Name="BtnDebugHost" WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnDebug" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Debug_Clicked" ToolTipProperties.Text="调试" />
-          <Path x:Name="BtnDebugIconPlay" InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Play}"
-                Fill="{DynamicResource Blue}"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-          <Path x:Name="BtnDebugIconPause" InputTransparent="True" IsVisible="False"
-                Data="{x:Static mauiIcons:MauiIcon.Pause}"
-                Fill="#D97706"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnRun" Style="{StaticResource PrimaryBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Run_Clicked" ToolTipProperties.Text="运行" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Play}"
-                Fill="White"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36"
-              HeightRequest="32" Margin="0,0,6,6">
-          <Button x:Name="BtnStop" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  WidthRequest="36" MinimumWidthRequest="36" MaximumWidthRequest="36" HeightRequest="32"
-                  Clicked="Stop_Clicked" ToolTipProperties.Text="停止" />
-          <Path InputTransparent="True"
-                Data="{x:Static mauiIcons:MauiIcon.Stop}"
-                Fill="#DC2626"
-                Aspect="Uniform" WidthRequest="16" HeightRequest="16"
-                VerticalOptions="Center" HorizontalOptions="Center" />
-        </Grid>
-        <Grid x:Name="FileSwitchHost" HeightRequest="32" Margin="0,0,0,6"
-              HorizontalOptions="Start"
-              MinimumWidthRequest="120" MaximumWidthRequest="220">
-          <Button x:Name="BtnFileSwitch" Style="{StaticResource SoftBlueBtn}"
-                  Text=" " Margin="0" Padding="0"
-                  HeightRequest="32"
-                  MinimumWidthRequest="120" MaximumWidthRequest="220"
-                  HorizontalOptions="Fill"
-                  Clicked="FileSwitch_Clicked" ToolTipProperties.Text="切换文件" />
-          <Grid InputTransparent="True" Padding="10,0,8,0" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-            <Label x:Name="FileSwitchLabel" Text="main.cs" FontSize="12"
-                   TextColor="{DynamicResource Blue}"
-                   VerticalOptions="Center" LineBreakMode="TailTruncation"
-                   HorizontalOptions="Fill" />
-            <Path Grid.Column="1"
-                  Data="{x:Static mauiIcons:MauiIcon.ChevronDown}"
-                  Fill="{DynamicResource Muted}"
-                  Aspect="Uniform" WidthRequest="10" HeightRequest="10"
-                  VerticalOptions="Center" HorizontalOptions="Center" />
-          </Grid>
-        </Grid>
+        <Button x:Name="BtnClose" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.ChevronLeft}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Close_Clicked"
+                ToolTipProperties.Text="关闭并返回" />
+        <Button x:Name="BtnAddFile" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Add}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="AddFile_Clicked"
+                ToolTipProperties.Text="新建" />
+        <Button x:Name="BtnSave" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Save}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Save_Clicked"
+                ToolTipProperties.Text="保存" />
+        <Button x:Name="BtnDeps" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Deps}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Deps_Clicked"
+                ToolTipProperties.Text="C# 依赖" />
+        <Button x:Name="BtnFlySettings" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Settings}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="FlySettings_Clicked"
+                ToolTipProperties.Text="fly-settings 配置" />
+        <Button x:Name="BtnFind" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Search}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Find_Clicked"
+                ToolTipProperties.Text="查找 (Ctrl+F)" />
+        <Button x:Name="BtnPaste" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Paste}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Paste_Clicked"
+                ToolTipProperties.Text="粘贴" />
+        <Button x:Name="BtnBuild" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Build}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Build_Clicked"
+                ToolTipProperties.Text="生成" />
+        <Button x:Name="BtnDebug" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Play}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Debug_Clicked"
+                ToolTipProperties.Text="调试" />
+        <Button x:Name="BtnRun" Style="{StaticResource PrimaryBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Play}"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Run_Clicked"
+                ToolTipProperties.Text="运行" />
+        <Button x:Name="BtnStop" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Stop}"
+                ui:ButtonHelper.IconColor="#DC2626"
+                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
+                Margin="0,0,6,6" Clicked="Stop_Clicked"
+                ToolTipProperties.Text="停止" />
+        <Button x:Name="BtnFileSwitch" Style="{StaticResource SoftBlueBtn}"
+                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.ChevronDown}"
+                ui:ButtonHelper.ContentLayout="Right,6" ui:ButtonHelper.TextMode="Always"
+                Text="main.cs" FontSize="12"
+                MinimumWidthRequest="120" MaximumWidthRequest="220"
+                Margin="0,0,0,6" Clicked="FileSwitch_Clicked"
+                ToolTipProperties.Text="切换文件" />
     </FlexLayout>
 
     <Grid Grid.Row="1">

@@ -483,56 +483,80 @@
                                     <RadioButton x:Name="DevFilterRemote" Content="远程" CheckedChanged="DevFilter_Changed" />
                                     <RadioButton x:Name="DevFilterService" Content="服务" CheckedChanged="DevFilter_Changed" />
                                 </HorizontalStackLayout>
-                                <CollectionView x:Name="DeviceInventoryList" Grid.Row="2" BackgroundColor="{DynamicResource ListBg}">
-                                    <CollectionView.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Stroke="{DynamicResource Line}" StrokeThickness="1" Padding="10,8"
-                                                    BackgroundColor="{DynamicResource CardBg}">
-                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                                    <VerticalStackLayout Spacing="2">
-                                                        <Label Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" />
-                                                        <Label FontSize="12" TextColor="{DynamicResource Muted}" LineBreakMode="TailTruncation">
-                                                            <Label.FormattedText>
-                                                                <FormattedString>
-                                                                    <Span Text="{Binding KindLabel}" />
-                                                                    <Span Text="  " />
-                                                                    <Span Text="{Binding Address}" />
-                                                                    <Span Text="  " />
-                                                                    <Span Text="{Binding StatusText}" />
-                                                                </FormattedString>
-                                                            </Label.FormattedText>
-                                                        </Label>
-                                                    </VerticalStackLayout>
-                                                    <Grid Grid.Column="1" ColumnDefinitions="*,6,*" WidthRequest="96" VerticalOptions="Center">
-                                                        <Grid IsVisible="{Binding PrimaryActionVisible}">
-                                                            <Grid.Triggers>
-                                                                <DataTrigger TargetType="Grid" Binding="{Binding PrimaryActionStretch}" Value="True">
-                                                                    <Setter Property="Grid.ColumnSpan" Value="3" />
-                                                                </DataTrigger>
-                                                            </Grid.Triggers>
-                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=" "
-                                                                    CommandParameter="{Binding}" Clicked="DevicePrimaryAction_Clicked" />
-                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
-                                                                  InputTransparent="True"
-                                                                  Fill="{DynamicResource Blue}"
-                                                                  HorizontalOptions="Center" VerticalOptions="Center"
-                                                                  Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
+                                <Border Grid.Row="2" Stroke="{DynamicResource Line}" StrokeThickness="1"
+                                        BackgroundColor="{DynamicResource ListBg}"
+                                        StrokeShape="RoundRectangle 8" Padding="0">
+                                    <Grid RowDefinitions="Auto,*">
+                                        <Grid Padding="12,8" ColumnDefinitions="1.4*,70,1.2*,1.6*,96"
+                                              BackgroundColor="{DynamicResource ListBg}">
+                                            <Label x:Name="DevColName" Text="设备名称" FontSize="12" FontAttributes="Bold"
+                                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                            <Label x:Name="DevColKind" Grid.Column="1" Text="类型" FontSize="12" FontAttributes="Bold"
+                                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                            <Label x:Name="DevColAddr" Grid.Column="2" Text="地址" FontSize="12" FontAttributes="Bold"
+                                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                            <Label x:Name="DevColStatus" Grid.Column="3" Text="状态" FontSize="12" FontAttributes="Bold"
+                                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                            <Label x:Name="DevColOp" Grid.Column="4" Text="操作" FontSize="12" FontAttributes="Bold"
+                                                   TextColor="{DynamicResource Muted}" HorizontalTextAlignment="End" VerticalOptions="Center" />
+                                            <BoxView Grid.ColumnSpan="5" HeightRequest="1" Color="{DynamicResource Line}" VerticalOptions="End" />
+                                        </Grid>
+                                        <ScrollView Grid.Row="1">
+                                            <VerticalStackLayout x:Name="DeviceInventoryList" Spacing="0">
+                                                <BindableLayout.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Padding="12,10,12,0" BackgroundColor="{DynamicResource CardBg}" RowDefinitions="Auto,1">
+                                                            <Grid ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
+                                                                <Label Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                                <Label Grid.Column="1" Text="{Binding KindLabel}" FontAttributes="Bold"
+                                                                       TextColor="{DynamicResource Success}" VerticalOptions="Center">
+                                                                    <Label.Triggers>
+                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}" Value="{x:Int32 1}">
+                                                                            <Setter Property="TextColor" Value="{DynamicResource Blue}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}" Value="{x:Int32 2}">
+                                                                            <Setter Property="TextColor" Value="{DynamicResource Warn}" />
+                                                                        </DataTrigger>
+                                                                    </Label.Triggers>
+                                                                </Label>
+                                                                <Label Grid.Column="2" Text="{Binding Address}" TextColor="{DynamicResource Muted}"
+                                                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                                <Label Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
+                                                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                                <Grid Grid.Column="4" ColumnDefinitions="*,6,*" VerticalOptions="Center">
+                                                                    <Grid IsVisible="{Binding PrimaryActionVisible}">
+                                                                        <Grid.Triggers>
+                                                                            <DataTrigger TargetType="Grid" Binding="{Binding PrimaryActionStretch}" Value="True">
+                                                                                <Setter Property="Grid.ColumnSpan" Value="3" />
+                                                                            </DataTrigger>
+                                                                        </Grid.Triggers>
+                                                                        <Button Style="{StaticResource NetIconOpBtn}" Text=" "
+                                                                                CommandParameter="{Binding}" Clicked="DevicePrimaryAction_Clicked" />
+                                                                        <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                              InputTransparent="True"
+                                                                              Fill="{DynamicResource Blue}"
+                                                                              HorizontalOptions="Center" VerticalOptions="Center"
+                                                                              Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
+                                                                    </Grid>
+                                                                    <Grid Grid.Column="2" IsVisible="{Binding SecondaryActionVisible}">
+                                                                        <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
+                                                                                CommandParameter="{Binding}" Clicked="DeviceSecondaryAction_Clicked" />
+                                                                        <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                              InputTransparent="True"
+                                                                              Fill="{DynamicResource Warn}"
+                                                                              HorizontalOptions="Center" VerticalOptions="Center"
+                                                                              Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
+                                                                    </Grid>
+                                                                </Grid>
+                                                            </Grid>
+                                                            <BoxView Grid.Row="1" HeightRequest="1" Margin="0,10,0,0" Color="{DynamicResource Line}" />
                                                         </Grid>
-                                                        <Grid Grid.Column="2" IsVisible="{Binding SecondaryActionVisible}">
-                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
-                                                                    CommandParameter="{Binding}" Clicked="DeviceSecondaryAction_Clicked" />
-                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
-                                                                  InputTransparent="True"
-                                                                  Fill="{DynamicResource Warn}"
-                                                                  HorizontalOptions="Center" VerticalOptions="Center"
-                                                                  Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
-                                                        </Grid>
-                                                    </Grid>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </CollectionView.ItemTemplate>
-                                </CollectionView>
+                                                    </DataTemplate>
+                                                </BindableLayout.ItemTemplate>
+                                            </VerticalStackLayout>
+                                        </ScrollView>
+                                    </Grid>
+                                </Border>
                             </Grid>
                         </Border>
                     </Grid>

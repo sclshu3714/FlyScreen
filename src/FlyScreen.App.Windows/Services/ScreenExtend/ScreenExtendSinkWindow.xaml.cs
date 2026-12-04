@@ -643,20 +643,14 @@ public partial class ScreenExtendSinkWindow : Window
         menu.IsOpen = true;
     }
 
-    // 与 Maui-Win 智能菜单一致：浅底深字（投影深色窗下系统菜单易黑底黑字）
-    private static readonly SolidColorBrush SinkMenuBg = Brush("#F8FAFC");
-    private static readonly SolidColorBrush SinkMenuBorder = Brush("#CBD5E1");
-    private static readonly SolidColorBrush SinkMenuFg = Brush("#111827");
-    private static readonly SolidColorBrush SinkMenuHeaderFg = Brush("#6B7280");
-    private static readonly SolidColorBrush SinkMenuHover = Brush("#DBEAFE");
-
+    // 主题 TextBlock 会把菜单文字刷成 Text。深色主题下 Text 是浅色，不能再配一块写死的浅底。
     private static void StyleSinkMenuItem(System.Windows.Controls.MenuItem mi, bool header = false)
     {
-        mi.Foreground = header || !mi.IsEnabled ? SinkMenuHeaderFg : SinkMenuFg;
-        mi.Background = SinkMenuBg;
+        var fg = header || !mi.IsEnabled ? ThemeBrush("Muted", "#6B7280") : ThemeBrush("Text", "#111827");
+        mi.Foreground = fg;
+        mi.Background = System.Windows.Media.Brushes.Transparent;
         mi.FontSize = 13;
-        // 子菜单弹出层也吃这些系统键
-        ApplySinkMenuSystemBrushes(mi.Resources);
+        ApplySinkMenuResources(mi.Resources);
         foreach (var child in mi.Items)
         {
             if (child is System.Windows.Controls.MenuItem childMi)
@@ -666,12 +660,14 @@ public partial class ScreenExtendSinkWindow : Window
 
     private static void StyleSinkContextMenu(System.Windows.Controls.ContextMenu menu)
     {
-        menu.Background = SinkMenuBg;
-        menu.BorderBrush = SinkMenuBorder;
+        var bg = ThemeBrush("PopupBg", "#FFFFFF");
+        var fg = ThemeBrush("Text", "#111827");
+        menu.Background = bg;
+        menu.BorderBrush = ThemeBrush("Line", "#E5E7EB");
         menu.BorderThickness = new Thickness(1);
-        menu.Foreground = SinkMenuFg;
+        menu.Foreground = fg;
         menu.Padding = new Thickness(4);
-        ApplySinkMenuSystemBrushes(menu.Resources);
+        ApplySinkMenuResources(menu.Resources);
         foreach (var item in menu.Items)
         {
             if (item is System.Windows.Controls.MenuItem mi)
@@ -679,19 +675,34 @@ public partial class ScreenExtendSinkWindow : Window
         }
     }
 
-    private static void ApplySinkMenuSystemBrushes(ResourceDictionary rd)
+    private static void ApplySinkMenuResources(ResourceDictionary rd)
     {
-        rd[System.Windows.SystemColors.MenuBrushKey] = SinkMenuBg;
-        rd[System.Windows.SystemColors.MenuBarBrushKey] = SinkMenuBg;
-        rd[System.Windows.SystemColors.MenuTextBrushKey] = SinkMenuFg;
-        rd[System.Windows.SystemColors.HighlightBrushKey] = SinkMenuHover;
-        rd[System.Windows.SystemColors.HighlightTextBrushKey] = SinkMenuFg;
-        rd[System.Windows.SystemColors.ControlBrushKey] = SinkMenuBg;
-        rd[System.Windows.SystemColors.ControlTextBrushKey] = SinkMenuFg;
-        rd[System.Windows.SystemColors.WindowBrushKey] = SinkMenuBg;
-        rd[System.Windows.SystemColors.WindowTextBrushKey] = SinkMenuFg;
-        rd[System.Windows.SystemColors.GrayTextBrushKey] = SinkMenuHeaderFg;
+        var bg = ThemeBrush("PopupBg", "#FFFFFF");
+        var fg = ThemeBrush("Text", "#111827");
+        var muted = ThemeBrush("Muted", "#6B7280");
+        var hover = ThemeBrush("BlueHover", "#EFF6FF");
+        rd[System.Windows.SystemColors.MenuBrushKey] = bg;
+        rd[System.Windows.SystemColors.MenuBarBrushKey] = bg;
+        rd[System.Windows.SystemColors.MenuTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.HighlightBrushKey] = hover;
+        rd[System.Windows.SystemColors.HighlightTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.ControlBrushKey] = bg;
+        rd[System.Windows.SystemColors.ControlTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.WindowBrushKey] = bg;
+        rd[System.Windows.SystemColors.WindowTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.GrayTextBrushKey] = muted;
+        // 弹出层不在菜单项的可视树上，绑定祖先会落空。直接用主题字色盖过全局 TextBlock。
+        rd[typeof(System.Windows.Controls.TextBlock)] = new Style(typeof(System.Windows.Controls.TextBlock))
+        {
+            Setters =
+            {
+                new Setter(System.Windows.Controls.TextBlock.ForegroundProperty, fg)
+            }
+        };
     }
+
+    private static System.Windows.Media.Brush ThemeBrush(string key, string fallbackHex)
+        => Application.Current?.TryFindResource(key) as System.Windows.Media.Brush ?? Brush(fallbackHex);
 
     private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
     {
@@ -846,10 +857,7 @@ public partial class ScreenExtendSinkWindow : Window
     /// <summary>菜单设备图标固定 14px，避免系统默认 Icon 槽位被撑得过大。</summary>
     private static System.Windows.Controls.Viewbox CreateAddMenuDeviceIcon(bool muted)
     {
-        // 浅色菜单：深灰描边
-        var stroke = muted
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x9C, 0xA3, 0xAF))
-            : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x37, 0x41, 0x51));
+        var stroke = muted ? ThemeBrush("Muted", "#6B7280") : ThemeBrush("Text", "#111827");
         var path = FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.Create(
             FlyScreen.Ui.Theme.Icons.IconCodes.Computer, stroke, 14);
         return new System.Windows.Controls.Viewbox

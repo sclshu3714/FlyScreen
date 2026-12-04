@@ -167,7 +167,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         WireHostOnce();
         EnsureNetworkBreadcrumb();
         BindEndpointList();
-        DeviceInventoryList.ItemsSource = _deviceInventory;
+        BindableLayout.SetItemsSource(DeviceInventoryList, _deviceInventory);
         if (ConnectionEndpointStore.EnsureFromBindings(_host.Settings) > 0)
             _host.Settings.Save();
         ReloadEndpointListFromSettings();
@@ -243,8 +243,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
         _host.Connections.Discovery.PeersUpdated += _onPeersUpdated;
         _host.Connections.PeerLinkChanged += _onPeerLinkChanged;
         _host.ScreenExtend.HostSessionReady += OnProjectionSessionChanged;
-        _host.ScreenExtend.SinkSessionReady += OnProjectionSessionChanged;
-        _host.ScreenExtend.SessionEnded += OnProjectionSessionChanged;
+        _host.ScreenExtend.SinkSessionReady += OnProjectionSinkReady;
+        _host.ScreenExtend.SessionEnded += OnProjectionSessionEnded;
         _host.ScreenExtend.RelayChanged += OnProjectionRelayChanged;
         RegisterToolUiBridge();
         WireVideoPipBridge();
@@ -461,7 +461,15 @@ public partial class MainPage : ContentPage, IWallpaperHost
             RefreshDiscovery();
         });
 
-    private void OnProjectionSessionChanged(string? peer)
+    /// <summary>从机画面已接通。只刷新标记，不能当成会话结束去拆临时连接。</summary>
+    private void OnProjectionSinkReady(string? _)
+        => RunOnUi(() =>
+        {
+            RefreshPhoneProjectButton();
+            RefreshDiscovery();
+        });
+
+    private void OnProjectionSessionEnded(string? peer)
         => RunOnUi(() =>
         {
             RefreshPhoneProjectButton();
@@ -510,8 +518,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (_onPeerLinkChanged != null)
             _host.Connections.PeerLinkChanged -= _onPeerLinkChanged;
         _host.ScreenExtend.HostSessionReady -= OnProjectionSessionChanged;
-        _host.ScreenExtend.SinkSessionReady -= OnProjectionSessionChanged;
-        _host.ScreenExtend.SessionEnded -= OnProjectionSessionChanged;
+        _host.ScreenExtend.SinkSessionReady -= OnProjectionSinkReady;
+        _host.ScreenExtend.SessionEnded -= OnProjectionSessionEnded;
         _host.ScreenExtend.RelayChanged -= OnProjectionRelayChanged;
         ToolService.Instance.Catalog.Changed -= OnToolsCatalogChanged;
         ToolService.Instance.InstallProgress.Changed -= OnToolsCatalogChanged;
@@ -1621,6 +1629,11 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (DevFilterLocal != null) DevFilterLocal.Content = Loc.T("Net.Filter.Local");
         if (DevFilterRemote != null) DevFilterRemote.Content = Loc.T("Net.Filter.Remote");
         if (DevFilterService != null) DevFilterService.Content = Loc.T("Net.Filter.Service");
+        if (DevColName != null) DevColName.Text = Loc.T("Net.Col.DeviceName");
+        if (DevColKind != null) DevColKind.Text = Loc.T("Net.Col.Kind");
+        if (DevColAddr != null) DevColAddr.Text = Loc.T("Net.Col.Address");
+        if (DevColStatus != null) DevColStatus.Text = Loc.T("Net.Col.Status");
+        if (DevColOp != null) DevColOp.Text = Loc.T("Net.Col.Action");
         RefreshNetworkBreadcrumb();
 
         XferTitleText.Text = Loc.T("Xfer.Title");
@@ -5595,8 +5608,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             ? items.Where(i => i.Kind == kind).ToList()
             : items;
         DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
-        if (!ReferenceEquals(DeviceInventoryList.ItemsSource, _deviceInventory))
-            DeviceInventoryList.ItemsSource = _deviceInventory;
+        if (!ReferenceEquals(BindableLayout.GetItemsSource(DeviceInventoryList), _deviceInventory))
+            BindableLayout.SetItemsSource(DeviceInventoryList, _deviceInventory);
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {

@@ -31,6 +31,12 @@
       <Setter Property="CornerRadius" Value="12"/>
       <Setter Property="Padding" Value="16"/>
     </Style>
+    <Style Selector="TextBlock.kindRemote">
+      <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
+    </Style>
+    <Style Selector="TextBlock.kindService">
+      <Setter Property="Foreground" Value="{DynamicResource Warn}"/>
+    </Style>
     <!-- 全铺列表/表格：直角边框，避免表头与行背景盖住圆角导致断裂 -->
     <Style Selector="Border.cardList">
       <Setter Property="Background" Value="{DynamicResource CardBg}"/>
@@ -949,10 +955,16 @@
                            BorderBrush="{DynamicResource Line}" BorderThickness="1,0,1,1"
                            Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
                            ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel/>
+                      </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
                     <ListBox.ItemContainerTheme>
                       <ControlTheme TargetType="ListBoxItem">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         <Setter Property="Padding" Value="0"/>
+                        <Setter Property="Background" Value="Transparent"/>
                       </ControlTheme>
                     </ListBox.ItemContainerTheme>
                     <ListBox.ItemTemplate>
@@ -962,7 +974,9 @@
                           <Grid ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="{Binding KindLabel}" VerticalAlignment="Center" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Blue}"/>
+                                       Foreground="{DynamicResource Success}"
+                                       Classes.kindRemote="{Binding IsKindRemote}"
+                                       Classes.kindService="{Binding IsKindService}"/>
                             <TextBlock Grid.Column="2" Text="{Binding Address}" Foreground="{DynamicResource Muted}"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"

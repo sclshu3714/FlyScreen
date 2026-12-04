@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+  <!--
+    常规控件的隐式样式。按钮 / 输入 / 选择器 / 列表 / 进度条在各自文件里。
+    未单独指定 Style 时走这里，颜色全部跟主题资源。
+  -->
+
+  <Style x:Key="Caption" TargetType="Label">
+    <Setter Property="TextColor" Value="{DynamicResource Muted}" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style x:Key="Title" TargetType="Label">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontAttributes" Value="Bold" />
+  </Style>
+  <Style x:Key="TitleLarge" TargetType="Label">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontAttributes" Value="Bold" />
+  </Style>
+
+  <Style TargetType="SearchBar">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="PlaceholderColor" Value="{DynamicResource Placeholder}" />
+    <Setter Property="CancelButtonColor" Value="{DynamicResource Muted}" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="HeightRequest" Value="34" />
+    <Setter Property="VisualStateManager.VisualStateGroups">
+      <VisualStateGroupList>
+        <VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+              <Setter Property="Opacity" Value="1" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Focused">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Disabled">
+            <VisualState.Setters>
+              <Setter Property="Opacity" Value="0.45" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateGroupList>
+    </Setter>
+  </Style>
+
+  <Style TargetType="DatePicker">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="HeightRequest" Value="34" />
+  </Style>
+  <Style TargetType="TimePicker">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="HeightRequest" Value="34" />
+  </Style>
+
+  <Style TargetType="Switch">
+    <Setter Property="OnColor" Value="{DynamicResource Blue}" />
+    <Setter Property="ThumbColor" Value="{DynamicResource CardBg}" />
+  </Style>
+  <Style TargetType="Slider">
+    <Setter Property="MinimumTrackColor" Value="{DynamicResource Blue}" />
+    <Setter Property="MaximumTrackColor" Value="{DynamicResource SubtleBg}" />
+    <Setter Property="ThumbColor" Value="{DynamicResource Blue}" />
+  </Style>
+  <Style TargetType="Stepper">
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+  </Style>
+
+  <Style TargetType="ActivityIndicator">
+    <Setter Property="Color" Value="{DynamicResource Blue}" />
+  </Style>
+  <Style TargetType="RefreshView">
+    <Setter Property="RefreshColor" Value="{DynamicResource Blue}" />
+  </Style>
+  <Style TargetType="IndicatorView">
+    <Setter Property="IndicatorColor" Value="{DynamicResource Muted}" />
+    <Setter Property="SelectedIndicatorColor" Value="{DynamicResource Blue}" />
+    <Setter Property="IndicatorSize" Value="8" />
+  </Style>
+
+  <Style TargetType="ImageButton">
+    <Setter Property="BackgroundColor" Value="Transparent" />
+    <Setter Property="BorderColor" Value="Transparent" />
+    <Setter Property="BorderWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="VisualStateManager.VisualStateGroups">
+      <VisualStateGroupList>
+        <VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="Transparent" />
+              <Setter Property="Opacity" Value="1" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="PointerOver">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlHover}" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Pressed">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource SubtleBg}" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Disabled">
+            <VisualState.Setters>
+              <Setter Property="Opacity" Value="0.45" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateGroupList>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ScrollView">
+    <Setter Property="BackgroundColor" Value="Transparent" />
+  </Style>
+
+  <Style TargetType="NavigationPage">
+    <Setter Property="BarBackgroundColor" Value="{DynamicResource WinBg}" />
+    <Setter Property="BarTextColor" Value="{DynamicResource Text}" />
+  </Style>
+  <Style TargetType="TabbedPage">
+    <Setter Property="BarBackgroundColor" Value="{DynamicResource WinBg}" />
+    <Setter Property="BarTextColor" Value="{DynamicResource Text}" />
+    <Setter Property="SelectedTabColor" Value="{DynamicResource Blue}" />
+    <Setter Property="UnselectedTabColor" Value="{DynamicResource Muted}" />
+  </Style>
+</ResourceDictionary>

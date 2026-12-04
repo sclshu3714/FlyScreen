@@ -6,6 +6,10 @@
   <Style TargetType="CollectionView">
     <Setter Property="BackgroundColor" Value="{DynamicResource ListBg}" />
   </Style>
+  <Style TargetType="ListView">
+    <Setter Property="BackgroundColor" Value="{DynamicResource ListBg}" />
+    <Setter Property="SeparatorColor" Value="{DynamicResource Line}" />
+  </Style>
 
   <Style x:Key="ListRow" TargetType="Border">
     <Setter Property="BackgroundColor" Value="{DynamicResource ListBg}" />

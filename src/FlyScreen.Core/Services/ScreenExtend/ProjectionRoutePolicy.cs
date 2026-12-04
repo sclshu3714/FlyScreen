@@ -128,23 +128,19 @@ public static class ProjectionRoutePolicy
         if (HostCanReachSinkDirect(connections, host, sink))
             return new ProjectionRoute(ProjectionRouteKind.Direct, null);
 
-        if (relayEnabled
-            && connections.IsPeerReachable(host)
-            && (string.Equals(sink, op, StringComparison.OrdinalIgnoreCase)
-                || connections.IsPeerReachable(sink)))
-        {
-            // sink=操作机：其实是直连到请求方，不必中继
-            if (string.Equals(sink, op, StringComparison.OrdinalIgnoreCase)
-                && HostCanReachSinkDirect(connections, host, sink))
-                return new ProjectionRoute(ProjectionRouteKind.Direct, null);
+        if (!relayEnabled)
+            return new ProjectionRoute(ProjectionRouteKind.None, null);
 
-            if (string.Equals(sink, op, StringComparison.OrdinalIgnoreCase))
-                return new ProjectionRoute(ProjectionRouteKind.Direct, null);
+        // 经本机中继只要求接收端已连通。投影源可以是尚未建链的信令设备，连接发生在选路之后。
+        var sinkIsOperator = string.Equals(sink, op, StringComparison.OrdinalIgnoreCase);
+        if (!sinkIsOperator && !connections.IsPeerReachable(sink))
+            return new ProjectionRoute(ProjectionRouteKind.None, null);
 
-            return new ProjectionRoute(ProjectionRouteKind.ViaOperatorRelay, op);
-        }
+        // 接收端就是操作机：画面直接回到本机，不必再套一层媒体中继。
+        if (sinkIsOperator)
+            return new ProjectionRoute(ProjectionRouteKind.Direct, null);
 
-        return new ProjectionRoute(ProjectionRouteKind.None, null);
+        return new ProjectionRoute(ProjectionRouteKind.ViaOperatorRelay, op);
     }
 
     private static IEnumerable<string> GetHostDirectSinks(ConnectionManager connections, string host)
