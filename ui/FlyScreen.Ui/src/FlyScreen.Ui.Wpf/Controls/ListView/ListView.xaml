@@ -6,13 +6,14 @@
 
   <Style x:Key="FlyListViewItemStyle" TargetType="{x:Type controls:ListViewItem}">
     <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
+    <Setter Property="BorderThickness" Value="0,0,0,1"/>
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
-    <Setter Property="Margin" Value="0,0,0,4"/>
+    <Setter Property="Margin" Value="0"/>
     <Setter Property="Padding" Value="6,0"/>
     <Setter Property="MinHeight" Value="44"/>
-    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
+    <Setter Property="CornerRadius" Value="0"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Template">
@@ -33,7 +34,7 @@
     </Setter>
     <Style.Triggers>
       <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource ListViewRowHoverBrush}"/>
       </Trigger>
       <Trigger Property="IsSelected" Value="True">
         <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
@@ -44,7 +45,7 @@
           <Condition Property="IsSelected" Value="True"/>
           <Condition Property="Selector.IsSelectionActive" Value="False"/>
         </MultiTrigger.Conditions>
-        <Setter Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource ListViewRowSelectedBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
       </MultiTrigger>
       <Trigger Property="GridView.ColumnCollection" Value="{x:Null}">
@@ -76,7 +77,6 @@
          TargetType="{x:Type controls:ListViewItem}">
     <Setter Property="Padding" Value="6,2"/>
     <Setter Property="MinHeight" Value="24"/>
-    <Setter Property="Margin" Value="0,0,0,2"/>
   </Style>
 
   <Style TargetType="{x:Type controls:ListViewItem}" BasedOn="{StaticResource FlyListViewItemStyle}"/>
@@ -132,9 +132,13 @@
                       <RowDefinition Height="*"/>
                       <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <DockPanel x:Name="Header" Grid.ColumnSpan="2" Margin="0,0,0,6">
-                      <ScrollViewer DockPanel.Dock="Top"
-                                    HorizontalScrollBarVisibility="Hidden"
+                    <Border x:Name="Header"
+                            Grid.ColumnSpan="2"
+                            Background="{DynamicResource ListViewHeaderBackgroundBrush}"
+                            BorderBrush="{DynamicResource ListViewGridLineBrush}"
+                            BorderThickness="0,0,0,1"
+                            Margin="0,0,0,0">
+                      <ScrollViewer HorizontalScrollBarVisibility="Hidden"
                                     VerticalScrollBarVisibility="Hidden"
                                     Focusable="False">
                         <GridViewHeaderRowPresenter
@@ -147,7 +151,7 @@
                             Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}"
                             SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
                       </ScrollViewer>
-                    </DockPanel>
+                    </Border>
                     <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
                                             Grid.Row="1"
                                             Grid.ColumnSpan="2"

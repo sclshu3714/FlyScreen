@@ -67,13 +67,14 @@ public class ListView : global::Avalonia.Controls.ListBox
             {
                 Width = col.Width,
                 Padding = new Thickness(12, 8),
+                Background = Brush("ListViewHeaderBackgroundBrush"),
                 Child = new global::Avalonia.Controls.TextBlock
                 {
                     Text = col.Header ?? string.Empty,
                     FontWeight = FontWeight.SemiBold,
                     FontSize = 12,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = Brush("TextPrimaryBrush")
+                    Foreground = Brush("ListViewHeaderForegroundBrush")
                 }
             });
         }

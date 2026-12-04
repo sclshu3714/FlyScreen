@@ -105,7 +105,9 @@ public class ListView : Border
 
         if (grid)
         {
-            _headerHost.BackgroundColor = Colors.Transparent;
+            _headerHost.BackgroundColor = ThemeColors.Get("ListViewHeaderBackground");
+            _headerHost.Stroke = ThemeColors.Get("ListViewGridLine");
+            _headerHost.StrokeThickness = 1;
             var col = 0;
             foreach (var c in _columns)
             {
@@ -115,7 +117,7 @@ public class ListView : Border
                     Text = c.Header ?? string.Empty,
                     FontAttributes = FontAttributes.Bold,
                     FontSize = 12,
-                    TextColor = ThemeColors.Get("TextPrimary"),
+                    TextColor = ThemeColors.Get("ListViewHeaderForeground", ThemeColors.Get("TextPrimary")),
                     Padding = new Thickness(12, 8),
                     VerticalTextAlignment = TextAlignment.Center
                 };
@@ -139,10 +141,11 @@ public class ListView : Border
         var border = new Border
         {
             Padding = new Thickness(6, 0),
-            Margin = new Thickness(0, 0, 0, 4),
+            Margin = new Thickness(0),
             MinimumHeightRequest = 44,
-            StrokeThickness = 0,
-            StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(4) }
+            Stroke = ThemeColors.Get("ListViewGridLine"),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(0) }
         };
         var label = new Label { VerticalTextAlignment = TextAlignment.Center };
         label.SetBinding(Label.TextProperty, ".");
@@ -156,10 +159,11 @@ public class ListView : Border
         var grid = new Grid { Padding = 0 };
         var border = new Border
         {
-            StrokeThickness = 0,
-            Margin = new Thickness(0, 0, 0, 4),
+            Stroke = ThemeColors.Get("ListViewGridLine"),
+            StrokeThickness = 1,
+            Margin = new Thickness(0),
             MinimumHeightRequest = 44,
-            StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(4) },
+            StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(0) },
             Padding = new Thickness(6, 0),
             Content = grid
         };

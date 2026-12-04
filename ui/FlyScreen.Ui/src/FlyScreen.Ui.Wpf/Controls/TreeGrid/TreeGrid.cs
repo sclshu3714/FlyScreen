@@ -76,6 +76,8 @@ public class TreeGrid : ItemsControl
 
         // 与行内 Expander + Header 对齐
         _headerRow.Children.Add(new Border { Width = 22 });
+        var headerFg = TryFindResource("ListViewHeaderForegroundBrush") as Brush
+                       ?? TryFindResource("TextPrimaryBrush") as Brush;
         _headerRow.Children.Add(new TextBlock
         {
             Text = "名称",
@@ -83,7 +85,7 @@ public class TreeGrid : ItemsControl
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
             FontWeight = FontWeights.SemiBold,
-            Foreground = TryFindResource("TextPrimaryBrush") as Brush
+            Foreground = headerFg
         });
 
         if (Headers is null) return;
@@ -96,7 +98,7 @@ public class TreeGrid : ItemsControl
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = TryFindResource("TextPrimaryBrush") as Brush
+                Foreground = headerFg
             });
         }
     }

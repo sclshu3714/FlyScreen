@@ -41,8 +41,9 @@
 
   <Style TargetType="{x:Type controls:TreeGridItem}">
     <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-    <Setter Property="Margin" Value="0,0,0,4"/>
+    <Setter Property="Margin" Value="0"/>
     <Setter Property="MinHeight" Value="44"/>
     <Setter Property="Padding" Value="6,0"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
@@ -51,8 +52,9 @@
         <ControlTemplate TargetType="{x:Type controls:TreeGridItem}">
           <StackPanel>
             <Border x:Name="Bd"
-                    CornerRadius="{DynamicResource CornerRadiusSmall}"
                     Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="0,0,0,1"
                     Padding="{TemplateBinding Padding}"
                     MinHeight="{TemplateBinding MinHeight}"
                     SnapsToDevicePixels="True">
@@ -79,7 +81,7 @@
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ListViewRowHoverBrush}"/>
             </Trigger>
             <Trigger Property="IsExpanded" Value="False">
               <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed"/>
@@ -112,11 +114,14 @@
                   Padding="{TemplateBinding Padding}"
                   SnapsToDevicePixels="True">
             <DockPanel>
-              <StackPanel x:Name="PART_HeaderRow"
-                          DockPanel.Dock="Top"
-                          Orientation="Horizontal"
-                          Margin="0,0,0,6"
-                          MinHeight="{DynamicResource ControlHeight}"/>
+              <Border DockPanel.Dock="Top"
+                      Background="{DynamicResource ListViewHeaderBackgroundBrush}"
+                      BorderBrush="{DynamicResource ListViewGridLineBrush}"
+                      BorderThickness="0,0,0,1">
+                <StackPanel x:Name="PART_HeaderRow"
+                            Orientation="Horizontal"
+                            MinHeight="{DynamicResource ControlHeight}"/>
+              </Border>
               <ScrollViewer Focusable="False"
                             HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
                             VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
