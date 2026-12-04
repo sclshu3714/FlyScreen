@@ -31,6 +31,12 @@
       <Setter Property="CornerRadius" Value="12"/>
       <Setter Property="Padding" Value="16"/>
     </Style>
+    <Style Selector="Border.devRow">
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+    </Style>
+    <Style Selector="Border.devRow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource BlueHover}"/>
+    </Style>
     <Style Selector="TextBlock.kindRemote">
       <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
     </Style>
@@ -969,8 +975,7 @@
                     </ListBox.ItemContainerTheme>
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:DeviceInventoryItem">
-                        <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10"
-                                Background="{DynamicResource CardBg}">
+                        <Border Classes="devRow" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10">
                           <Grid ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="{Binding KindLabel}" VerticalAlignment="Center" FontWeight="SemiBold"

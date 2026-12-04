@@ -556,7 +556,8 @@ public sealed class AppHost : IAsyncDisposable
 
     public async Task StopProjectionAsync()
     {
-        if (ScreenExtend.IsActive)
+        // 纯中继时 Role/Peer 为空，IsActive=false；仍须 TearDownRelay 通知投影端停推
+        if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
         // ReleaseHostDisplay 内：释放 VDD → /internal 收回窗口 → 恢复主屏快照
         await ScreenExtendUi.ReleaseHostDisplayAsync().ConfigureAwait(false);

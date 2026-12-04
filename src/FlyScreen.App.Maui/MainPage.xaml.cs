@@ -5281,7 +5281,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 var choice = await ShowConfirmAsync(page).ConfigureAwait(true);
                 if (choice != UiConfirmChoice.Primary) return;
                 await _host.StopProjectionAsync();
+                OnDeviceProjectSessionEndedIfNeeded();
                 RefreshPhoneProjectButton();
+                RefreshDiscovery();
                 return;
             }
 

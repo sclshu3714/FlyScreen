@@ -234,7 +234,8 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
 
     public async Task StopProjectionAsync()
     {
-        if (ScreenExtend.IsActive)
+        // 纯中继时 IsActive=false，仍须拆除中继并通知投影端停推
+        if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
     }
 

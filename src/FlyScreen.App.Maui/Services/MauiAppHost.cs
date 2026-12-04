@@ -750,7 +750,8 @@ public sealed class MauiAppHost : IAsyncDisposable
     public async Task StopProjectionAsync()
     {
 #if WINDOWS || ANDROID
-        if (ScreenExtend.IsActive)
+        // 纯中继时 Role/Peer 为空，IsActive=false；仍须 TearDownRelay 通知投影端停推
+        if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
         await Platform.ReleaseScreenExtendHostDisplayAsync().ConfigureAwait(false);
 #if WINDOWS

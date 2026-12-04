@@ -425,6 +425,7 @@ public partial class MainWindow : Window
                 secondaryText: null).ConfigureAwait(true);
             if (confirm != UiConfirmChoice.Primary) return;
             await _host.StopProjectionAsync();
+            OnDeviceProjectSessionEnded();
             RefreshTitleProjectButton();
             ApplyTrayLocalized();
             return;

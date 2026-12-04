@@ -204,6 +204,7 @@ public partial class MainWindow : Window
                 secondaryText: null);
             if (confirm != UiConfirmChoice.Primary) return;
             await _host.StopProjectionAsync();
+            OnDeviceProjectSessionEnded();
             RefreshTitleProjectButton();
             return;
         }
