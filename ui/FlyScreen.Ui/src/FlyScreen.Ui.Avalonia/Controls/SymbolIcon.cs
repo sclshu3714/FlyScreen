@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using FlyScreen.Ui.Icons;
 using AvaPath = Avalonia.Controls.Shapes.Path;
@@ -15,7 +16,7 @@ public class SymbolIcon : Panel
         AvaloniaProperty.Register<SymbolIcon, double>(nameof(IconSize), 16);
 
     public static readonly StyledProperty<IBrush?> ForegroundProperty =
-        AvaloniaProperty.Register<SymbolIcon, IBrush?>(nameof(Foreground));
+        TextElement.ForegroundProperty.AddOwner<SymbolIcon>();
 
     private readonly AvaPath _path = new() { Stretch = Stretch.Uniform };
 

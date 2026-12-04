@@ -1,0 +1,72 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Avalonia.Controls">
+
+  <ControlTheme x:Key="FlyTreeViewItem" TargetType="controls:TreeViewItem">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="Padding" Value="10,0"/>
+    <Setter Property="MinHeight" Value="{DynamicResource ControlHeight}"/>
+    <Setter Property="Margin" Value="0,0,0,2"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel>
+          <Border Name="PART_LayoutRoot"
+                  Background="{TemplateBinding Background}"
+                  Padding="{TemplateBinding Padding}"
+                  CornerRadius="{DynamicResource CornerRadiusSmall}"
+                  MinHeight="{TemplateBinding MinHeight}">
+            <DockPanel LastChildFill="True">
+              <ToggleButton Name="PART_ExpandCollapseChevron"
+                            DockPanel.Dock="Left"
+                            IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
+                            Width="16" Height="16"
+                            Margin="0,0,4,0"/>
+              <ContentPresenter Name="PART_Header"
+                                Content="{TemplateBinding Header}"
+                                VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <ItemsPresenter Name="PART_ItemsPresenter"
+                          IsVisible="{TemplateBinding IsExpanded}"
+                          Margin="19,0,0,0"
+                          ItemsPanel="{TemplateBinding ItemsPanel}"/>
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource FillSecondaryBrush}"/>
+    </Style>
+    <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="^:selected">
+      <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:TreeViewItem}" BasedOn="{StaticResource FlyTreeViewItem}"
+                TargetType="controls:TreeViewItem"/>
+
+  <ControlTheme x:Key="FlyTreeViewItem.Small" BasedOn="{StaticResource FlyTreeViewItem}"
+                TargetType="controls:TreeViewItem">
+    <Setter Property="Padding" Value="6,0"/>
+    <Setter Property="MinHeight" Value="24"/>
+  </ControlTheme>
+
+  <ControlTheme x:Key="FlyTreeView" TargetType="controls:TreeView">
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokePrimaryBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
+    <Setter Property="Padding" Value="2,2,2,0"/>
+    <Setter Property="ItemContainerTheme" Value="{StaticResource FlyTreeViewItem}"/>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:TreeView}" BasedOn="{StaticResource FlyTreeView}"
+                TargetType="controls:TreeView"/>
+
+  <ControlTheme x:Key="FlyTreeView.Small" BasedOn="{StaticResource FlyTreeView}" TargetType="controls:TreeView">
+    <Setter Property="ItemContainerTheme" Value="{StaticResource FlyTreeViewItem.Small}"/>
+  </ControlTheme>
+</ResourceDictionary>

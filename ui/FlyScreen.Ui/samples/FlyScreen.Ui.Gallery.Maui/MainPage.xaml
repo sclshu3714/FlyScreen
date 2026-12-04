@@ -1,25 +1,34 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
              x:Class="FlyScreen.Ui.Gallery.Maui.MainPage"
              Title="FlyScreen.Ui Gallery (MAUI)"
              BackgroundColor="{DynamicResource Background}">
-  <Grid ColumnDefinitions="220,*">
-    <Border Grid.Column="0" StrokeThickness="0" BackgroundColor="{DynamicResource Layer}">
-      <VerticalStackLayout Padding="12" Spacing="8">
-        <Label Text="FlyScreen.Ui" FontSize="18" FontAttributes="Bold" TextColor="{DynamicResource TextPrimary}"/>
-        <Button x:Name="ThemeBtn" Text="切换主题" Clicked="OnToggleTheme"/>
-        <CollectionView x:Name="NavList" SelectionMode="Single" SelectionChanged="OnNavChanged">
-          <CollectionView.ItemTemplate>
-            <DataTemplate>
-              <Label Text="{Binding}" Padding="8" TextColor="{DynamicResource TextPrimary}"/>
-            </DataTemplate>
-          </CollectionView.ItemTemplate>
-        </CollectionView>
-      </VerticalStackLayout>
-    </Border>
-    <ScrollView Grid.Column="1" Padding="20">
-      <VerticalStackLayout x:Name="ContentHost" Spacing="12"/>
-    </ScrollView>
+  <Grid x:Name="RootGrid" ColumnDefinitions="88,*" RowDefinitions="Auto,*">
+    <!-- 标题栏：图标 + 标题 + 主题切换（对标 WPF Gallery 标题栏） -->
+    <Grid Grid.ColumnSpan="2" Padding="16,6" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10"
+          BackgroundColor="{DynamicResource Layer}">
+      <ui:SymbolIcon Symbol="Home" IconSize="18" VerticalOptions="Center"/>
+      <ui:TextBlock Grid.Column="1" Text="FlyScreen.Ui Gallery" FontTypography="BodyStrong" VerticalOptions="Center"/>
+      <ui:Button x:Name="ThemeToggle" Grid.Column="2" Text="深色" Appearance="Transparent" Clicked="OnToggleTheme"/>
+    </Grid>
+
+    <!-- 左侧分类图标轨 + 底部 布局 / 帮助 -->
+    <Grid Grid.Row="1" RowDefinitions="*,Auto" BackgroundColor="{DynamicResource Layer}">
+      <ScrollView>
+        <VerticalStackLayout x:Name="NavRail" Padding="8,12,8,8" Spacing="4"/>
+      </ScrollView>
+      <VerticalStackLayout x:Name="NavFooter" Grid.Row="1" Padding="8,0,8,12" Spacing="4"/>
+    </Grid>
+
+    <!-- 页标题 + 搜索 + 内容 -->
+    <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
+      <Grid Padding="20,12,20,8" ColumnDefinitions="*,280" ColumnSpacing="12">
+        <ui:TextBlock x:Name="PageTitle" FontTypography="Subtitle" VerticalOptions="Center"/>
+        <ui:TextBox x:Name="SearchBox" Grid.Column="1" PlaceholderText="搜索控件…" TextChanged="OnSearchChanged"/>
+      </Grid>
+      <ContentView x:Name="ContentHost" Grid.Row="1"/>
+    </Grid>
   </Grid>
 </ContentPage>

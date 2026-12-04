@@ -1,0 +1,155 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Avalonia.Controls">
+
+  <!-- ContentDialog -->
+  <ControlTheme x:Key="{x:Type controls:ContentDialog}" TargetType="controls:ContentDialog">
+    <Setter Property="IsVisible" Value="False"/>
+    <Setter Property="Focusable" Value="True"/>
+    <Setter Property="Background" Value="#80000000"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Background="{TemplateBinding Background}"/>
+          <Border Name="PART_DialogPanel"
+                  Background="{DynamicResource PopupBackgroundBrush}"
+                  BorderBrush="{DynamicResource StrokePrimaryBrush}"
+                  BorderThickness="1"
+                  CornerRadius="12"
+                  Padding="24"
+                  MinWidth="360"
+                  MaxWidth="560"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  BoxShadow="0 8 32 0 #40000000">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Bottom"
+                          Orientation="Horizontal"
+                          HorizontalAlignment="Right"
+                          Spacing="8"
+                          Margin="0,24,0,0">
+                <controls:Button Name="PART_CloseButton"
+                                 Appearance="Secondary"
+                                 MinWidth="96"
+                                 Content="{TemplateBinding CloseButtonText}"
+                                 IsVisible="{TemplateBinding CloseButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <controls:Button Name="PART_SecondaryButton"
+                                 Appearance="Secondary"
+                                 MinWidth="96"
+                                 Content="{TemplateBinding SecondaryButtonText}"
+                                 IsVisible="{TemplateBinding SecondaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <controls:Button Name="PART_PrimaryButton"
+                                 Appearance="Primary"
+                                 MinWidth="96"
+                                 Content="{TemplateBinding PrimaryButtonText}"
+                                 IsVisible="{TemplateBinding PrimaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              </StackPanel>
+              <ContentPresenter DockPanel.Dock="Top"
+                                Content="{TemplateBinding Title}"
+                                FontSize="20"
+                                FontWeight="SemiBold"
+                                Margin="0,0,0,12"
+                                IsVisible="{TemplateBinding Title, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+              <ContentPresenter Name="PART_ContentPresenter"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                TextWrapping="Wrap"/>
+            </DockPanel>
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- MessageBox（Window） -->
+  <ControlTheme x:Key="{x:Type controls:MessageBox}" TargetType="controls:MessageBox">
+    <Setter Property="Background" Value="{DynamicResource PopupBackgroundBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="PART_TransparencyFallback" IsHitTestVisible="False"/>
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{DynamicResource StrokePrimaryBrush}"
+                  BorderThickness="1"
+                  IsHitTestVisible="False"/>
+          <VisualLayerManager>
+            <DockPanel Margin="24">
+              <StackPanel DockPanel.Dock="Bottom"
+                          Orientation="Horizontal"
+                          HorizontalAlignment="Right"
+                          Spacing="8"
+                          Margin="0,24,0,0">
+                <controls:Button Name="PART_CloseButton"
+                                 MinWidth="96"
+                                 Content="{TemplateBinding CloseButtonText}"
+                                 Appearance="{TemplateBinding CloseButtonAppearance}"
+                                 IsEnabled="{TemplateBinding IsCloseButtonEnabled}"
+                                 IsVisible="{TemplateBinding CloseButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <controls:Button Name="PART_SecondaryButton"
+                                 MinWidth="96"
+                                 Content="{TemplateBinding SecondaryButtonText}"
+                                 Appearance="{TemplateBinding SecondaryButtonAppearance}"
+                                 IsEnabled="{TemplateBinding IsSecondaryButtonEnabled}"
+                                 IsVisible="{TemplateBinding SecondaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <controls:Button Name="PART_PrimaryButton"
+                                 MinWidth="96"
+                                 Content="{TemplateBinding PrimaryButtonText}"
+                                 Appearance="{TemplateBinding PrimaryButtonAppearance}"
+                                 IsEnabled="{TemplateBinding IsPrimaryButtonEnabled}"
+                                 IsVisible="{TemplateBinding PrimaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              </StackPanel>
+              <TextBlock Name="PART_Title"
+                         DockPanel.Dock="Top"
+                         Text="{TemplateBinding Title}"
+                         FontSize="20"
+                         FontWeight="SemiBold"
+                         Margin="0,0,0,12"
+                         IsVisible="{TemplateBinding ShowTitle}"/>
+              <ContentPresenter Name="PART_ContentPresenter"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                TextWrapping="Wrap"/>
+            </DockPanel>
+          </VisualLayerManager>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:success /template/ TextBlock#PART_Title">
+      <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+    </Style>
+    <Style Selector="^:warning /template/ TextBlock#PART_Title">
+      <Setter Property="Foreground" Value="{DynamicResource CautionBrush}"/>
+    </Style>
+    <Style Selector="^:error /template/ TextBlock#PART_Title">
+      <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Flyout -->
+  <ControlTheme x:Key="{x:Type controls:Flyout}" TargetType="controls:Flyout">
+    <Setter Property="Padding" Value="12"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Popup Name="PART_Popup" IsLightDismissEnabled="True">
+          <Border Background="{DynamicResource PopupBackgroundBrush}"
+                  BorderBrush="{DynamicResource StrokePrimaryBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="{TemplateBinding Padding}"
+                  Margin="4">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Foreground="{TemplateBinding Foreground}"/>
+          </Border>
+        </Popup>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+</ResourceDictionary>

@@ -1,0 +1,416 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Avalonia.Controls">
+
+  <!-- InfoBar -->
+  <ControlTheme x:Key="{x:Type controls:InfoBar}" TargetType="controls:InfoBar">
+    <Setter Property="Background" Value="{DynamicResource InfoBackgroundBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource InfoBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="12"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}"
+                IsVisible="{TemplateBinding IsOpen}">
+          <DockPanel>
+            <Button Name="PART_CloseButton"
+                    DockPanel.Dock="Right"
+                    Width="28" Height="28" Padding="0"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    IsVisible="{TemplateBinding IsClosable}">
+              <controls:SymbolIcon Symbol="Close" IconSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </Button>
+            <Panel DockPanel.Dock="Left" Margin="0,1,12,0" VerticalAlignment="Top">
+              <ContentPresenter Content="{TemplateBinding Icon, Converter={x:Static controls:IconConverter.Instance}}"
+                                IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+              <controls:SymbolIcon Name="PART_SeverityIcon"
+                                   Symbol="{TemplateBinding SeveritySymbol}"
+                                   IconSize="18"
+                                   Foreground="{DynamicResource InfoBrush}"
+                                   IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNull}}"/>
+            </Panel>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="{TemplateBinding Title}"
+                         FontWeight="SemiBold"
+                         IsVisible="{TemplateBinding Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <TextBlock Text="{TemplateBinding Message}"
+                         Foreground="{DynamicResource TextSecondaryBrush}"
+                         TextWrapping="Wrap"
+                         Margin="0,4,0,0"
+                         IsVisible="{TemplateBinding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <ContentPresenter Name="PART_ContentPresenter"
+                                Margin="0,8,0,0"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:success">
+      <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}"/>
+    </Style>
+    <Style Selector="^:success /template/ controls|SymbolIcon#PART_SeverityIcon">
+      <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+    </Style>
+    <Style Selector="^:warning">
+      <Setter Property="Background" Value="{DynamicResource CautionBackgroundBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CautionBrush}"/>
+    </Style>
+    <Style Selector="^:warning /template/ controls|SymbolIcon#PART_SeverityIcon">
+      <Setter Property="Foreground" Value="{DynamicResource CautionBrush}"/>
+    </Style>
+    <Style Selector="^:error">
+      <Setter Property="Background" Value="{DynamicResource DangerBackgroundBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+    <Style Selector="^:error /template/ controls|SymbolIcon#PART_SeverityIcon">
+      <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Snackbar -->
+  <ControlTheme x:Key="{x:Type controls:SnackbarPresenter}" TargetType="controls:SnackbarPresenter">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Bottom"/>
+    <Setter Property="Margin" Value="24"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter"
+                          HorizontalAlignment="Center"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}"/>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:Snackbar}" TargetType="controls:Snackbar">
+    <Setter Property="Background" Value="{DynamicResource LayerBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokePrimaryBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="16,12"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Root"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}"
+                MinWidth="280"
+                BoxShadow="0 4 16 0 #26000000"
+                IsVisible="{TemplateBinding IsOpen}">
+          <DockPanel>
+            <Button Name="PART_CloseButton"
+                    DockPanel.Dock="Right"
+                    Width="28" Height="28" Padding="0"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Focusable="False"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    IsVisible="{TemplateBinding IsCloseButtonEnabled}">
+              <controls:SymbolIcon Symbol="Close" IconSize="12"/>
+            </Button>
+            <ContentPresenter DockPanel.Dock="Left"
+                              Content="{TemplateBinding Icon, Converter={x:Static controls:IconConverter.Instance}}"
+                              Margin="0,0,12,0"
+                              VerticalAlignment="Center"
+                              IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="{TemplateBinding Title}"
+                         FontWeight="SemiBold"
+                         IsVisible="{TemplateBinding Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <ContentPresenter Name="PART_ContentPresenter"
+                                Margin="0,4,0,0"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                TextWrapping="Wrap"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:primary">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="^:success">
+      <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="^:caution">
+      <Setter Property="Background" Value="{DynamicResource CautionBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CautionBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="^:danger">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+    <Style Selector="^:info">
+      <Setter Property="Background" Value="{DynamicResource InfoBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource InfoBrush}"/>
+      <Setter Property="Foreground" Value="White"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- ProgressBar -->
+  <ControlTheme x:Key="{x:Type controls:ProgressBar}" TargetType="controls:ProgressBar">
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource FillTertiaryBrush}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="3"/>
+    <Setter Property="MinHeight" Value="4"/>
+    <Setter Property="MinWidth" Value="4"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                ClipToBounds="True">
+          <Panel>
+            <Border Name="PART_Indicator"
+                    Background="{TemplateBinding Foreground}"
+                    CornerRadius="{TemplateBinding CornerRadius}"/>
+            <Border Name="PART_IndeterminateIndicator"
+                    Background="{TemplateBinding Foreground}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    HorizontalAlignment="Left"
+                    Width="{Binding $parent[ProgressBar].TemplateSettings.ContainerWidth}"
+                    IsVisible="False"/>
+          </Panel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:horizontal /template/ Border#PART_Indicator">
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector="^:vertical /template/ Border#PART_Indicator">
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="VerticalAlignment" Value="Bottom"/>
+    </Style>
+    <Style Selector="^:indeterminate /template/ Border#PART_Indicator">
+      <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="^:indeterminate /template/ Border#PART_IndeterminateIndicator">
+      <Setter Property="IsVisible" Value="True"/>
+      <Style.Animations>
+        <Animation Duration="0:0:1.4" IterationCount="Infinite">
+          <KeyFrame Cue="0%">
+            <Setter Property="TranslateTransform.X" Value="{Binding $parent[ProgressBar].TemplateSettings.ContainerAnimationStartPosition}"/>
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="TranslateTransform.X" Value="{Binding $parent[ProgressBar].TemplateSettings.ContainerAnimationEndPosition}"/>
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- ProgressRing -->
+  <ControlTheme x:Key="{x:Type controls:ProgressRing}" TargetType="controls:ProgressRing">
+    <Setter Property="Width" Value="40"/>
+    <Setter Property="Height" Value="40"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource FillTertiaryBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Ellipse Stroke="{TemplateBinding Background}" StrokeThickness="3"/>
+          <controls:Arc Name="PART_IndeterminateArc"
+               Stroke="{TemplateBinding Foreground}"
+               StrokeThickness="3"
+               StartAngle="-90"
+               SweepAngle="100"/>
+          <controls:Arc Name="PART_DeterminateArc"
+               Stroke="{TemplateBinding Foreground}"
+               StrokeThickness="3"
+               StartAngle="-90"
+               SweepAngle="0"/>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:indeterminate /template/ controls|Arc#PART_IndeterminateArc">
+      <Style.Animations>
+        <Animation Duration="0:0:1" IterationCount="Infinite">
+          <KeyFrame Cue="0%">
+            <Setter Property="RotateTransform.Angle" Value="0"/>
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="RotateTransform.Angle" Value="360"/>
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </ControlTheme>
+
+  <!-- Badge -->
+  <ControlTheme x:Key="{x:Type controls:Badge}" TargetType="controls:Badge">
+    <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+    <Setter Property="Padding" Value="8,2"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter"
+                          Background="{TemplateBinding Background}"
+                          CornerRadius="{TemplateBinding CornerRadius}"
+                          Padding="{TemplateBinding Padding}"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:secondary">
+      <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+    <Style Selector="^:success">
+      <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+    </Style>
+    <Style Selector="^:caution">
+      <Setter Property="Background" Value="{DynamicResource CautionBrush}"/>
+    </Style>
+    <Style Selector="^:danger">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+    <Style Selector="^:info">
+      <Setter Property="Background" Value="{DynamicResource InfoBrush}"/>
+    </Style>
+    <Style Selector="^:transparent">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- InfoBadge -->
+  <ControlTheme x:Key="{x:Type controls:InfoBadge}" TargetType="controls:InfoBadge">
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="Background" Value="{DynamicResource InfoBrush}"/>
+    <Setter Property="Padding" Value="6,2"/>
+    <Setter Property="MinWidth" Value="16"/>
+    <Setter Property="MinHeight" Value="16"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}"
+                MinWidth="{TemplateBinding MinWidth}"
+                MinHeight="{TemplateBinding MinHeight}">
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+            <ContentPresenter Content="{TemplateBinding Icon, Converter={x:Static controls:IconConverter.Instance}}"
+                              Width="12" Height="12"
+                              IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+            <TextBlock Text="{TemplateBinding Value}"
+                       Foreground="{TemplateBinding Foreground}"
+                       FontSize="11"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       IsVisible="{TemplateBinding Value, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          </StackPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:attention">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="^:success">
+      <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+    </Style>
+    <Style Selector="^:caution">
+      <Setter Property="Background" Value="{DynamicResource CautionBrush}"/>
+    </Style>
+    <Style Selector="^:critical">
+      <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- ThumbRate -->
+  <ControlTheme x:Key="{x:Type controls:ThumbRate}" TargetType="controls:ThumbRate">
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Orientation="Horizontal">
+          <Button Name="PART_LikeButton"
+                  ToolTip.Tip="赞"
+                  Width="36" Height="36" Padding="0"
+                  Background="Transparent" BorderThickness="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Cursor="Hand">
+            <Path Name="PART_LikePath"
+                  Data="M2,10 L2,18 L6,18 L6,10 Z M7,18 L16,18 C17.5,18 18,16.5 17.5,15 L15,8 C14.5,6.5 13,6 12,6 L9,6 L9,10 L12.5,10 L14,15 L7,15 Z M9,2 L9,6 L12,6 C12.5,3.5 11,2 9,2 Z"
+                  Fill="{TemplateBinding Foreground}"
+                  Width="18" Height="18" Stretch="Uniform"/>
+          </Button>
+          <Button Name="PART_DislikeButton"
+                  ToolTip.Tip="踩"
+                  Width="36" Height="36" Padding="0"
+                  Background="Transparent" BorderThickness="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Cursor="Hand">
+            <Path Name="PART_DislikePath"
+                  Data="M2,6 L2,14 L6,14 L6,6 Z M7,6 L16,6 C17.5,6 18,7.5 17.5,9 L15,16 C14.5,17.5 13,18 12,18 L9,18 L9,14 L12.5,14 L14,9 L7,9 Z M9,22 L9,18 L12,18 C12.5,20.5 11,22 9,22 Z"
+                  Fill="{TemplateBinding Foreground}"
+                  Width="18" Height="18" Stretch="Uniform"/>
+          </Button>
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:liked /template/ Path#PART_LikePath">
+      <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="^:disliked /template/ Path#PART_DislikePath">
+      <Setter Property="Fill" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- RatingControl -->
+  <ControlTheme x:Key="{x:Type controls:RatingControl}" TargetType="controls:RatingControl">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+          <StackPanel Name="PART_Stars" Orientation="Horizontal"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45"/>
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>

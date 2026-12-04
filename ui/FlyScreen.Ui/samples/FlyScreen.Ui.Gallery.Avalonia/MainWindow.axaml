@@ -1,26 +1,49 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Avalonia.Controls;assembly=FlyScreen.Ui.Avalonia"
         x:Class="FlyScreen.Ui.Gallery.Avalonia.MainWindow"
-        Title="FlyScreen.Ui Gallery (Avalonia)"
-        Width="1100" Height="720"
+        Title="FlyScreen.Ui — Fluent design system (Avalonia)"
+        Width="1280" Height="820"
+        MinWidth="960" MinHeight="640"
+        Background="{DynamicResource BackgroundBrush}"
         WindowStartupLocation="CenterScreen">
   <DockPanel>
-    <Border DockPanel.Dock="Top" Padding="12,8" Background="{DynamicResource LayerBrush}">
+    <!-- 标题栏：对标 WPF ui:TitleBar（左图标 + 标题，右侧主题切换） -->
+    <Border DockPanel.Dock="Top" Padding="12,6"
+            Background="{DynamicResource LayerBrush}"
+            BorderBrush="{DynamicResource StrokeSecondaryBrush}" BorderThickness="0,0,0,1">
       <DockPanel>
-        <Button x:Name="ThemeToggle" DockPanel.Dock="Right" Content="切换主题" Click="OnToggleTheme"/>
-        <TextBlock Text="FlyScreen.Ui Gallery · Avalonia" FontSize="18" FontWeight="SemiBold"
-                   VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+          <ui:Button x:Name="ThemeToggle" Content="主题" Appearance="Transparent" Padding="10,4"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <ui:SymbolIcon Symbol="Home" IconSize="16"/>
+          <ui:TextBlock Text="FlyScreen.Ui — Fluent design system" FontTypography="Body" VerticalAlignment="Center"/>
+        </StackPanel>
       </DockPanel>
     </Border>
 
-    <Grid ColumnDefinitions="240,*">
-      <Border Grid.Column="0" Background="{DynamicResource LayerBrush}"
+    <Grid x:Name="RootGrid" ColumnDefinitions="88,*">
+      <!-- 左侧导航轨：首页 + 基础/表面/列表/导航/反馈/图标/Shell -->
+      <Border Grid.Column="0"
+              Background="{DynamicResource LayerBrush}"
               BorderBrush="{DynamicResource StrokeSecondaryBrush}" BorderThickness="0,0,1,0">
-        <ListBox x:Name="NavList" SelectionChanged="OnNavChanged" Margin="8"/>
+        <DockPanel>
+          <StackPanel x:Name="NavFooter" DockPanel.Dock="Bottom" Margin="8,0,8,12" Spacing="4"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,12,8,8">
+            <StackPanel x:Name="NavRail" Spacing="4"/>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
-      <ScrollViewer Grid.Column="1" Padding="20" Background="{DynamicResource BackgroundBrush}">
-        <ContentControl x:Name="ContentHost"/>
-      </ScrollViewer>
+
+      <Grid Grid.Column="1" RowDefinitions="Auto,*">
+        <Grid Grid.Row="0" Margin="20,12,20,8" ColumnDefinitions="*,280">
+          <ui:TextBlock x:Name="PageTitle" Text="Dashboard" FontTypography="Subtitle" VerticalAlignment="Center"/>
+          <ui:TextBox x:Name="SearchBox" Grid.Column="1" PlaceholderText="搜索控件…"/>
+        </Grid>
+        <ContentControl x:Name="ContentHost" Grid.Row="1"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+      </Grid>
     </Grid>
   </DockPanel>
 </Window>

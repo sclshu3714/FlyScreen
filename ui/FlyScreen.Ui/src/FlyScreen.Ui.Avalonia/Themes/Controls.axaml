@@ -5,6 +5,11 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/ListBox.axaml"/>
         <ResourceInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/ListView.axaml"/>
+        <ResourceInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/DataGrid.axaml"/>
+        <ResourceInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/TreeView.axaml"/>
+        <ResourceInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/Card.axaml"/>
+        <ResourceInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/Feedback.axaml"/>
+        <ResourceInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/Dialogs.axaml"/>
       </ResourceDictionary.MergedDictionaries>
       <CornerRadius x:Key="CornerRadiusSmall">4</CornerRadius>
       <CornerRadius x:Key="CornerRadiusMedium">8</CornerRadius>

@@ -1,260 +1,243 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Media;
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Avalonia;
-using FlyScreen.Ui.Avalonia.Controls;
+using FlyScreen.Ui.Gallery.Avalonia.Demo;
+using FlyScreen.Ui.Gallery.Avalonia.Pages;
 using FlyScreen.Ui.Icons;
-using FlyScreen.Ui.Theme;
+using FlyScreen.Ui.Typography;
+using Fui = FlyScreen.Ui.Avalonia.Controls;
 using AvaApp = Avalonia.Application;
-using AvaThickness = Avalonia.Thickness;
-using AvaCornerRadius = Avalonia.CornerRadius;
-using FuiListBox = FlyScreen.Ui.Avalonia.Controls.ListBox;
-using FuiListView = FlyScreen.Ui.Avalonia.Controls.ListView;
 
 namespace FlyScreen.Ui.Gallery.Avalonia;
 
+/// <summary>对标 WPF Gallery MainWindow：左侧分类图标轨 + 顶部标题/搜索 + 内容区。</summary>
 public partial class MainWindow : Window
 {
-    private readonly (string Title, Func<Control> Factory)[] _pages;
+    private enum NavLayout
+    {
+        Fluent,
+        Expanded,
+        Compact
+    }
+
+    private readonly IReadOnlyList<DemoPageInfo> _pages = DemoCatalog.All;
+    private readonly List<(Fui.Button Button, string Key)> _railItems = new();
+    private string _activeKey = "Home";
+    private NavLayout _navLayout = NavLayout.Fluent;
+    private Func<Control>? _currentPage;
+    private Fui.Button? _layoutToggle;
+    private Fui.Button? _helpButton;
 
     public MainWindow()
     {
         InitializeComponent();
-        _pages =
-        [
-            ("首页", BuildHome),
-            ("主题色板", BuildColors),
-            ("SymbolIcon", BuildIcons),
-            ("UiButton", BuildButtons),
-            ("UiCard", BuildCards),
-            ("ListBox", BuildListBox),
-            ("ListView", BuildListView),
-            ("Typography", BuildTypography)
-        ];
-        NavList.ItemsSource = _pages.Select(p => p.Title).ToList();
-        NavList.SelectedIndex = 0;
+        SearchBox.TextChanged += (_, _) => OnSearchChanged();
+        ThemeToggle.Click += (_, _) => OnToggleTheme();
+        ApplyNavLayout();
+        NavigateHome();
+        UpdateThemeButton();
     }
 
-    private void OnNavChanged(object? sender, SelectionChangedEventArgs e)
+    private void ApplyNavLayout()
     {
-        if (NavList.SelectedIndex < 0) return;
-        ContentHost.Content = _pages[NavList.SelectedIndex].Factory();
-    }
-
-    private void OnToggleTheme(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        ThemeService.Toggle(AvaApp.Current);
-        ThemeToggle.Content = ThemeService.Current == ApplicationTheme.Dark ? "浅色" : "深色";
-        if (NavList.SelectedIndex >= 0)
-            ContentHost.Content = _pages[NavList.SelectedIndex].Factory();
-    }
-
-    private static Control BuildHome() => new StackPanel
-    {
-        Spacing = 12,
-        Children =
+        RootGrid.ColumnDefinitions[0].Width = new GridLength(_navLayout switch
         {
-            new TextBlock
-            {
-                Text = "玄鸟 FlyScreen.Ui · Avalonia Gallery",
-                FontSize = 28,
-                FontWeight = FontWeight.Bold,
-                Foreground = Brush("TextPrimaryBrush")
-            },
-            new TextBlock
-            {
-                Text = "在 Windows 上演示 Avalonia 端主题、图标与已落地控件。完整对标进度见 docs/wpfui-parity.md。",
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = Brush("TextSecondaryBrush")
-            }
+            NavLayout.Expanded => 200,
+            NavLayout.Compact => 56,
+            _ => 88
+        });
+        BuildRail();
+        BuildFooter();
+        HighlightRail(_activeKey);
+    }
+
+    private void BuildRail()
+    {
+        NavRail.Children.Clear();
+        _railItems.Clear();
+        foreach (var (key, title, icon) in DemoCatalog.RailDefs)
+        {
+            var btn = CreateNavButton(title, icon);
+            btn.Click += (_, _) => OnRailClick(key);
+            _railItems.Add((btn, key));
+            NavRail.Children.Add(btn);
         }
-    };
-
-    private static Control BuildColors()
-    {
-        var panel = new WrapPanel { ItemWidth = 140, ItemHeight = 72 };
-        foreach (var (key, hex) in ThemePalette.ToColorMap(ThemePalette.Get(ThemeService.Current)))
-        {
-            panel.Children.Add(new Border
-            {
-                Margin = new AvaThickness(4),
-                CornerRadius = new AvaCornerRadius(8),
-                Background = new SolidColorBrush(Color.Parse(hex)),
-                Child = new TextBlock
-                {
-                    Text = key,
-                    FontSize = 11,
-                    Margin = new AvaThickness(8),
-                    Foreground = Brushes.White,
-                    VerticalAlignment = VerticalAlignment.Bottom
-                }
-            });
-        }
-        return panel;
     }
 
-    private static Control BuildIcons()
+    private void BuildFooter()
     {
-        var wrap = new WrapPanel();
-        foreach (var symbol in Enum.GetValues<Symbol>().Where(s => s != Symbol.Empty).Take(24))
+        NavFooter.Children.Clear();
+        _layoutToggle = CreateNavButton("布局", Symbol.Menu);
+        ToolTip.SetTip(_layoutToggle, _navLayout switch
         {
-            wrap.Children.Add(new StackPanel
+            NavLayout.Expanded => "当前：水平图标+文字 → 切换到仅图标",
+            NavLayout.Compact => "当前：仅图标 → 切换到上下布局",
+            _ => "当前：上下布局 → 切换到水平图标+文字"
+        });
+        _layoutToggle.Click += (_, _) => OnCycleNavLayout();
+        _helpButton = CreateNavButton("帮助", Symbol.Help);
+        _helpButton.Click += (_, _) => OnHelp();
+        NavFooter.Children.Add(_layoutToggle);
+        NavFooter.Children.Add(_helpButton);
+    }
+
+    private Fui.Button CreateNavButton(string title, Symbol icon)
+    {
+        var symbol = new Fui.SymbolIcon
+        {
+            Symbol = icon,
+            IconSize = _navLayout == NavLayout.Compact ? 20 : 22,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = _navLayout == NavLayout.Expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center
+        };
+        Control content = _navLayout switch
+        {
+            NavLayout.Expanded => new StackPanel
             {
-                Width = 88,
-                Margin = new AvaThickness(8),
-                HorizontalAlignment = HorizontalAlignment.Center,
+                Orientation = Orientation.Horizontal,
                 Children =
                 {
-                    new SymbolIcon { Symbol = symbol, IconSize = 28, Foreground = Brush("TextPrimaryBrush") },
-                    new TextBlock
+                    symbol,
+                    new Fui.TextBlock { Text = title, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }
+                }
+            },
+            NavLayout.Compact => symbol,
+            _ => new StackPanel
+            {
+                Children =
+                {
+                    symbol,
+                    new Fui.TextBlock
                     {
-                        Text = symbol.ToString(),
-                        FontSize = 11,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        Foreground = Brush("TextSecondaryBrush")
+                        Text = title,
+                        FontTypography = FontTypography.Caption,
+                        Margin = new Thickness(0, 4, 0, 0),
+                        HorizontalAlignment = HorizontalAlignment.Center
                     }
                 }
-            });
-        }
-        return wrap;
-    }
-
-    private static Control BuildButtons()
-    {
-        var panel = new StackPanel { Spacing = 12 };
-        foreach (ControlAppearance appearance in Enum.GetValues<ControlAppearance>())
-        {
-            panel.Children.Add(new UiButton
-            {
-                Content = appearance.ToString(),
-                Appearance = appearance,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Icon = new SymbolIcon { Symbol = Symbol.Check, IconSize = 16, Foreground = Brushes.White }
-            });
-        }
-        return panel;
-    }
-
-    private static Control BuildCards() => new UiCard
-    {
-        Content = new StackPanel
-        {
-            Spacing = 8,
-            Children =
-            {
-                new TextBlock { Text = "Card 标题", FontWeight = FontWeight.SemiBold, Foreground = Brush("TextPrimaryBrush") },
-                new TextBlock { Text = "这是 Avalonia 端 UiCard 演示内容。", TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondaryBrush") }
-            }
-        },
-        Footer = new TextBlock { Text = "Footer", Opacity = 0.7, Foreground = Brush("TextSecondaryBrush") }
-    };
-
-    private static Control BuildListBox()
-    {
-        var names = Enumerable.Range(1, 12).Select(i => $"Item {i:00}").ToArray();
-        var list = new FuiListBox
-        {
-            Width = 240,
-            Height = 280,
-            ItemsSource = names
-        };
-        var small = new FuiListBox
-        {
-            Width = 240,
-            Height = 280,
-            Margin = new AvaThickness(16, 0, 0, 0),
-            ItemsSource = names,
-            Size = FlyScreen.Ui.Controls.ListBoxSize.Small
-        };
-        return new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 0,
-            Children =
-            {
-                list,
-                small,
-                new TextBlock
-                {
-                    Text = "  ListBox 对标 HandyControl；右侧 Small。",
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new AvaThickness(16, 0, 0, 0),
-                    Foreground = Brush("TextSecondaryBrush"),
-                    TextWrapping = TextWrapping.Wrap,
-                    Width = 220
-                }
             }
         };
+
+        var btn = new Fui.Button
+        {
+            Appearance = ControlAppearance.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = _navLayout == NavLayout.Expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+            Padding = _navLayout == NavLayout.Fluent ? new Thickness(4, 10) : new Thickness(10, 8),
+            CornerRadius = new CornerRadius(6),
+            Content = content
+        };
+        ToolTip.SetTip(btn, title);
+        return btn;
     }
 
-    private static Control BuildListView()
+    private void HighlightRail(string key)
     {
-        var cards = new FuiListView
-        {
-            Width = 260,
-            Height = 280,
-            ItemsSource = Enumerable.Range(1, 8).Select(i => $"Card item {i:00}").ToArray()
-        };
-
-        var grid = new FuiListView
-        {
-            Width = 420,
-            Height = 280,
-            Margin = new AvaThickness(16, 0, 0, 0),
-            ItemsSource = Enumerable.Range(1, 12).Select(i => new
-            {
-                Name = $"Alpha{i:00}",
-                Role = i % 2 == 0 ? "Admin" : "Editor",
-                City = i % 3 == 0 ? "Shanghai" : "Beijing"
-            }).ToArray()
-        };
-        grid.Columns.Add(new GridViewColumn { Header = "Name", Width = 120, DisplayMember = "Name" });
-        grid.Columns.Add(new GridViewColumn { Header = "Role", Width = 100, DisplayMember = "Role" });
-        grid.Columns.Add(new GridViewColumn { Header = "City", Width = 120, DisplayMember = "City" });
-
-        return new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children =
-            {
-                cards,
-                grid
-            }
-        };
+        foreach (var (btn, k) in _railItems)
+            btn.Appearance = k == key ? ControlAppearance.Secondary : ControlAppearance.Transparent;
+        if (_helpButton is not null)
+            _helpButton.Appearance = key == "Help" ? ControlAppearance.Secondary : ControlAppearance.Transparent;
     }
 
-    private static Control BuildTypography()
+    private void OnCycleNavLayout()
     {
-        var panel = new StackPanel { Spacing = 8 };
-        (string name, double size, FontWeight weight)[] items =
-        [
-            ("Caption", 12, FontWeight.Normal),
-            ("Body", 14, FontWeight.Normal),
-            ("BodyStrong", 14, FontWeight.SemiBold),
-            ("Subtitle", 20, FontWeight.SemiBold),
-            ("Title", 28, FontWeight.SemiBold),
-            ("TitleLarge", 40, FontWeight.Bold),
-            ("Display", 48, FontWeight.Bold)
-        ];
-        foreach (var (name, size, weight) in items)
+        _navLayout = _navLayout switch
         {
-            panel.Children.Add(new TextBlock
-            {
-                Text = $"{name} — 玄鸟字体层级",
-                FontSize = size,
-                FontWeight = weight,
-                Foreground = Brush("TextPrimaryBrush")
-            });
+            NavLayout.Fluent => NavLayout.Expanded,
+            NavLayout.Expanded => NavLayout.Compact,
+            _ => NavLayout.Fluent
+        };
+        ApplyNavLayout();
+    }
+
+    private void OnRailClick(string key)
+    {
+        _activeKey = key;
+        HighlightRail(key);
+        if (key == "Home")
+        {
+            NavigateHome();
+            return;
         }
-        return panel;
+        OpenCategory(key);
     }
 
-    private static IBrush Brush(string key)
+    private void OpenCategory(string key)
     {
-        if (AvaApp.Current?.TryGetResource(key, AvaApp.Current.ActualThemeVariant, out var v) == true
-            && v is IBrush b)
-            return b;
-        return Brushes.Gray;
+        _activeKey = key;
+        HighlightRail(key);
+        PageTitle.Text = key;
+        var pages = _pages.Where(p => p.Category == key).ToList();
+        Show(() => GalleryPages.Category(pages, OpenDemo));
+    }
+
+    private void NavigateHome()
+    {
+        _activeKey = "Home";
+        HighlightRail("Home");
+        PageTitle.Text = "Dashboard";
+        Show(() => GalleryPages.Home(_pages, OpenDemo, OpenCategory));
+    }
+
+    private void OpenDemo(DemoPageInfo info)
+    {
+        _activeKey = info.Category;
+        HighlightRail(info.Category);
+        PageTitle.Text = info.Title;
+        Show(info.Create);
+    }
+
+    private void OnHelp()
+    {
+        _activeKey = "Help";
+        HighlightRail("Help");
+        PageTitle.Text = "帮助";
+        Show(GalleryPages.Help);
+    }
+
+    private void OnSearchChanged()
+    {
+        var q = SearchBox.Text?.Trim() ?? "";
+        if (string.IsNullOrEmpty(q))
+        {
+            if (_activeKey == "Help") OnHelp();
+            else OnRailClick(_activeKey);
+            return;
+        }
+
+        var hits = _pages.Where(p =>
+            p.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            p.Category.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        PageTitle.Text = $"搜索：{q}";
+        Show(() => GalleryPages.Category(hits, OpenDemo));
+    }
+
+    private void Show(Func<Control> factory)
+    {
+        _currentPage = factory;
+        ContentHost.Content = factory();
+    }
+
+    private void OnToggleTheme()
+    {
+        ThemeService.Toggle(AvaApp.Current);
+        UpdateThemeButton();
+        // Fui 控件在附加时解析主题刷，切换后重建导航与当前页
+        ApplyNavLayout();
+        if (_currentPage is not null)
+            ContentHost.Content = _currentPage();
+    }
+
+    private void UpdateThemeButton()
+    {
+        ThemeToggle.Content = ThemeService.Current switch
+        {
+            ApplicationTheme.Light => "深色",
+            ApplicationTheme.Dark => "背景图",
+            ApplicationTheme.Wallpaper => "浅色",
+            _ => "主题"
+        };
     }
 }

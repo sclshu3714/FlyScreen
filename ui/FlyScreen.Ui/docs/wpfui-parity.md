@@ -24,9 +24,9 @@
 | ControlsDictionary | ControlsDictionary | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 | WPF Generic；Avalonia ControlsDictionary；MAUI 代码控件 |
 | ApplicationThemeManager | ThemeService | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Apply / Toggle；含 ListView* 语义刷别名 |
 | ControlAppearance | ControlAppearance | 已对齐 | 共享枚举 | 共享枚举 | 已对齐 | Core 枚举 |
-| FontTypography | FontTypography + Typography.xaml | 已对齐 | 未开始 | 未开始 | 已对齐 | Caption…Display |
+| FontTypography | FontTypography + Typography.xaml | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Caption…Display；两端以代码映射平台字体尺寸/字重 |
 | SymbolRegular / SymbolFilled | Symbol + SymbolGlyph | 已对齐 * | 共享 | 共享 | 已对齐 * | Path 图标；Filled 透明度加重；非 Fluent 字体 glyph |
-| SymbolIcon / IconElement | SymbolIcon / IconElement | 已对齐 | 未开始 | 未开始 | 已对齐 | MarkupExtension 可用 |
+| SymbolIcon / IconElement | SymbolIcon / IconElement | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | MarkupExtension 可用；两端使用共享 Path 数据 |
 
 ---
 
@@ -34,10 +34,10 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| FluentWindow | FluentWindow | 已对齐 | 未开始 | 未开始 | 已对齐 | WindowChrome；WindowBackdropType（Mica DWM / Acrylic 模糊） |
-| TitleBar | TitleBar | 已对齐 | 未开始 | 未开始 | 已对齐 | 最小化/最大化/关闭/拖拽；标题栏按钮主题悬停（关闭为 Danger） |
-| ClientAreaBorder | ClientAreaBorder | 已对齐 | 未开始 | 未开始 | 已对齐 | 最大化自动补非客户区 Padding |
-| WindowBackdrop | WindowBackdropType | 已对齐 | 未开始 | 未开始 | 已对齐 | 挂在 FluentWindow |
+| FluentWindow | FluentWindow | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 无边框 + TransparencyLevelHint；MAUI 为 ContentPage 近似 |
+| TitleBar | TitleBar | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 原生窗口命令/拖拽；MAUI 通过请求事件交宿主处理 |
+| ClientAreaBorder | ClientAreaBorder | 已对齐 | 已对齐 * | 已对齐 | 已对齐 * | Avalonia 最大化安全边距；MAUI 固定客户区边框 |
+| WindowBackdrop | WindowBackdropType | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 映射 Mica/Acrylic 提示；MAUI 保留宿主可消费状态 |
 
 ---
 
@@ -45,22 +45,22 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Button | Button | 已对齐 | 未开始 | 未开始 | 已对齐 | Appearance + Icon + CornerRadius + ShowContent |
-| HyperlinkButton | HyperlinkButton | 已对齐 | 未开始 | 未开始 | 已对齐 | NavigateUri |
-| ToggleSwitch | ToggleSwitch | 已对齐 | 未开始 | 未开始 | 已对齐 | |
-| TextBox | TextBox | 已对齐 | 未开始 | 未开始 | 已对齐 | PlaceholderText |
-| PasswordBox | PasswordBox | 已对齐 | 未开始 | 未开始 | 已对齐 | 眼睛显隐 + 末位 1s peek + Placeholder |
-| NumberBox | NumberBox | 已对齐 | 未开始 | 未开始 | 已对齐 | 增减按钮 + FormatString |
-| CheckBox | CheckBox | 已对齐 | 未开始 | 未开始 | 已对齐 | |
-| ComboBox | ComboBox / ComboBoxItem | 已对齐 | 未开始 | 未开始 | 已对齐 | 实心下拉；可选 Icon（列表+选中共用） |
-| DropDownButton | DropDownButton | 已对齐 | 未开始 | 未开始 | 已对齐 | Flyout ContextMenu + IsDropDownOpen |
-| SplitButton | SplitButton | 已对齐 | 未开始 | 未开始 | 已对齐 | 主区点击 + 右侧下拉 |
-| Anchor | Anchor | 已对齐 | 未开始 | 未开始 | 已对齐 | 基于 HyperlinkButton |
-| RichTextBox | RichTextBox | 已对齐 | 未开始 | 未开始 | 已对齐 | PlaceholderText + CornerRadius |
-| AutoSuggestBox | AutoSuggestBox | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 建议过滤；Icon + IconPlacement 左/右 |
-| CalendarDatePicker | CalendarDatePicker | 已对齐 * | 未开始 | 未开始 | 已对齐 * | SelectedDate + 主题化 Calendar 浮层 |
-| TimePicker | TimePicker | 已对齐 * | 未开始 | 未开始 | 已对齐 * | SelectedTime + 主题按钮/下拉均分布局 |
-| ToolBar | ToolBar / ToolBarItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 左右停靠；Auto=图文→仅图标→更多；统一 ButtonAppearance |
+| Button | Button | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Appearance + Icon + CornerRadius + ShowContent |
+| HyperlinkButton | HyperlinkButton | 已对齐 | 已对齐 | 已对齐 | 已对齐 | NavigateUri |
+| ToggleSwitch | ToggleSwitch | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
+| TextBox | TextBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | PlaceholderText |
+| PasswordBox | PasswordBox | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | 眼睛显隐 + Placeholder；peek 行为按平台近似 |
+| NumberBox | NumberBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | 增减按钮 + FormatString |
+| CheckBox | CheckBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
+| ComboBox | ComboBox / ComboBoxItem | 已对齐 | 已对齐 * | 已对齐 | 已对齐 * | 实心下拉；MAUI 基于 Picker |
+| DropDownButton | DropDownButton | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Flyout ContextMenu + IsDropDownOpen |
+| SplitButton | SplitButton | 已对齐 | 已对齐 | 已对齐 | 已对齐 | 主区点击 + 右侧下拉 |
+| Anchor | Anchor | 已对齐 | 已对齐 | 已对齐 | 已对齐 | 基于 HyperlinkButton |
+| RichTextBox | RichTextBox | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | PlaceholderText + CornerRadius；MAUI 为 Editor 近似 |
+| AutoSuggestBox | AutoSuggestBox | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 建议过滤；Icon + IconPlacement |
+| CalendarDatePicker | CalendarDatePicker | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | SelectedDate；跨端日期选择器近似 |
+| TimePicker | TimePicker | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | SelectedTime；跨端时间选择器近似 |
+| ToolBar | ToolBar / ToolBarItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 左右停靠；统一 ButtonAppearance |
 
 ---
 
@@ -68,11 +68,11 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Card | Card | 已对齐 | 未开始 | 未开始 | 已对齐 | Content + Footer |
-| CardControl | CardControl | 已对齐 | 未开始 | 未开始 | 已对齐 | Header + Icon |
-| CardAction | CardAction | 已对齐 | 未开始 | 未开始 | 已对齐 | Chevron |
-| CardExpander | CardExpander | 已对齐 | 未开始 | 未开始 | 已对齐 | IsExpanded |
-| CardColor | CardColor | 已对齐 | 未开始 | 未开始 | 已对齐 | Color / Title / Subtitle |
+| Card | Card | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Content + Footer；Avalonia `UiCard` 现为 Card 子类 |
+| CardControl | CardControl | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Header + Icon |
+| CardAction | CardAction | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | Chevron；MAUI 扩展 Text / Command / Clicked |
+| CardExpander | CardExpander | 已对齐 | 已对齐 | 已对齐 | 已对齐 | IsExpanded |
+| CardColor | CardColor | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Color / Title / Subtitle |
 
 ---
 
@@ -80,18 +80,18 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| InfoBar | InfoBar | 已对齐 | 未开始 | 未开始 | 已对齐 | Severity / IsOpen |
-| Snackbar | Snackbar | 已对齐 | 未开始 | 未开始 | 已对齐 | ShowAsync + Timeout + Appearance + 关闭按钮 |
-| SnackbarPresenter | SnackbarPresenter | 已对齐 | 未开始 | 未开始 | 已对齐 | |
-| ProgressRing | ProgressRing | 已对齐 | 未开始 | 未开始 | 已对齐 | 不确定动画 + Progress 确定弧 |
-| ProgressBar | ProgressBar | 已对齐 | 未开始 | 未开始 | 已对齐 | Value 确定进度 + IsIndeterminate |
-| ContentDialog | ContentDialog + ContentDialogHost / Service | 已对齐 | 未开始 | 未开始 | 已对齐 | ShowAsync；Host 隔离浮层 |
-| MessageBox | MessageBox | 已对齐 * | 未开始 | 未开始 | 已对齐 * | ShowDialogAsync；扩展 Severity / ShowAsync |
-| Badge | Badge | 已对齐 * | 未开始 | 未开始 | 已对齐 * | Appearance；扩展 CornerRadius |
-| InfoBadge | InfoBadge | 已对齐 | 未开始 | 未开始 | 已对齐 | Severity + Value |
-| Flyout | Flyout | 已对齐 * | 未开始 | 未开始 | 已对齐 * | IsOpen/Placement；扩展 PlacementTarget + 实心浮层 |
-| ThumbRate | ThumbRate | 已对齐 * | 未开始 | 未开始 | 已对齐 * | Liked/Disliked；State 双向绑定 |
-| RatingControl | RatingControl | 已对齐 * | 未开始 | 未开始 | 已对齐 * | Value/半星；扩展 MaxRating / IsReadOnly |
+| InfoBar | InfoBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Severity / IsOpen |
+| Snackbar | Snackbar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | ShowAsync + Timeout + Appearance + 关闭按钮；MAUI 扩展 Message |
+| SnackbarPresenter | SnackbarPresenter | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
+| ProgressRing | ProgressRing | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | 不确定动画 + Progress 确定弧；MAUI 用 GraphicsView 绘制近似 |
+| ProgressBar | ProgressBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Value 确定进度 + IsIndeterminate |
+| ContentDialog | ContentDialog + ContentDialogHost / Service | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | ShowAsync；Host 隔离浮层；Avalonia 无 Host 时挂 OverlayLayer，MAUI 挂当前页覆盖层 |
+| MessageBox | MessageBox | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ShowDialogAsync；扩展 Severity / ShowAsync；Avalonia 为 Window，MAUI 为页内覆盖层 |
+| Badge | Badge | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Appearance；扩展 CornerRadius |
+| InfoBadge | InfoBadge | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Severity + Value |
+| Flyout | Flyout | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | IsOpen/Placement；扩展 PlacementTarget + 实心浮层；MAUI Placement 为 FlyoutPlacementMode |
+| ThumbRate | ThumbRate | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Liked/Disliked；State 双向绑定 |
+| RatingControl | RatingControl | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Value/半星；扩展 MaxRating / IsReadOnly |
 
 ---
 
@@ -99,15 +99,15 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| NavigationView | NavigationView | 已对齐 | 未开始 | 未开始 | 已对齐 | Left/Top/Compact/Minimal + BackStack |
-| NavigationViewItem | NavigationViewItem | 已对齐 | 未开始 | 未开始 | 已对齐 | TargetPageType |
-| NavigationViewItemHeader | NavigationViewItemHeader | 已对齐 | 未开始 | 未开始 | 已对齐 | |
-| NavigationViewItemSeparator | NavigationViewItemSeparator | 已对齐 | 未开始 | 未开始 | 已对齐 | |
-| BreadcrumbBar | BreadcrumbBar | 已对齐 | 未开始 | 未开始 | 已对齐 | ItemClicked.Index + MaxDisplayedItems（斜杠分隔） |
-| CapsuleBreadcrumb / FlyBreadcrumbBar | CapsuleBreadcrumbBar | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 自 App FlyBreadcrumbBar 迁移；胶囊段+Chevron+关闭 |
-| PathBreadcrumb / FlyPathBreadcrumbBar | PathBreadcrumbBar | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 自 Controls 路径条迁移；导航钮+地址栏+溢出/编辑 |
-| TabView / TabViewItem | TabView / TabViewItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 关闭/新增/拖拽；视觉对齐投影播放器向日葵式 Tab 条 |
-| MenuItem (Symbol) | MenuItem | 已对齐 | 未开始 | 未开始 | 已对齐 | Icon 属性 |
+| NavigationView | NavigationView | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Left/Top/Compact/Minimal + BackStack；跨端代码布局 |
+| NavigationViewItem | NavigationViewItem | 已对齐 | 已对齐 | 已对齐 | 已对齐 | TargetPageType |
+| NavigationViewItemHeader | NavigationViewItemHeader | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
+| NavigationViewItemSeparator | NavigationViewItemSeparator | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
+| BreadcrumbBar | BreadcrumbBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | ItemClicked.Index + MaxDisplayedItems（斜杠分隔） |
+| CapsuleBreadcrumb / FlyBreadcrumbBar | CapsuleBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 共享段模型；胶囊段+Chevron+关闭 |
+| PathBreadcrumb / FlyPathBreadcrumbBar | PathBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 导航钮+地址栏+段点击/编辑；跨端保留 SiblingProvider API |
+| TabView / TabViewItem | TabView / TabViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 关闭/新增；跨端首期不含拖拽重排实现 |
+| MenuItem (Symbol) | MenuItem | 已对齐 | 已对齐 * | 已对齐 | 已对齐 * | Icon 属性；MAUI 基于 Button 近似 |
 
 ---
 
@@ -116,15 +116,15 @@
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | — | ListBox / ListBoxItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 控件结构对标 HandyControl；主题色板；Small/Custom |
-| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 严格 HC 卡片行；无固定列/内置分页 |
-| GridView / Column | GridView + GridViewColumn + GridViewAttach | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | HC 表头+Gripper+ColumnHeaderHeight；系统 Presenter |
-| DataGrid | DataGrid + DataGridAttach | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 严格 HC 卡片行/单元格/列头；Attach 行号/三态排序 |
-| TreeViewItem | TreeView / TreeViewItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 严格 HC 展开箭头/层级缩进/选中；保留 Icon；Small |
-| TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | HC 无对应；卡片树表最小实现 |
-| — | PaginationBar | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 独立控件，不挂接列表模板 |
-| DynamicScrollBar / Viewer | DynamicScrollBar + DynamicScrollViewer | 已对齐 | 未开始 | 未开始 | 已对齐 | 主题细条 + ScrollBarInteracted / IsScrolling |
-| Virtualizing* | VirtualizingPanelHelpers | 已对齐 | 未开始 | 未开始 | 已对齐 | IsVirtualizing 附加属性 |
-| VirtualizingWrapPanel | VirtualizingWrapPanel | 已对齐 | 未开始 | 未开始 | 已对齐 | WrapPanel + ItemWidth/ItemHeight |
+| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头区分 + 行分割线；三端 Gallery 同款 Demo |
+| GridView / Column | GridView + GridViewColumn + GridViewAttach | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ListView 多列；三端 Gallery 同款 Demo |
+| DataGrid | DataGrid + DataGridAttach | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头区分/行分割线/行号；三端 Gallery 同款 Demo |
+| TreeViewItem | TreeView / TreeViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 展开/缩进/选中/Small；三端 Gallery 同款 Demo |
+| TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头区分 + 行分割线；三端 Gallery 同款 Demo |
+| — | PaginationBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 独立控件，不挂接列表模板 |
+| DynamicScrollBar / Viewer | DynamicScrollBar + DynamicScrollViewer | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | ScrollBarInteracted / IsScrolling；MAUI 滚动条以 Slider 近似 |
+| Virtualizing* | VirtualizingPanelHelpers | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | IsVirtualizing 附加属性；平台容器决定实际回收 |
+| VirtualizingWrapPanel | VirtualizingWrapPanel | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia WrapPanel / MAUI FlexLayout；虚拟化为平台近似 |
 
 ---
 
@@ -132,15 +132,15 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Arc | Arc | 已对齐 | 未开始 | 未开始 | 已对齐 | StartAngle / EndAngle Shape |
-| Image / ImageIcon | Image / ImageIcon | 已对齐 | 未开始 | 未开始 | 已对齐 | 圆角 Image + IconElement |
-| FontIcon | FontIcon | 已对齐 | 未开始 | 未开始 | 已对齐 | Glyph + Fluent/MDL2 字体 |
-| TextBlock (Typography) | TextBlock + FontTypography | 已对齐 | 未开始 | 未开始 | 已对齐 | Caption…Display；Gallery 标签必须用此控件 |
-| NotifyIcon / Tray | NotifyIcon | 已对齐 | 未开始 | 未开始 | 已对齐 | ShowInTray + TooltipText + Menu |
+| Arc | Arc | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | StartAngle / EndAngle / SweepAngle；MAUI GraphicsView 绘制 |
+| Image / ImageIcon | Image / ImageIcon | 已对齐 | 已对齐 | 已对齐 | 已对齐 | 圆角 Image + 图标尺寸 |
+| FontIcon | FontIcon | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Glyph + Fluent/MDL2 字体 |
+| TextBlock (Typography) | TextBlock + FontTypography | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Caption…Display；代码映射字体尺寸/字重 |
+| NotifyIcon / Tray | NotifyIcon | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 运行时接 TrayIcon；MAUI 为宿主接入占位（移动端无系统托盘） |
 
 ---
 
-## 首期已完成（WPF Gallery 可演示）
+## 首期已完成（三端 Gallery 可演示）
 
 - ThemesDictionary / ControlsDictionary / ThemeService
 - SymbolIcon / FontIcon / ImageIcon / Image / Arc
@@ -152,9 +152,10 @@
 - InfoBar / Snackbar / ProgressRing / ProgressBar / ContentDialog（Host）
 - MessageBox / Badge / InfoBadge / Flyout / ThumbRate / RatingControl
 - NavigationView / BreadcrumbBar / CapsuleBreadcrumbBar / PathBreadcrumbBar / TabView
-- ListBox / ListView / GridView / DataGrid / TreeGrid / TreeView
-- DynamicScrollBar / DynamicScrollViewer / VirtualizingWrapPanel
+- ListBox / ListView / GridView / DataGrid / TreeGrid / TreeView / VirtualizingWrapPanel
+- PaginationBar / DynamicScrollBar / DynamicScrollViewer
 - NotifyIcon
+- Avalonia / MAUI Gallery：与 WPF 同名同序 53 个 Demo（导航轨 + DemoLayout 预览/属性面板）
 
 ## 更新规则
 

@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Reflection;
 using Microsoft.Maui.Controls.Shapes;
+using SharedListBoxSize = FlyScreen.Ui.Controls.ListBoxSize;
 
 namespace FlyScreen.Ui.Maui.Controls;
 
@@ -17,12 +18,21 @@ public class ListView : Border
         BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(ListView),
             defaultBindingMode: BindingMode.TwoWay, propertyChanged: OnSelectedChanged);
 
+    public static readonly BindableProperty SizeProperty =
+        BindableProperty.Create(nameof(Size), typeof(SharedListBoxSize), typeof(ListView),
+            SharedListBoxSize.Default, propertyChanged: OnItemsChanged);
+
     private readonly VerticalStackLayout _root = new() { Spacing = 0 };
     private readonly Border _headerHost = new() { StrokeThickness = 0, Padding = 0 };
     private readonly Grid _header = new() { Padding = 0 };
     private readonly CollectionView _list = new();
     private readonly ObservableCollection<GridViewColumn> _columns = new();
     private bool _syncing;
+
+    private bool IsSmall => Size == SharedListBoxSize.Small;
+    private double RowMinHeight => IsSmall ? 24 : 44;
+    private Thickness RowPadding => IsSmall ? new Thickness(6, 2) : new Thickness(6, 0);
+    private Thickness HeaderCellPadding => IsSmall ? new Thickness(8, 4) : new Thickness(12, 8);
 
     public ListView()
     {
@@ -59,6 +69,12 @@ public class ListView : Border
     }
 
     public ObservableCollection<GridViewColumn> Columns => _columns;
+
+    public SharedListBoxSize Size
+    {
+        get => (SharedListBoxSize)GetValue(SizeProperty);
+        set => SetValue(SizeProperty, value);
+    }
 
     private void ApplyChrome()
     {
@@ -116,9 +132,9 @@ public class ListView : Border
                 {
                     Text = c.Header ?? string.Empty,
                     FontAttributes = FontAttributes.Bold,
-                    FontSize = 12,
+                    FontSize = IsSmall ? 11 : 12,
                     TextColor = ThemeColors.Get("ListViewHeaderForeground", ThemeColors.Get("TextPrimary")),
-                    Padding = new Thickness(12, 8),
+                    Padding = HeaderCellPadding,
                     VerticalTextAlignment = TextAlignment.Center
                 };
                 Grid.SetColumn(label, col++);
@@ -140,9 +156,9 @@ public class ListView : Border
     {
         var border = new Border
         {
-            Padding = new Thickness(6, 0),
+            Padding = RowPadding,
             Margin = new Thickness(0),
-            MinimumHeightRequest = 44,
+            MinimumHeightRequest = RowMinHeight,
             Stroke = ThemeColors.Get("ListViewGridLine"),
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(0) }
@@ -162,9 +178,9 @@ public class ListView : Border
             Stroke = ThemeColors.Get("ListViewGridLine"),
             StrokeThickness = 1,
             Margin = new Thickness(0),
-            MinimumHeightRequest = 44,
+            MinimumHeightRequest = RowMinHeight,
             StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(0) },
-            Padding = new Thickness(6, 0),
+            Padding = RowPadding,
             Content = grid
         };
 
