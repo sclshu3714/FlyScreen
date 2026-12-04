@@ -2,16 +2,11 @@ using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Reflection;
-using FlyScreen.Ui.Controls;
 using Microsoft.Maui.Controls.Shapes;
-using SharedGridLines = FlyScreen.Ui.Controls.GridLinesVisibility;
-using SharedViewState = FlyScreen.Ui.Controls.ListViewViewState;
 
 namespace FlyScreen.Ui.Maui.Controls;
 
-/// <summary>
-/// MAUI 列表视图。Default=卡片列表；GridView=表头+多列行。
-/// </summary>
+/// <summary>MAUI ListView：HandyControl 卡片行；Columns 非空时显示表头多列。</summary>
 public class ListView : Border
 {
     public static readonly BindableProperty ItemsSourceProperty =
@@ -21,14 +16,6 @@ public class ListView : Border
     public static readonly BindableProperty SelectedItemProperty =
         BindableProperty.Create(nameof(SelectedItem), typeof(object), typeof(ListView),
             defaultBindingMode: BindingMode.TwoWay, propertyChanged: OnSelectedChanged);
-
-    public static readonly BindableProperty ViewStateProperty =
-        BindableProperty.Create(nameof(ViewState), typeof(SharedViewState), typeof(ListView),
-            SharedViewState.Default, propertyChanged: (_, _, _) => { });
-
-    public static readonly BindableProperty GridLinesVisibilityProperty =
-        BindableProperty.Create(nameof(GridLinesVisibility), typeof(SharedGridLines), typeof(ListView),
-            SharedGridLines.None, propertyChanged: OnItemsChanged);
 
     private readonly VerticalStackLayout _root = new() { Spacing = 0 };
     private readonly Border _headerHost = new() { StrokeThickness = 0, Padding = 0 };
@@ -48,7 +35,7 @@ public class ListView : Border
         _root.Children.Add(_list);
         _headerHost.IsVisible = false;
 
-        _columns.CollectionChanged += OnColumnsChanged;
+        _columns.CollectionChanged += (_, _) => Rebuild();
         _list.SelectionMode = SelectionMode.Single;
         _list.SelectionChanged += OnCollectionSelectionChanged;
         ThemeService.Changed += (_, _) =>
@@ -71,26 +58,13 @@ public class ListView : Border
         set => SetValue(SelectedItemProperty, value);
     }
 
-    public SharedViewState ViewState
-    {
-        get => (SharedViewState)GetValue(ViewStateProperty);
-        set => SetValue(ViewStateProperty, value);
-    }
-
-    public SharedGridLines GridLinesVisibility
-    {
-        get => (SharedGridLines)GetValue(GridLinesVisibilityProperty);
-        set => SetValue(GridLinesVisibilityProperty, value);
-    }
-
     public ObservableCollection<GridViewColumn> Columns => _columns;
 
     private void ApplyChrome()
     {
-        var grid = ViewState == SharedViewState.GridView || _columns.Count > 0;
-        Stroke = ThemeColors.Get(grid ? "ListViewGridLine" : "StrokePrimary");
-        BackgroundColor = ThemeColors.Get(grid ? "Background" : "FillSecondary");
-        Padding = grid ? new Thickness(0) : new Thickness(6);
+        Stroke = ThemeColors.Get("StrokePrimary");
+        BackgroundColor = ThemeColors.Get("FillSecondary");
+        Padding = new Thickness(6);
     }
 
     private static void OnItemsChanged(BindableObject b, object o, object n)
@@ -113,13 +87,6 @@ public class ListView : Border
         }
     }
 
-    private void OnColumnsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        ViewState = _columns.Count > 0 ? SharedViewState.GridView : SharedViewState.Default;
-        ApplyChrome();
-        Rebuild();
-    }
-
     private void OnCollectionSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_syncing) return;
@@ -131,16 +98,14 @@ public class ListView : Border
 
     private void Rebuild()
     {
-        var grid = ViewState == SharedViewState.GridView || _columns.Count > 0;
+        var grid = _columns.Count > 0;
         _headerHost.IsVisible = grid;
         _header.Children.Clear();
         _header.ColumnDefinitions.Clear();
 
         if (grid)
         {
-            _headerHost.BackgroundColor = ThemeColors.Get("ListViewHeaderBackground");
-            _headerHost.Stroke = ThemeColors.Get("ListViewGridLine");
-            _headerHost.StrokeThickness = ShowsHorizontal() ? 1 : 0;
+            _headerHost.BackgroundColor = Colors.Transparent;
             var col = 0;
             foreach (var c in _columns)
             {
@@ -150,7 +115,7 @@ public class ListView : Border
                     Text = c.Header ?? string.Empty,
                     FontAttributes = FontAttributes.Bold,
                     FontSize = 12,
-                    TextColor = ThemeColors.Get("ListViewHeaderForeground"),
+                    TextColor = ThemeColors.Get("TextPrimary"),
                     Padding = new Thickness(12, 8),
                     VerticalTextAlignment = TextAlignment.Center
                 };
@@ -182,16 +147,7 @@ public class ListView : Border
         var label = new Label { VerticalTextAlignment = TextAlignment.Center };
         label.SetBinding(Label.TextProperty, ".");
         border.Content = label;
-        border.BindingContextChanged += (_, _) =>
-        {
-            var selected = Equals(border.BindingContext, SelectedItem);
-            border.BackgroundColor = selected
-                ? ThemeColors.Get("Accent")
-                : ThemeColors.Get("CardBackground");
-            label.TextColor = selected
-                ? ThemeColors.Get("TextOnAccent", Colors.White)
-                : ThemeColors.Get("TextPrimary");
-        };
+        border.BindingContextChanged += (_, _) => ApplySelection(border, label);
         return border;
     }
 
@@ -200,9 +156,11 @@ public class ListView : Border
         var grid = new Grid { Padding = 0 };
         var border = new Border
         {
-            StrokeThickness = ShowsHorizontal() ? 1 : 0,
-            Stroke = ThemeColors.Get("ListViewGridLine"),
-            Padding = 0,
+            StrokeThickness = 0,
+            Margin = new Thickness(0, 0, 0, 4),
+            MinimumHeightRequest = 44,
+            StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(4) },
+            Padding = new Thickness(6, 0),
             Content = grid
         };
 
@@ -212,35 +170,35 @@ public class ListView : Border
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(c.Width) });
             var label = new Label
             {
-                Padding = new Thickness(12, 8),
+                Padding = new Thickness(6, 0),
                 VerticalTextAlignment = TextAlignment.Center,
-                LineBreakMode = LineBreakMode.TailTruncation,
-                TextColor = ThemeColors.Get("TextPrimary")
+                LineBreakMode = LineBreakMode.TailTruncation
             };
             var member = c.DisplayMember;
             label.BindingContextChanged += (_, _) =>
-            {
                 label.Text = ResolveMember(label.BindingContext, member);
+            border.BindingContextChanged += (_, _) =>
+            {
+                label.BindingContext = border.BindingContext;
+                ApplySelection(border, label);
             };
-            // 同步外层 BindingContext
-            border.BindingContextChanged += (_, _) => label.BindingContext = border.BindingContext;
             Grid.SetColumn(label, col++);
             grid.Children.Add(label);
         }
 
-        border.BindingContextChanged += (_, _) =>
-        {
-            var selected = Equals(border.BindingContext, SelectedItem);
-            border.BackgroundColor = selected
-                ? ThemeColors.Get("ListViewRowSelected")
-                : Colors.Transparent;
-        };
-
         return border;
     }
 
-    private bool ShowsHorizontal() =>
-        GridLinesVisibility is SharedGridLines.Horizontal or SharedGridLines.All;
+    private void ApplySelection(Border border, Label label)
+    {
+        var selected = Equals(border.BindingContext, SelectedItem);
+        border.BackgroundColor = selected
+            ? ThemeColors.Get("Accent")
+            : ThemeColors.Get("CardBackground");
+        label.TextColor = selected
+            ? ThemeColors.Get("TextOnAccent", Colors.White)
+            : ThemeColors.Get("TextPrimary");
+    }
 
     private static string ResolveMember(object? item, string? member)
     {

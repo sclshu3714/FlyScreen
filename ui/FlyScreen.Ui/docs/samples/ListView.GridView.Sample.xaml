@@ -1,14 +1,11 @@
 <!--
-  可直接放到 Window.Content / UserControl 根下的示例（无壳层导航）。
-  依赖：FlyScreen.Ui.Wpf Themes（含 ListView/GridView/ScrollBar 样式）。
+  HandyControl 式 ListView + GridView 示例（卡片行）。
+  依赖：FlyScreen.Ui.Wpf Themes。
 -->
 <controls:ListView xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
-                   Width="720" Height="360"
-                   GridLinesVisibility="All"
-                   LeftFrozenColumnCount="1"
-                   RightFrozenColumnCount="1"
+                   Width="520" Height="360"
                    ScrollViewer.HorizontalScrollBarVisibility="Auto"
                    ScrollViewer.VerticalScrollBarVisibility="Auto">
   <controls:ListView.View>
@@ -29,7 +26,6 @@ var items = new[]
 {
     new { Name = "Alpha", Role = "Admin", City = "Shanghai", Dept = "Eng", Note = "Primary" },
     new { Name = "Beta", Role = "Editor", City = "Beijing", Dept = "Design", Note = "Secondary" },
-    new { Name = "Gamma", Role = "Viewer", City = "Shenzhen", Dept = "Ops", Note = "Readonly" },
 };
 
 list.ItemsSource = items;

@@ -2,18 +2,12 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
 
-  <!--
-    ListView：
-    - Default（无 GridView）：HandyControl 卡片列表结构 + 项目主题刷
-    - GridView 表格：表头/格线/固定列；ListView*Brush 定义在 Colors.*.xaml
-  -->
-  <Thickness x:Key="ListViewCellPadding">12,8,12,8</Thickness>
+  <!-- 严格 HandyControl ListView / ListViewItem（刷子映射 FlyScreen 主题） -->
 
-  <!-- Default / 卡片行：对标 HC ListViewItemBaseStyle -->
-  <Style x:Key="FlyListViewItemCardStyle" TargetType="{x:Type controls:ListViewItem}">
+  <Style x:Key="FlyListViewItemStyle" TargetType="{x:Type controls:ListViewItem}">
     <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
     <Setter Property="Margin" Value="0,0,0,4"/>
     <Setter Property="Padding" Value="6,0"/>
@@ -25,349 +19,193 @@
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type controls:ListViewItem}">
           <Border x:Name="Bd"
-                  Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Background="{TemplateBinding Background}"
                   Padding="{TemplateBinding Padding}"
                   SnapsToDevicePixels="True">
-            <Grid>
-              <ContentPresenter x:Name="DefaultContent"
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-              <controls:GridViewRowPresenter x:Name="GridRow"
-                                             Content="{TemplateBinding Content}"
-                                             Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
-                                             VerticalAlignment="Center"
-                                             Visibility="Collapsed"/>
-              <controls:FrozenColumnsHost x:Name="PART_FrozenRow"
-                                          ShowHorizontalScrollBar="False"
-                                          Visibility="Collapsed"
-                                          VerticalAlignment="Stretch"
-                                          Margin="-6,0"/>
-            </Grid>
+            <GridViewRowPresenter Content="{TemplateBinding Content}"
+                                  Columns="{TemplateBinding GridView.ColumnCollection}"/>
           </Border>
-          <ControlTemplate.Triggers>
-            <DataTrigger Binding="{Binding ViewState, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                         Value="GridView">
-              <Setter TargetName="DefaultContent" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="GridRow" Property="Visibility" Value="Visible"/>
-            </DataTrigger>
-            <DataTrigger Binding="{Binding UseFrozenColumns, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                         Value="True">
-              <Setter TargetName="DefaultContent" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="GridRow" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="PART_FrozenRow" Property="Visibility" Value="Visible"/>
-              <Setter TargetName="Bd" Property="Padding" Value="0"/>
-              <Setter TargetName="Bd" Property="CornerRadius" Value="0"/>
-              <Setter Property="Margin" Value="0"/>
-              <Setter Property="MinHeight" Value="40"/>
-            </DataTrigger>
-            <DataTrigger Binding="{Binding GridLinesVisibility, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                         Value="Horizontal">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
-              <Setter TargetName="Bd" Property="BorderThickness" Value="0,0,0,1"/>
-            </DataTrigger>
-            <DataTrigger Binding="{Binding GridLinesVisibility, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                         Value="All">
-              <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
-              <Setter TargetName="Bd" Property="BorderThickness" Value="0,0,0,1"/>
-            </DataTrigger>
-            <!-- Default 卡片：Accent 选中（HandyControl） -->
-            <MultiTrigger>
-              <MultiTrigger.Conditions>
-                <Condition Property="IsMouseOver" Value="True"/>
-                <Condition Property="IsSelected" Value="False"/>
-              </MultiTrigger.Conditions>
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
-            </MultiTrigger>
-            <MultiDataTrigger>
-              <MultiDataTrigger.Conditions>
-                <Condition Binding="{Binding ViewState, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                           Value="Default"/>
-                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
-              </MultiDataTrigger.Conditions>
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}"/>
-              <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
-            </MultiDataTrigger>
-            <MultiTrigger>
-              <MultiTrigger.Conditions>
-                <Condition Property="IsSelected" Value="True"/>
-                <Condition Property="Selector.IsSelectionActive" Value="False"/>
-              </MultiTrigger.Conditions>
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
-              <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-            </MultiTrigger>
-
-            <!-- GridView 表格：行态色板 -->
-            <MultiDataTrigger>
-              <MultiDataTrigger.Conditions>
-                <Condition Binding="{Binding ViewState, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                           Value="GridView"/>
-                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
-                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
-              </MultiDataTrigger.Conditions>
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ListViewRowHoverBrush}"/>
-            </MultiDataTrigger>
-            <MultiDataTrigger>
-              <MultiDataTrigger.Conditions>
-                <Condition Binding="{Binding ViewState, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                           Value="GridView"/>
-                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
-              </MultiDataTrigger.Conditions>
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ListViewRowSelectedBrush}"/>
-            </MultiDataTrigger>
-
-            <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.4"/>
-            </Trigger>
-          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+      </Trigger>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+      </Trigger>
+      <MultiTrigger>
+        <MultiTrigger.Conditions>
+          <Condition Property="IsSelected" Value="True"/>
+          <Condition Property="Selector.IsSelectionActive" Value="False"/>
+        </MultiTrigger.Conditions>
+        <Setter Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      </MultiTrigger>
+      <Trigger Property="GridView.ColumnCollection" Value="{x:Null}">
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type controls:ListViewItem}">
+              <Border x:Name="Bd"
+                      CornerRadius="{TemplateBinding CornerRadius}"
+                      BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}"
+                      Background="{TemplateBinding Background}"
+                      Padding="{TemplateBinding Padding}"
+                      SnapsToDevicePixels="True">
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                  SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+              </Border>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="0.4"/>
+      </Trigger>
+    </Style.Triggers>
   </Style>
 
-  <!-- GridView 表格行：无圆角、无项间距 -->
-  <Style x:Key="FlyListViewItemGridStyle" TargetType="{x:Type controls:ListViewItem}"
-         BasedOn="{StaticResource FlyListViewItemCardStyle}">
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
-    <Setter Property="Padding" Value="{DynamicResource ListViewCellPadding}"/>
-    <Setter Property="Margin" Value="0"/>
-    <Setter Property="MinHeight" Value="40"/>
-    <Setter Property="CornerRadius" Value="0"/>
-  </Style>
-
-  <Style x:Key="FlyListViewItemStyle.Small" BasedOn="{StaticResource FlyListViewItemCardStyle}"
+  <Style x:Key="FlyListViewItemStyle.Small" BasedOn="{StaticResource FlyListViewItemStyle}"
          TargetType="{x:Type controls:ListViewItem}">
     <Setter Property="Padding" Value="6,2"/>
     <Setter Property="MinHeight" Value="24"/>
     <Setter Property="Margin" Value="0,0,0,2"/>
   </Style>
 
-  <Style TargetType="{x:Type controls:ListViewItem}" BasedOn="{StaticResource FlyListViewItemCardStyle}"/>
-
-  <!-- GridView：表头通栏 + 内容区 -->
-  <Style x:Key="FlyListViewGridViewScrollViewerStyle" TargetType="ScrollViewer">
-    <Setter Property="Focusable" Value="False"/>
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ScrollViewer">
-          <Grid Background="{TemplateBinding Background}">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="*"/>
-              <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-
-            <DockPanel Margin="{TemplateBinding Padding}">
-              <Grid DockPanel.Dock="Top" MinHeight="40">
-                <Border Background="{DynamicResource ListViewHeaderBackgroundBrush}"
-                        BorderBrush="{DynamicResource ListViewGridLineBrush}"
-                        BorderThickness="0,0,0,1"
-                        SnapsToDevicePixels="True"/>
-                <ScrollViewer HorizontalScrollBarVisibility="Hidden"
-                              VerticalScrollBarVisibility="Disabled"
-                              Focusable="False"
-                              Background="Transparent">
-                  <controls:GridViewHeaderRowPresenter
-                      Columns="{Binding TemplatedParent.View.Columns, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"
-                      AllowsColumnReorder="{Binding TemplatedParent.View.AllowsColumnReorder, RelativeSource={RelativeSource AncestorType={x:Type controls:ListView}}}"/>
-                </ScrollViewer>
-              </Grid>
-              <ScrollContentPresenter Name="PART_ScrollContentPresenter"
-                                      CanContentScroll="{TemplateBinding CanContentScroll}"/>
-            </DockPanel>
-
-            <ScrollBar Name="PART_HorizontalScrollBar"
-                       Orientation="Horizontal"
-                       Grid.Row="1"
-                       Height="10"
-                       Maximum="{TemplateBinding ScrollableWidth}"
-                       ViewportSize="{TemplateBinding ViewportWidth}"
-                       Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
-                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
-            <ScrollBar Name="PART_VerticalScrollBar"
-                       Orientation="Vertical"
-                       Grid.Column="1"
-                       Width="10"
-                       Maximum="{TemplateBinding ScrollableHeight}"
-                       ViewportSize="{TemplateBinding ViewportHeight}"
-                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
-                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
-          </Grid>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
-  <!-- Default 卡片列表 ScrollViewer（对标 HC：无内嵌表头） -->
-  <Style x:Key="FlyListViewDefaultScrollViewerStyle" TargetType="ScrollViewer">
-    <Setter Property="Focusable" Value="False"/>
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ScrollViewer">
-          <Grid Background="{TemplateBinding Background}">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="*"/>
-              <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <ScrollContentPresenter Name="PART_ScrollContentPresenter"
-                                    Grid.ColumnSpan="2"
-                                    CanContentScroll="{TemplateBinding CanContentScroll}"
-                                    Margin="{TemplateBinding Padding}"/>
-            <ScrollBar Name="PART_HorizontalScrollBar"
-                       Orientation="Horizontal"
-                       Grid.Row="1"
-                       Height="10"
-                       Maximum="{TemplateBinding ScrollableWidth}"
-                       ViewportSize="{TemplateBinding ViewportWidth}"
-                       Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
-                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
-            <ScrollBar Name="PART_VerticalScrollBar"
-                       Orientation="Vertical"
-                       Grid.Column="1"
-                       Width="10"
-                       Maximum="{TemplateBinding ScrollableHeight}"
-                       ViewportSize="{TemplateBinding ViewportHeight}"
-                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
-                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
-          </Grid>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
+  <Style TargetType="{x:Type controls:ListViewItem}" BasedOn="{StaticResource FlyListViewItemStyle}"/>
 
   <Style x:Key="FlyListViewStyle" TargetType="{x:Type controls:ListView}">
     <Setter Property="Background" Value="{DynamicResource FillSecondaryBrush}"/>
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource StrokePrimaryBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="6"/>
-    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
-    <Setter Property="GridLinesVisibility" Value="None"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
     <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
     <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
-    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
-    <Setter Property="ItemContainerStyle" Value="{StaticResource FlyListViewItemCardStyle}"/>
+    <Setter Property="ScrollViewer.PanningMode" Value="Both"/>
+    <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
+    <Setter Property="ItemContainerStyle" Value="{StaticResource FlyListViewItemStyle}"/>
+    <Setter Property="controls:GridViewAttach.ColumnHeaderHeight" Value="{DynamicResource ControlHeight}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type controls:ListView}">
-          <Border Background="{TemplateBinding Background}"
+          <Border CornerRadius="{TemplateBinding CornerRadius}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{TemplateBinding CornerRadius}"
-                  SnapsToDevicePixels="True"
-                  ClipToBounds="True">
-            <Grid>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-
-              <!-- Default：卡片列表 -->
-              <ScrollViewer x:Name="DefaultScroller"
-                            Grid.Row="0"
-                            Style="{StaticResource FlyListViewDefaultScrollViewerStyle}"
-                            Padding="{TemplateBinding Padding}"
-                            Focusable="False"
-                            Background="Transparent">
-                <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-              </ScrollViewer>
-
-              <!-- GridView 非固定列：表头随横滚 -->
-              <ScrollViewer x:Name="NormalScroller"
-                            Grid.Row="0"
-                            Style="{StaticResource FlyListViewGridViewScrollViewerStyle}"
-                            Padding="0"
-                            Focusable="False"
-                            Background="Transparent"
-                            Visibility="Collapsed">
-                <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-              </ScrollViewer>
-
-              <!-- 固定列：左/右钉住，中间横滚 -->
-              <Grid x:Name="FrozenRoot" Grid.Row="0" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto"/>
-                  <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                <Border Grid.Row="0"
-                        Background="{DynamicResource ListViewHeaderBackgroundBrush}"
-                        BorderBrush="{DynamicResource ListViewGridLineBrush}"
-                        BorderThickness="0,0,0,1"
-                        MinHeight="40"
-                        SnapsToDevicePixels="True">
-                  <controls:FrozenColumnsHost x:Name="PART_FrozenHeader"
-                                              Background="{DynamicResource ListViewHeaderBackgroundBrush}"
-                                              HorizontalAlignment="Stretch"
-                                              ShowHorizontalScrollBar="False"/>
-                </Border>
-                <ScrollViewer Grid.Row="1"
-                              Focusable="False"
-                              Background="Transparent"
-                              HorizontalScrollBarVisibility="Disabled"
-                              VerticalScrollBarVisibility="Auto"
-                              CanContentScroll="True">
-                  <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-                </ScrollViewer>
-              </Grid>
-
-              <StackPanel Grid.Row="1">
-                <ScrollBar x:Name="PART_FrozenHorizontalScrollBar"
-                           Orientation="Horizontal"
-                           Height="10"
-                           Margin="0,2,0,0"
-                           Minimum="0"
-                           Visibility="Collapsed"/>
-                <controls:PaginationBar x:Name="PART_PaginationBar"
-                                        Margin="0,8,0,0"
-                                        Visibility="Collapsed"/>
-              </StackPanel>
-            </Grid>
+                  Background="{TemplateBinding Background}"
+                  Padding="{TemplateBinding Padding}"
+                  SnapsToDevicePixels="True">
+            <ScrollViewer Focusable="False">
+              <ScrollViewer.Template>
+                <ControlTemplate TargetType="ScrollViewer">
+                  <ControlTemplate.Resources>
+                    <Storyboard x:Key="SbEnter">
+                      <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar" Storyboard.TargetProperty="Opacity"
+                                       To="0.8" Duration="0:0:0.2"/>
+                      <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar" Storyboard.TargetProperty="Opacity"
+                                       To="0.8" Duration="0:0:0.2"/>
+                    </Storyboard>
+                    <Storyboard x:Key="SbLeave">
+                      <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar" Storyboard.TargetProperty="Opacity"
+                                       To="0" Duration="0:0:0.2"/>
+                      <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar" Storyboard.TargetProperty="Opacity"
+                                       To="0" Duration="0:0:0.2"/>
+                    </Storyboard>
+                  </ControlTemplate.Resources>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="*"/>
+                      <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel x:Name="Header" Grid.ColumnSpan="2" Margin="0,0,0,6">
+                      <ScrollViewer DockPanel.Dock="Top"
+                                    HorizontalScrollBarVisibility="Hidden"
+                                    VerticalScrollBarVisibility="Hidden"
+                                    Focusable="False">
+                        <GridViewHeaderRowPresenter
+                            AllowsColumnReorder="{Binding View.AllowsColumnReorder, RelativeSource={RelativeSource AncestorType=ListView}}"
+                            ColumnHeaderContainerStyle="{Binding View.ColumnHeaderContainerStyle, RelativeSource={RelativeSource AncestorType=ListView}}"
+                            ColumnHeaderToolTip="{Binding View.ColumnHeaderToolTip, RelativeSource={RelativeSource AncestorType=ListView}}"
+                            ColumnHeaderContextMenu="{Binding View.ColumnHeaderContextMenu, RelativeSource={RelativeSource AncestorType=ListView}}"
+                            ColumnHeaderTemplate="{Binding View.ColumnHeaderTemplate, RelativeSource={RelativeSource AncestorType=ListView}}"
+                            ColumnHeaderTemplateSelector="{Binding View.ColumnHeaderTemplateSelector, RelativeSource={RelativeSource AncestorType=ListView}}"
+                            Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}"
+                            SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+                      </ScrollViewer>
+                    </DockPanel>
+                    <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                            Grid.Row="1"
+                                            Grid.ColumnSpan="2"
+                                            CanContentScroll="{TemplateBinding CanContentScroll}"/>
+                    <ScrollBar x:Name="PART_VerticalScrollBar"
+                               Style="{DynamicResource {x:Type ScrollBar}}"
+                               Opacity="0"
+                               Grid.Column="1"
+                               Grid.Row="1"
+                               Maximum="{TemplateBinding ScrollableHeight}"
+                               Orientation="Vertical"
+                               Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                               Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                               ViewportSize="{TemplateBinding ViewportHeight}"/>
+                    <ScrollBar x:Name="PART_HorizontalScrollBar"
+                               Style="{DynamicResource {x:Type ScrollBar}}"
+                               Opacity="0"
+                               Grid.Row="2"
+                               Maximum="{TemplateBinding ScrollableWidth}"
+                               Orientation="Horizontal"
+                               Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                               Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                               ViewportSize="{TemplateBinding ViewportWidth}"/>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <EventTrigger RoutedEvent="MouseEnter">
+                      <BeginStoryboard Storyboard="{StaticResource SbEnter}"/>
+                    </EventTrigger>
+                    <EventTrigger RoutedEvent="MouseLeave">
+                      <BeginStoryboard Storyboard="{StaticResource SbLeave}"/>
+                    </EventTrigger>
+                    <DataTrigger Binding="{Binding View, RelativeSource={RelativeSource AncestorType=ListView}}" Value="{x:Null}">
+                      <Setter TargetName="Header" Property="Visibility" Value="Collapsed"/>
+                    </DataTrigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ScrollViewer.Template>
+              <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+            </ScrollViewer>
           </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="ViewState" Value="GridView">
-              <Setter TargetName="DefaultScroller" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="NormalScroller" Property="Visibility" Value="Visible"/>
-              <Setter Property="Background" Value="Transparent"/>
-              <Setter Property="Padding" Value="0"/>
-              <Setter Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
-              <Setter Property="ItemContainerStyle" Value="{StaticResource FlyListViewItemGridStyle}"/>
-              <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-            </Trigger>
-            <Trigger Property="UseFrozenColumns" Value="True">
-              <Setter TargetName="DefaultScroller" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="NormalScroller" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="FrozenRoot" Property="Visibility" Value="Visible"/>
-              <Setter Property="Background" Value="Transparent"/>
-              <Setter Property="Padding" Value="0"/>
-              <Setter Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
-              <Setter Property="ItemContainerStyle" Value="{StaticResource FlyListViewItemGridStyle}"/>
-            </Trigger>
-            <Trigger Property="IsPagingEnabled" Value="True">
-              <Setter TargetName="PART_PaginationBar" Property="Visibility" Value="Visible"/>
-            </Trigger>
-          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+    <Style.Triggers>
+      <MultiTrigger>
+        <MultiTrigger.Conditions>
+          <Condition Property="IsGrouping" Value="True"/>
+          <Condition Property="VirtualizingPanel.IsVirtualizingWhenGrouping" Value="False"/>
+        </MultiTrigger.Conditions>
+        <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
+      </MultiTrigger>
+    </Style.Triggers>
   </Style>
 
   <Style TargetType="{x:Type controls:ListView}" BasedOn="{StaticResource FlyListViewStyle}"/>
 
   <Style x:Key="FlyListView.Small" BasedOn="{StaticResource FlyListViewStyle}" TargetType="{x:Type controls:ListView}">
     <Setter Property="ItemContainerStyle" Value="{StaticResource FlyListViewItemStyle.Small}"/>
-    <Setter Property="Padding" Value="4"/>
+    <Setter Property="controls:GridViewAttach.ColumnHeaderHeight" Value="20"/>
   </Style>
 </ResourceDictionary>

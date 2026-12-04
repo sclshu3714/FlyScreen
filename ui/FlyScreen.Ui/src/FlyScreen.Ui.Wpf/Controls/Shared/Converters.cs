@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
+using System.Windows.Media;
 using FlyScreen.Ui.Contracts;
 using FlyScreen.Ui.Icons;
 
@@ -42,6 +43,29 @@ public sealed class StringNullOrEmptyToVisibilityConverter : IValueConverter
 public static class BooleanToVisibilityConverter
 {
     public static System.Windows.Controls.BooleanToVisibilityConverter Instance { get; } = new();
+}
+
+/// <summary>对标 HandyControl TreeViewItemMarginConverter：按层级缩进。</summary>
+public sealed class TreeViewItemMarginConverter : IValueConverter
+{
+    public static TreeViewItemMarginConverter Instance { get; } = new();
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var left = 0.0;
+        DependencyObject? element = value as DependencyObject;
+        while (element is not null and not System.Windows.Controls.TreeView)
+        {
+            element = VisualTreeHelper.GetParent(element) ?? LogicalTreeHelper.GetParent(element);
+            if (element is System.Windows.Controls.TreeViewItem)
+                left += 19.0;
+        }
+
+        return new Thickness(left, 0, 0, 0);
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
 }
 
 /// <summary>下拉项展示文本：优先 Content / Text / Name / Title / Label，否则原值（ToString）。</summary>

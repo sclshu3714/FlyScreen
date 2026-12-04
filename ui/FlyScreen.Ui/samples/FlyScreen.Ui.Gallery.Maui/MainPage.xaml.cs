@@ -222,7 +222,6 @@ public partial class MainPage : ContentPage
         {
             WidthRequest = 400,
             HeightRequest = 260,
-            GridLinesVisibility = FlyScreen.Ui.Controls.GridLinesVisibility.Horizontal,
             ItemsSource = Enumerable.Range(1, 10).Select(i => new DemoRow(
                 $"Alpha{i:00}",
                 i % 2 == 0 ? "Admin" : "Editor",

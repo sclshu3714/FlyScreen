@@ -202,7 +202,6 @@ public partial class MainWindow : Window
             Width = 420,
             Height = 280,
             Margin = new AvaThickness(16, 0, 0, 0),
-            GridLinesVisibility = FlyScreen.Ui.Controls.GridLinesVisibility.Horizontal,
             ItemsSource = Enumerable.Range(1, 12).Select(i => new
             {
                 Name = $"Alpha{i:00}",

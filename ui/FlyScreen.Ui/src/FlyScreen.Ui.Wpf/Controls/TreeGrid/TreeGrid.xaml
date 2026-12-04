@@ -2,39 +2,36 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
 
-  <Style x:Key="FlyTreeGridExpanderStyle" TargetType="ToggleButton">
-    <Setter Property="Width" Value="28"/>
-    <Setter Property="Height" Value="28"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="BorderThickness" Value="0"/>
+  <!-- HC 无 TreeGrid：卡片行 + 树展开，对标 ListViewItem 观感 -->
+
+  <PathGeometry x:Key="FlyTreeGridArrow"
+                Figures="M508.893248 762.931659a65.039498 65.039498 0 0 1-46.420659-19.485839L97.125746 371.004022c-25.143018-25.634319-24.752868-66.816849 0.881451-91.959868 25.648769-25.164693 66.809624-24.745643 91.959867 0.881451l318.933409 325.125238 318.933408-325.125238a65.025048 65.025048 0 0 1 92.841318 91.078417L555.313907 743.44582a65.025048 65.025048 0 0 1-46.420659 19.485839z"/>
+
+  <Style x:Key="FlyTreeGridExpandStyle" TargetType="ToggleButton">
     <Setter Property="Focusable" Value="False"/>
-    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Width" Value="16"/>
+    <Setter Property="Height" Value="16"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToggleButton">
-          <Border Background="Transparent" CornerRadius="4">
-            <Path x:Name="Arrow"
-                  Data="M 0,0 L 4.5,4.5 L 0,9 Z"
-                  Fill="{DynamicResource TextSecondaryBrush}"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center"
-                  RenderTransformOrigin="0.5,0.5">
+          <Border Background="Transparent" Height="16" Padding="4" Width="16">
+            <Path x:Name="ExpandPath"
+                  RenderTransformOrigin="0.5,0.5"
+                  Stretch="Uniform"
+                  Data="{StaticResource FlyTreeGridArrow}"
+                  Fill="{DynamicResource TextPrimaryBrush}">
               <Path.RenderTransform>
-                <RotateTransform Angle="0"/>
+                <RotateTransform Angle="-90"/>
               </Path.RenderTransform>
             </Path>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="Arrow" Property="RenderTransform">
+              <Setter Property="RenderTransform" TargetName="ExpandPath">
                 <Setter.Value>
-                  <RotateTransform Angle="90"/>
+                  <RotateTransform Angle="0"/>
                 </Setter.Value>
               </Setter>
-              <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource AccentBrush}"/>
-            </Trigger>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource TextPrimaryBrush}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -43,44 +40,52 @@
   </Style>
 
   <Style TargetType="{x:Type controls:TreeGridItem}">
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Padding" Value="8,10"/>
-    <Setter Property="IsExpanded" Value="True"/>
+    <Setter Property="Margin" Value="0,0,0,4"/>
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Padding" Value="6,0"/>
+    <Setter Property="SnapsToDevicePixels" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type controls:TreeGridItem}">
           <StackPanel>
-            <Border x:Name="RowBd"
+            <Border x:Name="Bd"
+                    CornerRadius="{DynamicResource CornerRadiusSmall}"
                     Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
                     Padding="{TemplateBinding Padding}"
-                    CornerRadius="6"
-                    Margin="0,2">
+                    MinHeight="{TemplateBinding MinHeight}"
+                    SnapsToDevicePixels="True">
               <DockPanel LastChildFill="True">
                 <ToggleButton x:Name="PART_Expander"
                               DockPanel.Dock="Left"
-                              Style="{StaticResource FlyTreeGridExpanderStyle}"
-                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                              Visibility="{Binding HasItems, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"
-                              Margin="0,0,8,0"
-                              VerticalAlignment="Center"/>
-                <controls:FrozenColumnsHost x:Name="PART_RowHost"
-                                            ShowHorizontalScrollBar="False"
-                                            VerticalAlignment="Center"/>
+                              Margin="0,0,6,0"
+                              VerticalAlignment="Center"
+                              ClickMode="Press"
+                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}"
+                              Style="{StaticResource FlyTreeGridExpandStyle}"/>
+                <ContentPresenter x:Name="PART_Header"
+                                  DockPanel.Dock="Left"
+                                  ContentSource="Header"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,12,0"
+                                  MinWidth="120"/>
+                <StackPanel x:Name="PART_Cells"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"/>
               </DockPanel>
             </Border>
-            <ItemsPresenter x:Name="ItemsHost"
-                            Margin="28,0,0,0"
-                            Visibility="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"/>
+            <ItemsPresenter x:Name="ItemsHost" Margin="19,0,0,0"/>
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="RowBd" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
             </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.45"/>
+            <Trigger Property="IsExpanded" Value="False">
+              <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed"/>
+            </Trigger>
+            <Trigger Property="HasItems" Value="False">
+              <Setter TargetName="PART_Expander" Property="Visibility" Value="Hidden"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -89,68 +94,35 @@
   </Style>
 
   <Style TargetType="{x:Type controls:TreeGrid}">
-    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeSecondaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource FillSecondaryBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokePrimaryBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Padding" Value="8"/>
+    <Setter Property="Padding" Value="6"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type controls:TreeGrid}">
           <Border Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="12"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}"
                   SnapsToDevicePixels="True">
-            <Grid>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-
-              <Border Grid.Row="0"
-                      HorizontalAlignment="Stretch"
-                      Background="{DynamicResource LayerAltBrush}"
-                      BorderBrush="{DynamicResource StrokePrimaryBrush}"
-                      BorderThickness="0,0,0,1"
-                      Padding="12,10"
-                      MinHeight="44">
-                <controls:FrozenColumnsHost x:Name="PART_FrozenHost"
-                                            Background="{DynamicResource LayerAltBrush}"
-                                            HorizontalAlignment="Stretch"
-                                            ShowHorizontalScrollBar="False"/>
-              </Border>
-
-              <ScrollViewer Grid.Row="1"
-                            Padding="{TemplateBinding Padding}"
-                            Focusable="False"
-                            Background="Transparent"
-                            HorizontalScrollBarVisibility="Disabled"
-                            VerticalScrollBarVisibility="Auto"
-                            CanContentScroll="True">
-                <ItemsPresenter/>
+            <DockPanel>
+              <StackPanel x:Name="PART_HeaderRow"
+                          DockPanel.Dock="Top"
+                          Orientation="Horizontal"
+                          Margin="0,0,0,6"
+                          MinHeight="{DynamicResource ControlHeight}"/>
+              <ScrollViewer Focusable="False"
+                            HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                            VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
               </ScrollViewer>
-
-              <Grid Grid.Row="2" Margin="8,0,8,6">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <ScrollBar x:Name="PART_FrozenHorizontalScrollBar"
-                           Grid.Column="0"
-                           Orientation="Horizontal"
-                           Height="14"
-                           Margin="0,4,8,0"
-                           VerticalAlignment="Center"
-                           Minimum="0"
-                           Visibility="Collapsed"/>
-                <controls:PaginationBar x:Name="PART_PaginationBar"
-                                        Grid.Column="1"
-                                        VerticalAlignment="Center"
-                                        Visibility="Collapsed"/>
-              </Grid>
-            </Grid>
+            </DockPanel>
           </Border>
         </ControlTemplate>
       </Setter.Value>

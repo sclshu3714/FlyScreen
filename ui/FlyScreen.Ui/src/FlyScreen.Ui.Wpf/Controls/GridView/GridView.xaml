@@ -2,49 +2,49 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
 
-  <ControlTemplate x:Key="FlyGridViewHeaderRowIndicatorTemplate" TargetType="Separator">
-    <Border Background="{DynamicResource AccentBrush}" Width="3" HorizontalAlignment="Center"/>
-  </ControlTemplate>
+  <!-- 严格 HandyControl GridViewColumnHeader + Gripper -->
 
-  <!-- 表头：#212D42 + SemiBold；hover 提亮到 #2A3952 -->
-  <Style x:Key="FlyGridViewColumnHeaderStyle" TargetType="GridViewColumnHeader">
-    <Setter Property="Background" Value="{DynamicResource ListViewHeaderBackgroundBrush}"/>
-    <Setter Property="Foreground" Value="{DynamicResource ListViewHeaderForegroundBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
-    <Setter Property="BorderThickness" Value="0,0,0,1"/>
-    <Setter Property="Padding" Value="{DynamicResource ListViewCellPadding}"/>
-    <Setter Property="FontWeight" Value="Bold"/>
-    <Setter Property="FontSize" Value="12"/>
-    <Setter Property="HorizontalContentAlignment" Value="Left"/>
-    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+  <Style x:Key="FlyGridViewColumnHeaderGripper" TargetType="Thumb">
+    <Setter Property="Canvas.Right" Value="-9"/>
+    <Setter Property="Width" Value="18"/>
+    <Setter Property="Height" Value="{Binding ActualHeight, RelativeSource={RelativeSource TemplatedParent}}"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Template">
       <Setter.Value>
-        <ControlTemplate TargetType="GridViewColumnHeader">
-          <Border x:Name="Bd"
-                  Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  Padding="{TemplateBinding Padding}"
-                  SnapsToDevicePixels="True">
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalAlignment="Center"
-                              RecognizesAccessKey="True"
-                              TextElement.FontWeight="{TemplateBinding FontWeight}"
-                              TextElement.Foreground="{TemplateBinding Foreground}"
-                              TextElement.FontSize="{TemplateBinding FontSize}"/>
+        <ControlTemplate TargetType="Thumb">
+          <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+            <Rectangle Fill="{TemplateBinding Background}" HorizontalAlignment="Center" Width="1"/>
           </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ListViewHeaderHoverBrush}"/>
-            </Trigger>
-            <Trigger Property="Role" Value="Padding">
-              <Setter Property="IsHitTestVisible" Value="False"/>
-            </Trigger>
-          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
   </Style>
 
-  <Style TargetType="GridViewColumnHeader" BasedOn="{StaticResource FlyGridViewColumnHeaderStyle}"/>
+  <Style TargetType="GridViewColumnHeader">
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="MinHeight" Value="{Binding Path=(controls:GridViewAttach.ColumnHeaderHeight), RelativeSource={RelativeSource AncestorType=ListView}}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="GridViewColumnHeader">
+          <Grid SnapsToDevicePixels="True">
+            <Border x:Name="HeaderBorder" BorderBrush="{TemplateBinding BorderBrush}" Background="Transparent">
+              <ContentPresenter x:Name="HeaderContent"
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                Margin="{TemplateBinding Padding}"
+                                RecognizesAccessKey="True"
+                                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            </Border>
+            <Canvas>
+              <Thumb x:Name="PART_HeaderGripper" Style="{StaticResource FlyGridViewColumnHeaderGripper}"/>
+            </Canvas>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
 </ResourceDictionary>

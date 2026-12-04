@@ -115,13 +115,13 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| DataGrid | DataGrid | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 主题行/头；固定列；本地扩展 IsPagingEnabled + 外挂 PaginationBar；RowDetails 主题化 |
-| — | ListBox / ListBoxItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 控件结构对标 HandyControl；主题色板；Small/Custom；SelectedItemsSource；Avalonia ControlTheme / MAUI CollectionView |
-| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Default=HC 卡片；GridView=表头/行；WPF 另含格线固定列分页；Avalonia/MAUI 多列简化 |
-| GridView / Column / Presenters | GridView + GridViewColumn + Row/Header Presenter | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | WPF 完整 Presenter；Avalonia/MAUI 为 GridViewColumn 集合 |
-| TreeViewItem | TreeView / TreeViewItem | 已对齐 | 未开始 | 未开始 | 已对齐 | Icon + 主题展开/选中 |
-| TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 多列 Values；固定列；本地扩展 IsPagingEnabled + PaginationBar |
-| — | PaginationBar | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 本地扩展：页码胶囊底栏，供列表族挂接 |
+| — | ListBox / ListBoxItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 控件结构对标 HandyControl；主题色板；Small/Custom |
+| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 严格 HC 卡片行；无固定列/内置分页 |
+| GridView / Column | GridView + GridViewColumn + GridViewAttach | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | HC 表头+Gripper+ColumnHeaderHeight；系统 Presenter |
+| DataGrid | DataGrid + DataGridAttach | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 严格 HC 卡片行/单元格/列头；Attach 行号/三态排序 |
+| TreeViewItem | TreeView / TreeViewItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 严格 HC 展开箭头/层级缩进/选中；保留 Icon；Small |
+| TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | HC 无对应；卡片树表最小实现 |
+| — | PaginationBar | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 独立控件，不挂接列表模板 |
 | DynamicScrollBar / Viewer | DynamicScrollBar + DynamicScrollViewer | 已对齐 | 未开始 | 未开始 | 已对齐 | 主题细条 + ScrollBarInteracted / IsScrolling |
 | Virtualizing* | VirtualizingPanelHelpers | 已对齐 | 未开始 | 未开始 | 已对齐 | IsVirtualizing 附加属性 |
 | VirtualizingWrapPanel | VirtualizingWrapPanel | 已对齐 | 未开始 | 未开始 | 已对齐 | WrapPanel + ItemWidth/ItemHeight |

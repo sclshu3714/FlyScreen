@@ -2,49 +2,29 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
 
-  <Style x:Key="FlyDataGridColumnHeadersPresenterStyle" TargetType="DataGridColumnHeadersPresenter">
-    <Setter Property="Background" Value="{DynamicResource LayerAltBrush}"/>
-  </Style>
+  <!-- 严格 HandyControl DataGrid（刷子映射 FlyScreen） -->
 
-  <Style x:Key="FlyDataGridColumnHeaderStyle" TargetType="DataGridColumnHeader">
-    <Setter Property="Background" Value="{DynamicResource LayerAltBrush}"/>
-    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokePrimaryBrush}"/>
-    <Setter Property="BorderThickness" Value="0,0,0,1"/>
-    <Setter Property="Padding" Value="12,12"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="FontSize" Value="12"/>
-    <Setter Property="HorizontalContentAlignment" Value="Left"/>
-    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+  <Style x:Key="FlyDataGridColumnHeaderGripper" TargetType="Thumb">
+    <Setter Property="Width" Value="8"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Cursor" Value="SizeWE"/>
     <Setter Property="Template">
       <Setter.Value>
-        <ControlTemplate TargetType="DataGridColumnHeader">
-          <Border x:Name="Bd"
-                  Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  Padding="{TemplateBinding Padding}"
-                  SnapsToDevicePixels="True">
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalAlignment="Center"
-                              TextElement.FontWeight="{TemplateBinding FontWeight}"
-                              TextElement.Foreground="{TemplateBinding Foreground}"
-                              TextElement.FontSize="{TemplateBinding FontSize}"/>
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
-              <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-            </Trigger>
-            <DataTrigger Binding="{Binding GridLinesVisibility, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                         Value="Vertical">
-              <Setter TargetName="Bd" Property="BorderThickness" Value="0,0,1,1"/>
-            </DataTrigger>
-            <DataTrigger Binding="{Binding GridLinesVisibility, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                         Value="All">
-              <Setter TargetName="Bd" Property="BorderThickness" Value="0,0,1,1"/>
-            </DataTrigger>
-          </ControlTemplate.Triggers>
+        <ControlTemplate TargetType="Thumb">
+          <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="FlyDataGridRowHeaderGripper" TargetType="Thumb">
+    <Setter Property="Height" Value="8"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Cursor" Value="SizeNS"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"/>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
@@ -52,139 +32,138 @@
 
   <Style x:Key="FlyDataGridCellStyle" TargetType="DataGridCell">
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeSecondaryBrush}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="Padding" Value="12,10"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Padding" Value="{DynamicResource ControlPadding}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="DataGridCell">
-          <Border x:Name="Bd"
-                  Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  Padding="{TemplateBinding Padding}"
-                  SnapsToDevicePixels="True">
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                              VerticalAlignment="Center"/>
+          <Border Background="Transparent">
+            <Border Margin="0,0,4,0"
+                    CornerRadius="{DynamicResource CornerRadiusSmall}"
+                    Padding="{TemplateBinding Padding}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Background="{TemplateBinding Background}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+            </Border>
           </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsSelected" Value="True">
-              <Setter Property="Background" Value="{DynamicResource AccentLightBrush}"/>
-              <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-            </Trigger>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-              <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-              <Setter TargetName="Bd" Property="BorderThickness" Value="1"/>
-            </Trigger>
-            <DataTrigger Binding="{Binding GridLinesVisibility, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                         Value="Horizontal">
-              <Setter TargetName="Bd" Property="BorderThickness" Value="0,0,0,1"/>
-            </DataTrigger>
-            <DataTrigger Binding="{Binding GridLinesVisibility, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                         Value="Vertical">
-              <Setter TargetName="Bd" Property="BorderThickness" Value="0,0,1,0"/>
-            </DataTrigger>
-            <DataTrigger Binding="{Binding GridLinesVisibility, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                         Value="All">
-              <Setter TargetName="Bd" Property="BorderThickness" Value="0,0,1,1"/>
-            </DataTrigger>
-          </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
-  </Style>
-
-  <!-- 行头 Chevron：点击切换 DetailsVisibility -->
-  <Style x:Key="FlyDataGridRowHeaderStyle" TargetType="DataGridRowHeader">
-    <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="Width" Value="36"/>
-    <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="DataGridRowHeader">
-          <Border Background="{TemplateBinding Background}"
-                  SnapsToDevicePixels="True">
-            <Path x:Name="Arrow"
-                  Data="M 0,0 L 4.5,4.5 L 0,9 Z"
-                  Fill="{DynamicResource TextSecondaryBrush}"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center"
-                  RenderTransformOrigin="0.5,0.5">
-              <Path.RenderTransform>
-                <RotateTransform Angle="0"/>
-              </Path.RenderTransform>
-            </Path>
-          </Border>
-          <ControlTemplate.Triggers>
-            <DataTrigger Binding="{Binding DetailsVisibility, RelativeSource={RelativeSource AncestorType=DataGridRow}}"
-                         Value="{x:Static Visibility.Visible}">
-              <Setter TargetName="Arrow" Property="RenderTransform">
-                <Setter.Value>
-                  <RotateTransform Angle="90"/>
-                </Setter.Value>
-              </Setter>
-              <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource AccentBrush}"/>
-            </DataTrigger>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource TextPrimaryBrush}"/>
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
+    <Style.Triggers>
+      <MultiDataTrigger>
+        <MultiDataTrigger.Conditions>
+          <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+          <Condition Binding="{Binding SelectionUnit, RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="Cell"/>
+        </MultiDataTrigger.Conditions>
+        <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+      </MultiDataTrigger>
+      <MultiTrigger>
+        <MultiTrigger.Conditions>
+          <Condition Property="IsSelected" Value="True"/>
+          <Condition Property="Selector.IsSelectionActive" Value="False"/>
+        </MultiTrigger.Conditions>
+        <Setter Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      </MultiTrigger>
+    </Style.Triggers>
   </Style>
 
   <Style x:Key="FlyDataGridRowStyle" TargetType="DataGridRow">
-    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-    <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="Margin" Value="0,0,0,4"/>
+    <Setter Property="Padding" Value="0,6"/>
+    <Setter Property="Validation.ErrorTemplate" Value="{x:Null}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="DataGridRow">
-          <Border x:Name="DGR_Border"
-                  Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  SnapsToDevicePixels="True">
-            <SelectiveScrollingGrid>
-              <SelectiveScrollingGrid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-              </SelectiveScrollingGrid.ColumnDefinitions>
-              <SelectiveScrollingGrid.RowDefinitions>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-              </SelectiveScrollingGrid.RowDefinitions>
+          <SelectiveScrollingGrid>
+            <SelectiveScrollingGrid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </SelectiveScrollingGrid.ColumnDefinitions>
+            <SelectiveScrollingGrid.RowDefinitions>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </SelectiveScrollingGrid.RowDefinitions>
+            <Border x:Name="DGR_Border"
+                    Grid.ColumnSpan="2"
+                    CornerRadius="{DynamicResource CornerRadiusSmall}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Background="{TemplateBinding Background}"
+                    SnapsToDevicePixels="True"/>
+            <DataGridCellsPresenter Grid.Row="0" Grid.Column="1"
+                                    MinHeight="{TemplateBinding MinHeight}"
+                                    VerticalContentAlignment="Center"
+                                    ItemsPanel="{TemplateBinding ItemsPanel}"
+                                    SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+            <DataGridDetailsPresenter Grid.Column="1" Grid.Row="1"
+                                      Visibility="{TemplateBinding DetailsVisibility}"/>
+            <DataGridRowHeader Grid.Row="0" Grid.Column="0"
+                               SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical"
+                               Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.Row}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
+          </SelectiveScrollingGrid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+      </Trigger>
+      <Trigger Property="IsSelected" Value="True">
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+      </Trigger>
+      <MultiTrigger>
+        <MultiTrigger.Conditions>
+          <Condition Property="IsSelected" Value="True"/>
+          <Condition Property="Selector.IsSelectionActive" Value="False"/>
+        </MultiTrigger.Conditions>
+        <Setter Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      </MultiTrigger>
+    </Style.Triggers>
+  </Style>
 
-              <DataGridCellsPresenter Grid.Column="1"
-                                      ItemsPanel="{TemplateBinding ItemsPanel}"
-                                      SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-
-              <DataGridDetailsPresenter Grid.Column="1"
-                                        Grid.Row="1"
-                                        Visibility="{TemplateBinding DetailsVisibility}"
-                                        SelectiveScrollingGrid.SelectiveScrollingOrientation=
-                                          "{Binding AreRowDetailsFrozen, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}},
-                                           Converter={x:Static DataGrid.RowDetailsScrollingConverter},
-                                           ConverterParameter={x:Static SelectiveScrollingOrientation.Vertical}}"/>
-
-              <DataGridRowHeader Grid.RowSpan="2"
-                                 SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical"
-                                 Visibility="{Binding HeadersVisibility, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}},
-                                              Converter={x:Static DataGrid.HeadersVisibilityConverter},
-                                              ConverterParameter={x:Static DataGridHeadersVisibility.Row}}"/>
-            </SelectiveScrollingGrid>
-          </Border>
+  <Style x:Key="FlyDataGridColumnHeaderStyle" TargetType="DataGridColumnHeader">
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="DataGridColumnHeader">
+          <Grid>
+            <Border BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Background="Transparent"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter RecognizesAccessKey="True"
+                                VerticalAlignment="Center"
+                                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+            </Border>
+            <Thumb x:Name="PART_LeftHeaderGripper" HorizontalAlignment="Left"
+                   Style="{StaticResource FlyDataGridColumnHeaderGripper}"/>
+            <Thumb x:Name="PART_RightHeaderGripper" HorizontalAlignment="Right"
+                   Style="{StaticResource FlyDataGridColumnHeaderGripper}"/>
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="DGR_Border" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+            <Trigger Property="SortDirection" Value="Ascending">
+              <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
             </Trigger>
-            <Trigger Property="IsSelected" Value="True">
-              <Setter TargetName="DGR_Border" Property="Background" Value="{DynamicResource AccentLightBrush}"/>
+            <Trigger Property="SortDirection" Value="Descending">
+              <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -192,132 +171,184 @@
     </Setter>
   </Style>
 
-  <!-- 完整模板：圆角卡片 + 内嵌分页（对齐 ListView） -->
-  <Style TargetType="{x:Type controls:DataGrid}">
-    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-    <Setter Property="BorderBrush" Value="{DynamicResource StrokeSecondaryBrush}"/>
+  <Style x:Key="FlyDataGridRowHeaderStyle" TargetType="DataGridRowHeader">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="DataGridRowHeader">
+          <Grid HorizontalAlignment="Center">
+            <Border BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Background="Transparent"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter RecognizesAccessKey="True"
+                                SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"
+                                VerticalAlignment="Center"/>
+            </Border>
+            <Thumb x:Name="PART_TopHeaderGripper" Style="{StaticResource FlyDataGridRowHeaderGripper}"
+                   VerticalAlignment="Top"/>
+            <Thumb x:Name="PART_BottomHeaderGripper" Style="{StaticResource FlyDataGridRowHeaderGripper}"
+                   VerticalAlignment="Bottom"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="FlyDataGridTextColumnStyle" TargetType="TextBlock">
+    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </Style>
+
+  <Style x:Key="FlyDataGridComboBoxColumnStyle" TargetType="ComboBox">
+    <Setter Property="Focusable" Value="True"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <TextBlock IsHitTestVisible="False" Text="{TemplateBinding Text}" TextTrimming="CharacterEllipsis"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="FlyDataGridStyle" TargetType="{x:Type controls:DataGrid}">
+    <Setter Property="Background" Value="{DynamicResource FillSecondaryBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokePrimaryBrush}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Padding" Value="0"/>
-    <Setter Property="RowBackground" Value="Transparent"/>
-    <Setter Property="AlternatingRowBackground" Value="Transparent"/>
-    <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource StrokeSecondaryBrush}"/>
-    <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource StrokeSecondaryBrush}"/>
-    <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-    <Setter Property="HeadersVisibility" Value="All"/>
-    <Setter Property="SelectionUnit" Value="FullRow"/>
-    <Setter Property="CanUserAddRows" Value="False"/>
-    <Setter Property="AutoGenerateColumns" Value="False"/>
-    <Setter Property="RowHeight" Value="44"/>
-    <Setter Property="ColumnHeaderHeight" Value="44"/>
-    <Setter Property="RowHeaderWidth" Value="36"/>
-    <Setter Property="RowDetailsVisibilityMode" Value="Collapsed"/>
+    <Setter Property="GridLinesVisibility" Value="None"/>
+    <Setter Property="RowDetailsVisibilityMode" Value="VisibleWhenSelected"/>
     <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+    <Setter Property="ScrollViewer.PanningMode" Value="Both"/>
+    <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
+    <Setter Property="EnableRowVirtualization" Value="True"/>
+    <Setter Property="CanUserAddRows" Value="False"/>
+    <Setter Property="CanUserDeleteRows" Value="False"/>
+    <Setter Property="CanUserReorderColumns" Value="False"/>
+    <Setter Property="CanUserResizeRows" Value="False"/>
     <Setter Property="ColumnHeaderStyle" Value="{StaticResource FlyDataGridColumnHeaderStyle}"/>
-    <Setter Property="CellStyle" Value="{StaticResource FlyDataGridCellStyle}"/>
-    <Setter Property="RowStyle" Value="{StaticResource FlyDataGridRowStyle}"/>
     <Setter Property="RowHeaderStyle" Value="{StaticResource FlyDataGridRowHeaderStyle}"/>
+    <Setter Property="RowStyle" Value="{StaticResource FlyDataGridRowStyle}"/>
+    <Setter Property="CellStyle" Value="{StaticResource FlyDataGridCellStyle}"/>
+    <Setter Property="Padding" Value="6"/>
+    <Setter Property="RowHeight" Value="44"/>
+    <Setter Property="ColumnHeaderHeight" Value="{DynamicResource ControlHeight}"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
+    <Setter Property="controls:DataGridAttach.TextColumnStyle" Value="{StaticResource FlyDataGridTextColumnStyle}"/>
+    <Setter Property="controls:DataGridAttach.ComboBoxColumnStyle" Value="{StaticResource FlyDataGridComboBoxColumnStyle}"/>
+    <Setter Property="controls:DataGridAttach.ApplyDefaultStyle" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type controls:DataGrid}">
-          <Border Background="{TemplateBinding Background}"
+          <ControlTemplate.Resources>
+            <Storyboard x:Key="SbEnter">
+              <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar" Storyboard.TargetProperty="Opacity"
+                               To="0.8" Duration="0:0:0.2"/>
+              <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar" Storyboard.TargetProperty="Opacity"
+                               To="0.8" Duration="0:0:0.2"/>
+            </Storyboard>
+            <Storyboard x:Key="SbLeave">
+              <DoubleAnimation Storyboard.TargetName="PART_VerticalScrollBar" Storyboard.TargetProperty="Opacity"
+                               To="0" Duration="0:0:0.2"/>
+              <DoubleAnimation Storyboard.TargetName="PART_HorizontalScrollBar" Storyboard.TargetProperty="Opacity"
+                               To="0" Duration="0:0:0.2"/>
+            </Storyboard>
+          </ControlTemplate.Resources>
+          <Border CornerRadius="{TemplateBinding CornerRadius}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="12"
+                  Background="{TemplateBinding Background}"
                   Padding="{TemplateBinding Padding}"
-                  SnapsToDevicePixels="True"
-                  ClipToBounds="True">
-            <Grid>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-
-              <ScrollViewer x:Name="DG_ScrollViewer"
-                            Grid.Row="0"
-                            Focusable="False"
-                            Background="Transparent">
-                <ScrollViewer.Template>
-                  <ControlTemplate TargetType="ScrollViewer">
-                    <Grid Background="{TemplateBinding Background}">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                      </Grid.ColumnDefinitions>
-                      <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                      </Grid.RowDefinitions>
-
-                      <Button Focusable="False"
-                              Command="{x:Static DataGrid.SelectAllCommand}"
-                              Style="{DynamicResource {ComponentResourceKey ResourceId=DataGridSelectAllButtonStyle, TypeInTargetAssembly={x:Type DataGrid}}}"
-                              Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.All}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"
-                              Width="{Binding CellsPanelHorizontalOffset, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"
-                              Background="{DynamicResource LayerAltBrush}"
-                              BorderBrush="{DynamicResource StrokePrimaryBrush}"
-                              BorderThickness="0,0,0,1"/>
-
-                      <DataGridColumnHeadersPresenter x:Name="PART_ColumnHeadersPresenter"
-                                                      Grid.Column="1"
-                                                      Background="{DynamicResource LayerAltBrush}"
-                                                      Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.Column}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"/>
-
-                      <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
-                                              Grid.Column="0" Grid.ColumnSpan="2"
-                                              Grid.Row="1"
-                                              CanContentScroll="{TemplateBinding CanContentScroll}"/>
-
-                      <ScrollBar x:Name="PART_VerticalScrollBar"
-                                 Grid.Column="2" Grid.Row="1"
-                                 Orientation="Vertical"
-                                 ViewportSize="{TemplateBinding ViewportHeight}"
-                                 Maximum="{TemplateBinding ScrollableHeight}"
-                                 Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
-                                 Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"/>
-
-                      <Grid Grid.Column="1" Grid.Row="2">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="{Binding NonFrozenColumnsViewportHorizontalOffset, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"/>
-                          <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <ScrollBar x:Name="PART_HorizontalScrollBar"
-                                   Grid.Column="1"
-                                   Orientation="Horizontal"
-                                   ViewportSize="{TemplateBinding ViewportWidth}"
-                                   Maximum="{TemplateBinding ScrollableWidth}"
-                                   Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
-                                   Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"/>
-                      </Grid>
-                    </Grid>
-                  </ControlTemplate>
-                </ScrollViewer.Template>
-                <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-              </ScrollViewer>
-
-              <controls:PaginationBar x:Name="PART_PaginationBar"
-                                      Grid.Row="1"
-                                      Margin="8,2,8,6"
-                                      HorizontalAlignment="Right"
-                                      Visibility="Collapsed"/>
-            </Grid>
+                  SnapsToDevicePixels="True">
+            <ScrollViewer x:Name="DG_ScrollViewer" Focusable="False">
+              <ScrollViewer.Template>
+                <ControlTemplate TargetType="ScrollViewer">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DataGridColumnHeadersPresenter x:Name="PART_ColumnHeadersPresenter"
+                                                    Margin="0,0,0,6"
+                                                    Grid.ColumnSpan="2"
+                                                    Grid.Row="0"
+                                                    Grid.Column="1"
+                                                    Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.Column}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
+                    <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                            CanContentScroll="{TemplateBinding CanContentScroll}"
+                                            Grid.ColumnSpan="3"
+                                            Grid.Column="0"
+                                            Grid.Row="1"/>
+                    <ScrollBar Style="{DynamicResource {x:Type ScrollBar}}"
+                               Opacity="0"
+                               x:Name="PART_VerticalScrollBar"
+                               Grid.Column="2"
+                               Maximum="{TemplateBinding ScrollableHeight}"
+                               Orientation="Vertical"
+                               Grid.Row="1"
+                               Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                               Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                               ViewportSize="{TemplateBinding ViewportHeight}"/>
+                    <ScrollBar Style="{DynamicResource {x:Type ScrollBar}}"
+                               Opacity="0"
+                               x:Name="PART_HorizontalScrollBar"
+                               Grid.Column="1"
+                               Maximum="{TemplateBinding ScrollableWidth}"
+                               Orientation="Horizontal"
+                               VerticalAlignment="Bottom"
+                               Grid.Row="1"
+                               Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                               Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                               ViewportSize="{TemplateBinding ViewportWidth}"/>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <EventTrigger RoutedEvent="MouseEnter">
+                      <BeginStoryboard Storyboard="{StaticResource SbEnter}"/>
+                    </EventTrigger>
+                    <EventTrigger RoutedEvent="MouseLeave">
+                      <BeginStoryboard Storyboard="{StaticResource SbLeave}"/>
+                    </EventTrigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ScrollViewer.Template>
+              <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+            </ScrollViewer>
           </Border>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
-    <Style.Resources>
-      <Style TargetType="DataGridColumnHeadersPresenter"
-             BasedOn="{StaticResource FlyDataGridColumnHeadersPresenterStyle}"/>
-      <Style TargetType="DataGridDetailsPresenter">
-        <Setter Property="Margin" Value="0,2,0,6"/>
-      </Style>
-    </Style.Resources>
     <Style.Triggers>
-      <Trigger Property="IsGrouping" Value="True">
+      <MultiTrigger>
+        <MultiTrigger.Conditions>
+          <Condition Property="IsGrouping" Value="True"/>
+          <Condition Property="VirtualizingPanel.IsVirtualizingWhenGrouping" Value="False"/>
+        </MultiTrigger.Conditions>
         <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
-      </Trigger>
+      </MultiTrigger>
     </Style.Triggers>
+  </Style>
+
+  <Style TargetType="{x:Type controls:DataGrid}" BasedOn="{StaticResource FlyDataGridStyle}"/>
+
+  <Style x:Key="FlyDataGridCellStyle.Small" BasedOn="{StaticResource FlyDataGridCellStyle}" TargetType="DataGridCell">
+    <Setter Property="Padding" Value="6,0"/>
+  </Style>
+
+  <Style x:Key="FlyDataGridRowStyle.Small" BasedOn="{StaticResource FlyDataGridRowStyle}" TargetType="DataGridRow">
+    <Setter Property="Margin" Value="0,0,0,2"/>
+  </Style>
+
+  <Style x:Key="FlyDataGridColumnHeaderStyle.Small" BasedOn="{StaticResource FlyDataGridColumnHeaderStyle}" TargetType="DataGridColumnHeader">
+    <Setter Property="Padding" Value="8,0"/>
+  </Style>
+
+  <Style x:Key="FlyDataGrid.Small" BasedOn="{StaticResource FlyDataGridStyle}" TargetType="{x:Type controls:DataGrid}">
+    <Setter Property="CellStyle" Value="{StaticResource FlyDataGridCellStyle.Small}"/>
+    <Setter Property="RowStyle" Value="{StaticResource FlyDataGridRowStyle.Small}"/>
+    <Setter Property="ColumnHeaderStyle" Value="{StaticResource FlyDataGridColumnHeaderStyle.Small}"/>
+    <Setter Property="RowHeight" Value="24"/>
+    <Setter Property="ColumnHeaderHeight" Value="20"/>
   </Style>
 </ResourceDictionary>

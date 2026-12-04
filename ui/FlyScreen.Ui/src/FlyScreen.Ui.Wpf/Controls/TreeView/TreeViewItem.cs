@@ -1,11 +1,8 @@
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 
 namespace FlyScreen.Ui.Controls;
 
-/// <summary>树节点：可选图标、主题化展开与选中。</summary>
-[TemplatePart(Name = "PART_Expander", Type = typeof(ToggleButton))]
+/// <summary>树节点；Icon 为本地扩展，其余严格 HandyControl。</summary>
 public class TreeViewItem : System.Windows.Controls.TreeViewItem
 {
     static TreeViewItem()
@@ -22,4 +19,8 @@ public class TreeViewItem : System.Windows.Controls.TreeViewItem
         get => GetValue(IconProperty);
         set => SetValue(IconProperty, value);
     }
+
+    protected override DependencyObject GetContainerForItemOverride() => new TreeViewItem();
+
+    protected override bool IsItemItsOwnContainerOverride(object item) => item is TreeViewItem;
 }

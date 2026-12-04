@@ -84,53 +84,6 @@ internal static class DemoUi
             value is double d ? (int)Math.Round(d) : 0;
     }
 
-    public static StackPanel FreezeColumnProps(object host) => new()
-    {
-        Children =
-        {
-            Hint("左右固定列（0=不固定）；横条为控件底栏，只平移中间列。", topMargin: 8),
-            BoundIntBox("LeftFrozenColumnCount", host, "LeftFrozenColumnCount"),
-            BoundIntBox("RightFrozenColumnCount", host, "RightFrozenColumnCount")
-        }
-    };
-
-    public static StackPanel PagingProps(object host) => new()
-    {
-        Children =
-        {
-            Hint("客户端分页：底栏页码条；PageSize 可调。", topMargin: 8),
-            BoundCheckBox("IsPagingEnabled", host, nameof(Fui.ListView.IsPagingEnabled), new Thickness(0, 8, 0, 0)),
-            BoundIntBox("PageSize", host, nameof(Fui.ListView.PageSize), min: 1, max: 50)
-        }
-    };
-
-    /// <summary>枚举属性下拉（分割线等）。</summary>
-    public static StackPanel BoundEnumBox<TEnum>(string label, object source, string path)
-        where TEnum : struct, Enum
-    {
-        var combo = new Fui.ComboBox
-        {
-            Width = 160,
-            ItemsSource = Enum.GetValues<TEnum>()
-        };
-        combo.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty, new Binding(path)
-        {
-            Source = source,
-            Mode = BindingMode.TwoWay
-        });
-        return new StackPanel
-        {
-            Margin = new Thickness(0, 8, 0, 0),
-            Children = { Label(label), combo }
-        };
-    }
-
-    public static FrameworkElement GridLinesProps(object host) =>
-        BoundEnumBox<Fui.GridLinesVisibility>("GridLinesVisibility", host, "GridLinesVisibility");
-
-    public static FrameworkElement DataGridLinesProps(System.Windows.Controls.DataGrid host) =>
-        BoundEnumBox<DataGridGridLinesVisibility>("GridLinesVisibility", host, nameof(System.Windows.Controls.DataGrid.GridLinesVisibility));
-
     public static DemoLayout Build(FrameworkElement preview, FrameworkElement props, Func<string> xaml, Func<string> csharp)
     {
         if (preview.ReadLocalValue(FrameworkElement.VerticalAlignmentProperty) == DependencyProperty.UnsetValue)
@@ -1304,77 +1257,66 @@ public sealed class ListViewPage : DemoPageBase
 {
     public ListViewPage()
     {
-        var cardItems = Enumerable.Range(1, 10).Select(i => $"Card item {i:00}").ToArray();
-        var cardList = new Fui.ListView
+        var data = Enumerable.Range(1, 20).Select(i => new
         {
-            Width = 280,
-            Height = 320,
-            ItemsSource = cardItems
-        };
-
-        var items = Enumerable.Range(1, 20).Select(i => new
-        {
-            Name = $"Alpha{i:00}",
-            Role = i % 2 == 0 ? "Admin" : "Editor",
-            City = i % 3 == 0 ? "Shanghai" : "Beijing",
-            Dept = i % 2 == 0 ? "Eng" : "Design",
-            Note = $"Note-{i:00}"
+            Index = i,
+            Name = $"Name{i:00}",
+            Remark = i % 2 == 0 ? "HandyControl style" : "Card row"
         }).ToArray();
 
         var list = new Fui.ListView
         {
-            Width = 720,
+            Width = 520,
             Height = 360,
-            ItemsSource = items,
-            LeftFrozenColumnCount = 1,
-            RightFrozenColumnCount = 1,
-            GridLinesVisibility = Fui.GridLinesVisibility.All,
+            ItemsSource = data,
             View = new Fui.GridView
             {
                 Columns =
                 {
-                    new Fui.GridViewColumn { Header = "Name", DisplayMemberBinding = new Binding("Name"), Width = 120 },
-                    new Fui.GridViewColumn { Header = "Role", DisplayMemberBinding = new Binding("Role"), Width = 120 },
-                    new Fui.GridViewColumn { Header = "City", DisplayMemberBinding = new Binding("City"), Width = 140 },
-                    new Fui.GridViewColumn { Header = "Dept", DisplayMemberBinding = new Binding("Dept"), Width = 120 },
-                    new Fui.GridViewColumn { Header = "Note", DisplayMemberBinding = new Binding("Note"), Width = 160 }
+                    new Fui.GridViewColumn { Header = "Index", DisplayMemberBinding = new Binding("Index"), Width = 80 },
+                    new Fui.GridViewColumn { Header = "Name", DisplayMemberBinding = new Binding("Name"), Width = 140 },
+                    new Fui.GridViewColumn { Header = "Remark", DisplayMemberBinding = new Binding("Remark"), Width = 220 }
                 }
             }
         };
 
+        var small = new Fui.ListView
+        {
+            Width = 520,
+            Height = 180,
+            Margin = new Thickness(0, 16, 0, 0),
+            ItemsSource = data,
+            View = new Fui.GridView
+            {
+                Columns =
+                {
+                    new Fui.GridViewColumn { Header = "Index", DisplayMemberBinding = new Binding("Index"), Width = 80 },
+                    new Fui.GridViewColumn { Header = "Name", DisplayMemberBinding = new Binding("Name"), Width = 140 },
+                    new Fui.GridViewColumn { Header = "Remark", DisplayMemberBinding = new Binding("Remark"), Width = 220 }
+                }
+            }
+        };
+        small.SetResourceReference(FrameworkElement.StyleProperty, "FlyListView.Small");
+
         Content = DemoUi.Build(
-            list,
             new StackPanel
             {
-                Children =
-                {
-                    DemoUi.Hint("GridView 表格：主题表头/行态、格线、左右固定列。Default 卡片列表见下方切换。"),
-                    DemoUi.FreezeColumnProps(list),
-                    DemoUi.GridLinesProps(list),
-                    DemoUi.Hint("无 View 时为 HandyControl 式卡片列表：", topMargin: 12),
-                    cardList
-                }
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { list, small }
             },
+            DemoUi.Hint("严格 HandyControl ListView：圆角卡片行、项间距、Accent 选中、透明表头；下方 Small。"),
             () => """
-                  <!-- Default 卡片 -->
-                  <ui:ListView ItemsSource="{Binding}"/>
-                  <!-- GridView 表格 -->
-                  <ui:ListView GridLinesVisibility="All"
-                               LeftFrozenColumnCount="1" RightFrozenColumnCount="1">
+                  <ui:ListView ItemsSource="{Binding}">
                     <ui:ListView.View>
                       <ui:GridView>
-                        <ui:GridViewColumn Header="Name" Width="120" DisplayMemberBinding="{Binding Name}"/>
+                        <ui:GridViewColumn Header="Index" Width="80" DisplayMemberBinding="{Binding Index}"/>
+                        <ui:GridViewColumn Header="Name" Width="140" DisplayMemberBinding="{Binding Name}"/>
                       </ui:GridView>
                     </ui:ListView.View>
                   </ui:ListView>
                   """,
             () => """
-                  var cards = new ListView { ItemsSource = names };
-                  var list = new ListView {
-                    GridLinesVisibility = GridLinesVisibility.All,
-                    LeftFrozenColumnCount = 1,
-                    RightFrozenColumnCount = 1
-                  };
+                  var list = new ListView { ItemsSource = data };
                   list.View = new GridView { Columns = { ... } };
                   """);
     }
@@ -1396,21 +1338,16 @@ public sealed class GridViewPage : DemoPageBase
 
         var list = new Fui.ListView
         {
-            Width = 680,
-            Height = 340,
+            Width = 560,
+            Height = 360,
             ItemsSource = items,
-            LeftFrozenColumnCount = 0,
-            RightFrozenColumnCount = 0,
-            GridLinesVisibility = Fui.GridLinesVisibility.Horizontal,
-            IsPagingEnabled = true,
-            PageSize = 6,
             View = new Fui.GridView
             {
                 Columns =
                 {
-                    new Fui.GridViewColumn { Header = "First", DisplayMemberBinding = new Binding("First"), Width = 100, MinWidth = 60 },
-                    new Fui.GridViewColumn { Header = "Last", DisplayMemberBinding = new Binding("Last"), Width = 120, MinWidth = 80 },
-                    new Fui.GridViewColumn { Header = "Title", DisplayMemberBinding = new Binding("Title"), Width = 160, MinWidth = 100 },
+                    new Fui.GridViewColumn { Header = "First", DisplayMemberBinding = new Binding("First"), Width = 100 },
+                    new Fui.GridViewColumn { Header = "Last", DisplayMemberBinding = new Binding("Last"), Width = 120 },
+                    new Fui.GridViewColumn { Header = "Title", DisplayMemberBinding = new Binding("Title"), Width = 160 },
                     new Fui.GridViewColumn { Header = "Year", DisplayMemberBinding = new Binding("Year"), Width = 100 },
                     new Fui.GridViewColumn { Header = "Field", DisplayMemberBinding = new Binding("Field"), Width = 120 }
                 }
@@ -1419,26 +1356,16 @@ public sealed class GridViewPage : DemoPageBase
 
         Content = DemoUi.Build(
             list,
-            new StackPanel
-            {
-                Children =
-                {
-                    DemoUi.Hint("GridView 多列表头；底栏分页；固定列可选。"),
-                    DemoUi.FreezeColumnProps(list),
-                    DemoUi.GridLinesProps(list),
-                    DemoUi.PagingProps(list)
-                }
-            },
+            DemoUi.Hint("HandyControl：GridView 挂在 ListView.View，行仍是卡片。"),
             () => """
-                  <ui:ListView IsPagingEnabled="True" PageSize="6"
-                               GridLinesVisibility="Horizontal">
+                  <ui:ListView>
                     <ui:ListView.View>
                       <ui:GridView>...</ui:GridView>
                     </ui:ListView.View>
                   </ui:ListView>
                   """,
             () => """
-                  var list = new ListView { IsPagingEnabled = true, PageSize = 6 };
+                  var list = new ListView { ItemsSource = items };
                   list.View = new GridView { ... };
                   """);
     }
@@ -1449,16 +1376,8 @@ public sealed class TreeGridPage : DemoPageBase
 {
     public TreeGridPage()
     {
-        var tree = new Fui.TreeGrid
-        {
-            Width = 680,
-            Height = 360,
-            LeftFrozenColumnCount = 0,
-            RightFrozenColumnCount = 0,
-            GridLinesVisibility = Fui.GridLinesVisibility.Horizontal
-        };
-        tree.Headers!.Add(new Fui.TreeGridHeader { Title = "名称", Width = 160 });
-        tree.Headers.Add(new Fui.TreeGridHeader { Title = "类型", Group = "type", Width = 120 });
+        var tree = new Fui.TreeGrid { Width = 680, Height = 360 };
+        tree.Headers!.Add(new Fui.TreeGridHeader { Title = "类型", Group = "type", Width = 120 });
         tree.Headers.Add(new Fui.TreeGridHeader { Title = "负责人", Group = "owner", Width = 120 });
         tree.Headers.Add(new Fui.TreeGridHeader { Title = "进度", Group = "progress", Width = 100 });
         tree.Headers.Add(new Fui.TreeGridHeader { Title = "状态", Group = "status", Width = 100 });
@@ -1485,8 +1404,7 @@ public sealed class TreeGridPage : DemoPageBase
         }.Also(c =>
         {
             c.Items.Add(new Fui.TreeGridItem { Header = "ListView", Values = V("Control", "A", "100%", "Done") });
-            c.Items.Add(new Fui.TreeGridItem { Header = "GridView", Values = V("Control", "A", "100%", "Done") });
-            c.Items.Add(new Fui.TreeGridItem { Header = "TreeGrid", Values = V("Control", "B", "70%", "WIP") });
+            c.Items.Add(new Fui.TreeGridItem { Header = "DataGrid", Values = V("Control", "A", "100%", "Done") });
         }));
         root.Items.Add(new Fui.TreeGridItem
         {
@@ -1497,44 +1415,18 @@ public sealed class TreeGridPage : DemoPageBase
             t.Items.Add(new Fui.TreeGridItem { Header = "Light", Values = V("Theme", "C", "100%", "Done") });
             t.Items.Add(new Fui.TreeGridItem { Header = "Dark", Values = V("Theme", "C", "100%", "Done") });
         }));
-
-        // 分页走 ItemsSource 客户端切片（顶层节点）
-        var roots = new System.Collections.ObjectModel.ObservableCollection<Fui.TreeGridItem> { root };
-        for (var i = 1; i <= 12; i++)
-        {
-            roots.Add(new Fui.TreeGridItem
-            {
-                Header = $"模块 {i:00}",
-                Values = V("Module", "Team", $"{(i * 7) % 100}%", i % 2 == 0 ? "Active" : "WIP")
-            });
-        }
-
-        tree.ItemsSource = roots;
-        tree.IsPagingEnabled = true;
-        tree.PageSize = 5;
+        tree.Items.Add(root);
 
         Content = DemoUi.Build(
             tree,
-            new StackPanel
-            {
-                Children =
-                {
-                    DemoUi.Hint("树展开 + 多列表头；底栏分页切顶层节点（与 ListView 同款 PaginationBar）。"),
-                    DemoUi.FreezeColumnProps(tree),
-                    DemoUi.GridLinesProps(tree),
-                    DemoUi.PagingProps(tree)
-                }
-            },
+            DemoUi.Hint("HC 无 TreeGrid；视觉对标 HC 卡片行（圆角/项间距）。"),
             () => """
-                  <ui:TreeGrid LeftFrozenColumnCount="1" RightFrozenColumnCount="1"
-                               IsPagingEnabled="True" PageSize="5"
-                               GridLinesVisibility="Horizontal">
-                    <ui:TreeGrid.Headers>...</ui:TreeGrid.Headers>
+                  <ui:TreeGrid>
                     <ui:TreeGridItem Header="Root" IsExpanded="True"/>
                   </ui:TreeGrid>
                   """,
             () => """
-                  var tree = new TreeGrid { IsPagingEnabled = true, PageSize = 5 };
+                  var tree = new TreeGrid();
                   """);
     }
 }
@@ -1550,8 +1442,7 @@ public sealed class DataGridPage : DemoPageBase
             i % 3 == 0 ? "Data" : "Input",
             i % 4 == 0 ? "Stable" : "Preview",
             (i * 13) % 100,
-            i % 2 == 0,
-            $"说明：{i:00} 的行详情，选中行展开 RowDetails。")).ToArray();
+            i % 2 == 0)).ToArray();
 
         var grid = new Fui.DataGrid
         {
@@ -1559,76 +1450,30 @@ public sealed class DataGridPage : DemoPageBase
             Height = 360,
             ItemsSource = rows,
             IsReadOnly = true,
-            LeftFrozenColumnCount = 0,
-            RightFrozenColumnCount = 0,
-            GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
-            IsPagingEnabled = true,
-            PageSize = 6,
-            HeadersVisibility = DataGridHeadersVisibility.All,
-            // Collapsed：点左侧 Chevron 切换详情（对齐 ListView 展开）
-            RowDetailsVisibilityMode = DataGridRowDetailsVisibilityMode.Collapsed
+            HeadersVisibility = DataGridHeadersVisibility.Column
         };
+        Fui.DataGridAttach.SetShowRowNumber(grid, true);
 
-        var nameCol = new DataGridTextColumn { Header = "控件", Binding = new Binding(nameof(DemoRow.Name)), Width = 110 };
-        var catCol = new DataGridTextColumn { Header = "分类", Binding = new Binding(nameof(DemoRow.Category)), Width = 90 };
-        var groupCol = new DataGridTextColumn { Header = "分组", Binding = new Binding(nameof(DemoRow.Group)), Width = 100 };
-        var stageCol = new DataGridTextColumn { Header = "阶段", Binding = new Binding(nameof(DemoRow.Stage)), Width = 90 };
-        var scoreCol = new DataGridTextColumn { Header = "进度", Binding = new Binding(nameof(DemoRow.Score)), Width = 70 };
-        var readyCol = new DataGridCheckBoxColumn { Header = "就绪", Binding = new Binding(nameof(DemoRow.Ready)), Width = 70 };
-
-        Fui.DataGridColumnAssist.SetHeaderAlignment(stageCol, Fui.ColumnAlignment.Center);
-        Fui.DataGridColumnAssist.SetContentAlignment(stageCol, Fui.ColumnAlignment.Center);
-        Fui.DataGridColumnAssist.SetHeaderAlignment(scoreCol, Fui.ColumnAlignment.Right);
-
-        grid.Columns.Add(nameCol);
-        grid.Columns.Add(catCol);
-        grid.Columns.Add(groupCol);
-        grid.Columns.Add(stageCol);
-        grid.Columns.Add(scoreCol);
-        grid.Columns.Add(readyCol);
-
-        grid.RowDetailsTemplate = (DataTemplate)XamlReader.Parse("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                          xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
-                          xmlns:typo="clr-namespace:FlyScreen.Ui.Typography;assembly=FlyScreen.Ui">
-              <Border Padding="14,12" Margin="36,0,8,8" CornerRadius="8"
-                      Background="{DynamicResource ControlFillBrush}"
-                      BorderBrush="{DynamicResource StrokeSecondaryBrush}"
-                      BorderThickness="1">
-                <ui:TextBlock Text="{Binding Detail}" FontTypography="{x:Static typo:FontTypography.Caption}"
-                              TextWrapping="Wrap"/>
-              </Border>
-            </DataTemplate>
-            """);
+        grid.Columns.Add(new DataGridTextColumn { Header = "控件", Binding = new Binding(nameof(DemoRow.Name)), Width = 110 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "分类", Binding = new Binding(nameof(DemoRow.Category)), Width = 90 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "分组", Binding = new Binding(nameof(DemoRow.Group)), Width = 100 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "阶段", Binding = new Binding(nameof(DemoRow.Stage)), Width = 90 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "进度", Binding = new Binding(nameof(DemoRow.Score)), Width = 70 });
+        grid.Columns.Add(new DataGridCheckBoxColumn { Header = "就绪", Binding = new Binding(nameof(DemoRow.Ready)), Width = 70 });
 
         Content = DemoUi.Build(
             grid,
-            new StackPanel
-            {
-                Children =
-                {
-                    DemoUi.Hint("点行头 Chevron 展开 RowDetails；底栏分页与 ListView 同款。"),
-                    DemoUi.Hint("对齐：DataGridColumnAssist.HeaderAlignment / ContentAlignment（Auto=字左数右）。", topMargin: 8),
-                    DemoUi.DataGridLinesProps(grid),
-                    DemoUi.PagingProps(grid)
-                }
-            },
+            DemoUi.Hint("严格 HandyControl DataGrid：卡片行、无格线、表头透明、行号（DataGridAttach.ShowRowNumber）。"),
             () => """
-                  <ui:DataGrid IsPagingEnabled="True" PageSize="6"
-                               HeadersVisibility="All"
-                               RowDetailsVisibilityMode="Collapsed">
-                    <ui:DataGrid.RowDetailsTemplate>...</ui:DataGrid.RowDetailsTemplate>
-                  </ui:DataGrid>
+                  <ui:DataGrid controls:DataGridAttach.ShowRowNumber="True"/>
                   """,
             () => """
-                  grid.IsPagingEnabled = true;
-                  grid.HeadersVisibility = DataGridHeadersVisibility.All;
+                  DataGridAttach.SetShowRowNumber(grid, true);
                   """);
     }
 
     private sealed record DemoRow(
-        string Name, string Category, string Group, string Stage, int Score, bool Ready, string Detail);
+        string Name, string Category, string Group, string Stage, int Score, bool Ready);
 }
 
 [DemoPage("ProgressBar", "反馈", 25)]
@@ -1961,12 +1806,26 @@ public sealed class TreeViewPage : DemoPageBase
 {
     public TreeViewPage()
     {
-        var tree = new Fui.TreeView { Width = 280, Height = 220 };
+        var tree = new Fui.TreeView { Width = 280, Height = 280 };
         var root = new Fui.TreeViewItem { Header = "控件", Icon = new Fui.SymbolIcon(Symbol.Home), IsExpanded = true };
         root.Items.Add(new Fui.TreeViewItem { Header = "Button", Icon = new Fui.SymbolIcon(Symbol.Home) });
         root.Items.Add(new Fui.TreeViewItem { Header = "ProgressBar", Icon = new Fui.SymbolIcon(Symbol.Settings) });
+        var child = new Fui.TreeViewItem { Header = "列表", IsExpanded = true };
+        child.Items.Add(new Fui.TreeViewItem { Header = "ListView" });
+        child.Items.Add(new Fui.TreeViewItem { Header = "DataGrid" });
+        root.Items.Add(child);
         tree.Items.Add(root);
-        Content = DemoUi.Build(tree, DemoUi.Hint("TreeViewItem.Icon"),
+
+        var small = new Fui.TreeView { Width = 280, Height = 160, Margin = new Thickness(0, 16, 0, 0) };
+        small.SetResourceReference(FrameworkElement.StyleProperty, "FlyTreeView.Small");
+        var sRoot = new Fui.TreeViewItem { Header = "Small", IsExpanded = true };
+        sRoot.Items.Add(new Fui.TreeViewItem { Header = "Item A" });
+        sRoot.Items.Add(new Fui.TreeViewItem { Header = "Item B" });
+        small.Items.Add(sRoot);
+
+        Content = DemoUi.Build(
+            new StackPanel { Children = { tree, small } },
+            DemoUi.Hint("严格 HandyControl TreeView：层级缩进、展开箭头、Accent 选中；下方 Small。Icon 为本地扩展。"),
             () => """
                   <ui:TreeView>
                     <ui:TreeViewItem Header="控件" IsExpanded="True"/>

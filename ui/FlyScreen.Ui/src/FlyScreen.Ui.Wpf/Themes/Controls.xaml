@@ -78,8 +78,7 @@
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/PathBreadcrumbBar/PathBreadcrumbBar.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/TabView/TabView.xaml"/>
 
-    <!-- Lists / Data -->
-    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/Shared/FrozenColumnsHost.xaml"/>
+    <!-- Lists / Data（HandyControl 结构；PaginationBar 独立控件） -->
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/PaginationBar/PaginationBar.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/GridView/GridView.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ListBox/ListBox.xaml"/>
