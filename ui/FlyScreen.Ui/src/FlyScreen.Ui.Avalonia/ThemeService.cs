@@ -45,6 +45,18 @@ public static class ThemeService
         Alias("ListViewGridLineBrush", "StrokeSecondary");
         Alias("ListViewHeaderForegroundBrush", "TextPrimary");
 
+        // TabView 向日葵条带语义刷
+        Alias("TabViewStripBackgroundBrush", "FillSecondary");
+        Alias("TabViewContentBackgroundBrush", "Background");
+        Alias("TabViewItemInactiveBrush", "LayerAlt");
+        Alias("TabViewItemActiveBrush", "CardBackground");
+        Alias("TabViewItemHoverBrush", "ControlFillHover");
+        Alias("TabViewSeparatorBrush", "StrokeSecondary");
+        Alias("TabViewChromeHoverBrush", "ControlFillHover");
+        Alias("TabViewIconBrush", "TextSecondary");
+        Alias("TabViewHeaderForegroundBrush", "TextPrimary");
+        Alias("TabViewCloseHoverBrush", "ControlFillPressed");
+
         app.Resources["CornerRadiusSmall"] = new CornerRadius(4);
         app.Resources["CornerRadiusMedium"] = new CornerRadius(8);
         app.Resources["ControlHeight"] = 32d;

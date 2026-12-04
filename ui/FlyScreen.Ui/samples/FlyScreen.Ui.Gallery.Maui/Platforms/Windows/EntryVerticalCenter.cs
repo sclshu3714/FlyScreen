@@ -8,6 +8,7 @@ namespace FlyScreen.Ui.Gallery.Maui;
 
 /// <summary>
 /// WinUI TextBox 模板垂直居中（仅改平台视图，不写 Entry 属性，避免 Mapper 递归）。
+/// 覆盖 TextBox / NumberBox / PasswordBox 等内嵌 Entry。
 /// </summary>
 internal static class EntryVerticalCenter
 {
@@ -20,11 +21,22 @@ internal static class EntryVerticalCenter
 
             void Apply()
             {
+                textBox.VerticalAlignment = WinVerticalAlignment.Stretch;
                 textBox.VerticalContentAlignment = WinVerticalAlignment.Center;
+                textBox.MinHeight = 0;
+                textBox.Padding = new Microsoft.UI.Xaml.Thickness(
+                    textBox.Padding.Left,
+                    0,
+                    textBox.Padding.Right,
+                    0);
+
                 foreach (var fe in Enumerate(textBox))
                 {
                     if (fe.Name is "ContentElement" or "PlaceholderTextContentPresenter")
+                    {
                         fe.VerticalAlignment = WinVerticalAlignment.Center;
+                        fe.Margin = new Microsoft.UI.Xaml.Thickness(fe.Margin.Left, 0, fe.Margin.Right, 0);
+                    }
                 }
             }
 
@@ -35,10 +47,18 @@ internal static class EntryVerticalCenter
             }
 
             textBox.Tag = "FlyVCenter";
-            if (textBox.IsLoaded)
+            void Schedule()
+            {
                 Apply();
+                // 模板子元素有时晚于 Loaded 才生成，再排一次
+                textBox.DispatcherQueue.TryEnqueue(Apply);
+            }
+
+            if (textBox.IsLoaded)
+                Schedule();
             else
-                textBox.Loaded += (_, _) => Apply();
+                textBox.Loaded += (_, _) => Schedule();
+
             textBox.SizeChanged += (_, _) => Apply();
         });
     }

@@ -82,9 +82,9 @@ public class TitleBar : Grid
     private readonly Label _title = new() { VerticalTextAlignment = TextAlignment.Center };
     private readonly ContentView _header = new();
     private readonly ContentView _trailing = new();
-    private readonly Microsoft.Maui.Controls.Button _min = new() { Text = "—", WidthRequest = 46 };
-    private readonly Microsoft.Maui.Controls.Button _max = new() { Text = "□", WidthRequest = 46 };
-    private readonly Microsoft.Maui.Controls.Button _close = new() { Text = "×", WidthRequest = 46 };
+    private readonly TitleBarCaptionButton _min = new("─");
+    private readonly TitleBarCaptionButton _max = new("☐");
+    private readonly TitleBarCaptionButton _close = new("✕", isClose: true);
 
     public TitleBar()
     {
@@ -103,6 +103,7 @@ public class TitleBar : Grid
         _min.Clicked += (_, _) => MinimizeRequested?.Invoke(this, EventArgs.Empty);
         _max.Clicked += (_, _) => MaximizeRequested?.Invoke(this, EventArgs.Empty);
         _close.Clicked += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
+        ThemeService.Changed += (_, _) => ApplyThemeChrome();
         Apply();
     }
 
@@ -122,6 +123,72 @@ public class TitleBar : Grid
     {
         _title.Text = Title; _icon.Content = FlyVisuals.ToView(Icon); _header.Content = FlyVisuals.ToView(Header); _trailing.Content = FlyVisuals.ToView(TrailingContent);
         _min.IsVisible = ShowMinimize; _max.IsVisible = ShowMaximize; _close.IsVisible = ShowClose;
+        ApplyThemeChrome();
+    }
+
+    private void ApplyThemeChrome()
+    {
+        BackgroundColor = ThemeColors.Get("Layer", Colors.Transparent);
+        _title.TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
+        _min.RefreshTheme();
+        _max.RefreshTheme();
+        _close.RefreshTheme();
+    }
+}
+
+/// <summary>标题栏系统按钮：透明底 + 主题悬停，对标 WPF FlyTitleBarCaptionButtonStyle。</summary>
+internal sealed class TitleBarCaptionButton : Border
+{
+    private readonly Label _glyph;
+    private readonly bool _isClose;
+    private bool _hovered;
+
+    public TitleBarCaptionButton(string glyph, bool isClose = false)
+    {
+        _isClose = isClose;
+        WidthRequest = 46;
+        HeightRequest = 40;
+        StrokeThickness = 0;
+        BackgroundColor = Colors.Transparent;
+        Content = _glyph = new Label
+        {
+            Text = glyph,
+            FontSize = 10,
+            HorizontalTextAlignment = TextAlignment.Center,
+            VerticalTextAlignment = TextAlignment.Center
+        };
+
+        var pointer = new PointerGestureRecognizer();
+        pointer.PointerEntered += (_, _) => { _hovered = true; ApplyState(); };
+        pointer.PointerExited += (_, _) => { _hovered = false; ApplyState(); };
+        GestureRecognizers.Add(pointer);
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) => Clicked?.Invoke(this, EventArgs.Empty);
+        GestureRecognizers.Add(tap);
+        RefreshTheme();
+    }
+
+    public event EventHandler? Clicked;
+
+    public void RefreshTheme() => ApplyState();
+
+    private void ApplyState()
+    {
+        var text = ThemeColors.Get("TextPrimary", Colors.Black);
+        var hover = ThemeColors.Get("ControlFillHover", Color.FromArgb("#0A000000"));
+        var danger = ThemeColors.Get("Danger", Colors.IndianRed);
+        var onAccent = ThemeColors.Get("TextOnAccent", Colors.White);
+
+        if (_isClose && _hovered)
+        {
+            BackgroundColor = danger;
+            _glyph.TextColor = onAccent;
+            return;
+        }
+
+        _glyph.TextColor = text;
+        BackgroundColor = _hovered ? hover : Colors.Transparent;
     }
 }
 

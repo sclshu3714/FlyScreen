@@ -63,5 +63,17 @@ public static class ThemeService
         Alias("ListViewRowSelectedBrush", "AccentLight");
         Alias("ListViewGridLineBrush", "StrokeSecondary");
         Alias("ListViewHeaderForegroundBrush", "TextPrimary");
+
+        // TabView 向日葵条带语义色（随主题令牌）
+        Alias("TabViewStripBackground", "FillSecondary");
+        Alias("TabViewContentBackground", "Background");
+        Alias("TabViewItemInactive", "LayerAlt");
+        Alias("TabViewItemActive", "CardBackground");
+        Alias("TabViewItemHover", "ControlFillHover");
+        Alias("TabViewSeparator", "StrokeSecondary");
+        Alias("TabViewChromeHover", "ControlFillHover");
+        Alias("TabViewIcon", "TextSecondary");
+        Alias("TabViewHeaderForeground", "TextPrimary");
+        Alias("TabViewCloseHover", "ControlFillPressed");
     }
 }

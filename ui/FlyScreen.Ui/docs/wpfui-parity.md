@@ -104,9 +104,9 @@
 | NavigationViewItemHeader | NavigationViewItemHeader | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | NavigationViewItemSeparator | NavigationViewItemSeparator | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | BreadcrumbBar | BreadcrumbBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | ItemClicked.Index + MaxDisplayedItems（斜杠分隔） |
-| CapsuleBreadcrumb / FlyBreadcrumbBar | CapsuleBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 共享段模型；胶囊段+Chevron+关闭 |
-| PathBreadcrumb / FlyPathBreadcrumbBar | PathBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 导航钮+地址栏+段点击/编辑；跨端保留 SiblingProvider API |
-| TabView / TabViewItem | TabView / TabViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 关闭/新增；跨端首期不含拖拽重排实现 |
+| CapsuleBreadcrumb / FlyBreadcrumbBar | CapsuleBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 胶囊芯片；激活 AccentLight/Accent；Chevron；内嵌关闭；主题悬停 |
+| PathBreadcrumb / FlyPathBreadcrumbBar | PathBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 透明导航钮+地址栏芯片；› 同级 / … 折叠；空白编辑；主题 ControlFillHover |
+| TabView / TabViewItem | TabView / TabViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 向日葵条带；TabView* 主题令牌；内嵌关闭/+；不含拖拽重排 |
 | MenuItem (Symbol) | MenuItem | 已对齐 | 已对齐 * | 已对齐 | 已对齐 * | Icon 属性；MAUI 基于 Button 近似 |
 
 ---

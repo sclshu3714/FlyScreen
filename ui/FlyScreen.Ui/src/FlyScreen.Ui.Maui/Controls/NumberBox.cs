@@ -83,8 +83,15 @@ public class NumberBox : ContentView
             {
                 new ColumnDefinition(GridLength.Star),
                 new ColumnDefinition(GridLength.Auto)
-            }
+            },
+            VerticalOptions = LayoutOptions.Fill,
+            HorizontalOptions = LayoutOptions.Fill
         };
+        // 与 TextBox 一致：Entry 填满 32 高壳层，文字靠 VerticalTextAlignment + Win Handler 居中
+        _entry.HeightRequest = -1;
+        _entry.MinimumHeightRequest = 0;
+        _entry.VerticalOptions = LayoutOptions.Fill;
+        _entry.HorizontalOptions = LayoutOptions.Fill;
         grid.Add(_entry, 0);
         grid.Add(_spin, 1);
 

@@ -12,8 +12,8 @@ using AvaApp = Avalonia.Application;
 
 namespace FlyScreen.Ui.Gallery.Avalonia;
 
-/// <summary>对标 WPF Gallery MainWindow：左侧分类图标轨 + 顶部标题/搜索 + 内容区。</summary>
-public partial class MainWindow : Window
+/// <summary>对标 WPF Gallery MainWindow：FluentWindow 标题栏 + 左侧分类轨 + 内容区。</summary>
+public partial class MainWindow : Fui.FluentWindow
 {
     private enum NavLayout
     {

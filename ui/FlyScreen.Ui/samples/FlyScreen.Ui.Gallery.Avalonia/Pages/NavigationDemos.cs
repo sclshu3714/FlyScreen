@@ -227,7 +227,7 @@ internal static class NavigationDemos
 
         return DemoUi.Build(
             DemoUi.Stack(bar, log),
-            DemoUi.Stack(DemoUi.Hint("自 FlyBreadcrumbBar 迁移：胶囊段 + Chevron；激活态 Accent；可 ShowClose"), reset),
+            DemoUi.Stack(DemoUi.Hint("胶囊芯片 + Chevron；激活 AccentLight/Accent；内嵌关闭；主题悬停"), reset),
             () => """
                   bar.SetItems(new[] {
                     new CapsuleBreadcrumbSegment { Id="a", Title="网络" },
@@ -260,12 +260,38 @@ internal static class NavigationDemos
             bar.SetNavState(canBack: true, canForward: false, canUp: path.Count > 0);
         }
 
+        bar.SiblingProvider = parentId => parentId switch
+        {
+            "docs" => new[]
+            {
+                new PathBreadcrumbItem { Id = "proj", Title = "Projects", ParentId = "docs" },
+                new PathBreadcrumbItem { Id = "pics", Title = "Pictures", ParentId = "docs" }
+            },
+            "proj" => new[]
+            {
+                new PathBreadcrumbItem { Id = "fly", Title = "FlyScreen", ParentId = "proj" },
+                new PathBreadcrumbItem { Id = "other", Title = "Other", ParentId = "proj" }
+            },
+            _ => Array.Empty<PathBreadcrumbItem>()
+        };
         bar.SetNavTips("后退", "前进", "上一级", "刷新");
         bar.SegmentClicked += (_, e) =>
         {
             log.Text = $"段: {e.Item.Title} ({e.Item.Id})";
-            var index = path.IndexOf(e.Item);
-            if (index >= 0) path.RemoveRange(index + 1, path.Count - index - 1);
+            var index = path.FindIndex(x => x.Id == e.Item.Id && x.Title == e.Item.Title);
+            if (index >= 0)
+                path.RemoveRange(index + 1, path.Count - index - 1);
+            else if (e.Item.Id is null)
+                path.Clear();
+            else
+            {
+                var parentIndex = path.FindIndex(x => x.Id == e.Item.ParentId);
+                if (parentIndex >= 0)
+                {
+                    path.RemoveRange(parentIndex + 1, path.Count - parentIndex - 1);
+                    path.Add(e.Item);
+                }
+            }
             Apply();
         };
         bar.UpClicked += (_, _) =>
@@ -290,7 +316,7 @@ internal static class NavigationDemos
 
         return DemoUi.Build(
             DemoUi.Stack(bar, log),
-            DemoUi.Stack(DemoUi.Hint("自 FlyPathBreadcrumbBar 迁移：导航钮 + 地址栏；点击地址栏进入编辑，Enter 提交"), reset),
+            DemoUi.Stack(DemoUi.Hint("资源管理器路径条：透明导航钮 + 地址栏芯片；› 同级菜单；空白处编辑提交"), reset),
             () => """
                   <ui:PathBreadcrumbBar/>
                   <!-- SetItems / SiblingProvider / SetNavState -->
@@ -305,52 +331,25 @@ internal static class NavigationDemos
 
     public static Control TabView()
     {
-        var tabs = DemoUi.WithBaseTheme(new Fui.TabView { Width = 520, Height = 280 }, typeof(TabControl));
+        var tabs = new Fui.TabView { Width = 520, Height = 280 };
         var log = DemoUi.Hint("", 8);
         var counter = 0;
 
-        Fui.TabViewItem CreateTab(string header, string body, bool closable = true)
-        {
-            var item = DemoUi.WithBaseTheme(new Fui.TabViewItem { Content = DemoUi.Body(body, 12), IsClosable = closable }, typeof(TabItem));
-            var close = new Fui.Button
-            {
-                Icon = DemoUi.Icon(Symbol.Close, 10),
-                Appearance = ControlAppearance.Transparent,
-                Padding = new Thickness(4),
-                MinHeight = 20,
-                IsVisible = closable
-            };
-            close.Click += (_, _) => item.RequestClose();
-            item.Header = DemoUi.Row(6, new Fui.TextBlock { Text = header, VerticalAlignment = VerticalAlignment.Center }, close);
-            return item;
-        }
+        Fui.TabViewItem CreateTab(string header, string body, bool closable = true) =>
+            new() { Header = header, Content = DemoUi.Body(body, 12), IsClosable = closable };
 
         tabs.TabAdding += (_, e) => e.TabItem = CreateTab($"新建 {++counter}", "通过 + 新增的页签。");
-        tabs.TabClosing += (_, e) => log.Text = $"TabClosing: {tabs.Tabs.IndexOf(e.TabItem)}";
+        tabs.TabClosing += (_, e) => log.Text = $"TabClosing: {e.TabItem.Header}";
         tabs.Tabs.Add(CreateTab("概况", "第一个页签内容。"));
         tabs.Tabs.Add(CreateTab("详情", "第二个页签内容。"));
         tabs.Tabs.Add(CreateTab("固定", "不可关闭的页签。", closable: false));
-        tabs.SelectedIndex = 0;
+        tabs.SelectedItem = tabs.Tabs.FirstOrDefault();
         counter = tabs.Tabs.Count;
 
-        var add = new Fui.Button
-        {
-            Icon = DemoUi.Icon(Symbol.Add, 12),
-            Appearance = ControlAppearance.Transparent,
-            Padding = new Thickness(8, 6),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top
-        };
-        add.Click += (_, _) => tabs.AddTab();
-        tabs.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == Fui.TabView.CanAddTabsProperty) add.IsVisible = tabs.CanAddTabs;
-        };
-
         return DemoUi.Build(
-            DemoUi.Stack(new Panel { Children = { tabs, add } }, log),
+            DemoUi.Stack(tabs, log),
             DemoUi.Stack(
-                DemoUi.Hint("投影播放器向日葵式 Tab：页签可关闭；+ 新增。"),
+                DemoUi.Hint("向日葵式 Tab：主题条带；页签悬停/选中；内嵌关闭；条带 + 新增。"),
                 DemoUi.BoundCheck("CanAddTabs", tabs, Fui.TabView.CanAddTabsProperty, 12)),
             () => $"""
                    <ui:TabView CanAddTabs="{tabs.CanAddTabs}">

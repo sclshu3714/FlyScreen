@@ -60,12 +60,14 @@ public class FluentWindow : Window
             WindowBackdropType.Acrylic => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent },
             _ => new[] { WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur }
         };
-        Background = WindowBackdropType == WindowBackdropType.None ? Brushes.White : Brushes.Transparent;
+        // None：不覆盖宿主 Background（Gallery 用主题 BackgroundBrush）；其它模式透明以露出 backdrop
+        if (WindowBackdropType != WindowBackdropType.None)
+            Background = Brushes.Transparent;
     }
 }
 
 /// <summary>支持拖动、最小化、最大化和关闭的自定义标题栏。</summary>
-public class TitleBar : Grid
+public class TitleBar : Border
 {
     public static readonly StyledProperty<string> TitleProperty =
         AvaloniaProperty.Register<TitleBar, string>(nameof(Title), string.Empty);
@@ -82,32 +84,40 @@ public class TitleBar : Grid
     public static readonly StyledProperty<bool> ShowCloseProperty =
         AvaloniaProperty.Register<TitleBar, bool>(nameof(ShowClose), true);
 
-    private readonly ContentControl _icon = new();
-    private readonly ContentControl _header = new();
-    private readonly ContentControl _trailing = new();
+    private readonly ContentControl _icon = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0) };
+    private readonly ContentControl _header = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly ContentControl _trailing = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly global::Avalonia.Controls.TextBlock _title = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _min = new() { Content = "—", Width = 46 };
-    private readonly Button _max = new() { Content = "□", Width = 46 };
-    private readonly Button _close = new() { Content = "×", Width = 46 };
+    private readonly TitleBarCaptionButton _min = new("─");
+    private readonly TitleBarCaptionButton _max = new("☐");
+    private readonly TitleBarCaptionButton _close = new("✕", isClose: true);
 
     public TitleBar()
     {
         Height = 40;
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        Children.Add(_icon);
-        Grid.SetColumn(_title, 1); Children.Add(_title);
-        Grid.SetColumn(_header, 2); Children.Add(_header);
-        Grid.SetColumn(_trailing, 3); Children.Add(_trailing);
+        var root = new Grid();
+        root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        root.Children.Add(_icon);
+        Grid.SetColumn(_title, 1); root.Children.Add(_title);
+        Grid.SetColumn(_header, 2); root.Children.Add(_header);
+        Grid.SetColumn(_trailing, 3); root.Children.Add(_trailing);
         var commands = new StackPanel { Orientation = Orientation.Horizontal, Children = { _min, _max, _close } };
-        Grid.SetColumn(commands, 4); Children.Add(commands);
+        Grid.SetColumn(commands, 4); root.Children.Add(commands);
+        Child = root;
         _min.Click += (_, _) => { if (TopLevel.GetTopLevel(this) is Window w) w.WindowState = WindowState.Minimized; };
         _max.Click += (_, _) => ToggleMaximize();
         _close.Click += (_, _) => (TopLevel.GetTopLevel(this) as Window)?.Close();
         PointerPressed += OnPointerPressed;
+        AttachedToVisualTree += (_, _) =>
+        {
+            ThemeService.Changed += OnThemeChanged;
+            ApplyThemeChrome();
+        };
+        DetachedFromVisualTree += (_, _) => ThemeService.Changed -= OnThemeChanged;
         Apply();
     }
 
@@ -127,15 +137,42 @@ public class TitleBar : Grid
             change.Property == ShowMaximizeProperty || change.Property == ShowCloseProperty) Apply();
     }
 
+    private void OnThemeChanged(object? sender, Appearance.ApplicationTheme theme) => ApplyThemeChrome();
+
     private void Apply()
     {
         _title.Text = Title; _icon.Content = Icon; _header.Content = Header; _trailing.Content = TrailingContent;
         _min.IsVisible = ShowMinimize; _max.IsVisible = ShowMaximize; _close.IsVisible = ShowClose;
+        ApplyThemeChrome();
+    }
+
+    private void ApplyThemeChrome()
+    {
+        // 未显式设背景时跟 Layer，与 WPF TitleBar 默认一致
+        if (GetValue(BackgroundProperty) is null)
+            Background = ResolveBrush("LayerBrush") ?? Brushes.Transparent;
+        _title.Foreground = ResolveBrush("TextPrimaryBrush") ?? Brushes.Black;
+        _min.RefreshTheme();
+        _max.RefreshTheme();
+        _close.RefreshTheme();
+    }
+
+    private IBrush? ResolveBrush(string key)
+    {
+        if (global::Avalonia.Application.Current?.TryGetResource(key, ActualThemeVariant, out var v) == true
+            && v is IBrush b)
+            return b;
+        return null;
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is not Window window) return;
+        // 标题栏按钮 / 主题切换等交互区不拖窗
+        if (e.Source is InputElement el && el.GetVisualAncestors().Concat(new[] { el }).Any(v =>
+                v is TitleBarCaptionButton or Button or TextBox or ComboBox
+                    or global::Avalonia.Controls.Primitives.ToggleButton))
+            return;
         if (e.ClickCount == 2 && ShowMaximize) ToggleMaximize();
         else if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) window.BeginMoveDrag(e);
     }
@@ -144,6 +181,84 @@ public class TitleBar : Grid
     {
         if (TopLevel.GetTopLevel(this) is Window window)
             window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+}
+
+/// <summary>标题栏系统按钮：透明底 + 主题悬停，对标 WPF FlyTitleBarCaptionButtonStyle。</summary>
+internal sealed class TitleBarCaptionButton : Border
+{
+    private readonly global::Avalonia.Controls.TextBlock _glyph;
+    private readonly bool _isClose;
+    private bool _hovered;
+    private bool _pressed;
+
+    public TitleBarCaptionButton(string glyph, bool isClose = false)
+    {
+        _isClose = isClose;
+        Width = 46;
+        Height = 40;
+        Cursor = new Cursor(StandardCursorType.Hand);
+        Background = Brushes.Transparent;
+        Child = _glyph = new global::Avalonia.Controls.TextBlock
+        {
+            Text = glyph,
+            FontSize = 10,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        PointerEntered += (_, _) => { _hovered = true; ApplyState(); };
+        PointerExited += (_, _) => { _hovered = false; _pressed = false; ApplyState(); };
+        PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            _pressed = true;
+            ApplyState();
+            e.Handled = true;
+        };
+        PointerReleased += (_, e) =>
+        {
+            var wasPressed = _pressed;
+            _pressed = false;
+            ApplyState();
+            if (wasPressed && _hovered)
+                Click?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+        };
+        RefreshTheme();
+    }
+
+    public event EventHandler? Click;
+
+    public void RefreshTheme() => ApplyState();
+
+    private void ApplyState()
+    {
+        var text = Resolve("TextPrimaryBrush") ?? Brushes.Black;
+        var hover = Resolve("ControlFillHoverBrush") ?? new SolidColorBrush(Color.FromArgb(20, 0, 0, 0));
+        var pressed = Resolve("ControlFillPressedBrush") ?? new SolidColorBrush(Color.FromArgb(40, 0, 0, 0));
+        var danger = Resolve("DangerBrush") ?? Brushes.IndianRed;
+        var onAccent = Resolve("TextOnAccentBrush") ?? Brushes.White;
+
+        if (_isClose && (_hovered || _pressed))
+        {
+            Background = danger;
+            _glyph.Foreground = onAccent;
+            Opacity = _pressed ? 0.85 : 1;
+            return;
+        }
+
+        Opacity = 1;
+        _glyph.Foreground = text;
+        Background = _pressed ? pressed : _hovered ? hover : Brushes.Transparent;
+    }
+
+    private IBrush? Resolve(string key)
+    {
+        if (global::Avalonia.Application.Current?.TryGetResource(key, ActualThemeVariant, out var v) == true
+            && v is IBrush b)
+            return b;
+        return null;
     }
 }
 
