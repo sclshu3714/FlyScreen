@@ -1,0 +1,125 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Avalonia.Controls">
+
+  <ControlTheme x:Key="FlyListViewItem" TargetType="controls:ListViewItem">
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Margin" Value="0,0,0,4"/>
+    <Setter Property="Padding" Value="6,0"/>
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter"
+                          Background="{TemplateBinding Background}"
+                          BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}"
+                          CornerRadius="{TemplateBinding CornerRadius}"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                          Padding="{TemplateBinding Padding}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+    </Style>
+    <Style Selector="^:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.4"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:ListViewItem}" BasedOn="{StaticResource FlyListViewItem}"
+                TargetType="controls:ListViewItem"/>
+
+  <ControlTheme x:Key="FlyListViewItem.Grid" BasedOn="{StaticResource FlyListViewItem}"
+                TargetType="controls:ListViewItem">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Margin" Value="0"/>
+    <Setter Property="Padding" Value="{DynamicResource ListViewCellPadding}"/>
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ListViewRowHoverBrush}"/>
+    </Style>
+    <Style Selector="^:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ListViewRowSelectedBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="FlyListViewItem.Small" BasedOn="{StaticResource FlyListViewItem}"
+                TargetType="controls:ListViewItem">
+    <Setter Property="Padding" Value="6,2"/>
+    <Setter Property="MinHeight" Value="24"/>
+    <Setter Property="Margin" Value="0,0,0,2"/>
+  </ControlTheme>
+
+  <ControlTheme x:Key="FlyListView" TargetType="controls:ListView">
+    <Setter Property="Background" Value="{DynamicResource FillSecondaryBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource StrokePrimaryBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{DynamicResource CornerRadiusSmall}"/>
+    <Setter Property="Padding" Value="6"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="ItemContainerTheme" Value="{StaticResource FlyListViewItem}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Root"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                ClipToBounds="True">
+          <Grid Name="PART_Chrome" RowDefinitions="Auto,*">
+            <Border Grid.Row="0"
+                    Background="{DynamicResource ListViewHeaderBackgroundBrush}"
+                    BorderBrush="{DynamicResource ListViewGridLineBrush}"
+                    BorderThickness="0,0,0,1"
+                    IsVisible="False"
+                    Name="PART_HeaderHost">
+              <StackPanel Name="PART_Header" Orientation="Horizontal" MinHeight="40"/>
+            </Border>
+            <ScrollViewer Grid.Row="1"
+                          Name="PART_ScrollViewer"
+                          HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                          VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}"
+                          AllowAutoHide="{TemplateBinding (ScrollViewer.AllowAutoHide)}">
+              <ItemsPresenter Name="PART_ItemsPresenter"
+                              Margin="{TemplateBinding Padding}"
+                              ItemsPanel="{TemplateBinding ItemsPanel}"/>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^.gridview">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ListViewGridLineBrush}"/>
+      <Setter Property="ItemContainerTheme" Value="{StaticResource FlyListViewItem.Grid}"/>
+    </Style>
+    <Style Selector="^.gridview /template/ Border#PART_HeaderHost">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:ListView}" BasedOn="{StaticResource FlyListView}"
+                TargetType="controls:ListView"/>
+
+  <ControlTheme x:Key="FlyListView.Small" BasedOn="{StaticResource FlyListView}" TargetType="controls:ListView">
+    <Setter Property="ItemContainerTheme" Value="{StaticResource FlyListViewItem.Small}"/>
+    <Setter Property="Padding" Value="4"/>
+  </ControlTheme>
+</ResourceDictionary>

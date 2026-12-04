@@ -1233,11 +1233,85 @@ public sealed class TabViewPage : DemoPageBase
     }
 }
 
+[DemoPage("ListBox", "列表", 5)]
+public sealed class ListBoxPage : DemoPageBase
+{
+    public ListBoxPage()
+    {
+        var names = Enumerable.Range(1, 12).Select(i => $"Item {i:00}").ToArray();
+
+        var list = new Fui.ListBox
+        {
+            Width = 240,
+            Height = 280,
+            ItemsSource = names
+        };
+
+        var small = new Fui.ListBox
+        {
+            Width = 240,
+            Height = 280,
+            Margin = new Thickness(16, 0, 0, 0),
+            ItemsSource = names
+        };
+        small.SetResourceReference(FrameworkElement.StyleProperty, "FlyListBox.Small");
+
+        var preview = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { list, small }
+        };
+
+        var multiChk = new Fui.CheckBox { Content = "允许多选", Margin = new Thickness(0, 8, 0, 0) };
+        multiChk.Checked += (_, _) =>
+        {
+            list.SelectionMode = SelectionMode.Extended;
+            small.SelectionMode = SelectionMode.Extended;
+        };
+        multiChk.Unchecked += (_, _) =>
+        {
+            list.SelectionMode = SelectionMode.Single;
+            small.SelectionMode = SelectionMode.Single;
+        };
+
+        Content = DemoUi.Build(
+            preview,
+            new StackPanel
+            {
+                Children =
+                {
+                    DemoUi.Hint("ListBox 对标 HandyControl：圆角项、项间距、Accent 选中；色板用主题资源。"),
+                    DemoUi.Hint("右侧为 FlyListBox.Small。", topMargin: 8),
+                    multiChk
+                }
+            },
+            () => """
+                  <ui:ListBox ItemsSource="{Binding}" Width="240" Height="280"/>
+                  <ui:ListBox Style="{StaticResource FlyListBox.Small}" ItemsSource="{Binding}"/>
+                  """,
+            () => """
+                  var list = new ListBox { ItemsSource = names };
+                  var small = new ListBox { ItemsSource = names };
+                  small.SetResourceReference(FrameworkElement.StyleProperty, "FlyListBox.Small");
+                  """);
+    }
+}
+
 [DemoPage("ListView", "列表", 10)]
 public sealed class ListViewPage : DemoPageBase
 {
     public ListViewPage()
     {
+        var cardItems = Enumerable.Range(1, 10).Select(i => $"Card item {i:00}").ToArray();
+        var cardList = new Fui.ListView
+        {
+            Width = 280,
+            Height = 320,
+            ItemsSource = cardItems
+        };
+
         var items = Enumerable.Range(1, 20).Select(i => new
         {
             Name = $"Alpha{i:00}",
@@ -1274,23 +1348,28 @@ public sealed class ListViewPage : DemoPageBase
             {
                 Children =
                 {
-                    DemoUi.Hint("ListView + GridView 表格：表头 #212D42、行 hover/选中、格线、左右固定列。"),
+                    DemoUi.Hint("GridView 表格：主题表头/行态、格线、左右固定列。Default 卡片列表见下方切换。"),
                     DemoUi.FreezeColumnProps(list),
-                    DemoUi.GridLinesProps(list)
+                    DemoUi.GridLinesProps(list),
+                    DemoUi.Hint("无 View 时为 HandyControl 式卡片列表：", topMargin: 12),
+                    cardList
                 }
             },
             () => """
+                  <!-- Default 卡片 -->
+                  <ui:ListView ItemsSource="{Binding}"/>
+                  <!-- GridView 表格 -->
                   <ui:ListView GridLinesVisibility="All"
                                LeftFrozenColumnCount="1" RightFrozenColumnCount="1">
                     <ui:ListView.View>
                       <ui:GridView>
                         <ui:GridViewColumn Header="Name" Width="120" DisplayMemberBinding="{Binding Name}"/>
-                        ...
                       </ui:GridView>
                     </ui:ListView.View>
                   </ui:ListView>
                   """,
             () => """
+                  var cards = new ListView { ItemsSource = names };
                   var list = new ListView {
                     GridLinesVisibility = GridLinesVisibility.All,
                     LeftFrozenColumnCount = 1,
@@ -1961,16 +2040,17 @@ public sealed class VirtualizingWrapPanelPage : DemoPageBase
             .ToArray();
 
         // ListBox 自带 ScrollViewer，才能把 IScrollInfo 交给 VirtualizingWrapPanel
-        var list = new System.Windows.Controls.ListBox
+        var list = new Fui.ListBox
         {
             Width = 360,
             Height = 260,
             BorderThickness = new Thickness(0),
             Background = System.Windows.Media.Brushes.Transparent,
-            ItemsSource = items,
-            ItemContainerStyle = CreateWrapContainerStyle(),
-            ItemTemplate = CreateWrapItemTemplate()
+            ItemsSource = items
         };
+        list.SetResourceReference(FrameworkElement.StyleProperty, "FlyListBox.Custom");
+        list.ItemContainerStyle = CreateWrapContainerStyle();
+        list.ItemTemplate = CreateWrapItemTemplate();
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
         ScrollViewer.SetCanContentScroll(list, true);
@@ -1993,16 +2073,18 @@ public sealed class VirtualizingWrapPanelPage : DemoPageBase
                 }
             },
             () => """
-                  <ListBox ItemsSource="{Binding}" ScrollViewer.CanContentScroll="True">
-                    <ListBox.ItemsPanel>
+                  <ui:ListBox Style="{StaticResource FlyListBox.Custom}"
+                              ItemsSource="{Binding}" ScrollViewer.CanContentScroll="True">
+                    <ui:ListBox.ItemsPanel>
                       <ItemsPanelTemplate>
                         <ui:VirtualizingWrapPanel ItemWidth="84" ItemHeight="56"/>
                       </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                  </ListBox>
+                    </ui:ListBox.ItemsPanel>
+                  </ui:ListBox>
                   """,
             () => """
                   var list = new ListBox { ItemsSource = items };
+                  list.SetResourceReference(FrameworkElement.StyleProperty, "FlyListBox.Custom");
                   list.ItemsPanel = new ItemsPanelTemplate(
                       new FrameworkElementFactory(typeof(VirtualizingWrapPanel)));
                   """);
@@ -2012,14 +2094,14 @@ public sealed class VirtualizingWrapPanelPage : DemoPageBase
 
     private static Style CreateWrapContainerStyle()
     {
-        var style = new Style(typeof(System.Windows.Controls.ListBoxItem));
+        var style = new Style(typeof(Fui.ListBoxItem));
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
         style.Setters.Add(new Setter(Control.MarginProperty, new Thickness(0)));
         style.Setters.Add(new Setter(Control.BackgroundProperty, System.Windows.Media.Brushes.Transparent));
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
         style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Stretch));
-        style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(System.Windows.Controls.ListBoxItem))
+        style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(Fui.ListBoxItem))
         {
             VisualTree = CreateContainerFactory()
         }));

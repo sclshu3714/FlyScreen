@@ -9,6 +9,8 @@ using FlyScreen.Ui.Theme;
 using AvaApp = Avalonia.Application;
 using AvaThickness = Avalonia.Thickness;
 using AvaCornerRadius = Avalonia.CornerRadius;
+using FuiListBox = FlyScreen.Ui.Avalonia.Controls.ListBox;
+using FuiListView = FlyScreen.Ui.Avalonia.Controls.ListView;
 
 namespace FlyScreen.Ui.Gallery.Avalonia;
 
@@ -26,6 +28,8 @@ public partial class MainWindow : Window
             ("SymbolIcon", BuildIcons),
             ("UiButton", BuildButtons),
             ("UiCard", BuildCards),
+            ("ListBox", BuildListBox),
+            ("ListView", BuildListView),
             ("Typography", BuildTypography)
         ];
         NavList.ItemsSource = _pages.Select(p => p.Title).ToList();
@@ -145,6 +149,81 @@ public partial class MainWindow : Window
         },
         Footer = new TextBlock { Text = "Footer", Opacity = 0.7, Foreground = Brush("TextSecondaryBrush") }
     };
+
+    private static Control BuildListBox()
+    {
+        var names = Enumerable.Range(1, 12).Select(i => $"Item {i:00}").ToArray();
+        var list = new FuiListBox
+        {
+            Width = 240,
+            Height = 280,
+            ItemsSource = names
+        };
+        var small = new FuiListBox
+        {
+            Width = 240,
+            Height = 280,
+            Margin = new AvaThickness(16, 0, 0, 0),
+            ItemsSource = names,
+            Size = FlyScreen.Ui.Controls.ListBoxSize.Small
+        };
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 0,
+            Children =
+            {
+                list,
+                small,
+                new TextBlock
+                {
+                    Text = "  ListBox 对标 HandyControl；右侧 Small。",
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new AvaThickness(16, 0, 0, 0),
+                    Foreground = Brush("TextSecondaryBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Width = 220
+                }
+            }
+        };
+    }
+
+    private static Control BuildListView()
+    {
+        var cards = new FuiListView
+        {
+            Width = 260,
+            Height = 280,
+            ItemsSource = Enumerable.Range(1, 8).Select(i => $"Card item {i:00}").ToArray()
+        };
+
+        var grid = new FuiListView
+        {
+            Width = 420,
+            Height = 280,
+            Margin = new AvaThickness(16, 0, 0, 0),
+            GridLinesVisibility = FlyScreen.Ui.Controls.GridLinesVisibility.Horizontal,
+            ItemsSource = Enumerable.Range(1, 12).Select(i => new
+            {
+                Name = $"Alpha{i:00}",
+                Role = i % 2 == 0 ? "Admin" : "Editor",
+                City = i % 3 == 0 ? "Shanghai" : "Beijing"
+            }).ToArray()
+        };
+        grid.Columns.Add(new GridViewColumn { Header = "Name", Width = 120, DisplayMember = "Name" });
+        grid.Columns.Add(new GridViewColumn { Header = "Role", Width = 100, DisplayMember = "Role" });
+        grid.Columns.Add(new GridViewColumn { Header = "City", Width = 120, DisplayMember = "City" });
+
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                cards,
+                grid
+            }
+        };
+    }
 
     private static Control BuildTypography()
     {

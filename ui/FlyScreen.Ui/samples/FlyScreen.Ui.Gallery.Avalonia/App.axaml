@@ -1,8 +1,10 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:FlyScreen.Ui.Avalonia.Themes;assembly=FlyScreen.Ui.Avalonia"
              x:Class="FlyScreen.Ui.Gallery.Avalonia.App"
              RequestedThemeVariant="Light">
   <Application.Styles>
     <FluentTheme />
+    <themes:ControlsDictionary />
   </Application.Styles>
 </Application>

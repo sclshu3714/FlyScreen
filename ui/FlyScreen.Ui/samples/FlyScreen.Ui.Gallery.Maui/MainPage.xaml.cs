@@ -1,7 +1,10 @@
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Maui.Controls;
 using FlyScreen.Ui.Theme;
+using FuiListBox = FlyScreen.Ui.Maui.Controls.ListBox;
+using FuiListView = FlyScreen.Ui.Maui.Controls.ListView;
 
 namespace FlyScreen.Ui.Gallery.Maui;
 
@@ -9,7 +12,7 @@ public partial class MainPage : ContentPage
 {
     private readonly string[] _pages =
     [
-        "首页", "主题色板", "图标", "按钮", "卡片", "字体层级"
+        "首页", "主题色板", "图标", "按钮", "卡片", "ListBox", "ListView", "字体层级"
     ];
 
     public MainPage()
@@ -50,6 +53,12 @@ public partial class MainPage : ContentPage
                 break;
             case "卡片":
                 ShowCards();
+                break;
+            case "ListBox":
+                ShowListBox();
+                break;
+            case "ListView":
+                ShowListView();
                 break;
             case "字体层级":
                 ShowTypography();
@@ -163,6 +172,74 @@ public partial class MainPage : ContentPage
             }
         });
     }
+
+    private void ShowListBox()
+    {
+        var names = Enumerable.Range(1, 12).Select(i => $"Item {i:00}").ToArray();
+        ContentHost.Children.Add(new Label
+        {
+            Text = "ListBox 对标 HandyControl：圆角项、Accent 选中；右侧 Small。",
+            TextColor = ColorOf("TextSecondary")
+        });
+        ContentHost.Children.Add(new HorizontalStackLayout
+        {
+            Spacing = 16,
+            Children =
+            {
+                new FuiListBox
+                {
+                    WidthRequest = 220,
+                    HeightRequest = 280,
+                    ItemsSource = names
+                },
+                new FuiListBox
+                {
+                    WidthRequest = 220,
+                    HeightRequest = 280,
+                    ItemsSource = names,
+                    Size = FlyScreen.Ui.Controls.ListBoxSize.Small
+                }
+            }
+        });
+    }
+
+    private void ShowListView()
+    {
+        ContentHost.Children.Add(new Label
+        {
+            Text = "Default 卡片列表 + GridView 多列（主题表头/行态）。",
+            TextColor = ColorOf("TextSecondary")
+        });
+
+        var cards = new FuiListView
+        {
+            WidthRequest = 240,
+            HeightRequest = 260,
+            ItemsSource = Enumerable.Range(1, 8).Select(i => $"Card item {i:00}").ToArray()
+        };
+
+        var grid = new FuiListView
+        {
+            WidthRequest = 400,
+            HeightRequest = 260,
+            GridLinesVisibility = FlyScreen.Ui.Controls.GridLinesVisibility.Horizontal,
+            ItemsSource = Enumerable.Range(1, 10).Select(i => new DemoRow(
+                $"Alpha{i:00}",
+                i % 2 == 0 ? "Admin" : "Editor",
+                i % 3 == 0 ? "Shanghai" : "Beijing")).ToArray()
+        };
+        grid.Columns.Add(new GridViewColumn { Header = "Name", Width = 120, DisplayMember = "Name" });
+        grid.Columns.Add(new GridViewColumn { Header = "Role", Width = 100, DisplayMember = "Role" });
+        grid.Columns.Add(new GridViewColumn { Header = "City", Width = 120, DisplayMember = "City" });
+
+        ContentHost.Children.Add(new HorizontalStackLayout
+        {
+            Spacing = 16,
+            Children = { cards, grid }
+        });
+    }
+
+    private sealed record DemoRow(string Name, string Role, string City);
 
     private void ShowTypography()
     {

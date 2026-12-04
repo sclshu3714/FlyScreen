@@ -19,6 +19,16 @@ public class ListViewItem : System.Windows.Controls.ListViewItem
             new FrameworkPropertyMetadata(typeof(ListViewItem)));
     }
 
+    public static readonly DependencyProperty CornerRadiusProperty =
+        DependencyProperty.Register(nameof(CornerRadius), typeof(CornerRadius), typeof(ListViewItem),
+            new FrameworkPropertyMetadata(new CornerRadius(4)));
+
+    public CornerRadius CornerRadius
+    {
+        get => (CornerRadius)GetValue(CornerRadiusProperty);
+        set => SetValue(CornerRadiusProperty, value);
+    }
+
     public override void OnApplyTemplate()
     {
         base.OnApplyTemplate();

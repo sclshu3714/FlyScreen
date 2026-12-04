@@ -19,10 +19,10 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| ThemesDictionary | ThemesDictionary | 已对齐 | 骨架 | 骨架 | 已对齐 | Light/Dark/Wallpaper 色板 |
-| ApplicationTheme.Custom/Wallpaper | ApplicationTheme.Wallpaper | 已对齐 | 骨架 | 骨架 | 已对齐 | 壁纸窗体 + 浮层实心 + 弹窗可选透壁纸 |
-| ControlsDictionary | ControlsDictionary | 已对齐 | 未开始 | 未开始 | 已对齐 | Generic + Controls.xaml |
-| ApplicationThemeManager | ThemeService | 已对齐 | 骨架 | 骨架 | 已对齐 | Apply / Toggle |
+| ThemesDictionary | ThemesDictionary | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 | Light/Dark/Wallpaper 色板；MAUI/Avalonia 经 ThemeService 写入资源 |
+| ApplicationTheme.Custom/Wallpaper | ApplicationTheme.Wallpaper | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 | WPF 壁纸窗体完整；MAUI/Avalonia 令牌含 Wallpaper |
+| ControlsDictionary | ControlsDictionary | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 | WPF Generic；Avalonia ControlsDictionary；MAUI 代码控件 |
+| ApplicationThemeManager | ThemeService | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Apply / Toggle；含 ListView* 语义刷别名 |
 | ControlAppearance | ControlAppearance | 已对齐 | 共享枚举 | 共享枚举 | 已对齐 | Core 枚举 |
 | FontTypography | FontTypography + Typography.xaml | 已对齐 | 未开始 | 未开始 | 已对齐 | Caption…Display |
 | SymbolRegular / SymbolFilled | Symbol + SymbolGlyph | 已对齐 * | 共享 | 共享 | 已对齐 * | Path 图标；Filled 透明度加重；非 Fluent 字体 glyph |
@@ -116,8 +116,9 @@
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | DataGrid | DataGrid | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 主题行/头；固定列；本地扩展 IsPagingEnabled + 外挂 PaginationBar；RowDetails 主题化 |
-| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 仅 GridView 表格：表头/行态色板、格线、左右固定列；色板键可迁 Avalonia/MAUI |
-| GridView / Column / Presenters | GridView + GridViewColumn + Row/Header Presenter | 已对齐 | 未开始 | 未开始 | 已对齐 | Min/MaxWidth；与 ListView 共享固定列计数 |
+| — | ListBox / ListBoxItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 控件结构对标 HandyControl；主题色板；Small/Custom；SelectedItemsSource；Avalonia ControlTheme / MAUI CollectionView |
+| ListView / ListViewItem | ListView / ListViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Default=HC 卡片；GridView=表头/行；WPF 另含格线固定列分页；Avalonia/MAUI 多列简化 |
+| GridView / Column / Presenters | GridView + GridViewColumn + Row/Header Presenter | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | WPF 完整 Presenter；Avalonia/MAUI 为 GridViewColumn 集合 |
 | TreeViewItem | TreeView / TreeViewItem | 已对齐 | 未开始 | 未开始 | 已对齐 | Icon + 主题展开/选中 |
 | TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 多列 Values；固定列；本地扩展 IsPagingEnabled + PaginationBar |
 | — | PaginationBar | 已对齐 * | 未开始 | 未开始 | 已对齐 * | 本地扩展：页码胶囊底栏，供列表族挂接 |
@@ -151,7 +152,7 @@
 - InfoBar / Snackbar / ProgressRing / ProgressBar / ContentDialog（Host）
 - MessageBox / Badge / InfoBadge / Flyout / ThumbRate / RatingControl
 - NavigationView / BreadcrumbBar / CapsuleBreadcrumbBar / PathBreadcrumbBar / TabView
-- ListView / GridView / DataGrid / TreeGrid / TreeView
+- ListBox / ListView / GridView / DataGrid / TreeGrid / TreeView
 - DynamicScrollBar / DynamicScrollViewer / VirtualizingWrapPanel
 - NotifyIcon
 

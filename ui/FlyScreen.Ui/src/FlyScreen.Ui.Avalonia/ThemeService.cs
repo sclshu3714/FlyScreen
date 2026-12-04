@@ -3,6 +3,8 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Theme;
+using Thickness = Avalonia.Thickness;
+using CornerRadius = Avalonia.CornerRadius;
 
 namespace FlyScreen.Ui.Avalonia;
 
@@ -25,6 +27,25 @@ public static class ThemeService
             app.Resources[$"{key}Brush"] = brush;
             app.Resources[key] = brush;
         }
+
+        // ListView / GridView 语义刷（与 WPF Colors.*.xaml 同名）
+        void Alias(string name, string sourceKey)
+        {
+            if (app.Resources.TryGetValue($"{sourceKey}Brush", out var b) && b is IBrush brush)
+                app.Resources[name] = brush;
+        }
+
+        Alias("ListViewHeaderBackgroundBrush", "Layer");
+        Alias("ListViewHeaderHoverBrush", "ControlFillHover");
+        Alias("ListViewRowHoverBrush", "ControlFillHover");
+        Alias("ListViewRowSelectedBrush", "AccentLight");
+        Alias("ListViewGridLineBrush", "StrokeSecondary");
+        Alias("ListViewHeaderForegroundBrush", "TextPrimary");
+
+        app.Resources["CornerRadiusSmall"] = new CornerRadius(4);
+        app.Resources["CornerRadiusMedium"] = new CornerRadius(8);
+        app.Resources["ControlHeight"] = 32d;
+        app.Resources["ListViewCellPadding"] = new Thickness(12, 8, 12, 8);
 
         app.Resources["Theme.SupportsWallpaper"] = tokens.SupportsWallpaper;
         app.RequestedThemeVariant = theme == ApplicationTheme.Dark

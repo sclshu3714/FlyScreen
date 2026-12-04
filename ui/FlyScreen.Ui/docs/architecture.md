@@ -13,8 +13,8 @@ src/FlyScreen.Ui/
     FlyScreen.Ui/           # 无 UI 依赖：主题令牌 / Typography / Appearance / 契约
     FlyScreen.Ui.Icons/     # 图标码表与 Path（框架无关）
     FlyScreen.Ui.Wpf/       # WPF：Themes/Controls.xaml 总引入；Controls/<Name>/ 每控件独立 .cs+.xaml
-    FlyScreen.Ui.Maui/      # MAUI 挂接骨架
-    FlyScreen.Ui.Avalonia/  # Avalonia 挂接骨架
+    FlyScreen.Ui.Maui/      # MAUI：主题 + ListBox/ListView 等控件
+    FlyScreen.Ui.Avalonia/  # Avalonia：主题 + ControlTheme + 控件
   samples/
     FlyScreen.Ui.Gallery/            # WPF Gallery（Windows）
     FlyScreen.Ui.Gallery.Avalonia/   # Avalonia Gallery（Windows 桌面）
@@ -65,8 +65,8 @@ dotnet run --project samples/FlyScreen.Ui.Gallery.Maui -f net10.0-windows10.0.19
 ```
 
 - **WPF Gallery**：`[DemoPage]` 自动发现；预览 / 属性面板 / 示例代码。
-- **Avalonia Gallery**：主题色板、SymbolIcon、UiButton、UiCard、Typography。
-- **MAUI Gallery**：主题令牌驱动的色板、图标目录、按钮 Appearance、卡片与字体层级。
+- **Avalonia Gallery**：主题色板、SymbolIcon、UiButton、UiCard、ListBox、ListView、Typography。
+- **MAUI Gallery**：主题令牌、图标目录、按钮 Appearance、卡片、ListBox、ListView、字体层级。
 
 ## 对标进度
 

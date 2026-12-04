@@ -8,7 +8,8 @@ using System.Windows.Data;
 namespace FlyScreen.Ui.Controls;
 
 /// <summary>
-/// ListView + GridView 表格：多列表头、格线、左右固定列（中间列横滚）。
+/// 列表视图。Default 对标 HandyControl 卡片列表；GridView 为多列表头/格线/左右固定列。
+/// 色板使用 FlyScreen.Ui 主题资源。
 /// </summary>
 [TemplatePart(Name = "PART_FrozenHeader", Type = typeof(FrozenColumnsHost))]
 [TemplatePart(Name = "PART_FrozenHorizontalScrollBar", Type = typeof(ScrollBar))]
@@ -28,6 +29,10 @@ public class ListView : System.Windows.Controls.ListView
     public static readonly DependencyProperty ViewStateProperty =
         DependencyProperty.Register(nameof(ViewState), typeof(ListViewViewState), typeof(ListView),
             new FrameworkPropertyMetadata(ListViewViewState.Default));
+
+    public static readonly DependencyProperty CornerRadiusProperty =
+        DependencyProperty.Register(nameof(CornerRadius), typeof(CornerRadius), typeof(ListView),
+            new FrameworkPropertyMetadata(new CornerRadius(4)));
 
     public static readonly DependencyProperty LeftFrozenColumnCountProperty =
         DependencyProperty.Register(nameof(LeftFrozenColumnCount), typeof(int), typeof(ListView),
@@ -73,6 +78,12 @@ public class ListView : System.Windows.Controls.ListView
     {
         get => (ListViewViewState)GetValue(ViewStateProperty);
         set => SetValue(ViewStateProperty, value);
+    }
+
+    public CornerRadius CornerRadius
+    {
+        get => (CornerRadius)GetValue(CornerRadiusProperty);
+        set => SetValue(CornerRadiusProperty, value);
     }
 
     /// <summary>行列分割线：None / Horizontal / Vertical / All。</summary>
@@ -190,6 +201,7 @@ public class ListView : System.Windows.Controls.ListView
         }
 
         _paging.AttachPager(GetTemplateChild("PART_PaginationBar") as PaginationBar);
+        UpdateViewState();
         RefreshFrozenHeader();
         UpdateUseFrozenColumns();
         _paging.Refresh();

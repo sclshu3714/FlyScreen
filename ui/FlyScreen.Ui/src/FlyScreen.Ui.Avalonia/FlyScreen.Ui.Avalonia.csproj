@@ -13,4 +13,7 @@
     <ProjectReference Include="..\FlyScreen.Ui\FlyScreen.Ui.csproj" />
     <ProjectReference Include="..\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Themes\**\*.axaml" />
+  </ItemGroup>
 </Project>

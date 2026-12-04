@@ -70,4 +70,12 @@
   <SolidColorBrush x:Key="ScrollThumbBrush" Color="{StaticResource ScrollThumbColor}"/>
   <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="{StaticResource ScrollThumbHoverColor}"/>
   <SolidColorBrush x:Key="PopupBackgroundBrush" Color="{StaticResource PopupBackgroundColor}"/>
+
+  <!-- ListView / GridView 表格色板（随主题切换） -->
+  <SolidColorBrush x:Key="ListViewHeaderBackgroundBrush" Color="{StaticResource LayerColor}"/>
+  <SolidColorBrush x:Key="ListViewHeaderHoverBrush" Color="{StaticResource ControlFillHoverColor}"/>
+  <SolidColorBrush x:Key="ListViewRowHoverBrush" Color="{StaticResource ControlFillHoverColor}"/>
+  <SolidColorBrush x:Key="ListViewRowSelectedBrush" Color="{StaticResource AccentLightColor}"/>
+  <SolidColorBrush x:Key="ListViewGridLineBrush" Color="{StaticResource StrokeSecondaryColor}"/>
+  <SolidColorBrush x:Key="ListViewHeaderForegroundBrush" Color="{StaticResource TextPrimaryColor}"/>
 </ResourceDictionary>
