@@ -65,7 +65,7 @@ internal sealed class MauiTrayPopup : IDisposable
         public bool IsHeader { get; init; }
         public bool IsProject { get; init; }
         public bool IsSubmenu { get; init; }
-        public string? Mdl2Glyph { get; init; }
+        public string? IconCode { get; init; }
         public bool Clickable => (Action != null || IsSubmenu) && !IsHeader;
     }
 
@@ -98,17 +98,17 @@ internal sealed class MauiTrayPopup : IDisposable
         _rows = [];
         _sepAfterClickIndex = [];
 
-        void AddClick(string label, Action action, string? mdl2 = null, bool isProject = false)
+        void AddClick(string label, Action action, string? iconCode = null, bool isProject = false)
             => _rows.Add(new TrayRow
             {
                 Label = label,
                 Action = action,
                 IsProject = isProject,
-                Mdl2Glyph = mdl2
+                IconCode = iconCode
             });
 
-        AddClick(Loc.T("Tray.Open"), onOpen, TrayMenuIcons.Mdl2Open);
-        AddClick(Loc.T("Tray.Reconnect"), onReconnect, TrayMenuIcons.Mdl2Reconnect);
+        AddClick(Loc.T("Tray.Open"), onOpen, TrayMenuIcons.Open);
+        AddClick(Loc.T("Tray.Reconnect"), onReconnect, TrayMenuIcons.Reconnect);
         AddClick(ProjectionUi.Tray(projectPhase).Label, onProject, isProject: true);
         _sepAfterClickIndex.Add(CountClickable() - 1);
 
@@ -117,13 +117,13 @@ internal sealed class MauiTrayPopup : IDisposable
         {
             Label = Loc.T("Tray.Switch"),
             IsSubmenu = true,
-            Mdl2Glyph = TrayMenuIcons.Mdl2Switch
+            IconCode = TrayMenuIcons.Switch
         });
         var switchItems = new List<MauiTraySubItem>();
         if (switchMachines != null)
         {
             foreach (var (label, action) in switchMachines)
-                switchItems.Add(MauiTraySubItem.Click(label, action, mdl2: TrayMenuIcons.Mdl2Computer));
+                switchItems.Add(MauiTraySubItem.Click(label, action, iconCode: TrayMenuIcons.Computer));
         }
 
         switchItems.Add(MauiTraySubItem.Click(disableLabel, onToggleDisable));
@@ -134,7 +134,7 @@ internal sealed class MauiTrayPopup : IDisposable
         {
             Label = Loc.T("Tray.Tools"),
             IsSubmenu = true,
-            Mdl2Glyph = TrayMenuIcons.Mdl2Tools
+            IconCode = TrayMenuIcons.Tools
         });
         var toolItems = new List<MauiTraySubItem>();
         if (toolShortcuts is { Count: > 0 })
@@ -154,13 +154,13 @@ internal sealed class MauiTrayPopup : IDisposable
         {
             Label = TrayLockMenu.LockLabel,
             IsSubmenu = true,
-            Mdl2Glyph = TrayMenuIcons.Mdl2Lock
+            IconCode = TrayMenuIcons.Lock
         });
         var lockItems = new List<MauiTraySubItem>();
         if (lockMachines != null)
         {
             foreach (var (label, action) in lockMachines)
-                lockItems.Add(MauiTraySubItem.Click(label, action, mdl2: TrayMenuIcons.Mdl2Computer));
+                lockItems.Add(MauiTraySubItem.Click(label, action, iconCode: TrayMenuIcons.Computer));
         }
 
         if (TrayLockMenu.TurnOffDisplayUiEnabled)
@@ -171,15 +171,15 @@ internal sealed class MauiTrayPopup : IDisposable
                 TrayLockMenu.TurnOffDisplayLabel,
                 lockTurnOffDisplay,
                 onLockTurnOffDisplayChanged,
-                mdl2: TrayMenuIcons.Mdl2LockAll));
+                iconCode: TrayMenuIcons.LockAll));
         }
         else
         {
-            lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.AllLabel, onLockAll, mdl2: TrayMenuIcons.Mdl2LockAll));
+            lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.AllLabel, onLockAll, iconCode: TrayMenuIcons.LockAll));
         }
 
-        lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.UnlockAllLabel, onUnlockAll, mdl2: TrayMenuIcons.Mdl2UnlockAll));
-        lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.ShutdownAllLabel, onShutdownAll, mdl2: TrayMenuIcons.Mdl2ShutdownAll));
+        lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.UnlockAllLabel, onUnlockAll, iconCode: TrayMenuIcons.UnlockAll));
+        lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.ShutdownAllLabel, onShutdownAll, iconCode: TrayMenuIcons.ShutdownAll));
         _submenus[lockClickIndex] = new SubmenuSpec
         {
             Items = lockItems,
@@ -187,8 +187,8 @@ internal sealed class MauiTrayPopup : IDisposable
         };
 
         _sepAfterClickIndex.Add(CountClickable() - 1);
-        AddClick(Loc.T("Tray.About"), onAbout, TrayMenuIcons.Mdl2About);
-        AddClick(Loc.T("Tray.Exit"), onExit, TrayMenuIcons.Mdl2Exit);
+        AddClick(Loc.T("Tray.About"), onAbout, TrayMenuIcons.About);
+        AddClick(Loc.T("Tray.Exit"), onExit, TrayMenuIcons.Exit);
 
         _itemRects = new Rectangle[CountClickable()];
         MeasureAndBuildHwnd();
@@ -243,9 +243,8 @@ internal sealed class MauiTrayPopup : IDisposable
     private void MeasureAndBuildHwnd()
     {
         using var font = CreateFont();
-        using var iconFont = CreateMdl2Font();
         var textW = CardMinWidth - PanelPadX * 2 - ItemMargin * 2 - ItemHPad * 2;
-        const int projectIconGap = 22; // MDL2 图标占位，与标题栏一致
+        const int projectIconGap = 22;
         using (var tmp = new Bitmap(8, 8))
         using (var g = Graphics.FromImage(tmp))
         {
@@ -253,7 +252,7 @@ internal sealed class MauiTrayPopup : IDisposable
             {
                 var sz = g.MeasureString(row.Label, font);
                 var rowW = (int)Math.Ceiling(sz.Width);
-                if (!string.IsNullOrEmpty(row.Mdl2Glyph) || row.IsProject)
+                if (!string.IsNullOrEmpty(row.IconCode) || row.IsProject)
                     rowW += projectIconGap;
                 if (row.IsSubmenu)
                     rowW += 18;
@@ -269,9 +268,7 @@ internal sealed class MauiTrayPopup : IDisposable
                          ProjectionUi.Tray(ProjectionUiPhase.Receiving)
                      })
             {
-                var iconW = g.MeasureString(chrome.Mdl2Glyph, iconFont).Width;
                 var labelW = g.MeasureString(chrome.Label, font).Width;
-                textW = Math.Max(textW, (int)Math.Ceiling(iconW + 6 + labelW));
                 textW = Math.Max(textW, projectIconGap + (int)Math.Ceiling(labelW));
             }
         }
@@ -396,7 +393,6 @@ internal sealed class MauiTrayPopup : IDisposable
             }
 
             using var font = CreateFont();
-            using var iconFont = CreateMdl2Font();
             using var textBrush = new SolidBrush(TextColor);
             using var mutedBrush = new SolidBrush(Color.FromArgb(255, 0x6B, 0x7C, 0x8F));
             var sf = new StringFormat
@@ -446,36 +442,35 @@ internal sealed class MauiTrayPopup : IDisposable
                     var chrome = ProjectChrome(hovered);
                     var fg = chrome.Emphasized ? Accent : TextColor;
                     using var fgBrush = new SolidBrush(fg);
-                    var iconRect = new RectangleF(rect.X + ItemHPad, rect.Y, 18, rect.Height);
+                    var iconRect = new RectangleF(rect.X + ItemHPad, rect.Y + 9, 16, 16);
                     var labelRect = new RectangleF(rect.X + ItemHPad + 22, rect.Y,
                         Math.Max(8, rect.Width - ItemHPad * 2 - 22), rect.Height);
-                    g.DrawString(chrome.Mdl2Glyph, iconFont, fgBrush, iconRect, sf);
+                    GdiThemeIcon.DrawFill(g, chrome.IconCode, iconRect, fgBrush);
                     g.DrawString(chrome.Label, font, fgBrush, labelRect, sf);
                 }
                 else if (row.IsSubmenu)
                 {
                     var labelX = rect.X + ItemHPad;
-                    if (!string.IsNullOrEmpty(row.Mdl2Glyph))
+                    if (!string.IsNullOrEmpty(row.IconCode))
                     {
-                        var iconRect = new RectangleF(labelX, rect.Y, 18, rect.Height);
-                        g.DrawString(row.Mdl2Glyph, iconFont, textBrush, iconRect, sf);
+                        var iconRect = new RectangleF(labelX, rect.Y + 9, 16, 16);
+                        GdiThemeIcon.DrawFill(g, row.IconCode, iconRect, textBrush);
                         labelX += 22;
                     }
 
                     var textRect = new RectangleF(labelX, rect.Y,
                         Math.Max(8, rect.Right - ItemHPad - labelX - 18), rect.Height);
-                    var chevronRect = new RectangleF(rect.X + ItemHPad, rect.Y,
-                        Math.Max(8, rect.Width - ItemHPad * 2), rect.Height);
+                    var chevronRect = new RectangleF(rect.Right - ItemHPad - 14, rect.Y + 9, 14, 14);
                     g.DrawString(row.Label, font, textBrush, textRect, sf);
-                    g.DrawString("\uE76C", iconFont, mutedBrush, chevronRect, sfRight);
+                    GdiThemeIcon.DrawFill(g, TrayMenuIcons.ChevronRight, chevronRect, mutedBrush);
                 }
                 else
                 {
                     var labelX = rect.X + ItemHPad;
-                    if (!string.IsNullOrEmpty(row.Mdl2Glyph))
+                    if (!string.IsNullOrEmpty(row.IconCode))
                     {
-                        var iconRect = new RectangleF(labelX, rect.Y, 18, rect.Height);
-                        g.DrawString(row.Mdl2Glyph, iconFont, textBrush, iconRect, sf);
+                        var iconRect = new RectangleF(labelX, rect.Y + 9, 16, 16);
+                        GdiThemeIcon.DrawFill(g, row.IconCode, iconRect, textBrush);
                         labelX += 22;
                     }
 
@@ -722,9 +717,6 @@ internal sealed class MauiTrayPopup : IDisposable
 
     private static Font CreateFont()
         => new("Microsoft YaHei UI", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
-
-    private static Font CreateMdl2Font()
-        => new("Segoe MDL2 Assets", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
 
     private static GraphicsPath RoundedRect(int x, int y, int w, int h, int r)
     {

@@ -65,7 +65,7 @@ Clipboard* / DirectTransfer → 按位启用（后续路径继续收紧）
 |------|------|----------|
 | 连接 / 心跳 | 保活与身份 | 移动端后台可能更长心跳间隔，可配置但默认兼容 |
 | 键鼠事件 | 相对/按键/滚轮 | Phone 触控板发相对 `MouseMove` + `MouseButton`/`MouseWheel`/`KeyEvent`；桌面以 `SwitchFocus` 或 AbsPointer 自动进入被控后注入 |
-| 焦点 / 布局 | 切换与同步 | `SwitchFocus`：EdgeMouse 切入与 AbsPointer 会话；`LayoutSync` 仅 Desktop 交集 |
+| 焦点 / 布局 | 切换与同步 | `SwitchFocus`：EdgeMouse 切入与 AbsPointer 会话；`LayoutSync`：布局成员（含手机）双向顺序同步 |
 | 剪贴板宣告 / 拉取 | 内联 Text/Html/Rtf/Csv/Png + 文件（见 [clipboard.md](clipboard.md)） | 电视端可能缺省 |
 | 直接传输 | 推路径 | 发送端按对端 Platform/DeviceClass 过滤：目标为手机时只显示收件箱+自定义；目标为电脑仍 5 项。手机本机上报也可只填 Inbox |
 | 发现 UDP | 局域网 | 移动端注意省电与权限 |
@@ -77,15 +77,19 @@ Clipboard* / DirectTransfer → 按位启用（后续路径继续收紧）
 |------|----|------|
 | `DisplayInfoQuery` / `DisplayInfoReply` | 66 / 67 | 查询对端主屏分辨率/缩放（投影弹窗） |
 | `CompositionUpdate` / `Cancel` / `TextInput` / `CompositionSelect` | 70–73 | 电脑↔手机组字浮层与候选点选 |
-| `ScreenExtendOffer/Accept/Reject/Stop/Frame` | 80–84 | 扩展屏会话与 Bulk JPEG；见 [extended-display.md](extended-display.md) |
+| `ScreenExtendOffer/Accept/Reject/Stop/Frame` | 80–84 | 扩展屏会话与 Bulk JPEG/H.264；见 [extended-display.md](extended-display.md) |
 | `EdgeDragQuery` / `Place` | 85 / 86 | 穿边拖文件：询问放下目录 / 应答；见 [edge-file-drag.md](edge-file-drag.md) |
 | `ScreenExtendAudio` | 87 | Bulk PCM s16le（声音同步） |
 | `EdgeDragHover` | 88 | 穿边拖跟手提示 |
 | `ScreenExtendInput` | 89 | 投影回控：从机播放器→主机采集区键鼠 |
+| `ScreenExtendHostRequest` / `Result` | 90 / 91 | 请对端作 Host 推流 / 回执 |
+| `ScreenExtendSettingsUpdate` / `Ack` | 92 / 93 | 投影中途热更画面/已授权功能（不断开） |
+| `ScreenExtendFeatureRequest` / `Response` | 94 / 95 | 投影功能申请（同步声音/远程控制） |
+| `ScreenExtendSessionState` | 96 | Host→Sink 会话能力快照（智能菜单勾选态） |
 
 规划中、尚未单独落地的示例：`CapsUpdate`（运行时权限变化）。用户程序运行时控制**不走**跨端消息，仅在本机无障碍上执行（见 [programs-android.md](runbooks/programs-android.md)）。
 
-Caps：`ScreenExtendHost` / `ScreenExtendSink`（桌面双宣告；手机仅 Host 复制投屏）。`ScreenExtendOffer` 可选字段：`AudioSync`、`RemoteControl`（旧端忽略）。
+Caps：`ScreenExtendHost` / `ScreenExtendSink`（桌面双宣告；手机仅 Host 复制投屏）。`ScreenExtendOffer` 可选字段：`AudioSync`、`RemoteControl`、`JpegQuality`、`CropBlackBars`（旧端忽略）。
 
 ## 6. 安全
 
@@ -111,8 +115,10 @@ Caps：`ScreenExtendHost` / `ScreenExtendSink`（桌面双宣告；手机仅 Hos
 | 2026-10-14 | W3：Android 握手 Platform=Android、DeviceClass=Phone/Tablet、Caps=AbsPointer+… |
 | 2026-10-14 | W5：HarmonyOS Phone/Tablet/Desktop Caps；Platform=HarmonyOS |
 | 2026-10-14 | W0 收口：Caps 交集门控 + Core.Tests |
-| 2026-10-16 | MAUI `AndroidMobile` / `HarmonyMobile`：AbsPointer+ClipboardText+DirectTransfer，另含 **EdgeMouse+InjectInput**（无 LayoutSync）；桌面 AbsPointer 接收侧 `EnsureAcceptsRemoteInput`（Win/MAUI/Linux/Mac） |
+| 2026-10-16 | MAUI `AndroidMobile` / `HarmonyMobile`：AbsPointer+ClipboardText+DirectTransfer，另含 **EdgeMouse+InjectInput**；桌面 AbsPointer 接收侧 `EnsureAcceptsRemoteInput`（Win/MAUI/Linux/Mac） |
+| 2026-12-03 | `AndroidMobile` / `HarmonyMobile` 增加 **LayoutSync**；出站门控改 `PeerAdvertises`，电脑↔手机布局顺序可双向同步 |
 | 2026-10-27 | 文档同步：`ProgramShare`（同 Id 覆盖源码）；用户程序本机 Fly 控制不进协议 |
 | 2026-10-29 | 剪贴板内联格式说明链到 [clipboard.md](clipboard.md) |
 | 2026-10-29 | 扩展屏 `ScreenExtend*`（80–84）+ Caps；见 [extended-display.md](extended-display.md) |
 | 2026-11-03 | 同步已落地：`EdgeDrag*`（85/86/88）、`ScreenExtendAudio`（87）、`ScreenExtendInput`（89）、`DisplayInfo*`、组字 70–73；Bulk 含音频 |
+| 2026-12-01 | 投影热更：`ScreenExtendSettings*`（92–93）、`FeatureRequest/Response`（94–95）、`SessionState`（96）；补表 `HostRequest`（90–91）；Offer 增 JpegQuality/CropBlackBars |

@@ -1,6 +1,15 @@
+# 构建上下文为 src/：默认忽略其它工程，只放行 Relay + Theme。
+# （无 --ignorefile 时 Docker 只读上下文根目录的 .dockerignore）
+*
+!Theme/
+!Theme/FlyScreen.Ui.Theme/
+!Theme/FlyScreen.Ui.Theme/**
+!FlyScreen.Relay/
+!FlyScreen.Relay/**
+
+# 宿主 Windows 的 bin/obj（含 project.assets.json）不可进 Linux 构建
 **/bin/
 **/obj/
-**/data/
 **/.vs/
 **/.idea/
 **/*.user
@@ -11,7 +20,6 @@
 **/*.tar.gz
 .git/
 .gitignore
-.dockerignore
-README.md
-tools/
-*.md
+**/README.md
+FlyScreen.Relay/tools/
+**/*.md

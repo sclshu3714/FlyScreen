@@ -3,12 +3,20 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:FlyScreen.Setup.Models"
         xmlns:ui="clr-namespace:FlyScreen.Ui.Wpf;assembly=FlyScreen.Ui.Wpf"
+        xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"
         Title="玄鸟发布工具"
         Height="760" Width="1100"
         MinHeight="640" MinWidth="960"
         Background="{StaticResource BgBrush}"
         FontFamily="{StaticResource UiFont}"
         WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <theme:WpfTheme/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
   <Grid Margin="22">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -252,18 +260,30 @@
 
                     <StackPanel x:Name="DockerRemoteAuthPanel">
                       <!-- 认证方式：Ribbon 单选，控制下方用户名与密钥/密码 -->
+                      <!-- 不用 RadioButton：StackPanel 内星号列测宽会按内容收缩，选中蓝底无法占满 1/3 -->
                       <Border Style="{StaticResource SegHost}" Margin="0,0,0,8">
-                        <UniformGrid Columns="3">
-                          <RadioButton x:Name="DockerAuthTcpRadio" Style="{StaticResource SegBtn}"
-                                       GroupName="DockerAuthMode" Content="无认证 (TCP)"
-                                       IsChecked="True" Checked="DockerAuthMode_Changed"/>
-                          <RadioButton x:Name="DockerAuthKeyRadio" Style="{StaticResource SegBtn}"
-                                       GroupName="DockerAuthMode" Content="SSH 密钥"
-                                       Checked="DockerAuthMode_Changed"/>
-                          <RadioButton x:Name="DockerAuthPasswordRadio" Style="{StaticResource SegBtn}"
-                                       GroupName="DockerAuthMode" Content="SSH 密码"
-                                       Checked="DockerAuthMode_Changed"/>
-                        </UniformGrid>
+                        <Grid MinHeight="30">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                          </Grid.ColumnDefinitions>
+                          <Border x:Name="DockerAuthTcpSeg" Grid.Column="0"
+                                  Style="{StaticResource SegPill}" Tag="tcp"
+                                  MouseLeftButtonDown="DockerAuthSeg_Click">
+                            <TextBlock Text="无认证 (TCP)" Style="{StaticResource SegPillText}"/>
+                          </Border>
+                          <Border x:Name="DockerAuthKeySeg" Grid.Column="1"
+                                  Style="{StaticResource SegPill}" Tag="key"
+                                  MouseLeftButtonDown="DockerAuthSeg_Click">
+                            <TextBlock Text="SSH 密钥" Style="{StaticResource SegPillText}"/>
+                          </Border>
+                          <Border x:Name="DockerAuthPasswordSeg" Grid.Column="2"
+                                  Style="{StaticResource SegPill}" Tag="password"
+                                  MouseLeftButtonDown="DockerAuthSeg_Click">
+                            <TextBlock Text="SSH 密码" Style="{StaticResource SegPillText}"/>
+                          </Border>
+                        </Grid>
                       </Border>
 
                       <StackPanel x:Name="DockerCredentialPanel">
@@ -395,28 +415,30 @@
                                          TextTrimming="CharacterEllipsis"/>
                               <TextBlock Text="{Binding StatusLine}" FontSize="12" Margin="0,2,0,0"
                                          Foreground="{StaticResource MutedBrush}"
-                                         TextTrimming="CharacterEllipsis"/>
+                                         TextWrapping="NoWrap"
+                                         TextTrimming="CharacterEllipsis"
+                                         MaxHeight="18"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal"
                                         VerticalAlignment="Center">
                               <Button Style="{StaticResource QueueActionButton}"
                                       ToolTip="查看本任务日志"
                                       Click="JobLog_Click" Tag="{Binding}">
-                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A5;"
-                                           FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path Data="{StaticResource GeoLog}" Stretch="Uniform"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                               </Button>
                               <Button Style="{StaticResource QueueActionButton}"
                                       ToolTip="重新打包（不新增队列项）"
                                       Visibility="{Binding CanRetry, Converter={StaticResource BoolToVis}}"
                                       Click="JobRetry_Click" Tag="{Binding}">
-                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;"
-                                           FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path Data="{StaticResource GeoRefresh}" Stretch="Uniform"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                               </Button>
                               <Button Style="{StaticResource QueueDeleteButton}"
                                       ToolTip="删除任务（运行中将取消）"
                                       Click="JobDelete_Click" Tag="{Binding}">
-                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE74D;"
-                                           FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Path Data="{StaticResource GeoDelete}" Stretch="Uniform"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                               </Button>
                             </StackPanel>
                           </Grid>

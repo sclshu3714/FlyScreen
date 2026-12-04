@@ -297,11 +297,55 @@ foreach ($t in $tools) {
             else { Write-Host "  ! missing ExtraFile $ef" }
         }
     }
-    $inputs = @($manifest, $mainDll) + $uiDlls.ToArray() + $extraFiles
+    # 旁路依赖也参与新鲜度判断，避免只更了 NuGet DLL 却跳过组包（如 Argon2）
+    $packSideDeps = @()
+    if ($t.Id -eq "file-vault") {
+        $packSideDeps = @(
+            "Konscious.Security.Cryptography.Argon2.dll",
+            "Konscious.Security.Cryptography.Blake2.dll",
+            "System.Security.Cryptography.ProtectedData.dll",
+            "System.IO.FileSystem.AccessControl.dll",
+            "System.Security.AccessControl.dll",
+            "System.Security.Principal.Windows.dll",
+            "Microsoft.Win32.SystemEvents.dll"
+        )
+    }
+    elseif ($t.Id -eq "video-wall") {
+        $packSideDeps = @("LibVLCSharp.dll", "System.Security.Cryptography.ProtectedData.dll")
+    }
+    $sideDepPaths = @()
+    foreach ($dep in $packSideDeps) {
+        $p = Join-Path $outDir $dep
+        if (Test-Path -LiteralPath $p) { $sideDepPaths += $p }
+    }
+    $inputs = @($manifest, $mainDll) + $uiDlls.ToArray() + $extraFiles + $sideDepPaths
     $newestInput = Get-NewestUtc $inputs
     $flyTime = if (Test-Path -LiteralPath $fly) { (Get-Item -LiteralPath $fly).LastWriteTimeUtc } else { [datetime]::MinValue }
 
-    if (-not $Force -and (Test-Path -LiteralPath $fly) -and $newestInput -le $flyTime) {
+    # 已打包 zip 缺旁路依赖时强制重打（修历史「Up-to-date 跳过」漏打 Argon2）
+    $forceRepackMissingDeps = $false
+    if ((Test-Path -LiteralPath $fly) -and $sideDepPaths.Count -gt 0) {
+        try {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($fly)
+            try {
+                $names = @($zip.Entries | ForEach-Object { $_.Name })
+                foreach ($depPath in $sideDepPaths) {
+                    $leaf = [IO.Path]::GetFileName($depPath)
+                    if ($names -notcontains $leaf) {
+                        $forceRepackMissingDeps = $true
+                        Write-Host "  ! $($t.Id).flytool missing $leaf → force repack"
+                        break
+                    }
+                }
+            }
+            finally { $zip.Dispose() }
+        }
+        catch {
+            $forceRepackMissingDeps = $true
+        }
+    }
+
+    if (-not $Force -and -not $forceRepackMissingDeps -and (Test-Path -LiteralPath $fly) -and $newestInput -le $flyTime) {
         Write-Host "Up-to-date $($t.Id).flytool (inputs <= pack $($flyTime.ToLocalTime().ToString('HH:mm:ss')))"
         $index.tools += Add-IndexEntry $t.Id $manifest $fly
         continue
@@ -316,6 +360,27 @@ foreach ($t in $tools) {
     foreach ($efFull in $extraFiles) {
         Copy-Item $efFull $packStage -Force
         Write-Host "  + $(Split-Path $efFull -Leaf)"
+    }
+
+    if ($t.Id -eq "file-vault") {
+        foreach ($dep in @(
+            "Konscious.Security.Cryptography.Argon2.dll",
+            "Konscious.Security.Cryptography.Blake2.dll",
+            "System.Security.Cryptography.ProtectedData.dll",
+            "System.IO.FileSystem.AccessControl.dll",
+            "System.Security.AccessControl.dll",
+            "System.Security.Principal.Windows.dll",
+            "Microsoft.Win32.SystemEvents.dll"
+        )) {
+            $depPath = Join-Path $outDir $dep
+            if (Test-Path -LiteralPath $depPath) {
+                Copy-Item $depPath $packStage -Force
+                Write-Host "  + $dep"
+            }
+            else {
+                Write-Host "  ! missing $dep under $outDir (optional if framework-provided)"
+            }
+        }
     }
 
     if ($t.Id -eq "video-wall") {

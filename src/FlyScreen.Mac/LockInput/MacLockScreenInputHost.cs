@@ -4,7 +4,7 @@ using FlyScreen.Services.Network;
 
 namespace FlyScreen.Mac.LockInput;
 
-/// <summary>macOS 服务助手：检测锁屏 + 宣告能力；注入复用 CGEvent。</summary>
+/// <summary>macOS 控制增强服务助手：检测锁屏 + 宣告能力；注入复用 CGEvent。</summary>
 public static class MacLockScreenInputHost
 {
     private static MacInputInjector? _injector;

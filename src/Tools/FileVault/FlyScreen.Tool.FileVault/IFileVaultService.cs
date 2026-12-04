@@ -17,6 +17,11 @@ public interface IFileVaultService
     string CurrentPathLabel { get; }
     VaultSettingsDto Settings { get; }
 
+    int FailedUnlockCount { get; }
+    bool CanOfferRecovery { get; }
+    bool NeedsDeviceRebind { get; }
+    VaultRecoveryMaterial? PendingRecoveryKey { get; }
+
     event Action? SessionChanged;
     event Action<VaultProgress>? ProgressChanged;
 
@@ -26,11 +31,16 @@ public interface IFileVaultService
     /// <summary>活动保险箱目录；若未设置则落到默认 LocalAppData\FlyScreen\Vaults\default。</summary>
     string EnsureDefaultRoot();
 
-    Task CreateVaultAsync(string root, string password, CancellationToken ct = default);
-    /// <summary>在默认目录创建并解锁（单保险箱，无需再选路径）。</summary>
-    Task CreateDefaultVaultAsync(string password, CancellationToken ct = default);
+    /// <summary>创建 V2 保险箱；返回恢复密钥（UI 必须完成抄写校验，否则应 RollbackCreate）。</summary>
+    Task<VaultRecoveryMaterial> CreateVaultAsync(string root, string password, CancellationToken ct = default);
+    Task<VaultRecoveryMaterial> CreateDefaultVaultAsync(string password, CancellationToken ct = default);
+    void RollbackCreate();
+
     Task OpenVaultAsync(string root, CancellationToken ct = default);
     Task UnlockAsync(string password, CancellationToken ct = default);
+    Task UnlockWithRecoveryAsync(string recoveryKey, CancellationToken ct = default);
+    Task<VaultRecoveryMaterial> CompleteRebindAsync(string password, CancellationToken ct = default);
+    void ClearPendingRecoveryKey();
     Task LockAsync(CancellationToken ct = default);
 
     IReadOnlyList<VaultEntryView> ListCurrent();

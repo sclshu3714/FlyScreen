@@ -1,6 +1,8 @@
 using System.Globalization;
+using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
 using FlyScreen.Helpers.Localization;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.AppMaui;
 
@@ -164,7 +166,7 @@ public sealed class LogDateRangePage : ContentPage
     {
         var pickBtn = new Button
         {
-            Text = "▾",
+            Text = string.Empty,
             WidthRequest = 34,
             HeightRequest = 34,
             Padding = 0,
@@ -173,6 +175,7 @@ public sealed class LogDateRangePage : ContentPage
             FontSize = 14,
             TextColor = Color.FromArgb("#6B7280")
         };
+        MauiAppIcons.SetIconOnly(pickBtn, IconCodes.ChevronDown, 14);
         pickBtn.Clicked += (_, _) => ShowTimePickOverlay(time);
 
         var timeBox = new Grid

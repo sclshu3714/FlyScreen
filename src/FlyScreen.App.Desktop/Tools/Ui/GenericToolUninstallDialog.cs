@@ -122,28 +122,21 @@ internal static class GenericToolUninstallDialog
 
                         case "folder":
                         {
-                            // 手输 + 框内嵌选夹图标；嵌套 ShowDialog 下系统选夹常失败，失败时提示手输
-                            var tb = new TextBox
+                            // 使用统一 ButtonEdit；嵌套模态下选夹走多 StorageProvider 回退
+                            var pathEdit = new ButtonEdit
                             {
-                                Watermark = "粘贴或输入输出目录路径，例如 D:\\VaultExport",
+                                Placeholder = Loc.T("Tool.FileVault.PickDecryptDir"),
                                 Text = values.TryGetValue(field.Id, out var fv) ? fv : "",
-                                Padding = new Thickness(8, 6, 36, 6)
+                                Height = 36
                             };
-                            tb.TextChanged += (_, _) => values[field.Id] = tb.Text?.Trim() ?? "";
-                            var browse = new Button
+                            pathEdit.Buttons.Add(new ButtonEditItem
                             {
-                                Content = "📁",
-                                Width = 32,
-                                Height = 28,
-                                Padding = new Thickness(0),
-                                HorizontalAlignment = HorizontalAlignment.Right,
-                                VerticalAlignment = VerticalAlignment.Center,
-                                Margin = new Thickness(0, 0, 4, 0),
-                                Background = Brushes.Transparent,
-                                BorderThickness = new Thickness(0)
-                            };
-                            ToolTip.SetTip(browse, "选择文件夹");
-                            browse.Click += async (_, _) =>
+                                Content = "…",
+                                Mode = ButtonEditMode.Custom,
+                                Tip = Loc.T("Tool.FileVault.PickDecryptDir")
+                            });
+                            pathEdit.TextChanged += (_, _) => values[field.Id] = pathEdit.Text?.Trim() ?? "";
+                            pathEdit.CustomButtonClick += async (_, _) =>
                             {
                                 hint.IsVisible = false;
                                 var path = await TryPickFolderAsync(owner, win, field.Label).ConfigureAwait(true);
@@ -154,12 +147,9 @@ internal static class GenericToolUninstallDialog
                                     return;
                                 }
                                 values[field.Id] = path;
-                                tb.Text = path;
+                                pathEdit.Text = path;
                             };
-                            var chrome = new Grid();
-                            chrome.Children.Add(tb);
-                            chrome.Children.Add(browse);
-                            fieldHost.Children.Add(chrome);
+                            fieldHost.Children.Add(pathEdit);
                             fieldHost.Children.Add(new TextBlock
                             {
                                 Text = "提示：可直接输入路径；空保险箱也可选「仅卸载工具」或「永久销毁」。",
@@ -213,6 +203,18 @@ internal static class GenericToolUninstallDialog
                 hint.Text = "请填写：" + missing;
                 hint.IsVisible = true;
                 return;
+            }
+            if (values.TryGetValue("action", out var action)
+                && string.Equals(action, "decryptKeep", StringComparison.OrdinalIgnoreCase)
+                && schema.Fields.Any(f => string.Equals(f.Id, "decryptDir", StringComparison.OrdinalIgnoreCase)))
+            {
+                values.TryGetValue("decryptDir", out var dir);
+                if (string.IsNullOrWhiteSpace(dir))
+                {
+                    hint.Text = Loc.T("Tool.FileVault.PickDecryptDir");
+                    hint.IsVisible = true;
+                    return;
+                }
             }
             result = ToolUninstallAnswers.From(values);
             win.Close();

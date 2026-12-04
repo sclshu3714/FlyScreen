@@ -17,7 +17,13 @@ public static class ToolUninstallUiEvaluator
         var expect = raw[(eq + 1)..].Trim();
         if (!values.TryGetValue(key, out var actual))
             return false;
-        return string.Equals(actual, expect, StringComparison.OrdinalIgnoreCase);
+        // 支持 action=decryptKeep|destroy（多值 OR）
+        foreach (var part in expect.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(actual, part, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     public static string? ValidateRequired(ToolUninstallUiSchema schema, IReadOnlyDictionary<string, string> values)

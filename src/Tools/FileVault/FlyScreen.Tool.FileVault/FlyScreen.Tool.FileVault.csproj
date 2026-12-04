@@ -6,10 +6,18 @@
     <RootNamespace>FlyScreen.Tool.FileVault</RootNamespace>
     <AssemblyName>FlyScreen.Tool.FileVault</AssemblyName>
     <Description>玄鸟文件保险箱工具包入口</Description>
+    <!-- .flytool ALC 需旁路拷贝 Argon2 / DPAPI 等 NuGet 依赖 -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\FlyScreen.Core\FlyScreen.Core.csproj" />
     <ProjectReference Include="..\..\..\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.*" />
+    <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.*" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="9.0.*" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Icons\tool-file-vault.png" LogicalName="FlyScreen.Tool.FileVault.Icons.tool-file-vault.png" />

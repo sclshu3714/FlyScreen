@@ -31,6 +31,18 @@
       <Setter Property="CornerRadius" Value="12"/>
       <Setter Property="Padding" Value="16"/>
     </Style>
+    <Style Selector="Border.devRow">
+      <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+    </Style>
+    <Style Selector="Border.devRow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource BlueHover}"/>
+    </Style>
+    <Style Selector="TextBlock.kindRemote">
+      <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
+    </Style>
+    <Style Selector="TextBlock.kindService">
+      <Setter Property="Foreground" Value="{DynamicResource Warn}"/>
+    </Style>
     <!-- 全铺列表/表格：直角边框，避免表头与行背景盖住圆角导致断裂 -->
     <Style Selector="Border.cardList">
       <Setter Property="Background" Value="{DynamicResource CardBg}"/>
@@ -397,12 +409,39 @@
                       VerticalAlignment="Center"/>
           <Button x:Name="TitleProjectBtn" Classes="link" MinWidth="78" Height="32" Padding="8,0"
                   Click="TitleProject_Click" ToolTip.Tip="投影到电脑"/>
-          <Button Classes="link" Content="—" Width="40" Height="32" Padding="0"
-                  Click="TitleMin_Click" ToolTip.Tip="最小化"/>
-          <Button Classes="link" Content="□" Width="40" Height="32" Padding="0"
-                  Click="TitleMax_Click" ToolTip.Tip="最大化"/>
-          <Button Classes="link" Content="×" Width="40" Height="32" Padding="0"
-                  Click="TitleClose_Click" ToolTip.Tip="关闭"/>
+          <Panel Width="46" Height="32">
+            <Button x:Name="TitleMsgBtn" Classes="link" Width="46" Height="32" Padding="0"
+                    Click="TitleMsg_Click" ToolTip.Tip="消息">
+              <Viewbox Width="16" Height="16">
+                <Path Data="{StaticResource GeoMessage}" Fill="{DynamicResource Text}"/>
+              </Viewbox>
+            </Button>
+            <Border x:Name="TitleMsgBadge" Width="16" Height="16"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,2,4,0" CornerRadius="8" Background="#EF4444"
+                    IsVisible="False" IsHitTestVisible="False">
+              <TextBlock x:Name="TitleMsgBadgeText" Text="0" Foreground="White" FontSize="9"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Panel>
+          <Button Classes="link" Width="40" Height="32" Padding="0"
+                  Click="TitleMin_Click" ToolTip.Tip="最小化">
+            <Viewbox Width="12" Height="12">
+              <Path Data="{StaticResource GeoWindowMinimize}" Fill="{DynamicResource Text}"/>
+            </Viewbox>
+          </Button>
+          <Button Classes="link" Width="40" Height="32" Padding="0"
+                  Click="TitleMax_Click" ToolTip.Tip="最大化">
+            <Viewbox Width="12" Height="12">
+              <Path Data="{StaticResource GeoWindowMaximize}" Fill="{DynamicResource Text}"/>
+            </Viewbox>
+          </Button>
+          <Button Classes="link" Width="40" Height="32" Padding="0"
+                  Click="TitleClose_Click" ToolTip.Tip="关闭">
+            <Viewbox Width="12" Height="12">
+              <Path Data="{StaticResource GeoClose}" Fill="{DynamicResource Text}"/>
+            </Viewbox>
+          </Button>
         </StackPanel>
       </Grid>
     </Border>
@@ -413,8 +452,9 @@
       <Grid RowDefinitions="Auto,*,Auto" Margin="0,16,0,12">
         <Border Margin="12,0,12,16" Background="{DynamicResource SubtleBg}" CornerRadius="18" Height="36">
           <Grid Margin="12,0" ColumnDefinitions="Auto,*">
-            <TextBlock Text="⌕" FontSize="14" Foreground="{DynamicResource Muted}"
-                       VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <Viewbox Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
+              <Path Data="{StaticResource GeoSearch}" Fill="{DynamicResource Muted}"/>
+            </Viewbox>
             <TextBox x:Name="SearchBox" Grid.Column="1" BorderThickness="0" Background="Transparent"
                      Watermark="搜索设置…" VerticalAlignment="Center" Height="36" Padding="0"/>
           </Grid>
@@ -596,10 +636,14 @@
                                   <TextBlock Text="{Binding PositionLabel}" FontSize="11" Foreground="{DynamicResource Muted}"
                                              HorizontalAlignment="Center" VerticalAlignment="Center"
                                              IsHitTestVisible="False"/>
-                                  <Button Content="⋯" Width="28" Height="28" Padding="0" FontSize="16" FontWeight="Bold"
+                                  <Button Width="28" Height="28" Padding="0"
                                           Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top"
                                           IsVisible="{Binding ShowAsRemotePrimary}"
-                                          Click="RemoteShadowMenu_Click"/>
+                                          Click="RemoteShadowMenu_Click">
+                                    <Viewbox Width="16" Height="16">
+                                      <Path Data="{StaticResource GeoEllipsis}" Fill="{DynamicResource Muted}"/>
+                                    </Viewbox>
+                                  </Button>
                                 </Grid>
                                 <Border Width="36" Height="24" Background="#1F2937" CornerRadius="3" HorizontalAlignment="Center"
                                         BorderBrush="#111827" BorderThickness="2" IsHitTestVisible="False">
@@ -635,10 +679,14 @@
                                                Foreground="{DynamicResource Success}" FontWeight="SemiBold"
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                Margin="0,0,4,0" IsHitTestVisible="False"/>
-                                    <Button Grid.Column="1" Content="⋯" Width="28" Height="28" Padding="0"
-                                            FontSize="16" FontWeight="Bold" Background="Transparent"
+                                    <Button Grid.Column="1" Width="28" Height="28" Padding="0"
+                                            Background="Transparent"
                                             HorizontalAlignment="Right" VerticalAlignment="Top"
-                                            Click="RemoteShadowMenu_Click"/>
+                                            Click="RemoteShadowMenu_Click">
+                                      <Viewbox Width="16" Height="16">
+                                        <Path Data="{StaticResource GeoEllipsis}" Fill="{DynamicResource Blue}"/>
+                                      </Viewbox>
+                                    </Button>
                                   </Grid>
                                   <TextBlock Grid.Row="1" Text="{Binding ActiveRemoteName}" FontSize="12"
                                              FontWeight="SemiBold" Foreground="{DynamicResource Blue}"
@@ -689,7 +737,7 @@
                   <CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"/>
                   <CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"/>
                   <CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"/>
-                  <CheckBox x:Name="LockInputHelperCheck" Content="服务助手"/>
+                  <CheckBox x:Name="LockInputHelperCheck" Content="控制增强服务助手"/>
                 </StackPanel>
                 <StackPanel x:Name="EdgeCrossColumn" Grid.Column="2" Margin="8,0,0,0" Spacing="2">
                   <TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -777,7 +825,11 @@
                     <Button x:Name="AddEndpointBtn" DockPanel.Dock="Right" Width="32" Height="28" Padding="0"
                             Click="AddEndpoint_Click" Margin="8,0,0,0"
                             Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource Blue}" BorderThickness="1"
-                            Foreground="{DynamicResource Blue}" FontWeight="SemiBold" FontSize="16" Content="+"/>
+                            Foreground="{DynamicResource Blue}" FontWeight="SemiBold">
+                      <Viewbox Width="16" Height="16">
+                        <Path Data="{StaticResource GeoAdd}" Fill="{DynamicResource Blue}"/>
+                      </Viewbox>
+                    </Button>
                     <StackPanel>
                       <TextBlock x:Name="ConnConfigTitleText" Text="连接配置" FontWeight="SemiBold" FontSize="15"/>
                       <TextBlock x:Name="ConnConfigHintText"
@@ -813,8 +865,12 @@
                                   </DataTemplate>
                                 </ComboBox.ItemTemplate>
                               </ComboBox>
-                              <Button x:Name="RefreshNicsBtn" Grid.Column="2" Classes="netIconOp" Content="↻"
-                                      ToolTip.Tip="刷新网卡" Click="RefreshNics_Click" HorizontalAlignment="Stretch"/>
+                              <Button x:Name="RefreshNicsBtn" Grid.Column="2" Classes="netIconOp"
+                                      ToolTip.Tip="刷新网卡" Click="RefreshNics_Click" HorizontalAlignment="Stretch">
+                                <Viewbox Width="16" Height="16">
+                                  <Path Data="{StaticResource GeoRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </Viewbox>
+                              </Button>
                             </Grid>
                           </Border>
                           <ItemsControl x:Name="EndpointList">
@@ -832,10 +888,18 @@
                                              VerticalContentAlignment="Center"
                                              Watermark="{Binding AddressPlaceholder}"/>
                                     <Grid Grid.Column="2" ColumnDefinitions="*,6,*">
-                                      <Button Classes="netIconOp" Content="⚡" ToolTip.Tip="测试（通过后才进入设备管理）"
-                                              Click="TestEndpoint_Click" Tag="{Binding}"/>
-                                      <Button Grid.Column="2" Classes="netIconOpWarn" Content="−" ToolTip.Tip="删除"
-                                              Click="DeleteEndpoint_Click" Tag="{Binding}"/>
+                                      <Button Classes="netIconOp" ToolTip.Tip="测试（通过后才进入设备管理）"
+                                              Click="TestEndpoint_Click" Tag="{Binding}">
+                                        <Viewbox Width="16" Height="16">
+                                          <Path Data="{StaticResource GeoBolt}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                        </Viewbox>
+                                      </Button>
+                                      <Button Grid.Column="2" Classes="netIconOpWarn" ToolTip.Tip="删除"
+                                              Click="DeleteEndpoint_Click" Tag="{Binding}">
+                                        <Viewbox Width="16" Height="16">
+                                          <Path Data="{StaticResource GeoMinus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                        </Viewbox>
+                                      </Button>
                                     </Grid>
                                     <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" FontSize="11"
                                                Foreground="{DynamicResource Muted}" Text="{Binding StatusText}"/>
@@ -863,8 +927,12 @@
                 <Grid RowDefinitions="Auto,Auto,Auto,*">
                   <DockPanel Margin="0,0,0,4" LastChildFill="True">
                     <Button x:Name="RefreshDiscoveryBtn" DockPanel.Dock="Right" Classes="netIconOp"
-                            Width="32" Content="↻" Click="RefreshDiscovery_Click"
-                            ToolTip.Tip="刷新发现" Margin="8,0,0,0"/>
+                            Width="32" Click="RefreshDiscovery_Click"
+                            ToolTip.Tip="刷新发现" Margin="8,0,0,0">
+                      <Viewbox Width="16" Height="16">
+                        <Path Data="{StaticResource GeoRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                      </Viewbox>
+                    </Button>
                     <StackPanel>
                       <TextBlock x:Name="DiscoveryTitleText" Text="设备管理" FontWeight="SemiBold" FontSize="15"/>
                       <TextBlock x:Name="DiscoveryHintText"
@@ -893,34 +961,51 @@
                            BorderBrush="{DynamicResource Line}" BorderThickness="1,0,1,1"
                            Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
                            ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel/>
+                      </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
                     <ListBox.ItemContainerTheme>
                       <ControlTheme TargetType="ListBoxItem">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         <Setter Property="Padding" Value="0"/>
+                        <Setter Property="Background" Value="Transparent"/>
                       </ControlTheme>
                     </ListBox.ItemContainerTheme>
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="models:DeviceInventoryItem">
-                        <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10"
-                                Background="{DynamicResource CardBg}">
+                        <Border Classes="devRow" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10">
                           <Grid ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="{Binding KindLabel}" VerticalAlignment="Center" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Blue}"/>
+                                       Foreground="{DynamicResource Success}"
+                                       Classes.kindRemote="{Binding IsKindRemote}"
+                                       Classes.kindService="{Binding IsKindService}"/>
                             <TextBlock Grid.Column="2" Text="{Binding Address}" Foreground="{DynamicResource Muted}"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" FontSize="12"/>
                             <Grid Grid.Column="4" ColumnDefinitions="*,6,*">
-                              <Button Classes="netIconOp" Content="{Binding PrimaryActionIcon}"
+                              <Button Classes="netIconOp"
                                       ToolTip.Tip="{Binding PrimaryActionText}"
                                       Click="DevicePrimaryAction_Click" Tag="{Binding}"
                                       IsVisible="{Binding PrimaryActionVisible}"
-                                      Grid.ColumnSpan="{Binding PrimaryActionColumnSpan}"/>
-                              <Button Grid.Column="2" Classes="netIconOpWarn" Content="{Binding SecondaryActionIcon}"
+                                      Grid.ColumnSpan="{Binding PrimaryActionColumnSpan}">
+                                <Viewbox Width="16" Height="16">
+                                  <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                        Data="{Binding PrimaryActionIcon, Converter={x:Static ui:IconCodeToGeometryConverter.Instance}}"/>
+                                </Viewbox>
+                              </Button>
+                              <Button Grid.Column="2" Classes="netIconOpWarn"
                                       ToolTip.Tip="{Binding SecondaryActionText}"
                                       Click="DeviceSecondaryAction_Click" Tag="{Binding}"
-                                      IsVisible="{Binding SecondaryActionVisible}"/>
+                                      IsVisible="{Binding SecondaryActionVisible}">
+                                <Viewbox Width="16" Height="16">
+                                  <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                        Data="{Binding SecondaryActionIcon, Converter={x:Static ui:IconCodeToGeometryConverter.Instance}}"/>
+                                </Viewbox>
+                              </Button>
                             </Grid>
                           </Grid>
                         </Border>
@@ -1359,13 +1444,17 @@
                                 <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource Muted}"
                                            TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
                               </StackPanel>
-                              <Button Grid.Column="2" Content="⋯" Width="28" Height="28"
+                              <Button Grid.Column="2" Width="28" Height="28"
                                       VerticalAlignment="Top" HorizontalAlignment="Right"
-                                      FontSize="16" FontWeight="Bold" Padding="0"
+                                      Padding="0"
                                       Background="Transparent" BorderThickness="0"
                                       Foreground="{DynamicResource Muted}"
                                       ToolTip.Tip="更多操作"
-                                      Click="ToolCardMore_Click"/>
+                                      Click="ToolCardMore_Click">
+                                <Viewbox Width="16" Height="16">
+                                  <Path Data="{StaticResource GeoEllipsis}" Fill="{DynamicResource Muted}"/>
+                                </Viewbox>
+                              </Button>
                             </Grid>
                           </Panel>
                         </Border>

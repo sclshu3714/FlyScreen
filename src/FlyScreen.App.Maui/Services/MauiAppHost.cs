@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
 using FlyScreen.Helpers;
 using FlyScreen.Models;
 using FlyScreen.Services;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -24,6 +27,9 @@ public sealed class MauiAppHost : IAsyncDisposable
     private FlyScreen.SharedDevices.WindowsSharedDevicesProviderMedia? _sharedDevicesProviderMedia;
 #endif
     private ISharedDevicesRuntime? _sharedDevices;
+    private ProjectionDisplayChoice _lastProjectionChoice = new();
+    private readonly ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public static MauiAppHost Instance =>
         _instance ?? throw new InvalidOperationException("MauiAppHost 未创建");
@@ -45,6 +51,8 @@ public sealed class MauiAppHost : IAsyncDisposable
     public FileTransferService Transfers { get; }
     public EdgeFileDragService EdgeDrag { get; }
     public ScreenExtendService ScreenExtend { get; }
+    /// <summary>设备管理投影：Host 源机隐私屏保（当前仅 Windows Host 生效）。</summary>
+    public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public ScreenSaverBlockService ScreenSaverBlock { get; }
     public IMauiPlatformServices Platform => _platform;
 
@@ -101,8 +109,33 @@ public sealed class MauiAppHost : IAsyncDisposable
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.UserNotice += OnProjectionUserNotice;
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
+        ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
+        ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
+#if WINDOWS
+        HostPrivacy.ShowOverlay = FlyScreen.ScreenExtend.PrivacyHostShieldHost.Show;
+        HostPrivacy.HideOverlay = FlyScreen.ScreenExtend.PrivacyHostShieldHost.Hide;
+        HostPrivacy.LockWorkstation = () =>
+        {
+            try { FlyScreen.Helpers.WindowsScreenLock.TryLock(turnOffDisplay: false); }
+            catch { /* ignore */ }
+        };
+        ScreenExtend.PrivacyHostShieldChanged += on =>
+        {
+            if (on) HostPrivacy.Enable();
+            else HostPrivacy.DismissWithoutLock();
+        };
+        ScreenExtend.HostSessionReady += () =>
+        {
+            HostPrivacy.OnHostSessionReady();
+            if (HostPrivacy.IsActive)
+                ScreenExtend.SetHostPrivacyShieldState(true);
+        };
+#endif
         ScreenExtend.SessionEnded += peer =>
         {
+#if WINDOWS
+            try { HostPrivacy.OnHostSessionEnded(); } catch { /* ignore */ }
+#endif
             try
             {
                 if (RemoteBindingHelper.ClearAllProjecting(Settings))
@@ -175,6 +208,7 @@ public sealed class MauiAppHost : IAsyncDisposable
         Connections.StatusMessage += PublishStatus;
         Transfers.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
 
         // 内联（文本/截图）：宣告后立即拉取写入，避免穿边后再拉与粘贴竞态
         Transfers.RemoteInlineAnnounced += () => _platform.PrefetchRemoteInline();
@@ -541,11 +575,9 @@ public sealed class MauiAppHost : IAsyncDisposable
             peer = target.Id.Trim();
             if (string.IsNullOrEmpty(peer))
                 return ProjectionStartResult.Fail("请选择目标电脑");
-            // 已在布局内：以槽位为准，发现来源误标 Remote 不再挡主窗投影
-            if (!Connections.IsLayoutPeer(peer) && Connections.IsLayoutIneligiblePeer(peer))
-                return ProjectionStartResult.Fail($"「{peer}」是远程/中转设备，请在设备管理中投影");
-            if (!Connections.GetPeerStatus(peer).Bidirectional)
-                return ProjectionStartResult.Fail($"「{peer}」未双向连接，无法投影");
+            if (!Connections.IsPeerReachable(peer)
+                && !Connections.GetPeerStatus(peer).Bidirectional)
+                return ProjectionStartResult.Fail($"「{peer}」未连接，无法投影");
             if (!ScreenExtendTargets.IsEligiblePeer(Connections, peer))
                 return ProjectionStartResult.Fail($"「{peer}」不支持投影接收");
             Settings.ScreenExtendPeer = peer;
@@ -594,32 +626,39 @@ public sealed class MauiAppHost : IAsyncDisposable
 
         choice.ScalePercent = ProjectionDisplayPresets.ClampScale(
             choice.ScalePercent > 0 ? choice.ScalePercent : 100);
-        // 扩展：HostPrimary 只表示分辨率模板，选屏由 Mode 决定；纠正语义避免误采主屏
+        // 扩展：HostPrimary 只表示分辨率模板；纠正语义避免与采集屏混淆
         if (mode == DisplayProjectionMode.Extend
             && choice.Source == ProjectionDisplaySource.HostPrimary)
             choice.Source = ProjectionDisplaySource.TargetPeer;
+        // 扩展强制虚拟新建；复制不得带 virtual-new（旧记忆钳制）
+        if (string.IsNullOrWhiteSpace(choice.CaptureMonitorKey))
+            choice.CaptureMonitorKey = Settings.ScreenExtendCaptureMonitor;
+        choice.CaptureMonitorKey = ProjectionCaptureMonitor.ClampForMode(
+            mode, choice.CaptureMonitorKey);
+
         Settings.ScreenExtendProjectionMode = (int)mode;
         ProjectionDisplayPresets.WriteRemembered(Settings, choice, audioSync, remoteControl);
         Settings.Save();
         Platform.SetScreenExtendProjectionMode(mode);
         Platform.SetScreenExtendDisplayChoice(choice);
+        _lastProjectionChoice = choice.Clone();
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
 #if WINDOWS
-        // 任何 DisplaySwitch / 改模式前先快照主屏
-        FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
+        var needsVirtual = ProjectionCaptureMonitor.NeedsVirtualDisplay(choice.CaptureMonitorKey);
+        if (needsVirtual)
+            FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
 
-        if (mode == DisplayProjectionMode.Extend)
+        if (needsVirtual)
         {
-            progress?.Report("② 检查扩展环境（安装就绪）…");
-            if (target.Kind == ProjectionTargetKind.Peer)
-            {
-                var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
-                    .ConfigureAwait(false);
-                if (!ready)
-                    return ProjectionStartResult.NeedRepair(detail);
-            }
+            progress?.Report("② 检查虚拟屏环境（安装就绪）…");
+            var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
+                .ConfigureAwait(false);
+            if (!ready)
+                return ProjectionStartResult.NeedRepair(detail);
 
-            progress?.Report("③ 创建虚拟显示通道并配置拓扑…");
+            progress?.Report("③ 创建虚拟显示通道…");
             var layoutSide = target.Kind == ProjectionTargetKind.Peer
                 ? LayoutPeerDirection.Resolve(
                     Settings.MachineSlots,
@@ -632,23 +671,25 @@ public sealed class MauiAppHost : IAsyncDisposable
                 .ConfigureAwait(false);
             if (!dispOk)
             {
-                // 已装驱动但通道拉不起（黄叹号/冲突/控制台未起）→ 可自动修复
                 var canRepair = FlyScreen.ScreenExtend.MttVddEnvironment.IsProductInstalled()
                     || FlyScreen.ScreenExtend.MttVddInstaller.HasAnyControlExecutable();
                 return canRepair
-                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建第二输出（通道）")
-                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建第二输出（通道）");
+                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建虚拟屏")
+                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建虚拟屏");
             }
-            PublishStatus($"投影：本机第二输出已就绪 {dispInfo}"
+            PublishStatus($"投影：虚拟屏已就绪 {dispInfo}"
                           + (layoutSide == LayoutEdgeSide.Unknown
                               ? ""
                               : $"，方位={layoutSide}"));
-            // Ensure 内已按需 DisplaySwitch 一次；勿再重复 /extend
         }
         else
         {
-            progress?.Report("② 切换为复制模式…");
-            FlyScreen.ScreenExtend.DisplayProjection.TryApply(DisplayProjectionMode.Clone);
+            progress?.Report("② 绑定采集显示器…");
+            var (bindOk, bindInfo) = await Platform.EnsureScreenExtendHostDisplayAsync(LayoutEdgeSide.Unknown)
+                .ConfigureAwait(false);
+            if (!bindOk)
+                return ProjectionStartResult.Fail(bindInfo ?? "无法绑定采集显示器");
+            PublishStatus($"投影：采集 {bindInfo} → {peer}");
         }
 #endif
 
@@ -684,7 +725,8 @@ public sealed class MauiAppHost : IAsyncDisposable
 
         progress?.Report("④ 向目标发起投影会话…");
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                peer, choice.Width, choice.Height, audioSync: audioSync, remoteControl: remoteControl)
+                peer, choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl)
             .ConfigureAwait(false);
         if (!ok)
         {
@@ -708,7 +750,8 @@ public sealed class MauiAppHost : IAsyncDisposable
     public async Task StopProjectionAsync()
     {
 #if WINDOWS || ANDROID
-        if (ScreenExtend.IsActive)
+        // 纯中继时 Role/Peer 为空，IsActive=false；仍须 TearDownRelay 通知投影端停推
+        if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
         await Platform.ReleaseScreenExtendHostDisplayAsync().ConfigureAwait(false);
 #if WINDOWS
@@ -719,6 +762,40 @@ public sealed class MauiAppHost : IAsyncDisposable
 #else
         await Task.CompletedTask;
 #endif
+    }
+
+    private Task<(bool Ok, string? Error)> HandleProjectionSettingsUpdateAsync(
+        ScreenExtendSettingsUpdatePayload update, CancellationToken ct)
+    {
+        try
+        {
+            var choice = _lastProjectionChoice.Clone();
+            ProjectionSettingsHotUpdate.ApplyToChoice(choice, update);
+            Platform.SetScreenExtendDisplayChoice(choice);
+            _lastProjectionChoice = choice.Clone();
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+            ScreenExtend.NotifyHostSessionReady();
+            return Task.FromResult<(bool, string?)>((true, null));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult<(bool, string?)>((false, ex.Message));
+        }
+    }
+
+    private void OnProjectionFeatureRequest(string peer, ScreenExtendFeatureRequestPayload req)
+        => AppMessageInbox.Shared.Add(ProjectionSettingsHotUpdate.ToInboxItem(peer, req));
+
+    public Task<(bool Ok, string? Error)> RespondProjectionFeatureAsync(
+        AppMessageItem item, bool accepted, string? reason = null)
+    {
+        if (item.Kind != AppMessageKind.ProjectionFeatureRequest
+            || string.IsNullOrWhiteSpace(item.Peer)
+            || string.IsNullOrWhiteSpace(item.RequestId))
+            return Task.FromResult<(bool, string?)>((false, "无效申请"));
+        return ScreenExtend.RespondFeatureAsync(
+            item.Peer!, item.RequestId!, item.SessionId ?? "", item.Feature, accepted, reason);
     }
 
     /// <summary>远程影子投影：对端请本机 Host 推流（不改 DisplaySwitch）。</summary>
@@ -732,16 +809,11 @@ public sealed class MauiAppHost : IAsyncDisposable
         return (false, "当前平台不支持作为远程投影主机");
 #else
         var sink = string.IsNullOrWhiteSpace(req.SinkPeer) ? fromPeer : req.SinkPeer.Trim();
-        if (string.IsNullOrWhiteSpace(sink))
-            return (false, "未指定接收端");
+        var (mediaPeer, finalSink, routeErr) = await ProjectionHostRequestMedia.ResolveAsync(
+            Connections, sink, req.RelayPeer, ct).ConfigureAwait(false);
+        if (routeErr != null)
+            return (false, routeErr);
         var sinkIsLocal = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-        {
-            try { await Connections.EnsureAdHocPeerAsync(sink, ct).ConfigureAwait(false); }
-            catch { /* ignore */ }
-        }
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-            return (false, $"接收端「{sink}」未连接");
 
 #if ANDROID
         var (capOk, capErr) = await Platform.PrepareScreenExtendCaptureAsync(ct).ConfigureAwait(false);
@@ -760,42 +832,59 @@ public sealed class MauiAppHost : IAsyncDisposable
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
             JpegQuality = req.JpegQuality > 0
                 ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality
+                : ProjectionDisplayPresets.DefaultJpegQuality,
+            CropBlackBars = req.CropBlackBars
         };
         Platform.SetScreenExtendProjectionMode(DisplayProjectionMode.Clone);
         Platform.SetScreenExtendDisplayChoice(choice);
+        _lastProjectionChoice = choice.Clone();
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+        HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
-                       && string.Equals(ScreenExtend.Peer, sink, StringComparison.OrdinalIgnoreCase);
+                       && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
+            {
+                HostPrivacy.CancelRequest();
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
+            }
             Platform.SetScreenExtendProjectionMode(DisplayProjectionMode.Clone);
             Platform.SetScreenExtendDisplayChoice(choice);
+            _lastProjectionChoice = choice.Clone();
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
             try { ScreenExtend.NotifyHostSessionReady(); } catch { /* ignore */ }
             return (true, null);
         }
 
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                sink,
+                mediaPeer,
                 choice.Width,
                 choice.Height,
                 fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: req.AudioSync,
                 remoteControl: req.RemoteControl,
-                ct: ct)
+                ct: ct,
+                finalSinkPeer: finalSink)
             .ConfigureAwait(false);
         if (!ok)
         {
+            HostPrivacy.CancelRequest();
             if (!sinkIsLocal)
                 try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
+            if (finalSink != null)
+                try { await Connections.ReleaseAdHocPeerAsync(mediaPeer).ConfigureAwait(false); } catch { /* ignore */ }
 #if ANDROID
             await Platform.ReleaseScreenExtendHostDisplayAsync().ConfigureAwait(false);
 #endif
         }
         else
-            PublishStatus($"投影：复制主屏 → {sink}（应 {fromPeer} 请求）");
+            PublishStatus(finalSink == null
+                ? $"投影：复制主屏 → {mediaPeer}（应 {fromPeer} 请求）"
+                : $"投影：复制主屏 → {finalSink} 经 {mediaPeer}（应 {fromPeer} 请求）");
         return (ok, err);
 #endif
     }
@@ -993,13 +1082,22 @@ public sealed class MauiAppHost : IAsyncDisposable
             }
             case MessageType.KeyEvent:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<KeyEventPayload>(msg.Payload);
                 if (p == null) return;
+                if (!p.Down && string.IsNullOrEmpty(p.Text))
+                {
+                    ObserveInjectedKey(peer, p);
+                    _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
+                    break;
+                }
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (!string.IsNullOrEmpty(p.Text))
                     _platform.InjectText(p.Text);
                 else
+                {
+                    ObserveInjectedKey(peer, p);
                     _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
+                }
                 break;
             }
             case MessageType.CompositionUpdate:
@@ -1122,6 +1220,28 @@ public sealed class MauiAppHost : IAsyncDisposable
             return false;
         }
         return _platform.AcceptsRemoteInput;
+    }
+
+    private void OnPeerLinkChangedForKeys(string peer, bool outbound, bool inbound)
+    {
+        if (outbound || inbound) return;
+        try { _platform.OnPeerDisconnected(peer); } catch { /* ignore */ }
+        FlushInjectedKeysFrom(peer);
+    }
+
+    private void ObserveInjectedKey(string peer, KeyEventPayload p)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || p.VirtualKey == 0) return;
+        var state = _injectedKeysByPeer.GetOrAdd(peer.Trim(), _ => new RemoteKeyboardState());
+        state.Observe(p.VirtualKey, p.Down, p.Extended);
+    }
+
+    private void FlushInjectedKeysFrom(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!_injectedKeysByPeer.TryRemove(peer.Trim(), out var state))
+            return;
+        state.Flush((vk, down, ext) => _platform.InjectKey(vk, down, ext));
     }
 
     private static bool IsLocalName(string? name)

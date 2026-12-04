@@ -78,7 +78,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RelayRoot = Split-Path -Parent $PSScriptRoot
-Set-Location $RelayRoot
+# 上下文为 src/：需同时包含 FlyScreen.Relay 与 Theme/FlyScreen.Ui.Theme
+$SrcRoot = Split-Path -Parent $RelayRoot
+Set-Location $SrcRoot
 $script:_sshTmpDir = $null
 
 function Add-DockerToPath {
@@ -451,11 +453,17 @@ try {
   $imageRefs = Get-ImageRefs $ImageName $resolvedTag $Registry
   $primary = $imageRefs[0]
 
+  $dockerfile = Join-Path $RelayRoot "Dockerfile"
+  $ignoreFile = Join-Path $RelayRoot ".dockerignore"
   Write-Host "==> 工程目录: $RelayRoot"
+  Write-Host "==> 构建上下文: $SrcRoot（含 Theme）"
   Write-Host "==> 镜像标签: $($imageRefs -join ', ')"
 
-  if (-not (Test-Path -LiteralPath (Join-Path $RelayRoot "Dockerfile"))) {
-    throw "未找到 Dockerfile: $RelayRoot"
+  if (-not (Test-Path -LiteralPath $dockerfile)) {
+    throw "未找到 Dockerfile: $dockerfile"
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $SrcRoot "Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj"))) {
+    throw "未找到 Theme 工程（Docker 构建需要）: $SrcRoot\Theme\FlyScreen.Ui.Theme"
   }
 
   if ($Mirror) {
@@ -476,9 +484,35 @@ try {
   foreach ($ref in $imageRefs) {
     $buildArgs += @("-t", $ref)
   }
-  $buildArgs += "."
+  $buildArgs += @("-f", $dockerfile)
+  # Docker 只读「上下文根」的 .dockerignore；--ignorefile 在部分远端/旧引擎不可用。
+  # 将 Relay 的忽略规则暂拷到 src/.dockerignore，避免把整个 src（含 Windows obj）打进上下文。
+  $contextIgnore = Join-Path $SrcRoot ".dockerignore"
+  $stagedIgnore = $false
+  $prevIgnore = $null
+  if (Test-Path -LiteralPath $ignoreFile) {
+    if (Test-Path -LiteralPath $contextIgnore) {
+      $prevIgnore = Get-Content -LiteralPath $contextIgnore -Raw -ErrorAction SilentlyContinue
+    }
+    Copy-Item -LiteralPath $ignoreFile -Destination $contextIgnore -Force
+    $stagedIgnore = $true
+    Write-Host "==> 已放置上下文 .dockerignore（排除 bin/obj 与其它工程）"
+  }
+  $buildArgs += $SrcRoot
 
-  Invoke-DockerBuild $buildArgs
+  try {
+    Invoke-DockerBuild $buildArgs
+  }
+  finally {
+    if ($stagedIgnore) {
+      if ($null -ne $prevIgnore) {
+        Set-Content -LiteralPath $contextIgnore -Value $prevIgnore -NoNewline -Encoding utf8
+      }
+      else {
+        Remove-Item -LiteralPath $contextIgnore -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
 
   if (-not $NoPrune) {
     Write-Host "==> docker image prune -f  （清理悬空 <none> 镜像）"

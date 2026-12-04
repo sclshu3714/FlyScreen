@@ -13,6 +13,7 @@ public sealed class ProjectionH264Capture : IDisposable
     public readonly record struct EncodedFrame(
         byte[] Payload, int Width, int Height, ScreenExtendVideoCodec Codec, long CapturedUnixMs);
 
+    private readonly object _gate = new();
     private readonly DxgiDesktopDuplicator _dxgi = new();
     private readonly MfH264Encoder _encoder = new();
     private MonitorRect _lastMonitor;
@@ -46,8 +47,15 @@ public sealed class ProjectionH264Capture : IDisposable
 
     public EncodedFrame? Capture(MonitorRect monitor, int fps, int jpegQualityTier, int maxEdge)
     {
-        if (_disposed) return null;
+        lock (_gate)
+        {
+            if (_disposed) return null;
+            return CaptureCore(monitor, fps, jpegQualityTier, maxEdge);
+        }
+    }
 
+    private EncodedFrame? CaptureCore(MonitorRect monitor, int fps, int jpegQualityTier, int maxEdge)
+    {
         // 锁屏/UAC 安全桌面：DXGI/用户态抓不到，回落 JPEG 助手
         var useHelper = SecureDesktopState.ShouldUseHelper;
         if (useHelper != _usingHelper)
@@ -203,9 +211,12 @@ public sealed class ProjectionH264Capture : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _encoder.Dispose();
-        _dxgi.Dispose();
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _encoder.Dispose();
+            _dxgi.Dispose();
+        }
     }
 }

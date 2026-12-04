@@ -1,12 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
+    <TargetFrameworks>net10.0;net10.0-android;net10.0-windows10.0.19041.0</TargetFrameworks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>FlyScreen.Ui.Maui</RootNamespace>
     <AssemblyName>FlyScreen.Ui.Maui</AssemblyName>
-    <Description>玄鸟 MAUI 共享控件（安全密码、路径条、多按钮编辑框、加载遮罩等）</Description>
+    <Description>玄鸟 MAUI 控件库：全局样式、附加属性与自定义控件。应用只引用，不注册 Handler。</Description>
+    <OutputType>Library</OutputType>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+  <!-- 平台目标打开 MAUI，控件自己画原生内容。net10.0 保持纯库，供不带平台的工具工程引用。 -->
+  <PropertyGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <UseMaui>true</UseMaui>
+    <EnableDefaultMauiItems>false</EnableDefaultMauiItems>
   </PropertyGroup>
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
     <DefineConstants>$(DefineConstants);MAUI_WINDOWS</DefineConstants>
@@ -14,12 +21,26 @@
     <!-- Core 引用会拉起 WinRT AOT 生成器，需 unsafe -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Shared\Colors.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.Colors.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Shared\Spacing.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.Spacing.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Shared\Typography.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.Typography.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Shared\Radii.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.Radii.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Maui\EntryStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.EntryStyles.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Maui\ButtonStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ButtonStyles.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Maui\ControlStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ControlStyles.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Maui\ListStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ListStyles.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Maui\ActionStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ActionStyles.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Maui\DialogStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.DialogStyles.xaml" />
+    <EmbeddedResource Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\Maui\StandardStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.StandardStyles.xaml" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.20" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj" />
+    <ProjectReference Include="..\..\Theme\FlyScreen.Ui.Theme.Maui\FlyScreen.Ui.Theme.Maui.csproj" />
     <ProjectReference Include="..\..\FlyScreen.Core\FlyScreen.Core.csproj" />
   </ItemGroup>
 </Project>

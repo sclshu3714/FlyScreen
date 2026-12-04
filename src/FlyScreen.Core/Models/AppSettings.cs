@@ -64,13 +64,26 @@ public sealed class AppSettings
     /// <summary>上次是否开启去黑边。</summary>
     public bool ScreenExtendCropBlackBars { get; set; }
     /// <summary>
+    /// 上次采集屏键：primary / monitor:… / bounds:… / virtual-new；空=按模式默认。
+    /// 仅本机记忆，不进 BehaviorSync。
+    /// </summary>
+    public string ScreenExtendCaptureMonitor { get; set; } = "";
+    /// <summary>
+    /// 设备管理请对端投影时：是否经本机作媒体中继（Host 与 Sink 未直连时）。
+    /// </summary>
+    public bool ProjectionOperatorRelay { get; set; }
+    /// <summary>
+    /// 设备管理请对端投影时：是否在 Host 源机启用隐私屏保（本机记忆，不进 BehaviorSync）。
+    /// </summary>
+    public bool ProjectionPrivacyHostShield { get; set; }
+    /// <summary>
     /// 镜像：MTT/VDD 是否由本程序环境修复安装（权威标记见 Windows 侧 mtt-vdd-installed-by-app.flag）。
     /// </summary>
     public bool MttVddInstalledByApp { get; set; }
     /// <summary>开机自动启动并连接（写入当前用户启动项）。</summary>
     public bool AutoStart { get; set; }
     /// <summary>
-    /// 服务助手偏好（经 BehaviorSync 同步；各端在本机 Apply 安装/启用）。
+    /// 控制增强服务助手偏好（经 BehaviorSync 同步；各端在本机 Apply 安装/启用）。
     /// 开启后允许对端在本机锁屏/登录界面与 UAC 安全桌面继续键鼠注入。
     /// 默认开启。
     /// </summary>

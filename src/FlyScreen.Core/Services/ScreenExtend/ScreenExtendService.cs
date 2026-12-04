@@ -22,19 +22,52 @@ public sealed class ScreenExtendService : IDisposable
         public Guid SessionId;
         public bool AudioSync;
         public bool RemoteControl;
+        public bool AudioSyncAllowed;
+        public bool RemoteControlAllowed;
+        public bool PrivacyHostShield;
+        public int PreferredWidth;
+        public int PreferredHeight;
+        public int Fps;
+        public int JpegQuality;
+        public bool CropBlackBars;
         public int FrameSeq;
+    }
+
+    /// <summary>操作机透明中继：上游 Host ↔ 本机 ↔ 下游 Sink（不全屏、不采集）。</summary>
+    private sealed class RelaySession
+    {
+        public required string UpstreamHost;
+        public Guid UpstreamSessionId;
+        public required string DownstreamSink;
+        public Guid DownstreamSessionId;
+        public bool AudioSync;
+        public bool RemoteControl;
     }
 
     private readonly ConnectionManager _connections;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<ScreenExtendHostRequestResultPayload>>
         _hostRequestWait = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<ScreenExtendFeatureResponsePayload>>
+        _featureRequestWait = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SinkSession> _sinks = new(StringComparer.OrdinalIgnoreCase);
+    private RelaySession? _relay;
+    /// <summary>下游 Accept 载荷；null 表示拒绝/失败（须回传上游协商结果，不可只用 bool）。</summary>
+    private TaskCompletionSource<ScreenExtendAcceptPayload?>? _relayDownstreamAccept;
+    private Guid _relayPendingDownstreamSid;
     private string? _activeSinkPeer;
     private string? _hostPeer;
     private Guid _hostSessionId;
     private bool _hostAudioSync;
     private bool _hostRemoteControl;
+    private bool _hostAudioSyncAllowed;
+    private bool _hostRemoteControlAllowed;
+    private bool _hostPrivacyShield;
+    private int _hostPreferredWidth = 1920;
+    private int _hostPreferredHeight = 1080;
+    private int _hostFps = 12;
+    private int _hostJpegQuality;
+    private bool _hostCropBlackBars;
     private ScreenExtendVideoCodec _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
     private int _frameSeq;
     private int _audioSeq;
@@ -59,6 +92,29 @@ public sealed class ScreenExtendService : IDisposable
     public string? Peer { get; private set; }
     public Guid SessionId { get; private set; }
     public bool IsActive => Role != ScreenExtendRole.None && !string.IsNullOrEmpty(Peer);
+    /// <summary>本机正在作投影媒体中继（透明转发）。</summary>
+    public bool IsRelaying
+    {
+        get { lock (_gate) return _relay != null; }
+    }
+
+    /// <summary>读取当前中继上下游对端（显示名/peer id）。</summary>
+    public bool TryGetRelayPeers(out string upstreamHost, out string downstreamSink)
+    {
+        lock (_gate)
+        {
+            if (_relay == null)
+            {
+                upstreamHost = "";
+                downstreamSink = "";
+                return false;
+            }
+
+            upstreamHost = _relay.UpstreamHost;
+            downstreamSink = _relay.DownstreamSink;
+            return true;
+        }
+    }
 
     public Func<string, ScreenExtendOfferPayload, bool>? ShouldAcceptOffer { get; set; }
     public Func<(int Width, int Height, int ScalePercent)>? GetSinkDisplayInfo { get; set; }
@@ -82,6 +138,8 @@ public sealed class ScreenExtendService : IDisposable
     public event Action<string>? SinkSessionReady;
     /// <summary>某路结束；peer 为空表示 Host 结束或全部清空。</summary>
     public event Action<string?>? SessionEnded;
+    /// <summary>本机投影媒体中继建立或拆除（不全屏；供标题栏「正在中继」刷新）。</summary>
+    public event Action? RelayChanged;
     /// <summary>从机收到一帧（载荷、宽、高、采集 UTC ms、peer、编码）。</summary>
     public event Action<ReadOnlyMemory<byte>, int, int, long, string, ScreenExtendVideoCodec>? FrameReceived;
     /// <summary>从机收到一块 PCM（含 peer）。</summary>
@@ -89,9 +147,26 @@ public sealed class ScreenExtendService : IDisposable
     public event Action<ScreenExtendInputPayload>? ReverseInputReceived;
     public event Action<string>? StatusMessage;
     public event Action<string>? UserNotice;
+    /// <summary>Host 侧：从机申请开启功能（peer, payload）。UI 应弹 Toast 并写入 Inbox。</summary>
+    public event Action<string, ScreenExtendFeatureRequestPayload>? FeatureRequestReceived;
+    /// <summary>任意侧会话状态变更（peer, state）；Sink 菜单与 Host 本地态共用。</summary>
+    public event Action<string, ScreenExtendSessionStatePayload>? SessionStateChanged;
+    /// <summary>声音同步开关变化后触发，供 AudioBridge 启停采集/播放。</summary>
+    public event Action? AudioSyncChanged;
+    /// <summary>远程控制开关变化后触发，供播放器附接/拆除键鼠捕获。</summary>
+    public event Action? RemoteControlChanged;
+    /// <summary>Host 隐私屏保开关变化（智能菜单热更）；参数为是否开启。</summary>
+    public event Action<bool>? PrivacyHostShieldChanged;
 
     public Func<string, ScreenExtendHostRequestPayload, CancellationToken,
         Task<(bool Ok, string? Error)>>? OnHostRequestAsync { get; set; }
+
+    /// <summary>
+    /// Host 侧应用画面热更（分辨率/帧率/画质/去黑边）。
+    /// 由 AppHost/Controller 设置 display 并 NotifyHostSessionReady；返回失败则 Ack 失败。
+    /// </summary>
+    public Func<ScreenExtendSettingsUpdatePayload, CancellationToken,
+        Task<(bool Ok, string? Error)>>? OnApplySettingsAsync { get; set; }
 
     public IReadOnlyList<string> GetSinkPeers()
     {
@@ -123,6 +198,51 @@ public sealed class ScreenExtendService : IDisposable
         return false;
     }
 
+    /// <summary>读取某从机 Tab 的会话画面/功能状态（供智能菜单）。</summary>
+    public bool TryGetSinkSessionState(string peer, out ScreenExtendSessionStatePayload state)
+    {
+        lock (_gate)
+        {
+            if (_sinks.TryGetValue(peer, out var s))
+            {
+                state = SnapshotSinkState_NoLock(s);
+                return true;
+            }
+        }
+
+        state = new ScreenExtendSessionStatePayload();
+        return false;
+    }
+
+    /// <summary>Host 侧当前会话快照。</summary>
+    public bool TryGetHostSessionState(out ScreenExtendSessionStatePayload state)
+    {
+        lock (_gate)
+        {
+            if (_hostPeer == null)
+            {
+                state = new ScreenExtendSessionStatePayload();
+                return false;
+            }
+
+            state = SnapshotHostState_NoLock();
+            return true;
+        }
+    }
+
+    /// <summary>Host 在开投或热更前写入本机画面参数，便于 SessionState 广播。</summary>
+    public void SetHostDisplayState(int width, int height, int fps, int jpegQuality, bool cropBlackBars)
+    {
+        lock (_gate)
+        {
+            if (width > 0) _hostPreferredWidth = width;
+            if (height > 0) _hostPreferredHeight = height;
+            if (fps > 0) _hostFps = fps;
+            _hostJpegQuality = jpegQuality;
+            _hostCropBlackBars = cropBlackBars;
+        }
+    }
+
     /// <summary>播放器切换激活 Tab。</summary>
     public void SetActiveSinkPeer(string? peer)
     {
@@ -139,6 +259,149 @@ public sealed class ScreenExtendService : IDisposable
     {
         if (Role != ScreenExtendRole.Host) return;
         try { HostSessionReady?.Invoke(); } catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// Sink：向 Host 发送画面/已授权功能热更。
+    /// 未授权开启声音/回控请改用 <see cref="RequestFeatureAsync"/>。
+    /// </summary>
+    public async Task<(bool Ok, string? Error)> SendSettingsUpdateAsync(
+        string peer, ScreenExtendSettingsUpdatePayload update, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || update == null)
+            return (false, "参数无效");
+
+        Guid sid;
+        bool audioAllowed, rcAllowed, audioOn, rcOn;
+        lock (_gate)
+        {
+            if (!_sinks.TryGetValue(peer, out var s))
+                return (false, "投影会话不存在");
+            sid = s.SessionId;
+            audioAllowed = s.AudioSyncAllowed;
+            rcAllowed = s.RemoteControlAllowed;
+            audioOn = s.AudioSync;
+            rcOn = s.RemoteControl;
+        }
+
+        var flags = (ScreenExtendSettingsFlags)update.Flags;
+        if ((flags & ScreenExtendSettingsFlags.AudioSync) != 0
+            && update.AudioSync && !audioOn && !audioAllowed)
+            return (false, "需要向对端申请同步声音");
+        if ((flags & ScreenExtendSettingsFlags.RemoteControl) != 0
+            && update.RemoteControl && !rcOn && !rcAllowed)
+            return (false, "需要向对端申请远程控制");
+
+        if (string.IsNullOrWhiteSpace(update.SessionId))
+            update.SessionId = sid.ToString("D");
+
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.ScreenExtendSettingsUpdate,
+                MessageCodec.JsonBytes(update)).ConfigureAwait(false);
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
+    /// <summary>Sink：申请开启同步声音或远程控制，等待 Host 回复（最多 60s）。</summary>
+    public async Task<(bool Ok, string? Error)> RequestFeatureAsync(
+        string peer, int feature, string? message = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(peer))
+            return (false, "未指定对端");
+        if (feature is not (ScreenExtendFeatureKind.AudioSync or ScreenExtendFeatureKind.RemoteControl))
+            return (false, "未知功能");
+
+        Guid sid;
+        lock (_gate)
+        {
+            if (!_sinks.TryGetValue(peer, out var s))
+                return (false, "投影会话不存在");
+            // 已开或已授权：无需申请
+            if (feature == ScreenExtendFeatureKind.AudioSync && (s.AudioSync || s.AudioSyncAllowed))
+                return (true, null);
+            if (feature == ScreenExtendFeatureKind.RemoteControl && (s.RemoteControl || s.RemoteControlAllowed))
+                return (true, null);
+            sid = s.SessionId;
+        }
+
+        var req = new ScreenExtendFeatureRequestPayload
+        {
+            RequestId = Guid.NewGuid().ToString("N"),
+            SessionId = sid.ToString("D"),
+            Feature = feature,
+            Message = message ?? (feature == ScreenExtendFeatureKind.AudioSync
+                ? "申请同步声音"
+                : "申请远程控制")
+        };
+
+        var tcs = new TaskCompletionSource<ScreenExtendFeatureResponsePayload>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        _featureRequestWait[req.RequestId] = tcs;
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.ScreenExtendFeatureRequest,
+                MessageCodec.JsonBytes(req)).ConfigureAwait(false);
+
+            var completed = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(60), ct))
+                .ConfigureAwait(false);
+            if (completed != tcs.Task)
+                return (false, "对端未响应申请");
+
+            var resp = await tcs.Task.ConfigureAwait(false);
+            if (!resp.Accepted)
+                return (false, string.IsNullOrWhiteSpace(resp.Reason) ? "对端已拒绝" : resp.Reason);
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+        finally
+        {
+            _featureRequestWait.TryRemove(req.RequestId, out _);
+        }
+    }
+
+    /// <summary>Host：同意或拒绝功能申请；同意后会话内立即启用。</summary>
+    public async Task<(bool Ok, string? Error)> RespondFeatureAsync(
+        string peer, string requestId, string sessionId, int feature, bool accepted,
+        string? reason = null, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || string.IsNullOrWhiteSpace(requestId))
+            return (false, "参数无效");
+
+        if (accepted)
+        {
+            var (ok, err) = await ApplyFeatureEnableAsHostAsync(peer, sessionId, feature, ct)
+                .ConfigureAwait(false);
+            if (!ok) return (false, err);
+        }
+
+        var resp = new ScreenExtendFeatureResponsePayload
+        {
+            RequestId = requestId,
+            SessionId = sessionId,
+            Feature = feature,
+            Accepted = accepted,
+            Reason = reason
+        };
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.ScreenExtendFeatureResponse,
+                MessageCodec.JsonBytes(resp)).ConfigureAwait(false);
+            if (accepted)
+                await PushHostSessionStateAsync(peer).ConfigureAwait(false);
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
     }
 
     /// <summary>
@@ -205,6 +468,15 @@ public sealed class ScreenExtendService : IDisposable
         return ScreenExtendReverseInput.SendKeyAsync(_connections, peer, sid, virtualKey, down, extended, text);
     }
 
+    /// <summary>
+    /// 关闭回控/卸捕获时补发 KeyUp：会话仍在即可发，不要求 RemoteControl 仍为 true。
+    /// </summary>
+    public Task SendReverseKeyReleaseAsync(ushort virtualKey, bool extended = false)
+    {
+        if (!TryBeginReverseRelease(out var peer, out var sid)) return Task.CompletedTask;
+        return ScreenExtendReverseInput.SendKeyAsync(_connections, peer, sid, virtualKey, down: false, extended, text: null);
+    }
+
     private bool TryBeginReverse(out string peer, out Guid sid)
     {
         lock (_gate)
@@ -213,6 +485,25 @@ public sealed class ScreenExtendService : IDisposable
                 || string.IsNullOrEmpty(_activeSinkPeer)
                 || !_sinks.TryGetValue(_activeSinkPeer, out var s)
                 || !s.RemoteControl)
+            {
+                peer = "";
+                sid = Guid.Empty;
+                return false;
+            }
+
+            peer = _activeSinkPeer;
+            sid = s.SessionId;
+            return true;
+        }
+    }
+
+    private bool TryBeginReverseRelease(out string peer, out Guid sid)
+    {
+        lock (_gate)
+        {
+            if (_hostPeer != null
+                || string.IsNullOrEmpty(_activeSinkPeer)
+                || !_sinks.TryGetValue(_activeSinkPeer, out var s))
             {
                 peer = "";
                 sid = Guid.Empty;
@@ -234,6 +525,8 @@ public sealed class ScreenExtendService : IDisposable
         bool audioSync = false,
         bool remoteControl = true,
         int jpegQuality = 0,
+        string? relayPeer = null,
+        bool privacyHostShield = false,
         TimeSpan? timeout = null,
         CancellationToken ct = default)
     {
@@ -246,11 +539,18 @@ public sealed class ScreenExtendService : IDisposable
         {
             if (_hostPeer != null)
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtendRole.Host, _hostPeer));
+            if (_relay != null)
+                return (false, "本机正在中继投影，请先结束");
         }
 
         var sink = string.IsNullOrWhiteSpace(sinkPeer)
             ? LocalPeerIdentity.MachineName
             : sinkPeer.Trim();
+        var relay = string.IsNullOrWhiteSpace(relayPeer) ? null : relayPeer.Trim();
+        if (relay != null
+            && string.Equals(relay, sink, StringComparison.OrdinalIgnoreCase))
+            relay = null; // Sink 即中继机 → 直连
+
         var requestId = Guid.NewGuid().ToString("N");
         var tcs = new TaskCompletionSource<ScreenExtendHostRequestResultPayload>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -258,7 +558,8 @@ public sealed class ScreenExtendService : IDisposable
 
         TaskCompletionSource<bool>? sinkReady = null;
         Action<string>? onSinkReady = null;
-        var localIsSink = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
+        var localIsSink = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase)
+                          && relay == null;
         if (localIsSink)
         {
             // 同对端已有从机：替换该路；其它从机保留（多 Tab）
@@ -283,12 +584,14 @@ public sealed class ScreenExtendService : IDisposable
             {
                 RequestId = requestId,
                 SinkPeer = sink,
+                RelayPeer = relay,
                 PreferredWidth = preferredWidth,
                 PreferredHeight = preferredHeight,
                 Fps = fps,
                 JpegQuality = jpegQuality,
                 AudioSync = audioSync,
                 RemoteControl = remoteControl,
+                PrivacyHostShield = privacyHostShield,
                 Stop = false
             };
             if (!await _connections.SendToAsync(remotePeer, MessageType.ScreenExtendHostRequest,
@@ -370,29 +673,50 @@ public sealed class ScreenExtendService : IDisposable
         bool audioSync = false,
         bool remoteControl = false,
         CancellationToken ct = default,
-        bool waitForAccept = false)
+        bool waitForAccept = false,
+        string? finalSinkPeer = null)
     {
         if (string.IsNullOrWhiteSpace(peer))
             return (false, "未指定对端");
         lock (_gate)
         {
+            if (_relay != null)
+                return (false, "本机正在中继投影，请先结束");
             if (_hostPeer != null || _sinks.Count > 0)
                 return (false, ScreenExtendConflict.DescribeLocalBusy(
                     _hostPeer != null ? ScreenExtendRole.Host : ScreenExtendRole.Sink,
                     _hostPeer ?? _activeSinkPeer));
         }
 
+        var finalSink = string.IsNullOrWhiteSpace(finalSinkPeer) ? null : finalSinkPeer.Trim();
+        if (finalSink != null
+            && string.Equals(finalSink, peer, StringComparison.OrdinalIgnoreCase))
+            finalSink = null;
+
         // 看对端自身 Caps，勿用 PeerSupports/Intersect（手机无 Sink 会把电脑 Sink 交掉）
+        // 中继机（peer）须能收 Offer；最终 Sink 由中继再校验
         if (!_connections.PeerAdvertises(peer, PeerCaps.ScreenExtendSink)
-            && !ScreenExtendTargets.IsEligiblePeer(_connections, peer))
+            && !ScreenExtendTargets.IsEligiblePeer(_connections, peer)
+            && finalSink == null)
             return (false, "对端不支持投影接收");
+        if (finalSink != null
+            && !_connections.PeerAdvertises(peer, PeerCaps.ScreenExtendSink)
+            && !ScreenExtendTargets.IsEligiblePeer(_connections, peer))
+        {
+            // 中继机至少要能处理 Offer（有 ScreenExtend 能力的桌面端均可）
+            var info = _connections.GetPeerRemoteInfo(peer);
+            var dc = info?.DeviceClass;
+            if (string.Equals(dc, PeerDeviceClass.Phone, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dc, PeerDeviceClass.Tablet, StringComparison.OrdinalIgnoreCase))
+                return (false, "中继端不支持投影转发");
+        }
         if (!_connections.IsPeerReachable(peer))
             return (false, "对端未连接");
 
         var sessionId = Guid.NewGuid();
         lock (_gate)
         {
-            if (_hostPeer != null || _sinks.Count > 0)
+            if (_relay != null || _hostPeer != null || _sinks.Count > 0)
                 return (false, ScreenExtendConflict.DescribeLocalBusy(
                     _hostPeer != null ? ScreenExtendRole.Host : ScreenExtendRole.Sink,
                     _hostPeer ?? _activeSinkPeer));
@@ -400,6 +724,14 @@ public sealed class ScreenExtendService : IDisposable
             _hostSessionId = sessionId;
             _hostAudioSync = audioSync;
             _hostRemoteControl = remoteControl;
+            // 开投时勾选即视为已授权，会话内可直接开关
+            _hostAudioSyncAllowed = audioSync;
+            _hostRemoteControlAllowed = remoteControl;
+            // 隐私屏由 HostRequest / 智能菜单另设；开投时先清
+            _hostPrivacyShield = false;
+            _hostPreferredWidth = preferredWidth > 0 ? preferredWidth : 1920;
+            _hostPreferredHeight = preferredHeight > 0 ? preferredHeight : 1080;
+            _hostFps = fps > 0 ? fps : 12;
             _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
             _frameSeq = 0;
             _audioSeq = 0;
@@ -422,9 +754,12 @@ public sealed class ScreenExtendService : IDisposable
             PreferredWidth = preferredWidth,
             PreferredHeight = preferredHeight,
             Fps = fps,
+            JpegQuality = _hostJpegQuality,
             AudioSync = audioSync,
             RemoteControl = remoteControl,
-            VideoCodecs = (int)hostCaps
+            CropBlackBars = _hostCropBlackBars,
+            VideoCodecs = (int)hostCaps,
+            FinalSinkPeer = finalSink
         };
 
         TaskCompletionSource<bool>? acceptTcs = null;
@@ -509,9 +844,12 @@ public sealed class ScreenExtendService : IDisposable
             EndSinkLocal(targetPeer!, reason);
     }
 
-    /// <summary>停止全部（Host + 所有 Sink）。</summary>
+    /// <summary>停止全部（Host + 所有 Sink + 中继）。</summary>
     public async Task StopAsync(string reason = "stopped", CancellationToken ct = default)
     {
+        if (IsRelaying)
+            await TearDownRelayAsync(reason).ConfigureAwait(false);
+
         List<(string Peer, Guid Sid, bool Host)> targets;
         lock (_gate)
         {
@@ -670,6 +1008,21 @@ public sealed class ScreenExtendService : IDisposable
             case MessageType.ScreenExtendHostRequestResult:
                 HandleHostRequestResult(msg.Payload);
                 break;
+            case MessageType.ScreenExtendSettingsUpdate:
+                _ = HandleSettingsUpdateAsync(peer, msg.Payload);
+                break;
+            case MessageType.ScreenExtendSettingsAck:
+                HandleSettingsAck(peer, msg.Payload);
+                break;
+            case MessageType.ScreenExtendFeatureRequest:
+                HandleFeatureRequest(peer, msg.Payload);
+                break;
+            case MessageType.ScreenExtendFeatureResponse:
+                HandleFeatureResponse(peer, msg.Payload);
+                break;
+            case MessageType.ScreenExtendSessionState:
+                HandleSessionState(peer, msg.Payload);
+                break;
         }
     }
 
@@ -745,17 +1098,32 @@ public sealed class ScreenExtendService : IDisposable
         if (offer == null || !Guid.TryParse(offer.SessionId, out var sid))
             return;
 
+        var finalSink = (offer.FinalSinkPeer ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(finalSink)
+            && !string.Equals(finalSink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
+        {
+            await HandleRelayOfferAsync(peer, offer, sid, finalSink).ConfigureAwait(false);
+            return;
+        }
+
         string? hostBusyPeer;
         lock (_gate)
         {
-            hostBusyPeer = _hostPeer;
-            // 同对端已有 Sink：替换该路
-            if (hostBusyPeer == null && _sinks.ContainsKey(peer))
+            if (_relay != null)
             {
-                _sinks.Remove(peer);
-                if (string.Equals(_activeSinkPeer, peer, StringComparison.OrdinalIgnoreCase))
-                    _activeSinkPeer = _sinks.Keys.FirstOrDefault();
-                SyncPublic_NoLock();
+                hostBusyPeer = _relay.UpstreamHost;
+            }
+            else
+            {
+                hostBusyPeer = _hostPeer;
+                // 同对端已有 Sink：替换该路
+                if (hostBusyPeer == null && _sinks.ContainsKey(peer))
+                {
+                    _sinks.Remove(peer);
+                    if (string.Equals(_activeSinkPeer, peer, StringComparison.OrdinalIgnoreCase))
+                        _activeSinkPeer = _sinks.Keys.FirstOrDefault();
+                    SyncPublic_NoLock();
+                }
             }
         }
 
@@ -789,6 +1157,13 @@ public sealed class ScreenExtendService : IDisposable
                     SessionId = sid,
                     AudioSync = offer.AudioSync,
                     RemoteControl = offer.RemoteControl,
+                    AudioSyncAllowed = offer.AudioSync,
+                    RemoteControlAllowed = offer.RemoteControl,
+                    PreferredWidth = offer.PreferredWidth,
+                    PreferredHeight = offer.PreferredHeight,
+                    Fps = offer.Fps > 0 ? offer.Fps : 12,
+                    JpegQuality = offer.JpegQuality,
+                    CropBlackBars = offer.CropBlackBars,
                     FrameSeq = 0
                 };
                 _activeSinkPeer ??= peer;
@@ -888,10 +1263,205 @@ public sealed class ScreenExtendService : IDisposable
         catch { /* ignore */ }
     }
 
+    /// <summary>
+    /// 本机作透明中继：先向 FinalSink Offer，Accept 后再 Accept 上游 Host；帧/声/回控双向转发。
+    /// </summary>
+    private async Task HandleRelayOfferAsync(
+        string upstreamHost, ScreenExtendOfferPayload offer, Guid upstreamSid, string finalSink)
+    {
+        lock (_gate)
+        {
+            if (_relay != null || _hostPeer != null || _sinks.Count > 0)
+            {
+                _ = RejectAsync(upstreamHost, offer.SessionId, ScreenExtendConflict.ReasonBusyHost);
+                return;
+            }
+        }
+
+        if (!_connections.IsPeerReachable(finalSink))
+        {
+            try { await _connections.EnsureAdHocPeerAsync(finalSink).ConfigureAwait(false); }
+            catch { /* ignore */ }
+        }
+        if (!_connections.IsPeerReachable(finalSink))
+        {
+            await RejectAsync(upstreamHost, offer.SessionId, "relay-sink-unreachable").ConfigureAwait(false);
+            Publish($"投影中继失败：接收端「{finalSink}」未连接");
+            return;
+        }
+
+        if (!_connections.PeerAdvertises(finalSink, PeerCaps.ScreenExtendSink)
+            && !ScreenExtendTargets.IsEligiblePeer(_connections, finalSink))
+        {
+            await RejectAsync(upstreamHost, offer.SessionId, "relay-sink-ineligible").ConfigureAwait(false);
+            return;
+        }
+
+        var downstreamSid = Guid.NewGuid();
+        var acceptTcs = new TaskCompletionSource<ScreenExtendAcceptPayload?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_relay != null || _hostPeer != null || _sinks.Count > 0)
+            {
+                _ = RejectAsync(upstreamHost, offer.SessionId, ScreenExtendConflict.ReasonBusyHost);
+                return;
+            }
+            _relayDownstreamAccept = acceptTcs;
+            _relayPendingDownstreamSid = downstreamSid;
+        }
+
+        var downOffer = new ScreenExtendOfferPayload
+        {
+            SessionId = downstreamSid.ToString("D"),
+            PreferredWidth = offer.PreferredWidth,
+            PreferredHeight = offer.PreferredHeight,
+            Fps = offer.Fps,
+            JpegQuality = offer.JpegQuality,
+            AudioSync = offer.AudioSync,
+            RemoteControl = offer.RemoteControl,
+            CropBlackBars = offer.CropBlackBars,
+            VideoCodecs = offer.VideoCodecs
+            // 不再带 FinalSink：下游为真实从机
+        };
+
+        try
+        {
+            await _connections.SendToAsync(finalSink, MessageType.ScreenExtendOffer,
+                MessageCodec.JsonBytes(downOffer)).ConfigureAwait(false);
+            Publish($"投影中继：已向 {finalSink} 转发来自 {upstreamHost} 的会话");
+
+            if (!await WaitTaskNoCancelAsync(acceptTcs.Task, TimeSpan.FromSeconds(15)).ConfigureAwait(false)
+                || acceptTcs.Task.Result == null)
+            {
+                ClearRelayPending_NoLock();
+                await RejectAsync(upstreamHost, offer.SessionId, "relay-sink-timeout").ConfigureAwait(false);
+                try
+                {
+                    await SendStopAsync(finalSink, downstreamSid, "relay-timeout").ConfigureAwait(false);
+                }
+                catch { /* ignore */ }
+                Publish($"投影中继失败：{finalSink} 未接受");
+                return;
+            }
+
+            var downAcc = acceptTcs.Task.Result!;
+
+            // 下游已 Accept：建立中继态并 Accept 上游（不进 Sink UI）
+            lock (_gate)
+            {
+                _relay = new RelaySession
+                {
+                    UpstreamHost = upstreamHost,
+                    UpstreamSessionId = upstreamSid,
+                    DownstreamSink = finalSink,
+                    DownstreamSessionId = downstreamSid,
+                    AudioSync = offer.AudioSync,
+                    RemoteControl = offer.RemoteControl
+                };
+                _relayDownstreamAccept = null;
+                _relayPendingDownstreamSid = Guid.Empty;
+            }
+
+            // 必须用最终 Sink 协商结果回上游：操作机能力 ≠ 手机（常仅 JPEG）
+            var sinkW = downAcc.SinkWidth > 0 ? downAcc.SinkWidth : offer.PreferredWidth;
+            var sinkH = downAcc.SinkHeight > 0 ? downAcc.SinkHeight : offer.PreferredHeight;
+            var sinkScale = downAcc.SinkScalePercent > 0 ? downAcc.SinkScalePercent : 0;
+
+            var hostCaps = (ScreenExtendVideoCodecFlags)offer.VideoCodecs;
+            if (hostCaps == ScreenExtendVideoCodecFlags.None)
+                hostCaps = ScreenExtendVideoCodecFlags.Jpeg;
+            var sinkCaps = (ScreenExtendVideoCodecFlags)downAcc.VideoCodecs;
+            if (sinkCaps == ScreenExtendVideoCodecFlags.None)
+                sinkCaps = ScreenExtendVideoCodecFlags.Jpeg;
+            var negotiated = hostCaps & sinkCaps;
+            if (negotiated == ScreenExtendVideoCodecFlags.None)
+                negotiated = ScreenExtendVideoCodecFlags.Jpeg;
+
+            var acc = new ScreenExtendAcceptPayload
+            {
+                SessionId = offer.SessionId,
+                SinkWidth = sinkW,
+                SinkHeight = sinkH,
+                SinkScalePercent = sinkScale,
+                VideoCodecs = (int)negotiated
+            };
+            await _connections.SendToAsync(upstreamHost, MessageType.ScreenExtendAccept,
+                MessageCodec.JsonBytes(acc)).ConfigureAwait(false);
+            Publish($"投影中继：{upstreamHost} → 本机 → {finalSink}");
+            try { RelayChanged?.Invoke(); } catch { /* ignore */ }
+        }
+        catch (Exception ex)
+        {
+            ClearRelayPending_NoLock();
+            try { await RejectAsync(upstreamHost, offer.SessionId, "relay-error").ConfigureAwait(false); }
+            catch { /* ignore */ }
+            Publish($"投影中继失败：{ex.Message}");
+        }
+    }
+
+    private void ClearRelayPending_NoLock()
+    {
+        lock (_gate)
+        {
+            _relayDownstreamAccept = null;
+            _relayPendingDownstreamSid = Guid.Empty;
+        }
+    }
+
+    private async Task TearDownRelayAsync(string reason, string? fromPeer = null)
+    {
+        RelaySession? relay;
+        lock (_gate)
+        {
+            relay = _relay;
+            _relay = null;
+            _relayDownstreamAccept = null;
+            _relayPendingDownstreamSid = Guid.Empty;
+        }
+        if (relay == null) return;
+
+        try
+        {
+            if (!string.Equals(fromPeer, relay.UpstreamHost, StringComparison.OrdinalIgnoreCase))
+                await SendStopAsync(relay.UpstreamHost, relay.UpstreamSessionId, reason).ConfigureAwait(false);
+        }
+        catch { /* ignore */ }
+        try
+        {
+            if (!string.Equals(fromPeer, relay.DownstreamSink, StringComparison.OrdinalIgnoreCase))
+                await SendStopAsync(relay.DownstreamSink, relay.DownstreamSessionId, reason).ConfigureAwait(false);
+        }
+        catch { /* ignore */ }
+
+        Publish($"投影中继已结束（{reason}）：{relay.UpstreamHost} ↔ {relay.DownstreamSink}");
+        try { RelayChanged?.Invoke(); } catch { /* ignore */ }
+        FinishSession(null, "relay-" + reason);
+    }
+
     private void HandleAccept(string peer, byte[] payload)
     {
         var acc = MessageCodec.DecodeJson<ScreenExtendAcceptPayload>(payload);
         if (acc == null || !Guid.TryParse(acc.SessionId, out var sid)) return;
+
+        // 中继：下游 Sink Accept（保留协商载荷供回传上游）
+        TaskCompletionSource<ScreenExtendAcceptPayload?>? relayTcs = null;
+        lock (_gate)
+        {
+            if (_relayDownstreamAccept != null
+                && _relayPendingDownstreamSid == sid
+                && (_relay == null
+                    || string.Equals(_relay.DownstreamSink, peer, StringComparison.OrdinalIgnoreCase)))
+            {
+                relayTcs = _relayDownstreamAccept;
+            }
+        }
+        if (relayTcs != null)
+        {
+            relayTcs.TrySetResult(acc);
+            return;
+        }
+
         lock (_gate)
         {
             if (_hostPeer == null || _hostSessionId != sid) return;
@@ -919,12 +1489,28 @@ public sealed class ScreenExtendService : IDisposable
                 + (PeerSinkScalePercent > 0 ? $" @{PeerSinkScalePercent}%" : "")
                 + $"，{codec}），开始推流");
         try { HostSessionReady?.Invoke(); } catch { /* ignore */ }
+        _ = PushHostSessionStateAsync(peer);
     }
 
     private void HandleReject(string peer, byte[] payload)
     {
         var rej = MessageCodec.DecodeJson<ScreenExtendRejectPayload>(payload);
         if (rej == null || !Guid.TryParse(rej.SessionId, out var sid)) return;
+
+        // 中继：下游拒绝
+        TaskCompletionSource<ScreenExtendAcceptPayload?>? relayTcs = null;
+        lock (_gate)
+        {
+            if (_relayDownstreamAccept != null && _relayPendingDownstreamSid == sid)
+                relayTcs = _relayDownstreamAccept;
+        }
+        if (relayTcs != null)
+        {
+            relayTcs.TrySetResult(null);
+            Publish($"投影中继：{peer} 拒绝接收（{rej.Reason}）");
+            return;
+        }
+
         lock (_gate)
         {
             if (_hostPeer == null || _hostSessionId != sid) return;
@@ -945,6 +1531,24 @@ public sealed class ScreenExtendService : IDisposable
     {
         var stop = MessageCodec.DecodeJson<ScreenExtendStopPayload>(payload);
         if (stop == null || !Guid.TryParse(stop.SessionId, out var sid)) return;
+
+        RelaySession? relayHit = null;
+        lock (_gate)
+        {
+            if (_relay != null
+                && ((string.Equals(_relay.UpstreamHost, peer, StringComparison.OrdinalIgnoreCase)
+                     && _relay.UpstreamSessionId == sid)
+                    || (string.Equals(_relay.DownstreamSink, peer, StringComparison.OrdinalIgnoreCase)
+                        && _relay.DownstreamSessionId == sid)))
+            {
+                relayHit = _relay;
+            }
+        }
+        if (relayHit != null)
+        {
+            _ = TearDownRelayAsync(stop.Reason ?? "remote-stop", peer);
+            return;
+        }
 
         var asHost = false;
         var asSink = false;
@@ -975,50 +1579,108 @@ public sealed class ScreenExtendService : IDisposable
 
     private void HandleFrame(string peer, byte[] payload)
     {
+        // 中继：上游帧 → 下游
+        RelaySession? relay;
+        lock (_gate) relay = _relay;
+        if (relay != null
+            && string.Equals(relay.UpstreamHost, peer, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!ScreenExtendFrameCodec.TryDecode(payload, out var usid, out var w, out var h, out var seq,
+                    out var capturedUnixMs, out var body, out var codec))
+                return;
+            if (usid != relay.UpstreamSessionId || body.Length == 0) return;
+            try
+            {
+                var fwd = ScreenExtendFrameCodec.Encode(
+                    relay.DownstreamSessionId, w, h, seq, body, capturedUnixMs, codec);
+                _ = _connections.SendLatest(relay.DownstreamSink, MessageType.ScreenExtendFrame, fwd);
+            }
+            catch { /* ignore */ }
+            return;
+        }
+
         SinkSession? session;
         lock (_gate)
         {
             if (!_sinks.TryGetValue(peer, out session)) return;
         }
 
-        if (!ScreenExtendFrameCodec.TryDecode(payload, out var sid, out var w, out var h, out var seq,
-                out var capturedUnixMs, out var body, out var codec))
+        if (!ScreenExtendFrameCodec.TryDecode(payload, out var sid, out var w2, out var h2, out var seq2,
+                out var capturedUnixMs2, out var body2, out var codec2))
             return;
-        if (sid != session.SessionId || body.Length == 0) return;
+        if (sid != session.SessionId || body2.Length == 0) return;
 
         var first = false;
         lock (_gate)
         {
             if (!_sinks.TryGetValue(peer, out session)) return;
             if (session.FrameSeq == 0) first = true;
-            session.FrameSeq = seq;
+            session.FrameSeq = seq2;
         }
 
         if (first)
-            Publish($"投影：正在接收 {peer} 画面 {w}x{h}（{codec}）");
+            Publish($"投影：正在接收 {peer} 画面 {w2}x{h2}（{codec2}）");
 
-        try { FrameReceived?.Invoke(body.ToArray(), w, h, capturedUnixMs, peer, codec); }
+        try { FrameReceived?.Invoke(body2.ToArray(), w2, h2, capturedUnixMs2, peer, codec2); }
         catch { /* ignore */ }
     }
 
     private void HandleAudio(string peer, byte[] payload)
     {
+        RelaySession? relay;
+        lock (_gate) relay = _relay;
+        if (relay != null
+            && relay.AudioSync
+            && string.Equals(relay.UpstreamHost, peer, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!ScreenExtendAudioCodec.TryDecode(payload, out var usid, out var rate, out var channels, out var seq,
+                    out var pcm))
+                return;
+            if (usid != relay.UpstreamSessionId || pcm.Length == 0) return;
+            try
+            {
+                var fwd = ScreenExtendAudioCodec.Encode(relay.DownstreamSessionId, rate, channels, seq, pcm);
+                _ = _connections.SendToAsync(relay.DownstreamSink, MessageType.ScreenExtendAudio, fwd);
+            }
+            catch { /* ignore */ }
+            return;
+        }
+
         SinkSession? session;
         lock (_gate)
         {
             if (!_sinks.TryGetValue(peer, out session) || !session.AudioSync) return;
         }
 
-        if (!ScreenExtendAudioCodec.TryDecode(payload, out var sid, out var rate, out var channels, out _, out var pcm))
+        if (!ScreenExtendAudioCodec.TryDecode(payload, out var sid, out var rate2, out var channels2, out _, out var pcm2))
             return;
-        if (sid != session.SessionId || pcm.Length == 0) return;
-        try { AudioReceived?.Invoke(pcm.ToArray(), rate, channels, peer); } catch { /* ignore */ }
+        if (sid != session.SessionId || pcm2.Length == 0) return;
+        try { AudioReceived?.Invoke(pcm2.ToArray(), rate2, channels2, peer); } catch { /* ignore */ }
     }
 
     private void HandleReverseInput(string peer, byte[] payload)
     {
         var input = MessageCodec.DecodeJson<ScreenExtendInputPayload>(payload);
         if (input == null || !Guid.TryParse(input.SessionId, out var sid)) return;
+
+        // 中继：下游回控 → 上游
+        RelaySession? relay;
+        lock (_gate) relay = _relay;
+        if (relay != null
+            && relay.RemoteControl
+            && string.Equals(relay.DownstreamSink, peer, StringComparison.OrdinalIgnoreCase)
+            && sid == relay.DownstreamSessionId)
+        {
+            try
+            {
+                input.SessionId = relay.UpstreamSessionId.ToString("D");
+                _ = _connections.SendToAsync(relay.UpstreamHost, MessageType.ScreenExtendInput,
+                    MessageCodec.JsonBytes(input));
+            }
+            catch { /* ignore */ }
+            return;
+        }
+
         lock (_gate)
         {
             if (_hostPeer == null || !_hostRemoteControl) return;
@@ -1107,6 +1769,21 @@ public sealed class ScreenExtendService : IDisposable
     private void OnPeerLinkChanged(string peer, bool outbound, bool inbound)
     {
         if (outbound || inbound) return;
+
+        RelaySession? relayHit = null;
+        lock (_gate)
+        {
+            if (_relay != null
+                && (string.Equals(_relay.UpstreamHost, peer, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(_relay.DownstreamSink, peer, StringComparison.OrdinalIgnoreCase)))
+                relayHit = _relay;
+        }
+        if (relayHit != null)
+        {
+            Publish($"投影中继：对端 {peer} 断开");
+            _ = TearDownRelayAsync("disconnect", peer);
+            return;
+        }
 
         var endHost = false;
         var endSink = false;
@@ -1226,6 +1903,14 @@ public sealed class ScreenExtendService : IDisposable
         _hostSessionId = Guid.Empty;
         _hostAudioSync = false;
         _hostRemoteControl = false;
+        _hostAudioSyncAllowed = false;
+        _hostRemoteControlAllowed = false;
+        _hostPrivacyShield = false;
+        _hostPreferredWidth = 1920;
+        _hostPreferredHeight = 1080;
+        _hostFps = 12;
+        _hostJpegQuality = 0;
+        _hostCropBlackBars = false;
         _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
         _frameSeq = 0;
         _audioSeq = 0;
@@ -1245,6 +1930,394 @@ public sealed class ScreenExtendService : IDisposable
     private void Publish(string msg)
     {
         try { StatusMessage?.Invoke(msg); } catch { /* ignore */ }
+    }
+
+    private ScreenExtendSessionStatePayload SnapshotHostState_NoLock() => new()
+    {
+        SessionId = _hostSessionId.ToString("D"),
+        PreferredWidth = _hostPreferredWidth,
+        PreferredHeight = _hostPreferredHeight,
+        Fps = _hostFps,
+        JpegQuality = _hostJpegQuality,
+        CropBlackBars = _hostCropBlackBars,
+        AudioSync = _hostAudioSync,
+        RemoteControl = _hostRemoteControl,
+        AudioSyncAllowed = _hostAudioSyncAllowed,
+        RemoteControlAllowed = _hostRemoteControlAllowed,
+        PrivacyHostShield = _hostPrivacyShield
+    };
+
+    private static ScreenExtendSessionStatePayload SnapshotSinkState_NoLock(SinkSession s) => new()
+    {
+        SessionId = s.SessionId.ToString("D"),
+        PreferredWidth = s.PreferredWidth,
+        PreferredHeight = s.PreferredHeight,
+        Fps = s.Fps,
+        JpegQuality = s.JpegQuality,
+        CropBlackBars = s.CropBlackBars,
+        AudioSync = s.AudioSync,
+        RemoteControl = s.RemoteControl,
+        AudioSyncAllowed = s.AudioSyncAllowed,
+        RemoteControlAllowed = s.RemoteControlAllowed,
+        PrivacyHostShield = s.PrivacyHostShield
+    };
+
+    /// <summary>Host 侧同步隐私屏状态并可选推送给 Sink（供智能菜单勾选）。</summary>
+    public void SetHostPrivacyShieldState(bool on, bool pushToPeer = true)
+    {
+        string? peer;
+        lock (_gate)
+        {
+            if (_hostPeer == null) return;
+            _hostPrivacyShield = on;
+            peer = pushToPeer ? _hostPeer : null;
+        }
+        if (peer != null)
+            _ = PushHostSessionStateAsync(peer);
+    }
+
+    private async Task PushHostSessionStateAsync(string peer)
+    {
+        ScreenExtendSessionStatePayload state;
+        lock (_gate)
+        {
+            if (_hostPeer == null
+                || !string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase))
+                return;
+            state = SnapshotHostState_NoLock();
+        }
+
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.ScreenExtendSessionState,
+                MessageCodec.JsonBytes(state)).ConfigureAwait(false);
+        }
+        catch { /* ignore */ }
+
+        try { SessionStateChanged?.Invoke(peer, state); } catch { /* ignore */ }
+    }
+
+    private async Task HandleSettingsUpdateAsync(string peer, byte[] payload)
+    {
+        var update = MessageCodec.DecodeJson<ScreenExtendSettingsUpdatePayload>(payload);
+        if (update == null || !Guid.TryParse(update.SessionId, out var sid))
+            return;
+
+        // 仅 Host 处理来自从机的热更
+        bool isHost;
+        lock (_gate)
+        {
+            isHost = _hostPeer != null
+                     && _hostSessionId == sid
+                     && string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!isHost)
+            return;
+
+        var flags = (ScreenExtendSettingsFlags)update.Flags;
+        var (ok, error) = await ApplySettingsAsHostAsync(peer, update, flags, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.ScreenExtendSettingsAck,
+                MessageCodec.JsonBytes(new ScreenExtendSettingsAckPayload
+                {
+                    SessionId = update.SessionId,
+                    Ok = ok,
+                    Error = error
+                })).ConfigureAwait(false);
+        }
+        catch { /* ignore */ }
+
+        if (ok)
+            await PushHostSessionStateAsync(peer).ConfigureAwait(false);
+    }
+
+    private async Task<(bool Ok, string? Error)> ApplySettingsAsHostAsync(
+        string peer, ScreenExtendSettingsUpdatePayload update, ScreenExtendSettingsFlags flags,
+        CancellationToken ct)
+    {
+        var needCaptureRestart = (flags & (ScreenExtendSettingsFlags.Size
+            | ScreenExtendSettingsFlags.Fps
+            | ScreenExtendSettingsFlags.JpegQuality
+            | ScreenExtendSettingsFlags.CropBlackBars)) != 0;
+
+        var audioChanged = false;
+        var rcChanged = false;
+        var privacyChanged = false;
+        var privacyOn = false;
+
+        lock (_gate)
+        {
+            if (_hostPeer == null) return (false, "本机不是投影主机");
+
+            if ((flags & ScreenExtendSettingsFlags.Size) != 0)
+            {
+                if (update.PreferredWidth > 0) _hostPreferredWidth = update.PreferredWidth;
+                if (update.PreferredHeight > 0) _hostPreferredHeight = update.PreferredHeight;
+            }
+
+            if ((flags & ScreenExtendSettingsFlags.Fps) != 0 && update.Fps > 0)
+                _hostFps = update.Fps;
+
+            if ((flags & ScreenExtendSettingsFlags.JpegQuality) != 0)
+                _hostJpegQuality = update.JpegQuality;
+
+            if ((flags & ScreenExtendSettingsFlags.CropBlackBars) != 0)
+                _hostCropBlackBars = update.CropBlackBars;
+
+            if ((flags & ScreenExtendSettingsFlags.AudioSync) != 0)
+            {
+                if (update.AudioSync && !_hostAudioSync && !_hostAudioSyncAllowed)
+                    return (false, "未授权同步声音，请先申请");
+                if (_hostAudioSync != update.AudioSync)
+                {
+                    _hostAudioSync = update.AudioSync;
+                    if (update.AudioSync) _hostAudioSyncAllowed = true;
+                    audioChanged = true;
+                }
+            }
+
+            if ((flags & ScreenExtendSettingsFlags.RemoteControl) != 0)
+            {
+                if (update.RemoteControl && !_hostRemoteControl && !_hostRemoteControlAllowed)
+                    return (false, "未授权远程控制，请先申请");
+                if (_hostRemoteControl != update.RemoteControl)
+                {
+                    _hostRemoteControl = update.RemoteControl;
+                    if (update.RemoteControl) _hostRemoteControlAllowed = true;
+                    rcChanged = true;
+                }
+            }
+
+            if ((flags & ScreenExtendSettingsFlags.PrivacyHostShield) != 0)
+            {
+                if (_hostPrivacyShield != update.PrivacyHostShield)
+                {
+                    _hostPrivacyShield = update.PrivacyHostShield;
+                    privacyOn = update.PrivacyHostShield;
+                    privacyChanged = true;
+                }
+            }
+
+            SyncPublic_NoLock();
+        }
+
+        if (needCaptureRestart && OnApplySettingsAsync != null)
+        {
+            try
+            {
+                var (ok, err) = await OnApplySettingsAsync(update, ct).ConfigureAwait(false);
+                if (!ok) return (false, err ?? "应用画面设置失败");
+            }
+            catch (Exception ex)
+            {
+                return (false, ex.Message);
+            }
+        }
+        else if (needCaptureRestart)
+        {
+            try { HostSessionReady?.Invoke(); } catch { /* ignore */ }
+        }
+
+        if (audioChanged)
+        {
+            try { AudioSyncChanged?.Invoke(); } catch { /* ignore */ }
+        }
+
+        if (rcChanged)
+        {
+            try { RemoteControlChanged?.Invoke(); } catch { /* ignore */ }
+        }
+
+        if (privacyChanged)
+        {
+            try { PrivacyHostShieldChanged?.Invoke(privacyOn); } catch { /* ignore */ }
+        }
+
+        Publish($"投影：已应用来自 {peer} 的中途设置");
+        return (true, null);
+    }
+
+    private async Task<(bool Ok, string? Error)> ApplyFeatureEnableAsHostAsync(
+        string peer, string sessionId, int feature, CancellationToken ct)
+    {
+        if (!Guid.TryParse(sessionId, out var sid))
+            return (false, "会话无效");
+
+        var audioChanged = false;
+        var rcChanged = false;
+        lock (_gate)
+        {
+            if (_hostPeer == null || _hostSessionId != sid
+                || !string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase))
+                return (false, "投影会话不匹配");
+
+            if (feature == ScreenExtendFeatureKind.AudioSync)
+            {
+                _hostAudioSyncAllowed = true;
+                if (!_hostAudioSync)
+                {
+                    _hostAudioSync = true;
+                    audioChanged = true;
+                }
+            }
+            else if (feature == ScreenExtendFeatureKind.RemoteControl)
+            {
+                _hostRemoteControlAllowed = true;
+                if (!_hostRemoteControl)
+                {
+                    _hostRemoteControl = true;
+                    rcChanged = true;
+                }
+            }
+            else
+                return (false, "未知功能");
+
+            SyncPublic_NoLock();
+        }
+
+        if (audioChanged)
+        {
+            try { AudioSyncChanged?.Invoke(); } catch { /* ignore */ }
+        }
+
+        if (rcChanged)
+        {
+            try { RemoteControlChanged?.Invoke(); } catch { /* ignore */ }
+        }
+
+        await Task.CompletedTask.ConfigureAwait(false);
+        return (true, null);
+    }
+
+    private void HandleSettingsAck(string peer, byte[] payload)
+    {
+        var ack = MessageCodec.DecodeJson<ScreenExtendSettingsAckPayload>(payload);
+        if (ack == null) return;
+        if (!ack.Ok && !string.IsNullOrWhiteSpace(ack.Error))
+            NotifyUser($"投影设置未生效：{ack.Error}");
+    }
+
+    private void HandleFeatureRequest(string peer, byte[] payload)
+    {
+        var req = MessageCodec.DecodeJson<ScreenExtendFeatureRequestPayload>(payload);
+        if (req == null || string.IsNullOrWhiteSpace(req.RequestId)) return;
+
+        lock (_gate)
+        {
+            if (_hostPeer == null
+                || !string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase))
+                return;
+            if (Guid.TryParse(req.SessionId, out var sid) && sid != _hostSessionId)
+                return;
+        }
+
+        try { FeatureRequestReceived?.Invoke(peer, req); } catch { /* ignore */ }
+    }
+
+    private void HandleFeatureResponse(string peer, byte[] payload)
+    {
+        var resp = MessageCodec.DecodeJson<ScreenExtendFeatureResponsePayload>(payload);
+        if (resp == null || string.IsNullOrWhiteSpace(resp.RequestId)) return;
+
+        if (_featureRequestWait.TryRemove(resp.RequestId, out var tcs))
+            tcs.TrySetResult(resp);
+
+        // 同意后本地 Sink 状态也会经 SessionState 刷新；此处先行乐观更新
+        if (resp.Accepted)
+        {
+            var audioChanged = false;
+            var rcChanged = false;
+            lock (_gate)
+            {
+                if (_sinks.TryGetValue(peer, out var s))
+                {
+                    if (resp.Feature == ScreenExtendFeatureKind.AudioSync)
+                    {
+                        s.AudioSyncAllowed = true;
+                        if (!s.AudioSync)
+                        {
+                            s.AudioSync = true;
+                            audioChanged = true;
+                        }
+                    }
+                    else if (resp.Feature == ScreenExtendFeatureKind.RemoteControl)
+                    {
+                        s.RemoteControlAllowed = true;
+                        if (!s.RemoteControl)
+                        {
+                            s.RemoteControl = true;
+                            rcChanged = true;
+                        }
+                    }
+
+                    SyncPublic_NoLock();
+                }
+            }
+
+            if (audioChanged)
+            {
+                try { AudioSyncChanged?.Invoke(); } catch { /* ignore */ }
+            }
+
+            if (rcChanged)
+            {
+                try { RemoteControlChanged?.Invoke(); } catch { /* ignore */ }
+            }
+        }
+    }
+
+    private void HandleSessionState(string peer, byte[] payload)
+    {
+        var state = MessageCodec.DecodeJson<ScreenExtendSessionStatePayload>(payload);
+        if (state == null) return;
+
+        var audioChanged = false;
+        var rcChanged = false;
+        lock (_gate)
+        {
+            if (!_sinks.TryGetValue(peer, out var s)) return;
+            if (Guid.TryParse(state.SessionId, out var sid) && sid != s.SessionId) return;
+
+            if (s.PreferredWidth != state.PreferredWidth) s.PreferredWidth = state.PreferredWidth;
+            if (s.PreferredHeight != state.PreferredHeight) s.PreferredHeight = state.PreferredHeight;
+            if (state.Fps > 0) s.Fps = state.Fps;
+            s.JpegQuality = state.JpegQuality;
+            s.CropBlackBars = state.CropBlackBars;
+            s.AudioSyncAllowed = state.AudioSyncAllowed;
+            s.RemoteControlAllowed = state.RemoteControlAllowed;
+
+            if (s.AudioSync != state.AudioSync)
+            {
+                s.AudioSync = state.AudioSync;
+                audioChanged = true;
+            }
+
+            if (s.RemoteControl != state.RemoteControl)
+            {
+                s.RemoteControl = state.RemoteControl;
+                rcChanged = true;
+            }
+
+            s.PrivacyHostShield = state.PrivacyHostShield;
+
+            SyncPublic_NoLock();
+        }
+
+        try { SessionStateChanged?.Invoke(peer, state); } catch { /* ignore */ }
+
+        if (audioChanged)
+        {
+            try { AudioSyncChanged?.Invoke(); } catch { /* ignore */ }
+        }
+
+        if (rcChanged)
+        {
+            try { RemoteControlChanged?.Invoke(); } catch { /* ignore */ }
+        }
     }
 
     public void Dispose()

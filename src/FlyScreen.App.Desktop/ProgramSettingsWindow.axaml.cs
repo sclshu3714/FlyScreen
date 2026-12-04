@@ -6,6 +6,8 @@ using Avalonia.Platform.Storage;
 using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Programs;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.DesktopUi;
 
@@ -341,7 +343,13 @@ public partial class ProgramSettingsWindow : Window
     {
         var tb = new TextBox { Text = cur ?? "", MinHeight = 28 };
         tb.TextChanged += (_, _) => _values[field.Key] = tb.Text ?? "";
-        var browse = new Button { Content = "…", Width = 36, Height = 28, Margin = new Avalonia.Thickness(6, 0, 0, 0) };
+        var browse = new Button
+        {
+            Content = AvaloniaIcon.Create(IconCodes.Ellipsis, Brushes.Gray, 14),
+            Width = 36,
+            Height = 28,
+            Margin = new Avalonia.Thickness(6, 0, 0, 0)
+        };
         browse.Click += async (_, _) =>
         {
             if (folder)
@@ -481,7 +489,13 @@ public partial class ProgramSettingsWindow : Window
             if (spec.CellButton)
             {
                 var rr = r;
-                var btn = new Button { Content = "▶", Width = 32, Height = 26, Margin = new Avalonia.Thickness(2) };
+                var btn = new Button
+                {
+                    Content = AvaloniaIcon.Create(IconCodes.Play, Brushes.Gray, 12),
+                    Width = 32,
+                    Height = 26,
+                    Margin = new Avalonia.Thickness(2)
+                };
                 btn.Click += async (_, _) =>
                 {
                     var ev = string.IsNullOrWhiteSpace(spec.ButtonEvent) ? field.Key : spec.ButtonEvent;

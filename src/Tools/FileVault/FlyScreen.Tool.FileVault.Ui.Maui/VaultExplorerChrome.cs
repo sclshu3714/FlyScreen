@@ -21,8 +21,7 @@ internal static class VaultExplorerChrome
         Func<bool> isMaximized,
         bool embedInCaption = false)
     {
-        var tabClose = MakeIconButton("✕", Loc.T("Tool.FileVault.CloseTab"), onCloseWindow, 22);
-        tabClose.FontSize = 11;
+        var tabClose = MakeIconCodeButton(IconCodes.Close, Loc.T("Tool.FileVault.CloseTab"), onCloseWindow, 22);
         var tab = new Border
         {
             HeightRequest = 32,
@@ -43,12 +42,7 @@ internal static class VaultExplorerChrome
                 VerticalOptions = LayoutOptions.Center,
                 Children =
                 {
-                    new Label
-                    {
-                        Text = "🔐",
-                        FontSize = 13,
-                        VerticalOptions = LayoutOptions.Center
-                    },
+                    MauiIcon.Create(IconCodes.Vault, ColorOf("Muted"), 14),
                     new Label
                     {
                         Text = Loc.T("Tool.FileVault.Name"),
@@ -62,7 +56,7 @@ internal static class VaultExplorerChrome
             }
         };
 
-        var plus = MakeIconButton("＋", Loc.T("Tool.FileVault.NewTab"), () => { }, 28);
+        var plus = MakeIconCodeButton(IconCodes.Add, Loc.T("Tool.FileVault.NewTab"), () => { }, 28);
         plus.Opacity = 0.45;
         plus.InputTransparent = true;
         plus.VerticalOptions = LayoutOptions.End;
@@ -215,18 +209,18 @@ internal static class VaultExplorerChrome
         out Border deleteBtn)
     {
         newBtn = BuildNewButton(onCreateNew);
-        addFileBtn = BuildCmdIcon("📄", Loc.T("Tool.FileVault.AddFile"), onAddFile);
-        addFolderBtn = BuildCmdIcon("📁", Loc.T("Tool.FileVault.AddFolder"), onAddFolder);
-        deleteBtn = BuildCmdIcon("🗑", Loc.T("Tool.FileVault.Delete"), onDelete);
-        var sortBtn = BuildCmdLabeled("⇅", Loc.T("Tool.FileVault.Sort"), null);
+        addFileBtn = BuildCmdIcon(IconCodes.FileGeneric, Loc.T("Tool.FileVault.AddFile"), onAddFile);
+        addFolderBtn = BuildCmdIcon(IconCodes.FileFolder, Loc.T("Tool.FileVault.AddFolder"), onAddFolder);
+        deleteBtn = BuildCmdIcon(IconCodes.Delete, Loc.T("Tool.FileVault.Delete"), onDelete);
+        var sortBtn = BuildCmdLabeled(IconCodes.Sort, Loc.T("Tool.FileVault.Sort"), null);
         var sortTap = new TapGestureRecognizer();
         sortTap.Tapped += (_, _) => onSort(sortBtn);
         sortBtn.GestureRecognizers.Add(sortTap);
-        var viewBtn = BuildCmdLabeled("☰", Loc.T("Tool.FileVault.View"), null);
+        var viewBtn = BuildCmdLabeled(IconCodes.Menu, Loc.T("Tool.FileVault.View"), null);
         var viewTap = new TapGestureRecognizer();
         viewTap.Tapped += (_, _) => onView(viewBtn);
         viewBtn.GestureRecognizers.Add(viewTap);
-        var moreBtn = BuildCmdIcon("⋯", Loc.T("Tool.FileVault.Settings"), onMore);
+        var moreBtn = BuildCmdIcon(IconCodes.Settings, Loc.T("Tool.FileVault.Settings"), onMore);
 
         return new Border
         {
@@ -299,22 +293,17 @@ internal static class VaultExplorerChrome
             Padding = new Thickness(8, 8, 8, 6)
         };
         var canEdit = unlocked && hasSelection;
-        top.Add(TopAction("✂", Loc.T("Tool.FileVault.Cut"), canEdit, onCut, dismiss), 0);
-        top.Add(TopAction("⧉", Loc.T("Tool.FileVault.Copy"), canEdit, onCopy, dismiss), 1);
-        top.Add(TopAction("✎", Loc.T("Tool.FileVault.Rename"), canEdit, onRename, dismiss), 2);
-        top.Add(TopAction("🗑", Loc.T("Tool.FileVault.Delete"),
+        top.Add(TopAction(IconCodes.Cut, Loc.T("Tool.FileVault.Cut"), canEdit, onCut, dismiss), 0);
+        top.Add(TopAction(IconCodes.Copy, Loc.T("Tool.FileVault.Copy"), canEdit, onCopy, dismiss), 1);
+        top.Add(TopAction(IconCodes.Edit, Loc.T("Tool.FileVault.Rename"), canEdit, onRename, dismiss), 2);
+        top.Add(TopAction(IconCodes.Delete, Loc.T("Tool.FileVault.Delete"),
             enabled: unlocked && hasSelection, onDelete, dismiss), 3);
 
         var list = new VerticalStackLayout { Spacing = 0, Padding = new Thickness(4, 0, 4, 4) };
-        void Row(string icon, string title, bool enabled, Func<Task>? action)
+        void Row(string iconCode, string title, bool enabled, Func<Task>? action)
         {
-            var iconLb = new Label
-            {
-                Text = icon,
-                WidthRequest = 22,
-                FontSize = 14,
-                VerticalOptions = LayoutOptions.Center
-            };
+            var iconLb = MauiIcon.Create(iconCode, ColorOf("Muted"), 16);
+            iconLb.WidthRequest = 22;
             var titleLb = new Label
             {
                 Text = title,
@@ -354,18 +343,18 @@ internal static class VaultExplorerChrome
             list.Children.Add(row);
         }
 
-        Row("📂", Loc.T("Tool.FileVault.Open"), unlocked && hasSelection, onOpen);
-        Row("📋", Loc.T("Tool.FileVault.Paste"), unlocked && canPaste, onPaste);
+        Row(IconCodes.FileFolder, Loc.T("Tool.FileVault.Open"), unlocked && hasSelection, onOpen);
+        Row(IconCodes.Paste, Loc.T("Tool.FileVault.Paste"), unlocked && canPaste, onPaste);
         list.Children.Add(HSep());
-        Row("📄", Loc.T("Tool.FileVault.ImportFile"), unlocked, onImportFile);
-        Row("📁", Loc.T("Tool.FileVault.ImportFolder"), unlocked, onImportFolder);
-        Row("📦", Loc.T("Tool.FileVault.ImportBackup"), true, onImportBackup);
+        Row(IconCodes.FileGeneric, Loc.T("Tool.FileVault.ImportFile"), unlocked, onImportFile);
+        Row(IconCodes.FileFolder, Loc.T("Tool.FileVault.ImportFolder"), unlocked, onImportFolder);
+        Row(IconCodes.Download, Loc.T("Tool.FileVault.ImportBackup"), true, onImportBackup);
         list.Children.Add(HSep());
-        Row("📤", Loc.T("Tool.FileVault.ExportFile"), unlocked && hasSelection, onExportFile);
-        Row("📤", Loc.T("Tool.FileVault.ExportFolder"), unlocked && hasSelection, onExportFolder);
-        Row("💾", Loc.T("Tool.FileVault.ExportBackup"), true, onExportBackup);
+        Row(IconCodes.Upload, Loc.T("Tool.FileVault.ExportFile"), unlocked && hasSelection, onExportFile);
+        Row(IconCodes.Upload, Loc.T("Tool.FileVault.ExportFolder"), unlocked && hasSelection, onExportFolder);
+        Row(IconCodes.Save, Loc.T("Tool.FileVault.ExportBackup"), true, onExportBackup);
         list.Children.Add(HSep());
-        Row("⏱", Loc.T("Tool.FileVault.IdleLock"), true, onIdleLock);
+        Row(IconCodes.Clock, Loc.T("Tool.FileVault.IdleLock"), true, onIdleLock);
 
         return new Border
         {
@@ -409,14 +398,7 @@ internal static class VaultExplorerChrome
                 VerticalOptions = LayoutOptions.Center,
                 Children =
                 {
-                    new Label
-                    {
-                        Text = "＋",
-                        FontSize = 16,
-                        FontAttributes = FontAttributes.Bold,
-                        TextColor = ColorOf("Blue"),
-                        VerticalOptions = LayoutOptions.Center
-                    },
+                    MauiIcon.Create(IconCodes.Add, ColorOf("Blue"), 16),
                     new Label
                     {
                         Text = Loc.T("Tool.FileVault.New"),
@@ -424,13 +406,7 @@ internal static class VaultExplorerChrome
                         TextColor = ColorOf("Text"),
                         VerticalOptions = LayoutOptions.Center
                     },
-                    new Label
-                    {
-                        Text = "▾",
-                        FontSize = 10,
-                        TextColor = ColorOf("Muted"),
-                        VerticalOptions = LayoutOptions.Center
-                    }
+                    MauiIcon.Create(IconCodes.ChevronDown, ColorOf("Muted"), 10)
                 }
             }
         };
@@ -891,7 +867,7 @@ internal static class VaultExplorerChrome
         host.Children.Add(menu);
     }
 
-    private static Border BuildCmdIcon(string glyph, string tip, Func<Task> onClick)
+    private static Border BuildCmdIcon(string iconCode, string tip, Func<Task> onClick)
     {
         var btn = new Border
         {
@@ -900,13 +876,7 @@ internal static class VaultExplorerChrome
             HeightRequest = 34,
             BackgroundColor = Colors.Transparent,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 4 },
-            Content = new Label
-            {
-                Text = glyph,
-                FontSize = 15,
-                HorizontalOptions = LayoutOptions.Center,
-                VerticalOptions = LayoutOptions.Center
-            }
+            Content = MauiIcon.Create(iconCode, ColorOf("Text"), 16)
         };
         ToolTipProperties.SetText(btn, tip);
         var tap = new TapGestureRecognizer();
@@ -919,7 +889,7 @@ internal static class VaultExplorerChrome
         return btn;
     }
 
-    private static Border BuildCmdLabeled(string glyph, string label, Func<Task>? onClick)
+    private static Border BuildCmdLabeled(string iconCode, string label, Func<Task>? onClick)
     {
         var btn = new Border
         {
@@ -933,7 +903,7 @@ internal static class VaultExplorerChrome
                 Spacing = 4,
                 Children =
                 {
-                    new Label { Text = glyph, FontSize = 13, VerticalOptions = LayoutOptions.Center },
+                    MauiIcon.Create(iconCode, ColorOf("Text"), 14),
                     new Label
                     {
                         Text = label,
@@ -941,13 +911,7 @@ internal static class VaultExplorerChrome
                         TextColor = ColorOf("Text"),
                         VerticalOptions = LayoutOptions.Center
                     },
-                    new Label
-                    {
-                        Text = "▾",
-                        FontSize = 10,
-                        TextColor = ColorOf("Muted"),
-                        VerticalOptions = LayoutOptions.Center
-                    }
+                    MauiIcon.Create(IconCodes.ChevronDown, ColorOf("Muted"), 10)
                 }
             }
         };
@@ -963,7 +927,7 @@ internal static class VaultExplorerChrome
         return btn;
     }
 
-    private static View TopAction(string icon, string label, bool enabled, Func<Task>? action, Action dismiss)
+    private static View TopAction(string iconCode, string label, bool enabled, Func<Task>? action, Action dismiss)
     {
         var stack = new VerticalStackLayout
         {
@@ -971,13 +935,7 @@ internal static class VaultExplorerChrome
             HorizontalOptions = LayoutOptions.Center,
             Children =
             {
-                new Label
-                {
-                    Text = icon,
-                    FontSize = 16,
-                    HorizontalTextAlignment = TextAlignment.Center,
-                    TextColor = ColorOf("Blue")
-                },
+                MauiIcon.Create(iconCode, ColorOf("Blue"), 18),
                 new Label
                 {
                     Text = label,
@@ -1010,21 +968,20 @@ internal static class VaultExplorerChrome
         return host;
     }
 
-    private static Button MakeIconButton(string text, string tip, Action click, double size)
+    private static Button MakeIconCodeButton(string iconCode, string tip, Action click, double size)
     {
+        var iconSize = Math.Max(10, size - 10);
         var b = new Button
         {
-            Text = text,
-            FontSize = 14,
             WidthRequest = size,
             HeightRequest = size,
             Padding = 0,
             Margin = 0,
             BackgroundColor = Colors.Transparent,
             BorderWidth = 0,
-            TextColor = ColorOf("Muted"),
             VerticalOptions = LayoutOptions.Center
         };
+        MauiIconImage.ApplyToButton(b, iconCode, ColorOf("Muted"), iconSize);
         ToolTipProperties.SetText(b, tip);
         b.Clicked += (_, _) => click();
         return b;

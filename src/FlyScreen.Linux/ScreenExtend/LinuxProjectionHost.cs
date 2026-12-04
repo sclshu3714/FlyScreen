@@ -1,5 +1,6 @@
 using FlyScreen.H264;
 using FlyScreen.Linux.Input;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
@@ -20,9 +21,11 @@ public sealed class LinuxProjectionHost : IDisposable
     private CancellationTokenSource? _captureCts;
     private LinuxDisplayRect? _capture;
     private PlatformH264Encoder? _h264;
+    private readonly ProjectionBgraCropper _bgraCrop = new();
     private long _hostReadyTick;
     private int _remoteDriving;
     private bool _disposed;
+    private readonly RemoteKeyboardState _reverseInjectedKeys = new();
 
     public LinuxProjectionHost(ScreenExtendService service, ILinuxInputInjector injector)
     {
@@ -31,6 +34,17 @@ public sealed class LinuxProjectionHost : IDisposable
         _service.HostSessionReady += OnHostReady;
         _service.SessionEnded += OnSessionEnded;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.RemoteControlChanged += OnHostRemoteControlChanged;
+    }
+
+    public ProjectionDisplayChoice CurrentChoice
+    {
+        get { lock (_gate) return _choice.Clone(); }
+    }
+
+    public DisplayProjectionMode Mode
+    {
+        get { lock (_gate) return _mode; }
     }
 
     public void Configure(DisplayProjectionMode mode, ProjectionDisplayChoice choice, LayoutEdgeSide side)
@@ -38,8 +52,11 @@ public sealed class LinuxProjectionHost : IDisposable
         _ = side;
         lock (_gate)
         {
+            var next = choice.Clone();
+            if (_choice.CropBlackBars != next.CropBlackBars)
+                _bgraCrop.Reset();
             _mode = mode;
-            _choice = choice.Clone();
+            _choice = next;
         }
     }
 
@@ -67,6 +84,8 @@ public sealed class LinuxProjectionHost : IDisposable
         _service.HostSessionReady -= OnHostReady;
         _service.SessionEnded -= OnSessionEnded;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.RemoteControlChanged -= OnHostRemoteControlChanged;
+        FlushReverseInjectedKeys();
         StopCapture();
         ReleaseExtend();
     }
@@ -81,9 +100,23 @@ public sealed class LinuxProjectionHost : IDisposable
     private void OnSessionEnded(string? peer)
     {
         _ = peer;
+        FlushReverseInjectedKeys();
         StopCapture();
         ReleaseExtend();
         Interlocked.Exchange(ref _remoteDriving, 0);
+    }
+
+    private void OnHostRemoteControlChanged()
+    {
+        if (_service.Role != ScreenExtendRole.Host) return;
+        if (_service.RemoteControl) return;
+        FlushReverseInjectedKeys();
+    }
+
+    private void FlushReverseInjectedKeys()
+    {
+        _reverseInjectedKeys.Flush((vk, down, ext) =>
+            _injector.Key(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = ext }));
     }
 
     private void StartCapture()
@@ -131,19 +164,24 @@ public sealed class LinuxProjectionHost : IDisposable
                         var raw = LinuxScreenCapture.CaptureBgra(monitor.Value, maxEdge, drawCursor);
                         if (raw is { Bgra.Length: > 0, Width: > 0, Height: > 0 })
                         {
+                            var bgra = raw.Value.Bgra;
                             var w = raw.Value.Width & ~1;
                             var h = raw.Value.Height & ~1;
+                            var stride = raw.Value.Stride;
+                            _bgraCrop.TryApply(bgra, w, h, stride, choice.CropBlackBars,
+                                out bgra, out w, out h, out stride);
+                            w &= ~1;
+                            h &= ~1;
                             var br = PlatformH264Encoder.SuggestBitrate(w, h, choice.Fps, choice.JpegQuality);
                             if (!_h264.IsOpen || _h264.Width != w || _h264.Height != h)
                             {
                                 if (!_h264.TryOpen(w, h, choice.Fps, br))
                                 {
                                     // 回落本帧 JPEG
-                                    var jpeg = LinuxJpeg.EncodeBgra(raw.Value.Bgra, raw.Value.Width, raw.Value.Height,
-                                        raw.Value.Stride, picture.EncodeQuality, 0);
+                                    var jpeg = LinuxJpeg.EncodeBgra(bgra, w, h, stride, picture.EncodeQuality, 0);
                                     if (jpeg is { Length: > 0 })
                                     {
-                                        await _service.SendFrameAsync(jpeg, raw.Value.Width, raw.Value.Height,
+                                        await _service.SendFrameAsync(jpeg, w, h,
                                                 capturedAt, ScreenExtendVideoCodec.Jpeg, token)
                                             .ConfigureAwait(false);
                                     }
@@ -152,13 +190,31 @@ public sealed class LinuxProjectionHost : IDisposable
 
                             if (_h264.IsOpen)
                             {
-                                var annexB = _h264.EncodeBgra(raw.Value.Bgra, w, h, raw.Value.Stride);
+                                var annexB = _h264.EncodeBgra(bgra, w, h, stride);
                                 if (annexB is { Length: > 0 })
                                 {
                                     await _service.SendFrameAsync(annexB, w, h, capturedAt,
                                             ScreenExtendVideoCodec.H264, token)
                                         .ConfigureAwait(false);
                                 }
+                            }
+                        }
+                    }
+                    else if (choice.CropBlackBars)
+                    {
+                        var raw = LinuxScreenCapture.CaptureBgra(monitor.Value, maxEdge, drawCursor);
+                        if (raw is { Bgra.Length: > 0, Width: > 0, Height: > 0 })
+                        {
+                            var bgra = raw.Value.Bgra;
+                            var w = raw.Value.Width;
+                            var h = raw.Value.Height;
+                            var stride = raw.Value.Stride;
+                            _bgraCrop.TryApply(bgra, w, h, stride, true, out bgra, out w, out h, out stride);
+                            var jpeg = LinuxJpeg.EncodeBgra(bgra, w, h, stride, picture.EncodeQuality, 0);
+                            if (jpeg is { Length: > 0 })
+                            {
+                                await _service.SendFrameAsync(jpeg, w, h, capturedAt, token)
+                                    .ConfigureAwait(false);
                             }
                         }
                     }
@@ -228,6 +284,12 @@ public sealed class LinuxProjectionHost : IDisposable
             var m = monitor.Value;
             var nx = Math.Clamp(input.Nx, 0, 1);
             var ny = Math.Clamp(input.Ny, 0, 1);
+            if (_choice.CropBlackBars && _bgraCrop.HasStable
+                && _bgraCrop.StableFrameW > 1 && _bgraCrop.StableFrameH > 1)
+            {
+                _bgraCrop.CurrentStable.MapContentToFrame(
+                    nx, ny, _bgraCrop.StableFrameW, _bgraCrop.StableFrameH, out nx, out ny);
+            }
 
             // 采集区局部坐标 → 根窗口全局 → 全桌面归一化
             var primary = LinuxScreenCapture.FindPrimary() ?? m;
@@ -261,12 +323,15 @@ public sealed class LinuxProjectionHost : IDisposable
                     if (!string.IsNullOrEmpty(input.Text))
                         _injector.Key(new KeyEventPayload { Text = input.Text, Down = input.Down });
                     else
+                    {
+                        _reverseInjectedKeys.Observe(input.VirtualKey, input.Down, input.Extended);
                         _injector.Key(new KeyEventPayload
                         {
                             VirtualKey = input.VirtualKey,
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                    }
                     break;
             }
         }

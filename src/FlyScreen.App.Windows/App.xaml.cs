@@ -57,15 +57,10 @@ public partial class App : System.Windows.Application
 
         AppHost.EnsureCreated();
 
-        // 软退出兜底：若 UI 未走 ExitApp，仍尽量收拢扩展拓扑（杀进程无法触发）
+        // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            try
-            {
-                if (FlyScreen.ScreenExtend.DisplayTopologyDirty.IsMarked)
-                    FlyScreen.ScreenExtend.DisplayProjection.TryApply(
-                        FlyScreen.Services.ScreenExtend.DisplayProjectionMode.Internal);
-            }
+            try { FlyScreen.ScreenExtend.DisplayTopologyGuard.TryCollapseOnProcessExitBestEffort(); }
             catch { /* ignore */ }
         };
 

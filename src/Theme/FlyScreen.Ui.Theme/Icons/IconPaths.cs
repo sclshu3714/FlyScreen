@@ -15,7 +15,10 @@ public static class IconPaths
     public static string Stop => IconCatalog.GetPath(IconCodes.Stop);
     public static string Refresh => IconCatalog.GetPath(IconCodes.Refresh);
     public static string Download => IconCatalog.GetPath(IconCodes.Download);
+    public static string Upload => IconCatalog.GetPath(IconCodes.Upload);
     public static string Copy => IconCatalog.GetPath(IconCodes.Copy);
+    public static string Cut => IconCatalog.GetPath(IconCodes.Cut);
+    public static string Paste => IconCatalog.GetPath(IconCodes.Paste);
     public static string Calendar => IconCatalog.GetPath(IconCodes.Calendar);
     public static string Settings => IconCatalog.GetPath(IconCodes.Settings);
     public static string Scan => IconCatalog.GetPath(IconCodes.Scan);
@@ -26,6 +29,18 @@ public static class IconPaths
     public static string Clock => IconCatalog.GetPath(IconCodes.Clock);
     public static string Build => IconCatalog.GetPath(IconCodes.Build);
     public static string Deps => IconCatalog.GetPath(IconCodes.Deps);
+    public static string More => IconCatalog.GetPath(IconCodes.More);
+    public static string MoreVertical => IconCatalog.GetPath(IconCodes.MoreVertical);
+    public static string Message => IconCatalog.GetPath(IconCodes.Message);
+    public static string Menu => IconCatalog.GetPath(IconCodes.Menu);
+    public static string Keyboard => IconCatalog.GetPath(IconCodes.Keyboard);
+    public static string Bolt => IconCatalog.GetPath(IconCodes.Bolt);
+    public static string Minus => IconCatalog.GetPath(IconCodes.Minus);
+    public static string Sort => IconCatalog.GetPath(IconCodes.Sort);
+    public static string Info => IconCatalog.GetPath(IconCodes.Info);
+    public static string Tools => IconCatalog.GetPath(IconCodes.Tools);
+    public static string Placeholder => IconCatalog.GetPath(IconCodes.Placeholder);
+    public static string Ellipsis => IconCatalog.GetPath(IconCodes.Ellipsis);
     public static string EyeOpen => IconCatalog.GetPath(IconCodes.EyeOpen);
     public static string EyeOff => IconCatalog.GetPath(IconCodes.EyeOff);
 
@@ -41,9 +56,26 @@ public static class IconPaths
     public static string ChevronLeft => IconCatalog.GetPath(IconCodes.ChevronLeft);
     public static string ChevronRight => IconCatalog.GetPath(IconCodes.ChevronRight);
     public static string ChevronUp => IconCatalog.GetPath(IconCodes.ChevronUp);
+    public static string ChevronDown => IconCatalog.GetPath(IconCodes.ChevronDown);
+    public static string ArrowUp => IconCatalog.GetPath(IconCodes.ArrowUp);
+    public static string ArrowDown => IconCatalog.GetPath(IconCodes.ArrowDown);
+    public static string SwapHorizontal => IconCatalog.GetPath(IconCodes.SwapHorizontal);
     public static string WindowMinimize => IconCatalog.GetPath(IconCodes.WindowMinimize);
     public static string WindowMaximize => IconCatalog.GetPath(IconCodes.WindowMaximize);
     public static string WindowRestore => IconCatalog.GetPath(IconCodes.WindowRestore);
+
+    public static string Computer => IconCatalog.GetPath(IconCodes.Computer);
+    public static string Lock => IconCatalog.GetPath(IconCodes.Lock);
+    public static string Unlock => IconCatalog.GetPath(IconCodes.Unlock);
+    public static string LockAll => IconCatalog.GetPath(IconCodes.LockAll);
+    public static string Power => IconCatalog.GetPath(IconCodes.Power);
+    public static string Cast => IconCatalog.GetPath(IconCodes.Cast);
+    public static string Connect => IconCatalog.GetPath(IconCodes.Connect);
+    public static string Receive => IconCatalog.GetPath(IconCodes.Receive);
+    public static string Target => IconCatalog.GetPath(IconCodes.Target);
+    public static string Circle => IconCatalog.GetPath(IconCodes.Circle);
+    public static string CircleOutline => IconCatalog.GetPath(IconCodes.CircleOutline);
+    public static string Vault => IconCatalog.GetPath(IconCodes.Vault);
 
     public static string ViewCard => IconCatalog.GetPath(IconCodes.ViewCard);
     public static string ViewList => IconCatalog.GetPath(IconCodes.ViewList);

@@ -11,6 +11,12 @@ public sealed class RemoteProjectChoice
     /// <summary>采集帧率；UI 标为码率（JPEG 无独立 Mbps 控流，帧率主导带宽）。</summary>
     public int Fps { get; init; } = ProjectionDisplayPresets.DefaultFps;
     public int JpegQuality { get; init; } = ProjectionDisplayPresets.DefaultJpegQuality;
+    /// <summary>设备管理：是否启用经本机媒体中继。</summary>
+    public bool OperatorRelay { get; init; }
+    /// <summary>所选 Sink 是否需经操作机中继（与列表标注一致）。</summary>
+    public bool ViaOperatorRelay { get; init; }
+    /// <summary>设备管理：Host 源机启动隐私屏保。</summary>
+    public bool PrivacyHostShield { get; init; }
 
     public static RemoteProjectChoice FromSettings(AppSettings settings, string deviceId)
         => new()
@@ -19,7 +25,9 @@ public sealed class RemoteProjectChoice
             Width = settings.ScreenExtendWidth,
             Height = settings.ScreenExtendHeight,
             Fps = ProjectionDisplayPresets.RememberedFps(settings),
-            JpegQuality = ProjectionDisplayPresets.RememberedJpegQuality(settings)
+            JpegQuality = ProjectionDisplayPresets.RememberedJpegQuality(settings),
+            OperatorRelay = settings.ProjectionOperatorRelay,
+            PrivacyHostShield = settings.ProjectionPrivacyHostShield
         };
 
     public void WriteRemembered(AppSettings settings)
@@ -28,6 +36,8 @@ public sealed class RemoteProjectChoice
         settings.ScreenExtendHeight = Height > 0 ? Height : 0;
         settings.ScreenExtendFps = ProjectionDisplayPresets.ClampFps(Fps > 0 ? Fps : ProjectionDisplayPresets.DefaultFps);
         settings.ScreenExtendJpegQuality = ProjectionDisplayPresets.ClampJpegQuality(JpegQuality);
+        settings.ProjectionOperatorRelay = OperatorRelay;
+        settings.ProjectionPrivacyHostShield = PrivacyHostShield;
     }
 }
 

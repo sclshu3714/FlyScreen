@@ -46,17 +46,30 @@ public sealed class FileVaultDesktopUiContributor : IToolUiContributor
             {
                 var owner = _vaultWindow ?? context.Owner as Window;
                 if (owner == null) return;
+                var msg = arg as string ?? "";
+                var ok = new Button { Content = Loc.T("Tool.FileVault.Ok"), MinWidth = 80, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
                 var dlg = new Window
                 {
                     Title = Loc.T("Tool.FileVault.Name"),
-                    Width = 360,
-                    Height = 140,
+                    Width = 420,
+                    SizeToContent = SizeToContent.Height,
+                    MinHeight = 140,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    Content = new TextBlock
+                    CanResize = false
+                };
+                ok.Click += (_, _) => dlg.Close();
+                dlg.Content = new StackPanel
+                {
+                    Margin = new Avalonia.Thickness(16),
+                    Spacing = 12,
+                    Children =
                     {
-                        Text = arg as string ?? "",
-                        Margin = new Avalonia.Thickness(16),
-                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                        new TextBlock
+                        {
+                            Text = msg,
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                        },
+                        ok
                     }
                 };
                 context.ApplyWindowTheme?.Invoke(dlg);

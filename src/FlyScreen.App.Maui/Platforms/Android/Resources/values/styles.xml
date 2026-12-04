@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!--
+    Shell → BottomNavigationView 强制要求 Material TextAppearance。
+    覆盖 MAUI 主主题，保证继承 Theme.MaterialComponents，并显式给出底部导航文字样式。
+  -->
+  <style name="Maui.MainTheme" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <item name="bottomNavigationStyle">@style/FlyScreen.BottomNavigationStyle</item>
+    <item name="textAppearanceBody1">@style/TextAppearance.MaterialComponents.Body1</item>
+    <item name="textAppearanceBody2">@style/TextAppearance.MaterialComponents.Body2</item>
+    <item name="textAppearanceCaption">@style/TextAppearance.MaterialComponents.Caption</item>
+    <item name="textAppearanceSubtitle1">@style/TextAppearance.MaterialComponents.Subtitle1</item>
+    <item name="textAppearanceSubtitle2">@style/TextAppearance.MaterialComponents.Subtitle2</item>
+  </style>
+
+  <style name="Maui.MainTheme.NoActionBar" parent="Maui.MainTheme" />
+
+  <style name="FlyScreen.BottomNavigationStyle" parent="Widget.MaterialComponents.BottomNavigationView">
+    <item name="itemTextAppearanceActive">@style/FlyScreen.BottomNavText</item>
+    <item name="itemTextAppearanceInactive">@style/FlyScreen.BottomNavText</item>
+    <item name="labelVisibilityMode">labeled</item>
+  </style>
+
+  <style name="FlyScreen.BottomNavText" parent="TextAppearance.MaterialComponents.Caption">
+    <item name="android:textSize">12sp</item>
+  </style>
+</resources>

@@ -1,4 +1,6 @@
 using FlyScreen.Ui.Theme;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.Ui.Maui;
@@ -156,8 +158,6 @@ public sealed class MauiDialogShell : ContentView
 
         _closeBtn = new Button
         {
-            Text = "✕",
-            FontSize = 11,
             BackgroundColor = Colors.Transparent,
             WidthRequest = 46,
             HeightRequest = 36,
@@ -171,6 +171,8 @@ public sealed class MauiDialogShell : ContentView
             VerticalOptions = LayoutOptions.Fill
         };
         _closeBtn.Clicked += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
+        MauiIconImage.ApplyToButton(
+            _closeBtn, IconCodes.Close, ColorOf("Muted") ?? Colors.Gray, 12);
         ApplyCloseVisualStates(_closeBtn);
 
         _titleGrid = new Grid

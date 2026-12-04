@@ -4,6 +4,7 @@ using FlyScreen.AppMaui.Controls;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
 using FlyScreen.AppMaui.Services;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
@@ -15,7 +16,10 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
 using FlyScreen.Ui.Theme;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 using Microsoft.Maui.Controls.Shapes;
+using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 
 namespace FlyScreen.AppMaui;
 
@@ -115,6 +119,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
     public MainPage()
     {
         InitializeComponent();
+        MauiAppIcons.SetIconOnly(MenuBtn, IconCodes.Menu, 18);
+        MauiAppIcons.SetIconOnly(PhoneMsgBtn, IconCodes.Message, 16);
+        MauiAppIcons.SetIconOnly(AddEndpointBtn, IconCodes.Add, 16);
         _host = MauiAppHost.EnsureCreated();
 #if WINDOWS
         WireWindowsScreenExtendMultiTab();
@@ -160,7 +167,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         WireHostOnce();
         EnsureNetworkBreadcrumb();
         BindEndpointList();
-        DeviceInventoryList.ItemsSource = _deviceInventory;
+        BindableLayout.SetItemsSource(DeviceInventoryList, _deviceInventory);
         if (ConnectionEndpointStore.EnsureFromBindings(_host.Settings) > 0)
             _host.Settings.Save();
         ReloadEndpointListFromSettings();
@@ -236,8 +243,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
         _host.Connections.Discovery.PeersUpdated += _onPeersUpdated;
         _host.Connections.PeerLinkChanged += _onPeerLinkChanged;
         _host.ScreenExtend.HostSessionReady += OnProjectionSessionChanged;
-        _host.ScreenExtend.SinkSessionReady += OnProjectionSessionChanged;
-        _host.ScreenExtend.SessionEnded += OnProjectionSessionChanged;
+        _host.ScreenExtend.SinkSessionReady += OnProjectionSinkReady;
+        _host.ScreenExtend.SessionEnded += OnProjectionSessionEnded;
+        _host.ScreenExtend.RelayChanged += OnProjectionRelayChanged;
         RegisterToolUiBridge();
         WireVideoPipBridge();
         ToolService.Instance.Catalog.Changed += OnToolsCatalogChanged;
@@ -256,6 +264,57 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 RefreshSlotStatuses();
         };
         RefreshPhoneProjectButton();
+        WireMessageInbox();
+    }
+
+    private void WireMessageInbox()
+    {
+        try { ProjectionFeatureToast.Attach(ToastOverlayHost); } catch { /* ignore */ }
+        AppMessageInbox.Shared.Changed += OnMessageInboxChanged;
+        AppMessageInbox.Shared.Added += OnMessageInboxAdded;
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#if WINDOWS
+        Platforms.Windows.MauiProjectionTitleBar.OpenMessages = () =>
+            MainThread.BeginInvokeOnMainThread(() => _ = OpenMessagesAsync());
+        Platforms.Windows.MauiProjectionTitleBar.RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#endif
+    }
+
+    private void OnMessageInboxChanged(int count)
+        => RunOnUi(() =>
+        {
+            RefreshMessageBadge(count);
+#if WINDOWS
+            Platforms.Windows.MauiProjectionTitleBar.RefreshMessageBadge(count);
+#endif
+        });
+
+    private void OnMessageInboxAdded(AppMessageItem item)
+        => ProjectionFeatureToast.Show(_host, item);
+
+    private void RefreshMessageBadge(int count)
+    {
+        if (PhoneMsgBadge == null || PhoneMsgBadgeText == null) return;
+        if (count <= 0)
+        {
+            PhoneMsgBadge.IsVisible = false;
+            return;
+        }
+
+        PhoneMsgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+        PhoneMsgBadge.IsVisible = true;
+    }
+
+    private async void PhoneMsg_Clicked(object? sender, EventArgs e)
+        => await OpenMessagesAsync();
+
+    private async Task OpenMessagesAsync()
+    {
+        await Navigation.PushModalAsync(new NavigationPage(new AppMessagePage(_host)));
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#if WINDOWS
+        Platforms.Windows.MauiProjectionTitleBar.RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+#endif
     }
 
     private void WireVideoPipBridge()
@@ -402,7 +461,29 @@ public partial class MainPage : ContentPage, IWallpaperHost
             RefreshDiscovery();
         });
 
-    private void OnProjectionSessionChanged(string? peer) => OnProjectionSessionChanged();
+    /// <summary>从机画面已接通。只刷新标记，不能当成会话结束去拆临时连接。</summary>
+    private void OnProjectionSinkReady(string? _)
+        => RunOnUi(() =>
+        {
+            RefreshPhoneProjectButton();
+            RefreshDiscovery();
+        });
+
+    private void OnProjectionSessionEnded(string? peer)
+        => RunOnUi(() =>
+        {
+            RefreshPhoneProjectButton();
+            OnDeviceProjectSessionEndedIfNeeded(peer);
+            RefreshDiscovery();
+        });
+
+    /// <summary>中继建立/拆除：只刷标题栏，勿清设备管理「投影中」标记。</summary>
+    private void OnProjectionRelayChanged()
+        => RunOnUi(() =>
+        {
+            RefreshPhoneProjectButton();
+            RefreshDiscovery();
+        });
 
     private void OnToolsCatalogChanged()
         => RunOnUi(RefreshToolsPage);
@@ -411,6 +492,12 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         if (!_hostWired) return;
         _hostWired = false;
+
+        AppMessageInbox.Shared.Changed -= OnMessageInboxChanged;
+        AppMessageInbox.Shared.Added -= OnMessageInboxAdded;
+#if WINDOWS
+        Platforms.Windows.MauiProjectionTitleBar.OpenMessages = null;
+#endif
 
         if (_onStatusMessage != null)
             _host.StatusMessage -= _onStatusMessage;
@@ -431,8 +518,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (_onPeerLinkChanged != null)
             _host.Connections.PeerLinkChanged -= _onPeerLinkChanged;
         _host.ScreenExtend.HostSessionReady -= OnProjectionSessionChanged;
-        _host.ScreenExtend.SinkSessionReady -= OnProjectionSessionChanged;
-        _host.ScreenExtend.SessionEnded -= OnProjectionSessionChanged;
+        _host.ScreenExtend.SinkSessionReady -= OnProjectionSinkReady;
+        _host.ScreenExtend.SessionEnded -= OnProjectionSessionEnded;
+        _host.ScreenExtend.RelayChanged -= OnProjectionRelayChanged;
         ToolService.Instance.Catalog.Changed -= OnToolsCatalogChanged;
         ToolService.Instance.InstallProgress.Changed -= OnToolsCatalogChanged;
         ToolService.Instance.Workspace.Changed -= OnToolsWorkspaceChanged;
@@ -680,6 +768,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
     }
 
     // 方向 / 文件名 / 状态 / 操作必显；窄屏先藏大小，再藏对端；状态与操作固定窄宽
+    /// <summary>WinUI CollectionView 滚动条叠在内容上，列宽计算预留沟槽避免挡住操作列。</summary>
+    private const double ListScrollGutter = 18;
     private const double XferWDir = 40;
     private const double XferWStatus = 52;
     private const double XferWAction = 36;
@@ -688,10 +778,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private const double XferWNameMin = 64;
     private const double XferColSpacing = 4;
 
-    private const string XferIcDirect = "⇧";
-    private const string XferIcInbox = "📁";
-    private const string XferIcReceive = "⇩";
-    private const string XferIcClear = "✕";
 
     private void TransferListHost_SizeChanged(object? sender, EventArgs e)
         => ApplyXferListColumns();
@@ -708,10 +794,20 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private void ApplyXferToolbarLabels(bool iconOnly)
     {
         if (DirectTransferBtn == null) return;
-        DirectTransferBtn.Text = iconOnly ? XferIcDirect : $"{XferIcDirect}  {Loc.T("Xfer.Direct")}";
-        OpenInboxBtn.Text = iconOnly ? XferIcInbox : $"{XferIcInbox}  {Loc.T("Xfer.OpenInbox")}";
-        ReceiveClipboardBtn.Text = iconOnly ? XferIcReceive : $"{XferIcReceive}  {Loc.T("Xfer.ReceiveClipboard")}";
-        ClearTransfersBtn.Text = iconOnly ? XferIcClear : $"{XferIcClear}  {Loc.T("Xfer.ClearDone")}";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(DirectTransferBtn, IconCodes.Upload);
+            MauiAppIcons.SetIconOnly(OpenInboxBtn, IconCodes.FileFolder);
+            MauiAppIcons.SetIconOnly(ReceiveClipboardBtn, IconCodes.Download);
+            MauiAppIcons.SetIconOnly(ClearTransfersBtn, IconCodes.Close);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(DirectTransferBtn, IconCodes.Upload, Loc.T("Xfer.Direct"));
+            MauiAppIcons.SetIconButton(OpenInboxBtn, IconCodes.FileFolder, Loc.T("Xfer.OpenInbox"));
+            MauiAppIcons.SetIconButton(ReceiveClipboardBtn, IconCodes.Download, Loc.T("Xfer.ReceiveClipboard"));
+            MauiAppIcons.SetIconButton(ClearTransfersBtn, IconCodes.Close, Loc.T("Xfer.ClearDone"));
+        }
 
         var minW = iconOnly ? 34.0 : 0.0;
         var maxW = iconOnly ? 34.0 : 160.0;
@@ -744,6 +840,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             var pageW = Width > 0 ? Width : 360;
             hostW = Math.Max(240, pageW - (_compactLayout ? 48 : 168 + 48));
         }
+
+        hostW = Math.Max(40, hostW - ListScrollGutter);
 
         // 必显：方向 + 状态 + 操作 + 5 段间距；余量给文件名（+可选对端/大小）
         var must = XferWDir + XferWStatus + XferWAction + XferColSpacing * 5;
@@ -847,6 +945,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             hostW = Math.Max(260, pageW - (_compactLayout ? 48 : 168 + 48));
         }
 
+        hostW = Math.Max(40, hostW - ListScrollGutter);
+
         // 必显：勾选 + 语言 + 状态 + 操作 + 间距
         var must = ProgWCheck + ProgWLangMin + ProgWStatus + ProgWActions + ProgColSpacing * 5;
         var rest = hostW - must; // 留给名称（+可选大小）及语言加宽
@@ -944,11 +1044,11 @@ public partial class MainPage : ContentPage, IWallpaperHost
     internal void ProgRowMoreAsync(UserProgram prog, View anchor)
     {
         _progMoreTarget = prog;
-        ProgMoreEditBtn.Text = $"✎  {Loc.T("Prog.ActEdit")}";
-        ProgMoreLogBtn.Text = $"☰  {Loc.T("Prog.ActLog")}";
-        ProgMoreShareBtn.Text = $"⇪  {Loc.T("Prog.ActShare")}";
-        ProgMoreSettingsBtn.Text = $"⚙  {Loc.T("Prog.ActSettings")}";
-        ProgMoreDeleteBtn.Text = $"✕  {Loc.T("Prog.ActDelete")}";
+        MauiAppIcons.SetIconButton(ProgMoreEditBtn, IconCodes.Edit, Loc.T("Prog.ActEdit"));
+        MauiAppIcons.SetIconButton(ProgMoreLogBtn, IconCodes.Menu, Loc.T("Prog.ActLog"));
+        MauiAppIcons.SetIconButton(ProgMoreShareBtn, IconCodes.Upload, Loc.T("Prog.ActShare"));
+        MauiAppIcons.SetIconButton(ProgMoreSettingsBtn, IconCodes.Settings, Loc.T("Prog.ActSettings"));
+        MauiAppIcons.SetIconButton(ProgMoreDeleteBtn, IconCodes.Close, Loc.T("Prog.ActDelete"));
         ProgMoreDeleteBtn.IsVisible = prog is not { IsBuiltin: true };
 
         // 先 Invisible 定位，避免 (0,0)→锚点 闪现
@@ -1268,11 +1368,22 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private void ApplyLayoutToolbarLabels(bool iconOnly)
     {
         if (AddMachineBtn == null) return;
-        AddMachineBtn.Text = Loc.T(iconOnly ? "Layout.AddShort" : "Layout.AddTool");
-        RemoveMachineBtn.Text = Loc.T(iconOnly ? "Layout.RemoveShort" : "Layout.RemoveTool");
-        ReconnectBtn.Text = Loc.T(iconOnly ? "Layout.ReconnectShort" : "Layout.ReconnectTool");
-        if (TouchpadBtn != null && TouchpadBtn.IsVisible)
-            TouchpadBtn.Text = iconOnly ? "⌨" : "⌨ 触控板";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(AddMachineBtn, IconCodes.Add);
+            MauiAppIcons.SetIconOnly(RemoveMachineBtn, IconCodes.Minus);
+            MauiAppIcons.SetIconOnly(ReconnectBtn, IconCodes.Refresh);
+            if (TouchpadBtn != null && TouchpadBtn.IsVisible)
+                MauiAppIcons.SetIconOnly(TouchpadBtn, IconCodes.Keyboard);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(AddMachineBtn, IconCodes.Add, Loc.T("Layout.AddTool"));
+            MauiAppIcons.SetIconButton(RemoveMachineBtn, IconCodes.Minus, Loc.T("Layout.RemoveTool"));
+            MauiAppIcons.SetIconButton(ReconnectBtn, IconCodes.Refresh, Loc.T("Layout.ReconnectTool"));
+            if (TouchpadBtn != null && TouchpadBtn.IsVisible)
+                MauiAppIcons.SetIconButton(TouchpadBtn, IconCodes.Keyboard, "触控板");
+        }
         AddMachineBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
         RemoveMachineBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
         ReconnectBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
@@ -1280,28 +1391,26 @@ public partial class MainPage : ContentPage, IWallpaperHost
             TouchpadBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
     }
 
-    // 与文字同行的符号，避免 Path 叠字导致垂直错位
-    private const string ProgIcAdd = "＋";
-    private const string ProgIcDelete = "✕";
-    private const string ProgIcStart = "▶";
-    private const string ProgIcStop = "■";
-    private const string LogIcPrev = "◀";
-    private const string LogIcNext = "▶";
-    private const string LogIcLatest = "↻";
-    private const string LogIcDate = "▦";
-    private const string LogIcDownload = "⇩";
-    private const string LogIcCopy = "⎘";
-    private const string LogIcClear = "✕";
     private bool _logToolsIconOnly;
 
     /// <summary>程序页工具栏：宽屏符号+文字，窄屏只留符号（垂直天然居中）。</summary>
     private void ApplyProgToolbarLabels(bool iconOnly)
     {
         if (ProgAddBtn == null) return;
-        ProgAddBtn.Text = iconOnly ? ProgIcAdd : $"{ProgIcAdd}  {Loc.T("Prog.Add")}";
-        ProgDeleteBtn.Text = iconOnly ? ProgIcDelete : $"{ProgIcDelete}  {Loc.T("Prog.Delete")}";
-        ProgStartBtn.Text = iconOnly ? ProgIcStart : $"{ProgIcStart}  {Loc.T("Prog.Start")}";
-        ProgStopBtn.Text = iconOnly ? ProgIcStop : $"{ProgIcStop}  {Loc.T("Prog.Stop")}";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(ProgAddBtn, IconCodes.Add);
+            MauiAppIcons.SetIconOnly(ProgDeleteBtn, IconCodes.Delete);
+            MauiAppIcons.SetIconOnly(ProgStartBtn, IconCodes.Play);
+            MauiAppIcons.SetIconOnly(ProgStopBtn, IconCodes.Stop);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(ProgAddBtn, IconCodes.Add, Loc.T("Prog.Add"));
+            MauiAppIcons.SetIconButton(ProgDeleteBtn, IconCodes.Delete, Loc.T("Prog.Delete"));
+            MauiAppIcons.SetIconButton(ProgStartBtn, IconCodes.Play, Loc.T("Prog.Start"));
+            MauiAppIcons.SetIconButton(ProgStopBtn, IconCodes.Stop, Loc.T("Prog.Stop"));
+        }
         var pad = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
         ProgAddBtn.Padding = pad;
         ProgDeleteBtn.Padding = pad;
@@ -1505,7 +1614,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         NicTitleText.Text = Loc.T("Net.NicTitle");
         if (NicHintText != null) NicHintText.Text = Loc.T("Net.NicHint");
-        RefreshNicsBtn.Text = "↻";
+        MauiAppIcons.SetIconOnly(RefreshNicsBtn, IconCodes.Refresh, 16);
         TcpPortLabel.Text = Loc.T("Net.TcpPortShort");
         UdpPortLabel.Text = Loc.T("Net.UdpPortShort");
         if (ConnConfigTitleText != null) ConnConfigTitleText.Text = Loc.T("Net.ConnConfigTitle");
@@ -1515,11 +1624,16 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (ConnColOp != null) ConnColOp.Text = Loc.T("Net.Col.Action");
         DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
         DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
-        RefreshDiscoveryBtn.Text = "↻";
+        MauiAppIcons.SetIconOnly(RefreshDiscoveryBtn, IconCodes.Refresh, 16);
         if (DevFilterAll != null) DevFilterAll.Content = Loc.T("Net.Filter.All");
         if (DevFilterLocal != null) DevFilterLocal.Content = Loc.T("Net.Filter.Local");
         if (DevFilterRemote != null) DevFilterRemote.Content = Loc.T("Net.Filter.Remote");
         if (DevFilterService != null) DevFilterService.Content = Loc.T("Net.Filter.Service");
+        if (DevColName != null) DevColName.Text = Loc.T("Net.Col.DeviceName");
+        if (DevColKind != null) DevColKind.Text = Loc.T("Net.Col.Kind");
+        if (DevColAddr != null) DevColAddr.Text = Loc.T("Net.Col.Address");
+        if (DevColStatus != null) DevColStatus.Text = Loc.T("Net.Col.Status");
+        if (DevColOp != null) DevColOp.Text = Loc.T("Net.Col.Action");
         RefreshNetworkBreadcrumb();
 
         XferTitleText.Text = Loc.T("Xfer.Title");
@@ -1912,15 +2026,18 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
     private View CreateRemoteMenuButton(MachineSlot slot)
     {
+        var muted = (Color)Application.Current!.Resources["Muted"];
         var btn = new Button
         {
-            Text = "⋯",
+            Text = string.Empty,
             FontSize = 14,
             Padding = new Thickness(8, 2),
             Margin = new Thickness(0, 4, 0, 0),
             HorizontalOptions = LayoutOptions.End,
-            BackgroundColor = Colors.Transparent
+            BackgroundColor = Colors.Transparent,
+            TextColor = muted
         };
+        MauiAppIcons.SetIconOnly(btn, IconCodes.More, 14);
         btn.Clicked += async (_, _) => await OpenRemoteShadowMenuAsync(slot).ConfigureAwait(true);
         return btn;
     }
@@ -2018,7 +2135,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         }, 0, 0);
         var more = new Button
         {
-            Text = "⋯",
+            Text = string.Empty,
             FontSize = 16,
             FontAttributes = FontAttributes.Bold,
             WidthRequest = 28,
@@ -2026,8 +2143,10 @@ public partial class MainPage : ContentPage, IWallpaperHost
             Padding = 0,
             HorizontalOptions = LayoutOptions.End,
             VerticalOptions = LayoutOptions.Start,
-            BackgroundColor = Colors.Transparent
+            BackgroundColor = Colors.Transparent,
+            TextColor = (Color)Application.Current.Resources["Muted"]
         };
+        MauiAppIcons.SetIconOnly(more, IconCodes.More, 16);
         more.Clicked += async (_, _) => await OpenRemoteShadowMenuAsync(slot).ConfigureAwait(true);
         head.Add(more, 1, 0);
         grid.Add(head, 0, 0);
@@ -3145,14 +3264,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         }
         else
         {
-            iconContent = new Label
-            {
-                Text = "◆",
-                FontSize = 22,
-                TextColor = text,
-                HorizontalOptions = LayoutOptions.Center,
-                VerticalOptions = LayoutOptions.Center
-            };
+            iconContent = MauiIcon.Create(IconCodes.Placeholder, text, 22);
         }
 
         var iconTile = new Border
@@ -3211,7 +3323,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         var moreBtn = new Button
         {
-            Text = "⋯",
+            Text = string.Empty,
             FontSize = 16,
             FontAttributes = FontAttributes.Bold,
             TextColor = muted,
@@ -3224,6 +3336,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             VerticalOptions = LayoutOptions.Start,
             HorizontalOptions = LayoutOptions.End
         };
+        MauiAppIcons.SetIconOnly(moreBtn, IconCodes.More, 16);
         ToolTipProperties.SetText(moreBtn, "更多操作");
         moreBtn.Clicked += async (_, _) => await ShowToolCardMenuAsync(moreBtn, row);
 
@@ -3569,14 +3682,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             };
         }
 
-        return new Label
-        {
-            Text = "◆",
-            FontSize = size * 0.7,
-            TextColor = text,
-            HorizontalTextAlignment = TextAlignment.Center,
-            VerticalTextAlignment = TextAlignment.Center
-        };
+        return MauiIcon.Create(IconCodes.Placeholder, text, size * 0.7);
     }
 
     private void WireToolsShortcutDrop(Border border, IReadOnlyList<ToolCardRow> rows, int? replaceIndex)
@@ -4414,13 +4520,26 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         if (LogPrevBtn == null) return;
         _logToolsIconOnly = iconOnly;
-        LogPrevBtn.Text = iconOnly ? LogIcPrev : $"{LogIcPrev}  {Loc.T("Log.Prev")}";
-        LogNextBtn.Text = iconOnly ? LogIcNext : $"{LogIcNext}  {Loc.T("Log.Next")}";
-        LogLatestBtn.Text = iconOnly ? LogIcLatest : $"{LogIcLatest}  {Loc.T("Log.Latest")}";
-        LogDateBtn.Text = iconOnly ? LogIcDate : $"{LogIcDate}  {Loc.T("Log.Date")}";
-        LogDownloadBtn.Text = iconOnly ? LogIcDownload : $"{LogIcDownload}  {Loc.T("Log.Download")}";
-        LogCopyBtn.Text = iconOnly ? LogIcCopy : $"{LogIcCopy}  {Loc.T("Log.Copy")}";
-        LogClearBtn.Text = iconOnly ? LogIcClear : $"{LogIcClear}  {Loc.T("Log.Clear")}";
+        if (iconOnly)
+        {
+            MauiAppIcons.SetIconOnly(LogPrevBtn, IconCodes.ChevronLeft);
+            MauiAppIcons.SetIconOnly(LogNextBtn, IconCodes.ChevronRight);
+            MauiAppIcons.SetIconOnly(LogLatestBtn, IconCodes.Refresh);
+            MauiAppIcons.SetIconOnly(LogDateBtn, IconCodes.Calendar);
+            MauiAppIcons.SetIconOnly(LogDownloadBtn, IconCodes.Download);
+            MauiAppIcons.SetIconOnly(LogCopyBtn, IconCodes.Copy);
+            MauiAppIcons.SetIconOnly(LogClearBtn, IconCodes.Close);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(LogPrevBtn, IconCodes.ChevronLeft, Loc.T("Log.Prev"));
+            MauiAppIcons.SetIconButton(LogNextBtn, IconCodes.ChevronRight, Loc.T("Log.Next"));
+            MauiAppIcons.SetIconButton(LogLatestBtn, IconCodes.Refresh, Loc.T("Log.Latest"));
+            MauiAppIcons.SetIconButton(LogDateBtn, IconCodes.Calendar, Loc.T("Log.Date"));
+            MauiAppIcons.SetIconButton(LogDownloadBtn, IconCodes.Download, Loc.T("Log.Download"));
+            MauiAppIcons.SetIconButton(LogCopyBtn, IconCodes.Copy, Loc.T("Log.Copy"));
+            MauiAppIcons.SetIconButton(LogClearBtn, IconCodes.Close, Loc.T("Log.Clear"));
+        }
         // 覆盖 NormalBtn 默认 MinimumWidthRequest=88，窄屏图标钮约 30px
         var minW = iconOnly ? 30.0 : 0.0;
         var maxW = iconOnly ? 30.0 : 120.0;
@@ -5115,6 +5234,12 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
     public async Task OpenProjectionDialogAsync()
     {
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            await HandleProjectionTitleClickAsync();
+            return;
+        }
+
         if (_host.ScreenExtend.IsActive
             && _host.ScreenExtend.Role == FlyScreen.Services.ScreenExtend.ScreenExtendRole.Sink)
         {
@@ -5138,11 +5263,30 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private void PhoneProject_Clicked(object? sender, EventArgs e)
         => _ = RunProjectionEntryAsync();
 
-    /// <summary>主界面 / 托盘投影入口：进行中则停止，接收中则提示，否则弹窗。</summary>
+    /// <summary>标题栏投影按钮入口（Maui-Win 原生标题栏回调）。</summary>
+    public Task HandleProjectionTitleClickAsync() => RunProjectionEntryAsync();
+
+    /// <summary>主界面 / 托盘投影入口：进行中则停止，中继确认停止，接收中则提示，否则弹窗。</summary>
     private async Task RunProjectionEntryAsync()
     {
         try
         {
+            if (_host.ScreenExtend.IsRelaying)
+            {
+                var page = new ConfirmPage(
+                    Loc.T("ProjUi.Relay.StopTitle"),
+                    Loc.T("ProjUi.Relay.StopConfirm"),
+                    Loc.T("ProjUi.Relay.StopPrimary"),
+                    secondaryText: null);
+                var choice = await ShowConfirmAsync(page).ConfigureAwait(true);
+                if (choice != UiConfirmChoice.Primary) return;
+                await _host.StopProjectionAsync();
+                OnDeviceProjectSessionEndedIfNeeded();
+                RefreshPhoneProjectButton();
+                RefreshDiscovery();
+                return;
+            }
+
             if (_host.ScreenExtend.IsActive
                 && _host.ScreenExtend.Role == FlyScreen.Services.ScreenExtend.ScreenExtendRole.Host)
             {
@@ -5165,9 +5309,13 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (PhoneProjectBtn == null) return;
         var phase = ProjectionUi.Resolve(_host.ScreenExtend);
         var chrome = ProjectionUi.Title(phase);
-        PhoneProjectBtn.Text = ProjectionUi.FormatLine(chrome);
+        MauiAppIcons.SetIconButton(PhoneProjectBtn, chrome.IconCode, ProjectionUi.FormatLine(chrome), 16, 3);
         PhoneProjectBtn.Style = (Style)Application.Current!.Resources[
             chrome.Emphasized ? "SegBtnActive" : "NormalBtn"];
+        ToolTipProperties.SetText(PhoneProjectBtn,
+            phase == ProjectionUiPhase.Relaying
+                ? ProjectionUi.RelayTooltip(_host.ScreenExtend)
+                : chrome.Tooltip);
 #if WINDOWS
         Platforms.Windows.MauiProjectionTitleBar.Refresh();
 #endif
@@ -5449,7 +5597,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             _endpoints.ToList(),
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
-            CurrentDeviceProjectingPeer(),
+            CollectDeviceProjectingPeers(),
             _host.Connections.LocalAnnounceIp);
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
@@ -5462,8 +5610,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             ? items.Where(i => i.Kind == kind).ToList()
             : items;
         DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
-        if (!ReferenceEquals(DeviceInventoryList.ItemsSource, _deviceInventory))
-            DeviceInventoryList.ItemsSource = _deviceInventory;
+        if (!ReferenceEquals(BindableLayout.GetItemsSource(DeviceInventoryList), _deviceInventory))
+            BindableLayout.SetItemsSource(DeviceInventoryList, _deviceInventory);
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -5660,6 +5808,13 @@ public partial class MainPage : ContentPage, IWallpaperHost
         switch (item.Kind)
         {
             case DeviceInventoryItem.KindLocal:
+                // 布局中的其它电脑：与远程/服务一样，请对端作 Host 推到所选 Sink
+                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
+                {
+                    _ = ToggleDeviceProjectAsync(item);
+                    break;
+                }
+
                 if (item.LayoutSlotIndex >= 0)
                 {
                     ShowPage(0);
@@ -5695,27 +5850,52 @@ public partial class MainPage : ContentPage, IWallpaperHost
             _ = PromptUnbindDeviceAsync(item);
     }
 
-    private string? _deviceMgmtProjectRemote;
+    private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
 
-    private string? CurrentDeviceProjectingPeer()
+    private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
     {
-        if (!string.IsNullOrWhiteSpace(_deviceMgmtProjectRemote))
-            return _deviceMgmtProjectRemote;
-        var se = _host.ScreenExtend;
-        if (!se.IsActive || se.Role != ScreenExtendRole.Sink)
-            return null;
-        return string.IsNullOrWhiteSpace(se.Peer) ? null : se.Peer;
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in _deviceMgmtProjectRemotes)
+        {
+            var t = (n ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        foreach (var p in _host.ScreenExtend.GetSinkPeers())
+        {
+            var t = (p ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        if (_host.ScreenExtend.TryGetRelayPeers(out var upstream, out _)
+            && !string.IsNullOrWhiteSpace(upstream))
+            set.Add(upstream.Trim());
+
+        return set;
     }
 
-    private void OnDeviceProjectSessionEndedIfNeeded()
+    private bool IsDeviceProjectingPeer(string remote)
+        => CollectDeviceProjectingPeers().Contains(remote);
+
+    private void OnDeviceProjectSessionEndedIfNeeded(string? peer = null)
     {
-        // Host/Sink 就绪时不要清 ad-hoc；仅会话结束后清
-        if (_host.ScreenExtend.IsActive) return;
+        if (_host.ScreenExtend.IsRelaying) return;
+
+        if (!string.IsNullOrWhiteSpace(peer))
+        {
+            _deviceMgmtProjectRemotes.Remove(peer);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
+            return;
+        }
+
+        // Host/Sink 仍有会话时不要整表清
+        if (_host.ScreenExtend.IsActive || _host.ScreenExtend.GetSinkPeers().Count > 0) return;
+
         foreach (var item in _deviceInventory.Where(i => i.IsProjecting).ToList())
             _ = _host.Connections.ReleaseAdHocPeerAsync(item.Name);
-        if (!string.IsNullOrWhiteSpace(_deviceMgmtProjectRemote))
-            _ = _host.Connections.ReleaseAdHocPeerAsync(_deviceMgmtProjectRemote);
-        _deviceMgmtProjectRemote = null;
+        foreach (var n in _deviceMgmtProjectRemotes.ToList())
+            _ = _host.Connections.ReleaseAdHocPeerAsync(n);
+        _deviceMgmtProjectRemotes.Clear();
     }
 
     private async Task ToggleDeviceProjectAsync(DeviceInventoryItem item)
@@ -5723,31 +5903,50 @@ public partial class MainPage : ContentPage, IWallpaperHost
         var remote = (item.Name ?? "").Trim();
         if (string.IsNullOrWhiteSpace(remote)) return;
 
-        if (item.IsProjecting
-            || string.Equals(CurrentDeviceProjectingPeer(), remote, StringComparison.OrdinalIgnoreCase))
+        if (item.IsProjecting || IsDeviceProjectingPeer(remote))
         {
             try
             {
                 await _host.ScreenExtend.RequestPeerEndHostAsync(remote).ConfigureAwait(true);
-                await _host.ScreenExtend.StopAsync("device-mgmt-stop").ConfigureAwait(true);
+                await _host.ScreenExtend.StopSessionAsync(remote, "device-mgmt-stop").ConfigureAwait(true);
             }
             catch { /* ignore */ }
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             RefreshDiscovery();
             StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
             return;
         }
 
-        var targets = RemoteBindingHelper.ListLayoutTargets(_slots);
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
+            RefreshDiscovery();
+            return;
+        }
+
+        IReadOnlyList<RemoteBindingHelper.LayoutTarget> BuildTargets(bool relayOn)
+        {
+            var cands = ProjectionRoutePolicy.ListSinkCandidatesForHost(
+                _host.Connections, remote, relayOn);
+            return cands.Select(c => new RemoteBindingHelper.LayoutTarget(
+                c.PeerName,
+                c.Label,
+                c.ViaOperatorRelay ? "relay" : "")).ToList();
+        }
+
+        var relayOn = _host.Settings.ProjectionOperatorRelay;
+        var targets = BuildTargets(relayOn);
+        if (targets.Count == 0 && !relayOn)
+            targets = BuildTargets(true);
         if (targets.Count == 0)
         {
-            StatusLabel.Text = Loc.T("Net.BindNoLayout");
+            StatusLabel.Text = "无可达接收端";
             return;
         }
 
         var page = new RemoteProjectDialogPage(
-            remote, targets, LocalPeerIdentity.MachineName, _host.Settings);
+            remote, targets, LocalPeerIdentity.MachineName, _host.Settings, BuildTargets);
         await Navigation.PushModalAsync(page).ConfigureAwait(true);
         var choice = await page.WaitAsync().ConfigureAwait(true);
         if (choice == null || string.IsNullOrWhiteSpace(choice.DeviceId)) return;
@@ -5760,6 +5959,17 @@ public partial class MainPage : ContentPage, IWallpaperHost
             || _slots.FirstOrDefault(s =>
                    string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase))?.IsLocal == true)
             sink = LocalPeerIdentity.MachineName;
+
+        var route = ProjectionRoutePolicy.ResolveRoute(
+            _host.Connections, remote, sink, choice.OperatorRelay);
+        if (route.Kind == ProjectionRouteKind.None)
+        {
+            StatusLabel.Text = "所选接收端当前不可达";
+            return;
+        }
+        var relayPeer = route.Kind == ProjectionRouteKind.ViaOperatorRelay
+            ? (route.RelayPeer ?? LocalPeerIdentity.MachineName)
+            : null;
 
         try
         {
@@ -5780,31 +5990,33 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 preferredHeight: choice.Height,
                 fps: choice.Fps,
                 remoteControl: true,
-                jpegQuality: choice.JpegQuality).ConfigureAwait(true);
+                jpegQuality: choice.JpegQuality,
+                relayPeer: relayPeer,
+                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                _deviceMgmtProjectRemote = null;
+                _deviceMgmtProjectRemotes.Remove(remote);
                 StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 RefreshDiscovery();
                 return;
             }
 
-            _deviceMgmtProjectRemote = remote;
+            _deviceMgmtProjectRemotes.Add(remote);
             RefreshDiscovery();
             StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             RefreshDiscovery();
         }
@@ -5973,7 +6185,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 preferredHeight: remembered.Height,
                 fps: remembered.Fps,
                 remoteControl: true,
-                jpegQuality: remembered.JpegQuality).ConfigureAwait(true);
+                jpegQuality: remembered.JpegQuality,
+                privacyHostShield: remembered.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
@@ -6626,7 +6839,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 preferredHeight: choice.Height,
                 fps: choice.Fps,
                 remoteControl: true,
-                jpegQuality: choice.JpegQuality).ConfigureAwait(true);
+                jpegQuality: choice.JpegQuality,
+                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);

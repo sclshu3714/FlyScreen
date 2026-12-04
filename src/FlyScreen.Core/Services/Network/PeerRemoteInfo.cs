@@ -8,6 +8,8 @@ public sealed class PeerRemoteInfo
     public string? DeviceClass { get; init; }
     public string[] Caps { get; init; } = [];
     public string? AppVersion { get; init; }
+    /// <summary>对端宣告的可直连投影邻居；null=未宣告（旧端）。</summary>
+    public string[]? ReachablePeers { get; init; }
 
     /// <summary>旧端无 Caps 字段时为空数组，协商时视为「不限制本机能力」（兼容 v1）。</summary>
     public bool IsLegacy => Caps.Length == 0 && ProtocolVersion <= 1;
@@ -23,7 +25,8 @@ public sealed class PeerRemoteInfo
             Platform = hs.Platform,
             DeviceClass = hs.DeviceClass,
             Caps = hs.Caps ?? [],
-            AppVersion = hs.AppVersion
+            AppVersion = hs.AppVersion,
+            ReachablePeers = hs.ReachablePeers
         };
     }
 

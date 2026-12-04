@@ -3,6 +3,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using FlyScreen.Models;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 using WpfOrientation = System.Windows.Controls.Orientation;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfColor = System.Windows.Media.Color;
@@ -37,22 +39,14 @@ public sealed class FlyBreadcrumbBar : StackPanel
 
     private FrameworkElement CreateSeparator()
     {
-        return new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse("M 0,0 L 5,5 L 0,10"),
-            Stroke = TryBrush("Muted"),
-            StrokeThickness = 1.5,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
-            Width = 6,
-            Height = 11,
-            Stretch = Stretch.Uniform,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 6, 0),
-            Opacity = 0.85,
-            IsHitTestVisible = false
-        };
+        var chevron = WpfIcon.Create(IconCodes.ChevronRight, TryBrush("Muted"), 10);
+        chevron.Width = 6;
+        chevron.Height = 11;
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        chevron.Margin = new Thickness(6, 0, 6, 0);
+        chevron.Opacity = 0.85;
+        chevron.IsHitTestVisible = false;
+        return chevron;
     }
 
     private FrameworkElement CreateChip(BreadcrumbSegment seg)
@@ -90,15 +84,9 @@ public sealed class FlyBreadcrumbBar : StackPanel
 
         if (seg.ShowClose)
         {
-            var closeGlyph = new TextBlock
-            {
-                Text = "×",
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = TryBrush("Muted"),
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var closeGlyph = WpfIcon.Create(IconCodes.Close, TryBrush("Muted"), 10);
+            closeGlyph.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+            closeGlyph.VerticalAlignment = VerticalAlignment.Center;
             var close = new Border
             {
                 Width = 16,
@@ -123,13 +111,13 @@ public sealed class FlyBreadcrumbBar : StackPanel
             {
                 close.Background = TryBrush("BlueSoft");
                 close.BorderBrush = TryBrush("Blue");
-                closeGlyph.Foreground = TryBrush("Blue");
+                closeGlyph.Fill = TryBrush("Blue");
             };
             close.MouseLeave += (_, _) =>
             {
                 close.Background = WpfBrushes.Transparent;
                 close.BorderBrush = WpfBrushes.Transparent;
-                closeGlyph.Foreground = TryBrush("Muted");
+                closeGlyph.Fill = TryBrush("Muted");
             };
             row.Children.Add(close);
         }

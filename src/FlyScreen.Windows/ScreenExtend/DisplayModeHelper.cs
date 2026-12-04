@@ -34,15 +34,20 @@ public static class DisplayModeHelper
     }
 
     /// <summary>
-    /// 将非主显示器改为指定宽高，并可按布局方位放到主屏左/右/上/下。
-    /// <paramref name="side"/> 与穿边 peerSide 一致。
+    /// 将指定副屏改为指定宽高，并可按布局方位放到主屏左/右/上/下。
+    /// 必须传入 <paramref name="targetDeviceName"/>（虚拟屏），避免误改物理副屏。
     /// </summary>
     public static bool TrySetSecondaryMode(
         int width,
         int height,
         int refreshHz,
-        Services.ScreenExtend.LayoutEdgeSide side = Services.ScreenExtend.LayoutEdgeSide.Unknown)
+        Services.ScreenExtend.LayoutEdgeSide side = Services.ScreenExtend.LayoutEdgeSide.Unknown,
+        string? targetDeviceName = null)
     {
+        var target = (targetDeviceName ?? "").Trim();
+        if (string.IsNullOrEmpty(target))
+            return false; // 无明确目标时不碰任何副屏（防止改到物理真屏）
+
         try
         {
             var primary = DisplayMonitorEnum.FindPrimary();
@@ -54,6 +59,8 @@ public static class DisplayModeHelper
                 if ((dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) == 0)
                     continue;
                 if ((dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
+                    continue;
+                if (!string.Equals(dd.DeviceName?.Trim(), target, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 var dm = new DEVMODE
@@ -94,7 +101,7 @@ public static class DisplayModeHelper
                     dm.dmPositionY = py;
                 }
 
-                // 仅会话内临时改副屏，禁止 CDS_UPDATEREGISTRY，避免污染主屏/系统显示配置
+                // 仅会话内临时改该虚拟屏，禁止 CDS_UPDATEREGISTRY
                 var rc = ChangeDisplaySettingsEx(dd.DeviceName, ref dm, IntPtr.Zero, CDS_NORESET, IntPtr.Zero);
                 ChangeDisplaySettingsEx(null!, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
                 if (rc != DISP_CHANGE_SUCCESSFUL && rc != DISP_CHANGE_RESTART)

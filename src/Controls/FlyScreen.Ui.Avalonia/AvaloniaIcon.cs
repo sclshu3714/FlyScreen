@@ -13,6 +13,16 @@ public static class AvaloniaIcon
     public static StreamGeometry Parse(string iconCode)
         => StreamGeometry.Parse(IconCatalog.GetPath(iconCode));
 
+    public static global::Avalonia.Controls.Shapes.Path Create(string iconCode, IBrush fill, double size = 16)
+        => new()
+        {
+            Data = Parse(iconCode),
+            Fill = fill,
+            Stretch = Stretch.Uniform,
+            Width = size,
+            Height = size
+        };
+
     public static void RegisterTo(IResourceDictionary resources)
     {
         foreach (var (code, path) in IconCatalog.AllPaths)

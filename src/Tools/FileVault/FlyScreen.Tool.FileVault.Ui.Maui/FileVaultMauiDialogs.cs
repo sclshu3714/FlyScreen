@@ -1,9 +1,165 @@
 using System.Runtime.InteropServices;
+using FlyScreen.Helpers.Localization;
+using FlyScreen.Tool.FileVault.Store;
+using FlyScreen.Ui.Maui;
 
 namespace FlyScreen.Tool.FileVault.Ui.Maui;
 
 internal static class FileVaultMauiDialogs
 {
+    /// <summary>
+    /// 单页展示恢复密钥并校验末 5 位；不符可重试，仅取消返回 false。
+    /// （勿用 DisplayAlert+DisplayPrompt：空点确定会回滚建库，表现为「启用→密钥→确认→又回到启用」死循环。）
+    /// </summary>
+    public static async Task<bool> ConfirmRecoveryKeyAsync(Page host, VaultRecoveryMaterial material)
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        var closing = false;
+
+        var keyBox = new Editor
+        {
+            Text = material.FormattedKey,
+            IsReadOnly = true,
+            AutoSize = EditorAutoSizeOption.TextChanges,
+            FontFamily = "Consolas",
+            FontSize = 14,
+            MinimumHeightRequest = 64
+        };
+        var confirm = new Entry
+        {
+            Placeholder = Loc.T("Tool.FileVault.RecoveryConfirm"),
+            FontSize = 14,
+            HeightRequest = 40,
+            MaxLength = 12
+        };
+        var error = new Label
+        {
+            TextColor = Colors.IndianRed,
+            FontSize = 12,
+            IsVisible = false,
+            LineBreakMode = LineBreakMode.WordWrap
+        };
+
+        var body = new VerticalStackLayout
+        {
+            Spacing = 10,
+            Children =
+            {
+                new Label
+                {
+                    Text = Loc.T("Tool.FileVault.RecoveryHint"),
+                    FontSize = 13,
+                    LineBreakMode = LineBreakMode.WordWrap
+                },
+                keyBox,
+                new Label
+                {
+                    Text = Loc.T("Tool.FileVault.RecoveryConfirm"),
+                    FontSize = 13,
+                    LineBreakMode = LineBreakMode.WordWrap
+                },
+                confirm,
+                error
+            }
+        };
+
+        var ok = new Button { Text = Loc.T("Tool.FileVault.RecoveryContinue") };
+        var cancel = new Button { Text = Loc.T("Tool.FileVault.Cancel") };
+        if (Application.Current?.Resources.TryGetValue("DlgPrimaryBtn", out var primaryStyle) == true
+            && primaryStyle is Style ps)
+            ok.Style = ps;
+        if (Application.Current?.Resources.TryGetValue("DlgNormalBtn", out var normalStyle) == true
+            && normalStyle is Style ns)
+            cancel.Style = ns;
+
+        var footer = new HorizontalStackLayout
+        {
+            Spacing = 0,
+            HorizontalOptions = LayoutOptions.End,
+            Children = { cancel, ok }
+        };
+
+        var shell = new MauiDialogShell
+        {
+            Title = Loc.T("Tool.FileVault.RecoveryTitle"),
+            ShowClose = true,
+            SizeMode = MauiDialogSize.Form,
+            Body = body,
+            Footer = footer
+        };
+
+        var dialogPage = new ContentPage
+        {
+            Title = shell.Title,
+            BackgroundColor = Colors.Transparent,
+            Content = shell
+        };
+
+        void ApplyShellSize()
+        {
+            var w = dialogPage.Width > 1 ? dialogPage.Width : 520;
+            var h = dialogPage.Height > 1 ? dialogPage.Height : 420;
+            shell.ApplyHostSize(w, h);
+        }
+
+        dialogPage.SizeChanged += (_, _) => ApplyShellSize();
+        dialogPage.Appearing += (_, _) => ApplyShellSize();
+
+        async Task CloseAsync(bool result)
+        {
+            if (closing) return;
+            closing = true;
+            try
+            {
+                if (host.Navigation.ModalStack.Contains(dialogPage))
+                    await host.Navigation.PopModalAsync(animated: false).ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+            tcs.TrySetResult(result);
+        }
+
+        shell.CloseRequested += async (_, _) => await CloseAsync(false).ConfigureAwait(true);
+        cancel.Clicked += async (_, _) => await CloseAsync(false).ConfigureAwait(true);
+        ok.Clicked += async (_, _) =>
+        {
+            if (!ConfirmTail(material.FormattedKey, confirm.Text))
+            {
+                error.Text = Loc.T("Tool.FileVault.RecoveryConfirmMismatch");
+                error.IsVisible = true;
+                return;
+            }
+            await CloseAsync(true).ConfigureAwait(true);
+        };
+
+        dialogPage.Disappearing += (_, _) =>
+        {
+            if (!closing)
+                tcs.TrySetResult(false);
+        };
+
+        try
+        {
+            await host.Navigation.PushModalAsync(dialogPage, animated: false).ConfigureAwait(true);
+            ApplyShellSize();
+            return await tcs.Task.ConfigureAwait(true);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool ConfirmTail(string formattedKey, string? input)
+    {
+        var raw = formattedKey.Replace("-", "", StringComparison.Ordinal)
+            .Replace(" ", "", StringComparison.Ordinal);
+        if (raw.Length < 5) return false;
+        var typed = (input ?? "").Trim()
+            .Replace("-", "", StringComparison.Ordinal)
+            .Replace(" ", "", StringComparison.Ordinal);
+        return string.Equals(raw[^5..], typed, StringComparison.OrdinalIgnoreCase);
+    }
+
     private const uint FosPickFolders = 0x20;
     private const uint FosForceFileSystem = 0x40;
     private const uint FosAllowMultiSelect = 0x200;

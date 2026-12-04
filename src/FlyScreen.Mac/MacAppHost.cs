@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FlyScreen.Helpers;
 using FlyScreen.Mac.Audio;
 using FlyScreen.Mac.Helpers;
@@ -9,6 +10,8 @@ using FlyScreen.Mac.ScreenExtend;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Messaging;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -45,6 +48,8 @@ public sealed class MacAppHost : IAsyncDisposable
     public SecurityKeySyncHelper SecurityKeySync { get; }
     public DisplayInfoService DisplayInfo { get; }
     public ScreenExtendService ScreenExtend { get; }
+    /// <summary>设备管理投影：Host 源机隐私屏保。</summary>
+    public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public FlyScreen.Mac.ScreenExtend.MacProjectionHost Projection { get; }
     private readonly ProjectionAudioBridge _projectionAudio;
     public EdgeFileDragService EdgeDrag { get; }
@@ -122,6 +127,8 @@ public sealed class MacAppHost : IAsyncDisposable
     public event Action<string>? SecurityKeySyncedFromPeer;
 
     private bool _receivingRemote;
+    private readonly ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private MacAppHost()
     {
@@ -217,8 +224,29 @@ public sealed class MacAppHost : IAsyncDisposable
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.ShouldAcceptOffer = (_, _) => true;
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
+        ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
+        ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
+        HostPrivacy.ShowOverlay = MacPrivacyHostShield.Show;
+        HostPrivacy.HideOverlay = MacPrivacyHostShield.Hide;
+        HostPrivacy.LockWorkstation = () =>
+        {
+            try { MacScreenLock.TryLock(turnOffDisplay: false); }
+            catch { /* ignore */ }
+        };
+        ScreenExtend.PrivacyHostShieldChanged += on =>
+        {
+            if (on) HostPrivacy.Enable();
+            else HostPrivacy.DismissWithoutLock();
+        };
+        ScreenExtend.HostSessionReady += () =>
+        {
+            HostPrivacy.OnHostSessionReady();
+            if (HostPrivacy.IsActive)
+                ScreenExtend.SetHostPrivacyShieldState(true);
+        };
         ScreenExtend.SessionEnded += peer =>
         {
+            try { HostPrivacy.OnHostSessionEnded(); } catch { /* ignore */ }
             try
             {
                 if (RemoteBindingHelper.ClearAllProjecting(Settings))
@@ -237,6 +265,7 @@ public sealed class MacAppHost : IAsyncDisposable
 
         Connections.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
         Capture.StatusChanged += PublishStatus;
     }
 
@@ -416,9 +445,26 @@ public sealed class MacAppHost : IAsyncDisposable
                         break;
                 }
 
+                if (!p.Down && string.IsNullOrEmpty(p.Text))
+                {
+                    ObserveInjectedKey(peer, p);
+                    if (WindowsEdge != null) WindowsEdge.Key(p);
+                    else Injector.Key(p);
+                    break;
+                }
+
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                if (WindowsEdge != null) WindowsEdge.Key(p);
-                else Injector.Key(p);
+                if (!string.IsNullOrEmpty(p.Text))
+                {
+                    if (WindowsEdge != null) WindowsEdge.Key(p);
+                    else Injector.Key(p);
+                }
+                else
+                {
+                    ObserveInjectedKey(peer, p);
+                    if (WindowsEdge != null) WindowsEdge.Key(p);
+                    else Injector.Key(p);
+                }
                 break;
             }
             case MessageType.SwitchFocus:
@@ -507,6 +553,33 @@ public sealed class MacAppHost : IAsyncDisposable
         return true;
     }
 
+    private void OnPeerLinkChangedForKeys(string peer, bool outbound, bool inbound)
+    {
+        if (outbound || inbound) return;
+        try { WindowsEdge?.OnPeerDisconnected(peer); } catch { /* ignore */ }
+        FlushInjectedKeysFrom(peer);
+    }
+
+    private void ObserveInjectedKey(string peer, KeyEventPayload p)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || p.VirtualKey == 0) return;
+        var state = _injectedKeysByPeer.GetOrAdd(peer.Trim(), _ => new RemoteKeyboardState());
+        state.Observe(p.VirtualKey, p.Down, p.Extended);
+    }
+
+    private void FlushInjectedKeysFrom(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!_injectedKeysByPeer.TryRemove(peer.Trim(), out var state))
+            return;
+        state.Flush((vk, down, ext) =>
+        {
+            var payload = new KeyEventPayload { VirtualKey = vk, Down = down, Extended = ext };
+            if (WindowsEdge != null) WindowsEdge.Key(payload);
+            else Injector.Key(payload);
+        });
+    }
+
     private static string DesktopDirectory()
     {
         var dir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -521,6 +594,39 @@ public sealed class MacAppHost : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(name)) return false;
         return string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase)
                || string.Equals(name, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Task<(bool Ok, string? Error)> HandleProjectionSettingsUpdateAsync(
+        ScreenExtendSettingsUpdatePayload update, CancellationToken ct)
+    {
+        try
+        {
+            var choice = Projection.CurrentChoice;
+            ProjectionSettingsHotUpdate.ApplyToChoice(choice, update);
+            Projection.Configure(Projection.Mode, choice, LayoutEdgeSide.Unknown);
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+            ScreenExtend.NotifyHostSessionReady();
+            return Task.FromResult<(bool, string?)>((true, null));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult<(bool, string?)>((false, ex.Message));
+        }
+    }
+
+    private void OnProjectionFeatureRequest(string peer, ScreenExtendFeatureRequestPayload req)
+        => AppMessageInbox.Shared.Add(ProjectionSettingsHotUpdate.ToInboxItem(peer, req));
+
+    public Task<(bool Ok, string? Error)> RespondProjectionFeatureAsync(
+        AppMessageItem item, bool accepted, string? reason = null)
+    {
+        if (item.Kind != AppMessageKind.ProjectionFeatureRequest
+            || string.IsNullOrWhiteSpace(item.Peer)
+            || string.IsNullOrWhiteSpace(item.RequestId))
+            return Task.FromResult<(bool, string?)>((false, "无效申请"));
+        return ScreenExtend.RespondFeatureAsync(
+            item.Peer!, item.RequestId!, item.SessionId ?? "", item.Feature, accepted, reason);
     }
 
     /// <summary>远程影子投影：对端请本机 Host 推流。</summary>
@@ -538,16 +644,10 @@ public sealed class MacAppHost : IAsyncDisposable
         }
 
         var sink = string.IsNullOrWhiteSpace(req.SinkPeer) ? fromPeer : req.SinkPeer.Trim();
-        if (string.IsNullOrWhiteSpace(sink))
-            return (false, "未指定接收端");
-        var sinkIsLocal = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-        {
-            try { await Connections.EnsureAdHocPeerAsync(sink, ct).ConfigureAwait(false); }
-            catch { /* ignore */ }
-        }
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-            return (false, $"接收端「{sink}」未连接");
+        var (mediaPeer, finalSink, routeErr) = await ProjectionHostRequestMedia.ResolveAsync(
+            Connections, sink, req.RelayPeer, ct).ConfigureAwait(false);
+        if (routeErr != null)
+            return (false, routeErr);
 
         var d = DisplayInfo.GetLocalDisplayInfo?.Invoke();
         var choice = new ProjectionDisplayChoice
@@ -563,27 +663,35 @@ public sealed class MacAppHost : IAsyncDisposable
         };
         Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
         Projection.ReleaseExtend();
+        HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
-                       && string.Equals(ScreenExtend.Peer, sink, StringComparison.OrdinalIgnoreCase);
+                       && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
+            {
+                HostPrivacy.CancelRequest();
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
+            }
             Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
             try { ScreenExtend.NotifyHostSessionReady(); } catch { /* ignore */ }
             return (true, null);
         }
 
-        return await ScreenExtend.StartHostAsync(
-                sink,
+        var (ok, err) = await ScreenExtend.StartHostAsync(
+                mediaPeer,
                 choice.Width,
                 choice.Height,
                 fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: req.AudioSync,
                 remoteControl: req.RemoteControl,
-                ct: ct)
+                ct: ct,
+                finalSinkPeer: finalSink)
             .ConfigureAwait(false);
+        if (!ok)
+            HostPrivacy.CancelRequest();
+        return (ok, err);
     }
 
     public async ValueTask DisposeAsync()

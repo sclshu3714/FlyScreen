@@ -1,7 +1,9 @@
 using System.Globalization;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Programs;
+using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Theme.Icons;
 using Microsoft.Maui.Controls.Shapes;
 #if ANDROID
 using FlyScreen.AppMaui.Platforms.Android;
@@ -411,7 +413,7 @@ public sealed class ProgramSettingsPage : ContentPage
             BackgroundColor = ColorOf("CardBg") ?? Colors.White
         };
         entry.TextChanged += (_, e) => _values[field.Key] = e.NewTextValue ?? "";
-        var browse = MakeNormal("…");
+        var browse = MakeIconBtn(IconCodes.Ellipsis, 14);
         browse.WidthRequest = 44;
         browse.Clicked += async (_, _) =>
         {
@@ -610,7 +612,7 @@ public sealed class ProgramSettingsPage : ContentPage
             if (spec.CellButton)
             {
                 var rr = r;
-                var btn = MakeNormal("▶");
+                var btn = MakeIconBtn(IconCodes.Play, 12);
                 btn.WidthRequest = 40;
                 btn.Clicked += async (_, _) =>
                 {
@@ -857,6 +859,14 @@ public sealed class ProgramSettingsPage : ContentPage
     {
         var b = new Button { Text = text };
         if (TryStyle("DlgNormalBtn") is { } s) b.Style = s;
+        return b;
+    }
+
+    private static Button MakeIconBtn(string iconCode, double iconSize)
+    {
+        var b = new Button();
+        if (TryStyle("DlgNormalBtn") is { } s) b.Style = s;
+        MauiAppIcons.SetIconOnly(b, iconCode, iconSize);
         return b;
     }
 

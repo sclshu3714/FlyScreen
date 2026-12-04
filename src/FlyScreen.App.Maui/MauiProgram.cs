@@ -16,6 +16,7 @@ public static class MauiProgram
 
         var builder = MauiApp.CreateBuilder();
         builder.UseMauiApp<App>();
+
         // Android：LibVLCSharp + VideoLAN.LibVLC.Android 由工程引用进 APK，ALC 与宿主共享绑定；
         // 桌面仍用 .flytool 旁路 LibVLCSharp（热拔插）。
 
@@ -60,6 +61,12 @@ public static class MauiProgram
         Microsoft.Maui.Handlers.EditorHandler.Mapper.AppendToMapping("FlyScreenScrollBar", (handler, _) =>
             Platforms.Android.MauiAndroidScrollChrome.Apply(handler.PlatformView));
 
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("FlyIconSize", (handler, view) =>
+        {
+            if (view is not Button button) return;
+            Platforms.Android.MauiButtonIconSize.Apply(button, handler.PlatformView);
+        });
+
         // StyleClass=Mono → 系统等宽；勿用 FontFamily=Consolas（Win 未打包会炸 FontManager）
         Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenMono", (handler, view) =>
         {
@@ -76,6 +83,14 @@ public static class MauiProgram
 #endif
 
 #if WINDOWS
+        // Button.ImageSource：强制 WinUI Image 为 Theme 逻辑边长（否则按位图像素显示偏大）
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("FlyIconSize", (handler, view) =>
+        {
+            if (view is not Button button) return;
+            if (handler.PlatformView is not Microsoft.UI.Xaml.Controls.Button native) return;
+            Platforms.Windows.MauiButtonIconSize.Hook(button, native);
+        });
+
         // 确保每个 Window 都套上图标（含后续再开的窗口）
         Microsoft.Maui.Handlers.WindowHandler.Mapper.AppendToMapping("FlyScreenIcon", (handler, _) =>
         {
@@ -160,15 +175,10 @@ public static class MauiProgram
 #if WINDOWS
         host.AttachPlatform(new Platforms.Windows.WindowsMauiPlatformServices(
             host.Settings, host.Connections, host.Transfers, host.ScreenExtend));
-        // 软退出兜底：UI 未 Dispose 时尽量 /internal（任务管理器结束进程无法触发）
+        // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            try
-            {
-                if (FlyScreen.ScreenExtend.DisplayTopologyDirty.IsMarked)
-                    FlyScreen.ScreenExtend.DisplayProjection.TryApply(
-                        FlyScreen.Services.ScreenExtend.DisplayProjectionMode.Internal);
-            }
+            try { FlyScreen.ScreenExtend.DisplayTopologyGuard.TryCollapseOnProcessExitBestEffort(); }
             catch { /* ignore */ }
         };
 #elif ANDROID

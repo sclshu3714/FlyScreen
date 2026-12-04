@@ -1,5 +1,6 @@
 using FlyScreen.Models;
 using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 using Microsoft.Maui.Controls.Shapes;
 using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 
@@ -58,8 +59,8 @@ public sealed class FlyPathBreadcrumbBar : Grid
     public event Action<string>? PathCommitted;
     public Func<string?, IReadOnlyList<PathBreadcrumbItem>>? SiblingProvider { get; set; }
 
-    /// <summary>地址栏最左侧根图标（资源管理器用电脑图标；保险箱用锁）。</summary>
-    public string RootGlyph { get; set; } = "🖥";
+    /// <summary>地址栏最左侧根图标码（资源管理器用电脑；保险箱用锁）。</summary>
+    public string RootIconCode { get; set; } = IconCodes.Computer;
 
     public string PathText
     {
@@ -282,20 +283,14 @@ public sealed class FlyPathBreadcrumbBar : Grid
         var rootItem = _items.FirstOrDefault(i => i.Id == null)
                        ?? _items.FirstOrDefault(IsRootToken)
                        ?? new PathBreadcrumbItem { Id = null, Title = "/", ParentId = null };
-        var label = new Label
-        {
-            Text = RootGlyph,
-            FontSize = 13,
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalOptions = LayoutOptions.Center
-        };
+        var glyph = MauiIcon.Create(RootIconCode, TryColor("Muted") ?? Colors.Gray, 14);
         var host = new Border
         {
             WidthRequest = 26,
             HeightRequest = 26,
             StrokeThickness = 0,
             BackgroundColor = Colors.Transparent,
-            Content = label,
+            Content = glyph,
             StrokeShape = new RoundRectangle { CornerRadius = 4 },
             Margin = new Thickness(2, 0, 0, 0)
         };
@@ -332,20 +327,13 @@ public sealed class FlyPathBreadcrumbBar : Grid
 
     private View CreateOverflowChip(IReadOnlyList<PathBreadcrumbItem> hidden)
     {
-        var label = new Label
-        {
-            Text = "…",
-            FontSize = 14,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = TryColor("Text"),
-            VerticalOptions = LayoutOptions.Center,
-            Margin = new Thickness(6, 0)
-        };
+        var glyph = MauiIcon.Create(IconCodes.Ellipsis, TryColor("Text") ?? Colors.Black, 14);
+        glyph.Margin = new Thickness(6, 0);
         var chip = new Border
         {
             StrokeThickness = 0,
             BackgroundColor = Colors.Transparent,
-            Content = label,
+            Content = glyph,
             StrokeShape = new RoundRectangle { CornerRadius = 4 }
         };
         var tap = new TapGestureRecognizer();
@@ -360,19 +348,13 @@ public sealed class FlyPathBreadcrumbBar : Grid
 
     private View CreateChevron(string? parentId, IReadOnlyList<PathBreadcrumbItem>? overflowHidden = null)
     {
-        var label = new Label
-        {
-            Text = "›",
-            FontSize = 16,
-            TextColor = TryColor("Muted"),
-            VerticalOptions = LayoutOptions.Center,
-            Margin = new Thickness(2, 0)
-        };
+        var glyph = MauiIcon.Create(IconCodes.ChevronRight, TryColor("Muted") ?? Colors.Gray, 12);
+        glyph.Margin = new Thickness(2, 0);
         var chip = new Border
         {
             StrokeThickness = 0,
             BackgroundColor = Colors.Transparent,
-            Content = label,
+            Content = glyph,
             StrokeShape = new RoundRectangle { CornerRadius = 3 },
             MinimumWidthRequest = 16,
             Padding = new Thickness(2)

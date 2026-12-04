@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -12,6 +13,8 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Native;
+using FlyScreen.Services.Input;
+using FlyScreen.Services.Network;
 
 namespace FlyScreen.Services.ScreenExtend;
 
@@ -41,6 +44,7 @@ public partial class ScreenExtendSinkWindow : Window
     private bool _fsToolbarMoved;
     private Point _fsDragStart;
     private Point _fsToolbarOrigin;
+    private readonly RemoteKeyboardState _reverseKeys = new();
 
     private static readonly SolidColorBrush TabActiveBg = Brush("#2C2C30");
     private static readonly SolidColorBrush TabInactiveBg = Brush("#18181B");
@@ -78,6 +82,8 @@ public partial class ScreenExtendSinkWindow : Window
         Closing += (_, _) => NotifyWindowClose();
         Closed += (_, _) =>
         {
+            if (_service != null)
+                _service.RemoteControlChanged -= OnRemoteControlChanged;
             DetachCapture();
             _cursorIdle.EndSession();
             _cursorIdle.Dispose();
@@ -176,10 +182,22 @@ public partial class ScreenExtendSinkWindow : Window
 
     public void BindSession(ScreenExtendService service)
     {
+        if (_service != null)
+            _service.RemoteControlChanged -= OnRemoteControlChanged;
         _service = service;
+        _service.RemoteControlChanged += OnRemoteControlChanged;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
+    }
+
+    private void OnRemoteControlChanged()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            DetachCapture();
+            TryAttachCapture();
+        });
     }
 
     private SinkTabState CreateTabUi(string peer)
@@ -195,6 +213,23 @@ public partial class ScreenExtendSinkWindow : Window
             MaxWidth = 180,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        var smartBtn = new System.Windows.Controls.Button
+        {
+            Width = 28,
+            MinWidth = 0,
+            Height = 18,
+            Padding = new Thickness(0),
+            Background = System.Windows.Media.Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = "画面与功能",
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 2, 0),
+            Tag = peer
+        };
+        smartBtn.Click += TabSmart_Click;
+        smartBtn.Template = CreateTabTextButtonTemplate("智能", 11);
+
         var closeBtn = new System.Windows.Controls.Button
         {
             Width = 18,
@@ -209,13 +244,13 @@ public partial class ScreenExtendSinkWindow : Window
             Tag = peer
         };
         closeBtn.Click += TabClose_Click;
-        closeBtn.Template = CreateTabCloseTemplate();
+        closeBtn.Template = CreateTabTextButtonTemplate("×", 13);
 
         var tabBody = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { signalCanvas, nameText, closeBtn }
+            Children = { signalCanvas, nameText, smartBtn, closeBtn }
         };
 
         var tabBorder = new Border
@@ -233,6 +268,7 @@ public partial class ScreenExtendSinkWindow : Window
         };
         // Preview：先于标题栏 DragMove；Chrome 命中可见，避免无边框窗吞掉点击
         WindowChrome.SetIsHitTestVisibleInChrome(tabBorder, true);
+        WindowChrome.SetIsHitTestVisibleInChrome(smartBtn, true);
         WindowChrome.SetIsHitTestVisibleInChrome(closeBtn, true);
         tabBorder.PreviewMouseLeftButtonDown += TabBorder_PreviewMouseLeftButtonDown;
 
@@ -399,6 +435,338 @@ public partial class ScreenExtendSinkWindow : Window
         e.Handled = true;
     }
 
+    private void TabSmart_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement fe) return;
+        var peer = fe.Tag as string ?? _activePeer;
+        if (string.IsNullOrWhiteSpace(peer) || _service == null) return;
+        SetActiveTab(peer);
+        ShowSmartMenu(fe, peer.Trim());
+    }
+
+    private void ShowSmartMenu(FrameworkElement anchor, string peer)
+    {
+        if (_service == null) return;
+        _service.TryGetSinkSessionState(peer, out var state);
+
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom
+        };
+
+        var picture = new System.Windows.Controls.MenuItem { Header = "画面选项", IsEnabled = false, FontWeight = FontWeights.SemiBold };
+        menu.Items.Add(picture);
+
+        var curW = state.PreferredWidth;
+        var curH = state.PreferredHeight;
+        var curFps = state.Fps;
+        var curQ = state.JpegQuality;
+
+        var resRoot = new System.Windows.Controls.MenuItem
+        {
+            Header = ProjectionSmartMenuLabels.ResolutionParent(curW, curH)
+        };
+        if (!ProjectionSmartMenuLabels.ResolutionInPresets(curW, curH) && curW > 0 && curH > 0)
+        {
+            resRoot.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(curW, curH), selected: true),
+                IsCheckable = true,
+                IsChecked = true,
+                IsEnabled = false
+            });
+        }
+
+        foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
+        {
+            var ww = w;
+            var hh = h;
+            var on = ProjectionSmartMenuLabels.IsCurrentResolution(curW, curH, w, h);
+            var mi = new System.Windows.Controls.MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(w, h), on),
+                IsCheckable = true,
+                IsChecked = on,
+                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
+            };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Size,
+                    PreferredWidth = ww,
+                    PreferredHeight = hh
+                }).ConfigureAwait(true);
+            };
+            resRoot.Items.Add(mi);
+        }
+
+        menu.Items.Add(resRoot);
+
+        var fpsRoot = new System.Windows.Controls.MenuItem
+        {
+            Header = ProjectionSmartMenuLabels.FpsParent(curFps)
+        };
+        if (!ProjectionSmartMenuLabels.FpsInPresets(curFps) && curFps > 0)
+        {
+            fpsRoot.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.FpsLabel(curFps), selected: true),
+                IsCheckable = true,
+                IsChecked = true,
+                IsEnabled = false
+            });
+        }
+
+        foreach (var fps in ProjectionDisplayPresets.FrameRates)
+        {
+            var f = fps;
+            var on = ProjectionSmartMenuLabels.IsCurrentFps(curFps, fps);
+            var mi = new System.Windows.Controls.MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(ProjectionDisplayPresets.FpsLabel(fps), on),
+                IsCheckable = true,
+                IsChecked = on,
+                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
+            };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Fps,
+                    Fps = f
+                }).ConfigureAwait(true);
+            };
+            fpsRoot.Items.Add(mi);
+        }
+
+        menu.Items.Add(fpsRoot);
+
+        var qualityRoot = new System.Windows.Controls.MenuItem
+        {
+            Header = ProjectionSmartMenuLabels.QualityParent(curQ)
+        };
+        foreach (var q in ProjectionDisplayPresets.JpegQualities)
+        {
+            var qq = q;
+            var on = ProjectionSmartMenuLabels.IsCurrentQuality(curQ, q);
+            var mi = new System.Windows.Controls.MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.JpegQualityLabel(q), on),
+                IsCheckable = true,
+                IsChecked = on,
+                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
+            };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.JpegQuality,
+                    JpegQuality = qq
+                }).ConfigureAwait(true);
+            };
+            qualityRoot.Items.Add(mi);
+        }
+
+        menu.Items.Add(qualityRoot);
+        menu.Items.Add(new System.Windows.Controls.Separator());
+
+        var featureHeader = new System.Windows.Controls.MenuItem { Header = "功能选项", IsEnabled = false, FontWeight = FontWeights.SemiBold };
+        menu.Items.Add(featureHeader);
+
+        var audioItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "同步声音",
+            IsCheckable = true,
+            IsChecked = state.AudioSync
+        };
+        audioItem.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.AudioSync, !state.AudioSync,
+                state.AudioSyncAllowed || state.AudioSync).ConfigureAwait(true);
+        };
+        menu.Items.Add(audioItem);
+
+        var rcItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "远程控制",
+            IsCheckable = true,
+            IsChecked = state.RemoteControl
+        };
+        rcItem.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
+                state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
+        };
+        menu.Items.Add(rcItem);
+
+        var privacyItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "隐私屏保",
+            IsCheckable = true,
+            IsChecked = state.PrivacyHostShield,
+            ToolTip = "开启后投影源电脑遮盖屏幕；关闭后结束投影不再锁屏"
+        };
+        privacyItem.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.PrivacyHostShield,
+                PrivacyHostShield = !state.PrivacyHostShield
+            }).ConfigureAwait(true);
+        };
+        menu.Items.Add(privacyItem);
+
+        var cropItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "去除黑边",
+            IsCheckable = true,
+            IsChecked = state.CropBlackBars
+        };
+        cropItem.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.CropBlackBars,
+                CropBlackBars = !state.CropBlackBars
+            }).ConfigureAwait(true);
+        };
+        menu.Items.Add(cropItem);
+
+        StyleSinkContextMenu(menu);
+        menu.IsOpen = true;
+    }
+
+    // 主题 TextBlock 会把菜单文字刷成 Text。深色主题下 Text 是浅色，不能再配一块写死的浅底。
+    private static void StyleSinkMenuItem(System.Windows.Controls.MenuItem mi, bool header = false)
+    {
+        var fg = header || !mi.IsEnabled ? ThemeBrush("Muted", "#6B7280") : ThemeBrush("Text", "#111827");
+        mi.Foreground = fg;
+        mi.Background = System.Windows.Media.Brushes.Transparent;
+        mi.FontSize = 13;
+        ApplySinkMenuResources(mi.Resources);
+        foreach (var child in mi.Items)
+        {
+            if (child is System.Windows.Controls.MenuItem childMi)
+                StyleSinkMenuItem(childMi, header: !childMi.IsEnabled && childMi.Items.Count == 0);
+        }
+    }
+
+    private static void StyleSinkContextMenu(System.Windows.Controls.ContextMenu menu)
+    {
+        var bg = ThemeBrush("PopupBg", "#FFFFFF");
+        var fg = ThemeBrush("Text", "#111827");
+        menu.Background = bg;
+        menu.BorderBrush = ThemeBrush("Line", "#E5E7EB");
+        menu.BorderThickness = new Thickness(1);
+        menu.Foreground = fg;
+        menu.Padding = new Thickness(4);
+        ApplySinkMenuResources(menu.Resources);
+        foreach (var item in menu.Items)
+        {
+            if (item is System.Windows.Controls.MenuItem mi)
+                StyleSinkMenuItem(mi, header: !mi.IsEnabled);
+        }
+    }
+
+    private static void ApplySinkMenuResources(ResourceDictionary rd)
+    {
+        var bg = ThemeBrush("PopupBg", "#FFFFFF");
+        var fg = ThemeBrush("Text", "#111827");
+        var muted = ThemeBrush("Muted", "#6B7280");
+        var hover = ThemeBrush("BlueHover", "#EFF6FF");
+        rd[System.Windows.SystemColors.MenuBrushKey] = bg;
+        rd[System.Windows.SystemColors.MenuBarBrushKey] = bg;
+        rd[System.Windows.SystemColors.MenuTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.HighlightBrushKey] = hover;
+        rd[System.Windows.SystemColors.HighlightTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.ControlBrushKey] = bg;
+        rd[System.Windows.SystemColors.ControlTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.WindowBrushKey] = bg;
+        rd[System.Windows.SystemColors.WindowTextBrushKey] = fg;
+        rd[System.Windows.SystemColors.GrayTextBrushKey] = muted;
+        // 弹出层不在菜单项的可视树上，绑定祖先会落空。直接用主题字色盖过全局 TextBlock。
+        rd[typeof(System.Windows.Controls.TextBlock)] = new Style(typeof(System.Windows.Controls.TextBlock))
+        {
+            Setters =
+            {
+                new Setter(System.Windows.Controls.TextBlock.ForegroundProperty, fg)
+            }
+        };
+    }
+
+    private static System.Windows.Media.Brush ThemeBrush(string key, string fallbackHex)
+        => Application.Current?.TryFindResource(key) as System.Windows.Media.Brush ?? Brush(fallbackHex);
+
+    private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
+    {
+        if (_service == null) return;
+        var (ok, err) = await _service.SendSettingsUpdateAsync(peer, update).ConfigureAwait(true);
+        if (!ok && !string.IsNullOrWhiteSpace(err))
+            System.Windows.MessageBox.Show(this, err, "投影设置", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private async Task ToggleFeatureAsync(string peer, int feature, bool enable, bool allowed)
+    {
+        if (_service == null) return;
+
+        // 关闭：已授权则可直接 SettingsUpdate
+        if (!enable)
+        {
+            var flags = feature == ScreenExtendFeatureKind.AudioSync
+                ? ScreenExtendSettingsFlags.AudioSync
+                : ScreenExtendSettingsFlags.RemoteControl;
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)flags,
+                AudioSync = feature == ScreenExtendFeatureKind.AudioSync && enable,
+                RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl && enable
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        if (allowed)
+        {
+            var flags = feature == ScreenExtendFeatureKind.AudioSync
+                ? ScreenExtendSettingsFlags.AudioSync
+                : ScreenExtendSettingsFlags.RemoteControl;
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)flags,
+                AudioSync = feature == ScreenExtendFeatureKind.AudioSync,
+                RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        var name = feature == ScreenExtendFeatureKind.AudioSync ? "同步声音" : "远程控制";
+        var confirm = System.Windows.MessageBox.Show(
+            this,
+            $"对端尚未启用{name}，是否向「{peer}」发送申请？",
+            "投影申请",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var (ok, err) = await _service.RequestFeatureAsync(peer, feature, $"申请开启{name}")
+            .ConfigureAwait(true);
+        if (!ok)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                string.IsNullOrWhiteSpace(err) ? "申请未获同意" : err,
+                "投影申请",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+    }
+
     private void CloseCurrentTab_Click(object sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrWhiteSpace(_activePeer))
@@ -446,11 +814,7 @@ public partial class ScreenExtendSinkWindow : Window
         try { items = _listAddablePeers(); }
         catch { items = []; }
 
-        var menu = new System.Windows.Controls.ContextMenu
-        {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1F, 0x1F, 0x23)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x3F, 0x3F, 0x46))
-        };
+        var menu = new System.Windows.Controls.ContextMenu();
         if (items.Count == 0)
         {
             menu.Items.Add(new System.Windows.Controls.MenuItem
@@ -470,7 +834,6 @@ public partial class ScreenExtendSinkWindow : Window
                     Tag = name,
                     FontSize = 12,
                     Padding = new Thickness(4, 2, 10, 2),
-                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF3, 0xF4, 0xF6)),
                     Icon = CreateAddMenuDeviceIcon(muted: false)
                 };
                 mi.Click += async (_, _) =>
@@ -485,6 +848,7 @@ public partial class ScreenExtendSinkWindow : Window
             }
         }
 
+        StyleSinkContextMenu(menu);
         menu.PlacementTarget = AddTabBtn;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
@@ -493,21 +857,9 @@ public partial class ScreenExtendSinkWindow : Window
     /// <summary>菜单设备图标固定 14px，避免系统默认 Icon 槽位被撑得过大。</summary>
     private static System.Windows.Controls.Viewbox CreateAddMenuDeviceIcon(bool muted)
     {
-        var stroke = muted
-            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6B, 0x72, 0x80))
-            : new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xD1, 0xD5, 0xDB));
-        var path = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse(
-                "M 1.5,2.5 H 12.5 V 9.5 H 1.5 Z M 5,11.5 H 9 M 7,9.5 V 11.5"),
-            Stroke = stroke,
-            StrokeThickness = 1.2,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            Stretch = Stretch.Uniform,
-            Width = 14,
-            Height = 12
-        };
+        var stroke = muted ? ThemeBrush("Muted", "#6B7280") : ThemeBrush("Text", "#111827");
+        var path = FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.Create(
+            FlyScreen.Ui.Theme.Icons.IconCodes.Computer, stroke, 14);
         return new System.Windows.Controls.Viewbox
         {
             Width = 14,
@@ -518,7 +870,7 @@ public partial class ScreenExtendSinkWindow : Window
         };
     }
 
-    private static ControlTemplate CreateTabCloseTemplate()
+    private static ControlTemplate CreateTabTextButtonTemplate(string text, double fontSize)
     {
         var template = new ControlTemplate(typeof(System.Windows.Controls.Button));
         var bd = new FrameworkElementFactory(typeof(Border));
@@ -526,8 +878,8 @@ public partial class ScreenExtendSinkWindow : Window
         bd.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
         bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
         var tb = new FrameworkElementFactory(typeof(TextBlock));
-        tb.SetValue(TextBlock.TextProperty, "×");
-        tb.SetValue(TextBlock.FontSizeProperty, 13.0);
+        tb.SetValue(TextBlock.TextProperty, text);
+        tb.SetValue(TextBlock.FontSizeProperty, fontSize);
         tb.SetValue(TextBlock.ForegroundProperty, new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x9C, 0xA3, 0xAF)));
         tb.SetValue(TextBlock.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
         tb.SetValue(TextBlock.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
@@ -557,6 +909,7 @@ public partial class ScreenExtendSinkWindow : Window
     {
         if (!_captureBound) return;
         _captureBound = false;
+        FlushReverseKeys();
         _reverseGate.OnCaptureDetached();
         ContentHost.PreviewMouseMove -= OnPreviewMouseMove;
         ContentHost.PreviewMouseDown -= OnPreviewMouseDown;
@@ -564,6 +917,21 @@ public partial class ScreenExtendSinkWindow : Window
         ContentHost.PreviewMouseWheel -= OnPreviewMouseWheel;
         PreviewKeyDown -= OnPreviewKeyDown;
         PreviewKeyUp -= OnPreviewKeyUp;
+    }
+
+    private void FlushReverseKeys()
+    {
+        var svc = _service;
+        if (svc == null)
+        {
+            _reverseKeys.Clear();
+            return;
+        }
+
+        _reverseKeys.Flush((vk, down, ext) =>
+        {
+            _ = svc.SendReverseKeyReleaseAsync(vk, ext);
+        });
     }
 
     private bool TryMap(MouseEventArgs e, out double nx, out double ny)
@@ -624,6 +992,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: true, IsExtended(key));
         _ = _service.SendReverseKeyAsync(vk, down: true, extended: IsExtended(key));
     }
 
@@ -635,6 +1004,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: false, IsExtended(key));
         _ = _service.SendReverseKeyAsync(vk, down: false, extended: IsExtended(key));
     }
 
@@ -1158,8 +1528,8 @@ public partial class ScreenExtendSinkWindow : Window
         if (MaxIcon == null) return;
         var restored = _workAreaFilled || WindowState == WindowState.Maximized;
         MaxIcon.Data = restored
-            ? Geometry.Parse("M 5,3 H 13 V 11 H 11 M 3,5 H 11 V 13 H 3 Z")
-            : Geometry.Parse("M 3,3 H 13 V 13 H 3 Z");
+            ? FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.GeometryOf(FlyScreen.Ui.Theme.Icons.IconCodes.WindowRestore)
+            : FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.GeometryOf(FlyScreen.Ui.Theme.Icons.IconCodes.WindowMaximize);
         MaxBtn.ToolTip = restored ? "还原" : "最大化";
     }
 

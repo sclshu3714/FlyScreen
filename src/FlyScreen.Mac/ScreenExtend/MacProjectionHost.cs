@@ -1,6 +1,7 @@
 using FlyScreen.H264;
 using FlyScreen.Mac.Input;
 using FlyScreen.Mac.Native;
+using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
@@ -23,9 +24,11 @@ public sealed class MacProjectionHost : IDisposable
     private CancellationTokenSource? _captureCts;
     private MacDisplayInfo? _capture;
     private PlatformH264Encoder? _h264;
+    private readonly ProjectionBgraCropper _bgraCrop = new();
     private long _hostReadyTick;
     private int _remoteDriving;
     private bool _disposed;
+    private readonly RemoteKeyboardState _reverseInjectedKeys = new();
 
     public MacProjectionHost(ScreenExtendService service, MacInputInjector injector)
     {
@@ -34,14 +37,28 @@ public sealed class MacProjectionHost : IDisposable
         _service.HostSessionReady += OnHostReady;
         _service.SessionEnded += OnSessionEnded;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.RemoteControlChanged += OnHostRemoteControlChanged;
+    }
+
+    public ProjectionDisplayChoice CurrentChoice
+    {
+        get { lock (_gate) return _choice.Clone(); }
+    }
+
+    public DisplayProjectionMode Mode
+    {
+        get { lock (_gate) return _mode; }
     }
 
     public void Configure(DisplayProjectionMode mode, ProjectionDisplayChoice choice, LayoutEdgeSide side)
     {
         lock (_gate)
         {
+            var next = choice.Clone();
+            if (_choice.CropBlackBars != next.CropBlackBars)
+                _bgraCrop.Reset();
             _mode = mode;
-            _choice = choice.Clone();
+            _choice = next;
             if (side != LayoutEdgeSide.Unknown)
                 _side = side;
         }
@@ -92,6 +109,8 @@ public sealed class MacProjectionHost : IDisposable
         _service.HostSessionReady -= OnHostReady;
         _service.SessionEnded -= OnSessionEnded;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.RemoteControlChanged -= OnHostRemoteControlChanged;
+        FlushReverseInjectedKeys();
         StopCapture();
         ReleaseExtend();
     }
@@ -108,9 +127,24 @@ public sealed class MacProjectionHost : IDisposable
 
     private void OnSessionEnded(string? peer)
     {
+        _ = peer;
+        FlushReverseInjectedKeys();
         StopCapture();
         ReleaseExtend();
         Interlocked.Exchange(ref _remoteDriving, 0);
+    }
+
+    private void OnHostRemoteControlChanged()
+    {
+        if (_service.Role != ScreenExtendRole.Host) return;
+        if (_service.RemoteControl) return;
+        FlushReverseInjectedKeys();
+    }
+
+    private void FlushReverseInjectedKeys()
+    {
+        _reverseInjectedKeys.Flush((vk, down, ext) =>
+            _injector.Key(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = ext }));
     }
 
     private void TryMatchPeerSize()
@@ -202,14 +236,20 @@ public sealed class MacProjectionHost : IDisposable
                         var raw = MacScreenCapture.CaptureBgra(display.Value.Id, maxEdge, drawCursor);
                         if (raw is { Bgra.Length: > 0 })
                         {
+                            var bgra = raw.Value.Bgra;
                             var w = raw.Value.Width & ~1;
                             var h = raw.Value.Height & ~1;
+                            var stride = raw.Value.Stride;
+                            _bgraCrop.TryApply(bgra, w, h, stride, choice.CropBlackBars,
+                                out bgra, out w, out h, out stride);
+                            w &= ~1;
+                            h &= ~1;
                             var br = PlatformH264Encoder.SuggestBitrate(w, h, choice.Fps, choice.JpegQuality);
                             if (!_h264.IsOpen || _h264.Width != w || _h264.Height != h)
                                 _h264.TryOpen(w, h, choice.Fps, br);
                             if (_h264.IsOpen)
                             {
-                                var annexB = _h264.EncodeBgra(raw.Value.Bgra, w, h, raw.Value.Stride);
+                                var annexB = _h264.EncodeBgra(bgra, w, h, stride);
                                 if (annexB is { Length: > 0 })
                                 {
                                     await _service.SendFrameAsync(annexB, w, h, capturedAt,
@@ -221,6 +261,7 @@ public sealed class MacProjectionHost : IDisposable
                     }
                     else
                     {
+                        // JPEG 路径暂未做黑边裁切；去黑边开启时优先走上方 H.264+BGRA 裁切
                         var frame = MacScreenCapture.Capture(display.Value.Id, picture.EncodeQuality, maxEdge, drawCursor);
                         if (frame is { Jpeg.Length: > 0 })
                         {
@@ -305,6 +346,13 @@ public sealed class MacProjectionHost : IDisposable
             var d = display.Value;
             var nx = Math.Clamp(input.Nx, 0, 1);
             var ny = Math.Clamp(input.Ny, 0, 1);
+            if (_choice.CropBlackBars && _bgraCrop.HasStable
+                && _bgraCrop.StableFrameW > 1 && _bgraCrop.StableFrameH > 1)
+            {
+                _bgraCrop.CurrentStable.MapContentToFrame(
+                    nx, ny, _bgraCrop.StableFrameW, _bgraCrop.StableFrameH, out nx, out ny);
+            }
+
             var x = d.X + nx * Math.Max(1, d.PointWidth - 1);
             var y = d.Y + (1 - ny) * Math.Max(1, d.PointHeight - 1);
 
@@ -325,12 +373,15 @@ public sealed class MacProjectionHost : IDisposable
                     if (!string.IsNullOrEmpty(input.Text))
                         _injector.Key(new KeyEventPayload { Text = input.Text, Down = input.Down });
                     else
+                    {
+                        _reverseInjectedKeys.Observe(input.VirtualKey, input.Down, input.Extended);
                         _injector.Key(new KeyEventPayload
                         {
                             VirtualKey = input.VirtualKey,
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                    }
                     break;
             }
         }

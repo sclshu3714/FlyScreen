@@ -63,6 +63,7 @@ public sealed class MauiInputRouter : IDisposable
     private int _edgeStickSide;
     private long _edgeStickTick;
     private long _lastEdgeDiagTick;
+    private readonly RemoteKeyboardState _forwardedKeys = new();
     private Thread? _hookThread;
     private int _hookThreadId;
     private readonly ManualResetEventSlim _hookReady = new(false);
@@ -114,6 +115,10 @@ public sealed class MauiInputRouter : IDisposable
 
     public void Stop()
     {
+        var peerToFlush = _controllingRemote ? _activePeer : null;
+        _controllingRemote = false;
+        FlushForwardedKeysTo(peerToFlush);
+
         var thread = _hookThread;
         var tid = _hookThreadId;
         if (thread == null && _mouseHook == IntPtr.Zero && _keyHook == IntPtr.Zero)
@@ -255,11 +260,13 @@ public sealed class MauiInputRouter : IDisposable
         var side = _peerSide;
         var briefRemote = _switchedToRemoteAtTick > 0
                           && Environment.TickCount64 - _switchedToRemoteAtTick < BriefRemoteMs;
+        var peerToFlush = _controllingRemote ? _activePeer : null;
         _controllingRemote = false;
         _receivingRemoteControl = false;
         _focusOnLocal = true;
         _activePeer = null;
         _peerSide = 0;
+        FlushForwardedKeysTo(peerToFlush);
         _edgeGate.Reset();
         _switchedToRemoteAtTick = 0;
         ArmSwitchCooldown();
@@ -367,13 +374,35 @@ public sealed class MauiInputRouter : IDisposable
         ApplyInactiveCursorPresentation();
         if (_controllingRemote)
         {
+            var peerToFlush = _activePeer;
             _controllingRemote = false;
             _activePeer = null;
             _peerSide = 0;
+            FlushForwardedKeysTo(peerToFlush);
             ControlTargetChanged?.Invoke(null);
         }
 
         _receivingRemoteControl = false;
+    }
+
+    /// <summary>活动对端断线：补发未抬起的按键（含修饰键）。</summary>
+    public void OnPeerDisconnected(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (_controllingRemote
+            && string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+        {
+            _controllingRemote = false;
+            _activePeer = null;
+            _peerSide = 0;
+            FlushForwardedKeysTo(peer);
+            ControlTargetChanged?.Invoke(null);
+            BecomeCursorOwner(broadcast: true);
+            return;
+        }
+
+        if (!_controllingRemote)
+            _forwardedKeys.Clear();
     }
 
     public void SwitchToPeer(string peer, double entryX, double entryY, int peerSide)
@@ -392,6 +421,11 @@ public sealed class MauiInputRouter : IDisposable
         }
 
         AppLog.Info($"穿边切换 → {peer} side={peerSide}");
+        if (_controllingRemote
+            && !string.IsNullOrEmpty(_activePeer)
+            && !string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            FlushForwardedKeysTo(_activePeer);
+
         if (_hasSavedLocalPos == false && _lastX != 0)
         {
             _savedLocalX = _lastX;
@@ -419,6 +453,7 @@ public sealed class MauiInputRouter : IDisposable
         var (sx, sy) = _remoteCursor.Clamped01();
         _ = SendSwitchAsync(peer, sx, sy);
         EdgeFileDrag?.SetHover(peer);
+        SyncHeldModifiersIntoPeer(peer);
     }
 
     /// <summary>控远端时将本机光标钉在虚拟桌面中部，用相对位移驱动对端虚拟坐标。</summary>
@@ -1401,12 +1436,53 @@ public sealed class MauiInputRouter : IDisposable
 
     private async Task SendKeyAsync(string peer, ushort vk, bool down, bool extended)
     {
+        _forwardedKeys.Observe(vk, down, extended);
         try
         {
             await _connections.SendToAsync(peer, MessageType.KeyEvent,
                 MessageCodec.JsonBytes(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = extended })).ConfigureAwait(false);
         }
         catch { /* ignore */ }
+    }
+
+    /// <summary>离开对端/断线时补发 KeyUp；不经过 Observe，避免账本抖动。</summary>
+    private void FlushForwardedKeysTo(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer))
+        {
+            _forwardedKeys.Clear();
+            return;
+        }
+
+        var peerName = peer;
+        _forwardedKeys.Flush((vk, down, ext) =>
+        {
+            _ = _connections.SendToAsync(peerName, MessageType.KeyEvent,
+                MessageCodec.JsonBytes(new KeyEventPayload
+                {
+                    VirtualKey = vk,
+                    Down = down,
+                    Extended = ext
+                }));
+        });
+    }
+
+    /// <summary>
+    /// 按住 Ctrl/Alt/Shift/Win 再穿入对端：对端补 Down；本机注入 Up，避免切入后物理 KeyUp 只转发对端导致本机粘滞。
+    /// </summary>
+    private void SyncHeldModifiersIntoPeer(string peer)
+    {
+        foreach (var (vk, ext) in RemoteKeyboardState.SyncModifiers)
+        {
+            if (!ModifierKeyRelease.IsPhysicallyDown(vk)) continue;
+            _ = SendKeyAsync(peer, vk, down: true, extended: ext);
+            MauiInputInjector.Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = false,
+                Extended = ext
+            });
+        }
     }
 
     public void Dispose()

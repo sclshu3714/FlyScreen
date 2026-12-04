@@ -14,6 +14,7 @@ public sealed class MfH264Encoder : IDisposable
     private static readonly Guid CodecApiGopSize = new("95F31B26-95A4-41aa-930E-99ED0C1D5792");
     private static int _mfStarted;
 
+    private readonly object _gate = new();
     private IMFTransform? _encoder;
     private int _width;
     private int _height;
@@ -35,7 +36,13 @@ public sealed class MfH264Encoder : IDisposable
 
     public bool TryOpen(int width, int height, int fps, int bitrate)
     {
-        Close();
+        lock (_gate)
+            return TryOpenCore(width, height, fps, bitrate);
+    }
+
+    private bool TryOpenCore(int width, int height, int fps, int bitrate)
+    {
+        CloseCore();
         EnsureMf();
         width &= ~1;
         height &= ~1;
@@ -136,7 +143,7 @@ public sealed class MfH264Encoder : IDisposable
         }
         catch
         {
-            Close();
+            CloseCore();
             return false;
         }
     }
@@ -144,10 +151,17 @@ public sealed class MfH264Encoder : IDisposable
     /// <summary>编码一帧 NV12，返回 Annex-B（可能含多 NAL）。无输出时返回 null。</summary>
     public byte[]? Encode(ReadOnlySpan<byte> nv12)
     {
-        if (_encoder == null) return null;
-        var need = _width * _height * 3 / 2;
-        if (nv12.Length < need) return null;
+        lock (_gate)
+        {
+            if (_disposed || _encoder == null) return null;
+            var need = _width * _height * 3 / 2;
+            if (nv12.Length < need) return null;
+            return EncodeCore(nv12, need);
+        }
+    }
 
+    private byte[]? EncodeCore(ReadOnlySpan<byte> nv12, int need)
+    {
         try
         {
             using var sample = MediaFactory.MFCreateSample();
@@ -226,6 +240,7 @@ public sealed class MfH264Encoder : IDisposable
         }
         catch
         {
+            try { CloseCore(); } catch { /* ignore */ }
             return null;
         }
     }
@@ -233,11 +248,19 @@ public sealed class MfH264Encoder : IDisposable
     /// <summary>按目标码率重开（分辨率/帧率不变）。</summary>
     public bool TryRetargetBitrate(int bitrate)
     {
-        if (_encoder == null || bitrate <= 0 || bitrate == _bitrate) return _encoder != null;
-        return TryOpen(_width, _height, _fps, bitrate);
+        lock (_gate)
+        {
+            if (_encoder == null || bitrate <= 0 || bitrate == _bitrate) return _encoder != null;
+            return TryOpenCore(_width, _height, _fps, bitrate);
+        }
     }
 
     public void Close()
+    {
+        lock (_gate) CloseCore();
+    }
+
+    private void CloseCore()
     {
         try
         {
@@ -246,15 +269,18 @@ public sealed class MfH264Encoder : IDisposable
         }
         catch { /* ignore */ }
 
-        _encoder?.Dispose();
+        try { _encoder?.Dispose(); } catch { /* ignore */ }
         _encoder = null;
         _frameIndex = 0;
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        Close();
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            CloseCore();
+        }
     }
 }

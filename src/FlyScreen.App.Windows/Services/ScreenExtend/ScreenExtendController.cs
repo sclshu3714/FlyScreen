@@ -14,6 +14,7 @@ public sealed class ScreenExtendController : IDisposable
     private readonly Dispatcher _dispatcher;
     private VirtualDisplaySession? _vdd;
     private CancellationTokenSource? _captureCts;
+    private Task? _captureTask;
     private ScreenExtendSinkWindow? _sinkWindow;
     private DisplayProjectionMode _mode = DisplayProjectionMode.Extend;
     private LayoutEdgeSide _layoutSide = LayoutEdgeSide.Unknown;
@@ -27,8 +28,11 @@ public sealed class ScreenExtendController : IDisposable
     private readonly ConcurrentDictionary<string, MfH264Decoder> _h264ByPeer =
         new(StringComparer.OrdinalIgnoreCase);
     private ProjectionH264Capture? _h264Capture;
+    private readonly ProjectionBlackBorderCrop _blackBorderCrop = new();
     private int _decodePosted;
     private long _hostReadyTick;
+    /// <summary>投影回控注入到本机仍 Down 的按键。</summary>
+    private readonly RemoteKeyboardState _reverseInjectedKeys = new();
 
     public ScreenExtendController(ScreenExtendService service, Dispatcher dispatcher)
     {
@@ -40,6 +44,7 @@ public sealed class ScreenExtendController : IDisposable
         _service.SessionEnded += OnSessionEnded;
         _service.FrameReceived += OnFrame;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.RemoteControlChanged += OnHostRemoteControlChanged;
         _service.ShouldAcceptOffer = (_, _) => true;
         _service.GetSinkDisplayInfo = () =>
         {
@@ -63,17 +68,21 @@ public sealed class ScreenExtendController : IDisposable
 
     public void SetProjectionMode(DisplayProjectionMode mode) => _mode = mode;
 
-    /// <summary>
-    /// 是否采副屏：只看投影模式。远程投影入口强制 Clone，故仍走主屏；
-    /// HostPrimary 仅作分辨率模板，不参与选屏。
-    /// </summary>
-    private bool UsesExtendDisplay => _mode == DisplayProjectionMode.Extend;
+    /// <summary>本会话是否管理自建虚拟屏（停止时才收拢拓扑）。</summary>
+    private bool ManagesVirtualDisplay => _vdd?.UsedVirtualDriver == true;
 
     public void SetDisplayChoice(ProjectionDisplayChoice? choice)
-        => _display = choice?.Clone() ?? new ProjectionDisplayChoice();
+    {
+        var next = choice?.Clone() ?? new ProjectionDisplayChoice();
+        if (_display.CropBlackBars != next.CropBlackBars)
+            _blackBorderCrop.Reset();
+        _display = next;
+    }
 
-    /// <summary>扩展/仅第二屏：准备第二输出。复制模式不强制虚拟屏。
-    /// <paramref name="layoutSide"/>：对端在电脑布局中相对本机的方位，用于摆放虚拟屏。</summary>
+    /// <summary>
+    /// 准备采集目标：已有监视器只绑定；仅 <c>virtual-new</c> 才创建虚拟屏。
+    /// <paramref name="layoutSide"/>：新建虚拟屏时相对本机布局方位。
+    /// </summary>
     public async Task<(bool Ok, string? Error)> EnsureHostDisplayAsync(
         CancellationToken ct = default,
         LayoutEdgeSide layoutSide = LayoutEdgeSide.Unknown)
@@ -81,6 +90,23 @@ public sealed class ScreenExtendController : IDisposable
         _wantDisplay = true;
         if (layoutSide != LayoutEdgeSide.Unknown)
             _layoutSide = layoutSide;
+
+        var key = (_display.CaptureMonitorKey ?? "").Trim();
+        // 扩展一律虚拟新建；非虚拟键仅复制模式绑定已有屏
+        if (_mode == DisplayProjectionMode.Extend)
+            key = ProjectionCaptureMonitor.VirtualNew;
+
+        if (!ProjectionCaptureMonitor.NeedsVirtualDisplay(key))
+        {
+            var existing = DisplayMonitorEnum.FindByCaptureKey(
+                string.IsNullOrEmpty(key) ? ProjectionCaptureMonitor.Primary : key);
+            if (existing == null)
+                return (false, "未找到所选采集显示器，请刷新后重选");
+
+            _vdd ??= new VirtualDisplaySession();
+            _vdd.BindExisting(existing.Value);
+            return (true, $"{existing.Value.Width}x{existing.Value.Height}（已有显示器）");
+        }
 
         var (sw, sh, srf) = ResolveSecondaryMode();
         if (_vdd != null)
@@ -134,13 +160,15 @@ public sealed class ScreenExtendController : IDisposable
 
     private async Task OnHostReadyAsync()
     {
-        // Accept 后按所选分辨率（目标电脑自动则用 PeerSink）再定位一次副屏
-        if (UsesExtendDisplay)
+        // 仅自建虚拟屏时按所选分辨率/布局方位摆放；只改该虚拟屏，不碰物理副屏
+        if (ManagesVirtualDisplay)
         {
             try
             {
                 var (w, h, hz) = ResolveSecondaryMode();
-                DisplayModeHelper.TrySetSecondaryMode(w, h, hz, _layoutSide);
+                var device = _vdd?.Target?.DeviceName;
+                if (!string.IsNullOrWhiteSpace(device))
+                    DisplayModeHelper.TrySetSecondaryMode(w, h, hz, _layoutSide, device);
                 await Task.Delay(250).ConfigureAwait(false);
             }
             catch { /* ignore */ }
@@ -153,16 +181,13 @@ public sealed class ScreenExtendController : IDisposable
     {
         await StopCaptureAsync(releaseDisplay: false).ConfigureAwait(false);
 
-        if (UsesExtendDisplay)
+        if (_vdd?.Target == null && ResolveCaptureTarget() == null)
         {
-            if (_vdd?.Target == null && DisplayMonitorEnum.FindBestExtendTarget() == null)
+            var (ok, err) = await EnsureHostDisplayAsync(layoutSide: _layoutSide).ConfigureAwait(false);
+            if (!ok)
             {
-                var (ok, err) = await EnsureHostDisplayAsync(layoutSide: _layoutSide).ConfigureAwait(false);
-                if (!ok)
-                {
-                    await _service.StopAsync(err ?? "no-display").ConfigureAwait(false);
-                    return;
-                }
+                await _service.StopAsync(err ?? "no-display").ConfigureAwait(false);
+                return;
             }
         }
 
@@ -179,7 +204,7 @@ public sealed class ScreenExtendController : IDisposable
             _h264Capture = null;
         }
 
-        _ = Task.Run(async () =>
+        _captureTask = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
             {
@@ -200,7 +225,8 @@ public sealed class ScreenExtendController : IDisposable
                     if (!picture.Passthrough && picture.ExtraLongEdgeCap > 0)
                         maxEdge = Math.Min(maxEdge, picture.ExtraLongEdgeCap);
 
-                    if (useH264 && _h264Capture != null)
+                    // 去黑边当前走 JPEG 裁切路径（H.264 裸帧裁切后续再接）
+                    if (useH264 && _h264Capture != null && !display.CropBlackBars)
                     {
                         var encoded = _h264Capture.Capture(target.Value, display.Fps, display.JpegQuality,
                             maxEdge);
@@ -215,7 +241,8 @@ public sealed class ScreenExtendController : IDisposable
                     else
                     {
                         var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                        var frame = ScreenCaptureJpeg.Capture(target.Value, picture.EncodeQuality, maxEdge);
+                        var frame = ScreenCaptureJpeg.Capture(
+                            target.Value, picture.EncodeQuality, maxEdge, _blackBorderCrop, display.CropBlackBars);
                         if (frame is { Jpeg.Length: > 0 })
                         {
                             capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -237,18 +264,47 @@ public sealed class ScreenExtendController : IDisposable
 
     private MonitorRect? ResolveCaptureTarget()
     {
-        if (!UsesExtendDisplay)
-            return DisplayMonitorEnum.FindPrimary();
-
-        // 扩展：每帧重枚举副屏；禁止回退主屏（否则从机看到本机桌面且分辨率错乱）
-        var secondary = DisplayMonitorEnum.FindBestExtendTarget();
-        if (secondary != null)
+        var key = (_display.CaptureMonitorKey ?? "").Trim();
+        if (_mode == DisplayProjectionMode.Extend
+            || ProjectionCaptureMonitor.NeedsVirtualDisplay(key))
         {
-            _vdd?.RefreshTarget(secondary.Value);
-            return secondary;
+            // 优先本会话虚拟屏；若已绑到非虚拟而枚举里有虚拟，改绑虚拟
+            if (_vdd?.Target is { } bound)
+            {
+                if (!bound.IsVirtual)
+                {
+                    var virt = DisplayMonitorEnum.FindBestExtendTarget();
+                    if (virt is { IsVirtual: true })
+                    {
+                        _vdd.RefreshTarget(virt.Value);
+                        return virt;
+                    }
+                }
+
+                return bound;
+            }
+
+            var secondary = DisplayMonitorEnum.FindBestExtendTarget();
+            if (secondary != null)
+            {
+                _vdd?.RefreshTarget(secondary.Value);
+                return secondary;
+            }
+
+            return null;
         }
 
-        return _vdd?.Target;
+        if (!string.IsNullOrEmpty(key))
+        {
+            var selected = DisplayMonitorEnum.FindByCaptureKey(key);
+            if (selected != null)
+            {
+                _vdd?.RefreshTarget(selected.Value);
+                return selected;
+            }
+        }
+
+        return DisplayMonitorEnum.FindPrimary();
     }
 
     private void OnReverseInput(ScreenExtendInputPayload input)
@@ -265,8 +321,19 @@ public sealed class ScreenExtendController : IDisposable
                 return;
 
             var rect = target.Value;
-            var px = rect.Left + (int)Math.Round(Math.Clamp(input.Nx, 0, 1) * Math.Max(0, rect.Width - 1));
-            var py = rect.Top + (int)Math.Round(Math.Clamp(input.Ny, 0, 1) * Math.Max(0, rect.Height - 1));
+            var nx = input.Nx;
+            var ny = input.Ny;
+            // 去黑边后从机看到的是裁切内容；回控需映射回采集全屏
+            if (_display.CropBlackBars && _blackBorderCrop.HasStable
+                && _blackBorderCrop.StableFrameW > 1 && _blackBorderCrop.StableFrameH > 1)
+            {
+                _blackBorderCrop.CurrentStable.MapContentToFrame(
+                    nx, ny, _blackBorderCrop.StableFrameW, _blackBorderCrop.StableFrameH,
+                    out nx, out ny);
+            }
+
+            var px = rect.Left + (int)Math.Round(Math.Clamp(nx, 0, 1) * Math.Max(0, rect.Width - 1));
+            var py = rect.Top + (int)Math.Round(Math.Clamp(ny, 0, 1) * Math.Max(0, rect.Height - 1));
 
             if (input.Kind is ScreenExtendInputPayload.KindMove
                 or ScreenExtendInputPayload.KindButton
@@ -298,16 +365,40 @@ public sealed class ScreenExtendController : IDisposable
                     if (!string.IsNullOrEmpty(input.Text))
                         InputInjector.InsertText(input.Text);
                     else
+                    {
+                        _reverseInjectedKeys.Observe(input.VirtualKey, input.Down, input.Extended);
                         InputInjector.Key(new KeyEventPayload
                         {
                             VirtualKey = input.VirtualKey,
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                    }
                     break;
             }
         }
         catch { /* ignore inject errors */ }
+    }
+
+    private void OnHostRemoteControlChanged()
+    {
+        // 回控关闭后 sink 可能发不出 KeyUp：主机本地抬起残留修饰键
+        if (_service.Role != ScreenExtendRole.Host) return;
+        if (_service.RemoteControl) return;
+        FlushReverseInjectedKeys();
+    }
+
+    private void FlushReverseInjectedKeys()
+    {
+        _reverseInjectedKeys.Flush((vk, down, ext) =>
+        {
+            InputInjector.Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = down,
+                Extended = ext
+            });
+        });
     }
 
     private void EnsureSinkWindow()
@@ -422,6 +513,7 @@ public sealed class ScreenExtendController : IDisposable
     private void OnSessionEnded(string? peer)
     {
         _dispatcher.BeginInvoke(ProjectionHostCursor.EndSessionOnHookThread);
+        FlushReverseInjectedKeys();
 
         if (!string.IsNullOrWhiteSpace(peer))
         {
@@ -473,9 +565,14 @@ public sealed class ScreenExtendController : IDisposable
         try
         {
             var usedVdd = _vdd?.UsedVirtualDriver == true;
+            var keepPhysical = _vdd?.HadPhysicalSecondaryAtStart == true;
             await StopCaptureAsync(releaseDisplay: releaseHostDisplay).ConfigureAwait(false);
             if (releaseHostDisplay)
-                await DisplayTopologyGuard.FinalizeAfterExtendStopAsync(usedVdd).ConfigureAwait(false);
+            {
+                await DisplayTopologyGuard.FinalizeAfterExtendStopAsync(
+                        usedVdd, preservePhysicalSecondary: keepPhysical)
+                    .ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -486,6 +583,13 @@ public sealed class ScreenExtendController : IDisposable
     private async Task StopCaptureAsync(bool releaseDisplay)
     {
         try { _captureCts?.Cancel(); } catch { /* ignore */ }
+        var oldTask = Interlocked.Exchange(ref _captureTask, null);
+        if (oldTask != null)
+        {
+            try { await oldTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+            catch { /* ignore timeout/cancel */ }
+        }
+
         _captureCts?.Dispose();
         _captureCts = null;
         if (releaseDisplay)
@@ -514,6 +618,8 @@ public sealed class ScreenExtendController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.RemoteControlChanged -= OnHostRemoteControlChanged;
+        FlushReverseInjectedKeys();
         foreach (var d in _h264ByPeer.Values) d.Dispose();
         _h264ByPeer.Clear();
         _h264Capture?.Dispose();

@@ -9,6 +9,9 @@ using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Wpf.Icons;
+using WpfPath = System.Windows.Shapes.Path;
 using WinForms = System.Windows.Forms;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfColor = System.Windows.Media.Color;
@@ -181,16 +184,16 @@ public sealed class TrayContextMenuWindow : Window
         };
 
         var stack = new StackPanel { Margin = new Thickness(4, 6, 4, 6) };
-        stack.Children.Add(BuildItem(Loc.T("Tray.Open"), _onOpen, TrayMenuIcons.Mdl2Open));
-        stack.Children.Add(BuildItem(Loc.T("Tray.Reconnect"), _onReconnect, TrayMenuIcons.Mdl2Reconnect));
+        stack.Children.Add(BuildItem(Loc.T("Tray.Open"), _onOpen, TrayMenuIcons.Open));
+        stack.Children.Add(BuildItem(Loc.T("Tray.Reconnect"), _onReconnect, TrayMenuIcons.Reconnect));
         stack.Children.Add(BuildProjectItem());
         stack.Children.Add(BuildSeparator());
         stack.Children.Add(BuildSwitchFlyoutItem());
         stack.Children.Add(BuildToolsFlyoutItem());
         stack.Children.Add(BuildLockFlyoutItem());
         stack.Children.Add(BuildSeparator());
-        stack.Children.Add(BuildItem(Loc.T("Tray.About"), _onAbout, TrayMenuIcons.Mdl2About));
-        stack.Children.Add(BuildItem(Loc.T("Tray.Exit"), _onExit, TrayMenuIcons.Mdl2Exit));
+        stack.Children.Add(BuildItem(Loc.T("Tray.About"), _onAbout, TrayMenuIcons.About));
+        stack.Children.Add(BuildItem(Loc.T("Tray.Exit"), _onExit, TrayMenuIcons.Exit));
         card.Child = stack;
         return card;
     }
@@ -211,15 +214,7 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(-8, 0, 0, 0)
         };
-        var icon = new TextBlock
-        {
-            Text = TrayMenuIcons.Mdl2Switch,
-            FontSize = 13,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        };
+        var icon = CreateTrayIcon(TrayMenuIcons.Switch, TrayItemIconBrush);
         var text = new TextBlock
         {
             Text = Loc.T("Tray.Switch"),
@@ -229,15 +224,7 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = WpfHAlign.Left
         };
-        var chevron = new TextBlock
-        {
-            Text = "\uE76C", // ChevronRight
-            FontSize = 12,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            Foreground = new SolidColorBrush(WpfColor.FromRgb(0x6B, 0x7C, 0x8F)),
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = WpfHAlign.Right
-        };
+        var chevron = CreateTrayChevron();
         var labelRow = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -354,15 +341,7 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(-8, 0, 0, 0)
         };
-        var toolsIcon = new TextBlock
-        {
-            Text = TrayMenuIcons.Mdl2Tools,
-            FontSize = 13,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        };
+        var toolsIcon = CreateTrayIcon(TrayMenuIcons.Tools, TrayItemIconBrush);
         var text = new TextBlock
         {
             Text = Loc.T("Tray.Tools"),
@@ -372,15 +351,7 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = WpfHAlign.Left
         };
-        var chevron = new TextBlock
-        {
-            Text = "\uE76C",
-            FontSize = 12,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            Foreground = new SolidColorBrush(WpfColor.FromRgb(0x6B, 0x7C, 0x8F)),
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = WpfHAlign.Right
-        };
+        var chevron = CreateTrayChevron();
         var labelRow = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -522,15 +493,7 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(-8, 0, 0, 0)
         };
-        var icon = new TextBlock
-        {
-            Text = TrayMenuIcons.Mdl2Lock,
-            FontSize = 13,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        };
+        var icon = CreateTrayIcon(TrayMenuIcons.Lock, TrayItemIconBrush);
         var text = new TextBlock
         {
             Text = TrayLockMenu.LockLabel,
@@ -539,15 +502,7 @@ public sealed class TrayContextMenuWindow : Window
             Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
             VerticalAlignment = VerticalAlignment.Center
         };
-        var chevron = new TextBlock
-        {
-            Text = "\uE76C",
-            FontSize = 12,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            Foreground = new SolidColorBrush(WpfColor.FromRgb(0x6B, 0x7C, 0x8F)),
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = WpfHAlign.Right
-        };
+        var chevron = CreateTrayChevron();
         var labelRow = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -583,18 +538,18 @@ public sealed class TrayContextMenuWindow : Window
 
         var lockStack = new StackPanel { Margin = new Thickness(4, 6, 4, 6) };
         foreach (var (label, action) in _lockMachines)
-            lockStack.Children.Add(BuildSubItem(label, action, forTools: true, mdl2Glyph: TrayMenuIcons.Mdl2Computer));
+            lockStack.Children.Add(BuildSubItem(label, action, forTools: true, iconCode: TrayMenuIcons.Computer));
         if (_lockMachines.Count > 0)
             lockStack.Children.Add(BuildSeparator());
         if (TrayLockMenu.TurnOffDisplayUiEnabled)
             lockStack.Children.Add(BuildLockAllWithTurnOffRow());
         else
             lockStack.Children.Add(BuildSubItem(TrayLockMenu.AllLabel, _onLockAll, forTools: true,
-                mdl2Glyph: TrayMenuIcons.Mdl2LockAll));
+                iconCode: TrayMenuIcons.LockAll));
         lockStack.Children.Add(BuildSubItem(TrayLockMenu.UnlockAllLabel, _onUnlockAll, forTools: true,
-            mdl2Glyph: TrayMenuIcons.Mdl2UnlockAll));
+            iconCode: TrayMenuIcons.UnlockAll));
         lockStack.Children.Add(BuildSubItem(TrayLockMenu.ShutdownAllLabel, _onShutdownAll, forTools: true,
-            mdl2Glyph: TrayMenuIcons.Mdl2ShutdownAll));
+            iconCode: TrayMenuIcons.ShutdownAll));
 
         var lockCard = new Border
         {
@@ -780,15 +735,7 @@ public sealed class TrayContextMenuWindow : Window
             Orientation = System.Windows.Controls.Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
         };
-        left.Children.Add(new TextBlock
-        {
-            Text = TrayMenuIcons.Mdl2LockAll,
-            FontSize = 13,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            Foreground = textBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        });
+        left.Children.Add(CreateTrayIcon(TrayMenuIcons.LockAll, textBrush));
         left.Children.Add(new TextBlock
         {
             Text = TrayLockMenu.AllLabel,
@@ -903,7 +850,7 @@ public sealed class TrayContextMenuWindow : Window
 
     private FrameworkElement BuildSubItem(
         string label, Action action, bool forTools = false, ImageSource? icon = null,
-        string? mdl2Glyph = null)
+        string? iconCode = null)
     {
         var hoverBg = new SolidColorBrush(WpfColor.FromRgb(0xE8, 0xF2, 0xFF));
         var hoverBorder = new SolidColorBrush(WpfColor.FromRgb(0xA9, 0xC3, 0xDE));
@@ -929,25 +876,15 @@ public sealed class TrayContextMenuWindow : Window
         };
 
         FrameworkElement content = text;
-        if (forTools || icon != null || !string.IsNullOrEmpty(mdl2Glyph))
+        if (forTools || icon != null || !string.IsNullOrEmpty(iconCode))
         {
             var rowContent = new StackPanel
             {
                 Orientation = System.Windows.Controls.Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            if (!string.IsNullOrEmpty(mdl2Glyph))
-            {
-                rowContent.Children.Add(new TextBlock
-                {
-                    Text = mdl2Glyph,
-                    FontSize = 13,
-                    FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-                    Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(0, 0, 8, 0)
-                });
-            }
+            if (!string.IsNullOrEmpty(iconCode))
+                rowContent.Children.Add(CreateTrayIcon(iconCode, TrayItemIconBrush));
             else
             {
                 var iconBox = new Border
@@ -1051,13 +988,7 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(-8, 0, 0, 0)
         };
-        var icon = new TextBlock
-        {
-            FontSize = 13,
-            FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        };
+        var icon = CreateTrayIcon(IconCodes.Cast, textBrush);
         var text = new TextBlock
         {
             FontSize = 13,
@@ -1068,10 +999,10 @@ public sealed class TrayContextMenuWindow : Window
         void ApplyChrome(bool hovered)
         {
             var chrome = ProjectionUi.Tray(_projectPhase, hovered);
-            icon.Text = chrome.Mdl2Glyph;
+            icon.Data = WpfIcon.GeometryOf(chrome.IconCode);
             text.Text = chrome.Label;
             var fg = chrome.Emphasized ? emphasizeBrush : textBrush;
-            icon.Foreground = fg;
+            icon.Fill = fg;
             text.Foreground = fg;
         }
 
@@ -1121,7 +1052,7 @@ public sealed class TrayContextMenuWindow : Window
         return row;
     }
 
-    private FrameworkElement BuildItem(string label, Action action, string? mdl2Glyph = null)
+    private FrameworkElement BuildItem(string label, Action action, string? iconCode = null)
     {
         var hoverBg = new SolidColorBrush(WpfColor.FromRgb(0xE8, 0xF2, 0xFF));
         var hoverBorder = new SolidColorBrush(WpfColor.FromRgb(0xA9, 0xC3, 0xDE));
@@ -1146,22 +1077,14 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
         FrameworkElement content = text;
-        if (!string.IsNullOrEmpty(mdl2Glyph))
+        if (!string.IsNullOrEmpty(iconCode))
         {
             var rowContent = new StackPanel
             {
                 Orientation = System.Windows.Controls.Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            rowContent.Children.Add(new TextBlock
-            {
-                Text = mdl2Glyph,
-                FontSize = 13,
-                FontFamily = new WpfFontFamily("Segoe MDL2 Assets"),
-                Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
-            });
+            rowContent.Children.Add(CreateTrayIcon(iconCode, TrayItemIconBrush));
             rowContent.Children.Add(text);
             content = rowContent;
         }
@@ -1233,6 +1156,25 @@ public sealed class TrayContextMenuWindow : Window
         if (ReferenceEquals(_open, this))
             _open = null;
         try { Close(); } catch { /* ignore */ }
+    }
+
+    private static readonly SolidColorBrush TrayItemIconBrush = new(WpfColor.FromRgb(0x11, 0x18, 0x27));
+    private static readonly SolidColorBrush TrayChevronBrush = new(WpfColor.FromRgb(0x6B, 0x7C, 0x8F));
+
+    private static WpfPath CreateTrayIcon(string iconCode, System.Windows.Media.Brush fill, double size = 13)
+    {
+        var path = WpfIcon.Create(iconCode, fill, size);
+        path.Margin = new Thickness(0, 0, 8, 0);
+        path.VerticalAlignment = VerticalAlignment.Center;
+        return path;
+    }
+
+    private static WpfPath CreateTrayChevron()
+    {
+        var path = WpfIcon.Create(TrayMenuIcons.ChevronRight, TrayChevronBrush, 12);
+        path.VerticalAlignment = VerticalAlignment.Center;
+        path.HorizontalAlignment = WpfHAlign.Right;
+        return path;
     }
 
     private static void PlaceNearCursor(Window w, double width, double height)

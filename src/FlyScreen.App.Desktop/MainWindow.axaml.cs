@@ -26,12 +26,15 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
 using FlyScreen.Services.Tools;
 using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.Ui.Theme;
 
 namespace FlyScreen.DesktopUi;
@@ -121,7 +124,8 @@ public partial class MainWindow : Window
             var (ok, err) = await _host.ScreenExtend.RequestPeerBecomeHostAsync(
                 remote, LocalPeerIdentity.MachineName,
                 preferredWidth: choice.Width, preferredHeight: choice.Height,
-                fps: choice.Fps, remoteControl: true, jpegQuality: choice.JpegQuality)
+                fps: choice.Fps, remoteControl: true, jpegQuality: choice.JpegQuality,
+                privacyHostShield: choice.PrivacyHostShield)
                 .ConfigureAwait(true);
             if (!ok)
             {
@@ -377,12 +381,56 @@ public partial class MainWindow : Window
     private bool? _chromeWantsTransparent;
     private bool _restoredByTitleDrag;
 
+    private async void TitleMsg_Click(object? sender, RoutedEventArgs e)
+    {
+        var win = new AppMessageWindow(_host);
+        await win.ShowDialog(this);
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+    }
+
+    private void WireMessageInbox()
+    {
+        AppMessageInbox.Shared.Changed += count =>
+            Dispatcher.UIThread.Post(() => RefreshMessageBadge(count));
+        AppMessageInbox.Shared.Added += item =>
+            Dispatcher.UIThread.Post(() => ProjectionFeatureToastWindow.ShowFor(this, _host, item));
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+    }
+
+    private void RefreshMessageBadge(int count)
+    {
+        if (TitleMsgBadge == null || TitleMsgBadgeText == null) return;
+        if (count <= 0)
+        {
+            TitleMsgBadge.IsVisible = false;
+            return;
+        }
+
+        TitleMsgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+        TitleMsgBadge.IsVisible = true;
+    }
+
     private void TitleProject_Click(object? sender, RoutedEventArgs e)
         => _ = OpenProjectionFromUiAsync();
 
     /// <summary>标题栏 / 托盘「投影」：与主界面同一流程。</summary>
     private async Task OpenProjectionFromUiAsync()
     {
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            var confirm = await ConfirmDialog.ShowAsync(this,
+                Loc.T("ProjUi.Relay.StopTitle"),
+                Loc.T("ProjUi.Relay.StopConfirm"),
+                primaryText: Loc.T("ProjUi.Relay.StopPrimary"),
+                secondaryText: null).ConfigureAwait(true);
+            if (confirm != UiConfirmChoice.Primary) return;
+            await _host.StopProjectionAsync();
+            OnDeviceProjectSessionEnded();
+            RefreshTitleProjectButton();
+            ApplyTrayLocalized();
+            return;
+        }
+
         if (_host.ScreenExtend.IsActive && _host.ScreenExtend.Role == ScreenExtendRole.Host)
         {
             await _host.StopProjectionAsync();
@@ -429,7 +477,9 @@ public partial class MainWindow : Window
         EnsureTitleProjectHoverHooks();
         var phase = ProjectionUi.Resolve(_host.ScreenExtend);
         var chrome = ProjectionUi.Title(phase, _titleProjectHovered);
-        ToolTip.SetTip(TitleProjectBtn, chrome.Tooltip);
+        ToolTip.SetTip(TitleProjectBtn, phase == ProjectionUiPhase.Relaying
+            ? ProjectionUi.RelayTooltip(_host.ScreenExtend)
+            : chrome.Tooltip);
         TitleProjectBtn.Width = chrome.SuggestedWidth;
         TitleProjectBtn.Padding = new Thickness(8, 0, 8, 0);
         IBrush? fg = null;
@@ -452,14 +502,10 @@ public partial class MainWindow : Window
 
     private static StackPanel BuildProjectionTitleContent(ProjectionUiChrome chrome, IBrush? foreground)
     {
-        var icon = new TextBlock
-        {
-            Text = chrome.UnicodeGlyph,
-            FontSize = 13,
-            Foreground = foreground,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 5, 0)
-        };
+        var fg = foreground ?? Brushes.Gray;
+        var icon = AvaloniaIcon.Create(chrome.IconCode, fg, 14);
+        icon.Margin = new Thickness(0, 0, 5, 0);
+        icon.VerticalAlignment = VerticalAlignment.Center;
         var label = new TextBlock
         {
             Text = chrome.Label,
@@ -513,6 +559,7 @@ public partial class MainWindow : Window
     private async void OnOpened(object? sender, EventArgs e)
     {
         UpdateWindowCornerRadius();
+        WireMessageInbox();
         _edgeFileDrag = new EdgeFileDragOverlay(this, _host);
         // 应用层可能已写入含 CJK 的 UiFont
         if (Application.Current?.Resources.TryGetResource("UiFont", null, out var font) == true
@@ -594,11 +641,17 @@ public partial class MainWindow : Window
             ApplyTrayLocalized();
             RefreshDiscovery();
         });
-        _host.ScreenExtend.SessionEnded += _ => Dispatcher.UIThread.Post(() =>
+        _host.ScreenExtend.SessionEnded += peer => Dispatcher.UIThread.Post(() =>
         {
             RefreshTitleProjectButton();
             ApplyTrayLocalized();
-            OnDeviceProjectSessionEnded();
+            OnDeviceProjectSessionEnded(peer);
+        });
+        _host.ScreenExtend.RelayChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            RefreshTitleProjectButton();
+            ApplyTrayLocalized();
+            RefreshDiscovery();
         });
         RefreshTitleProjectButton();
 
@@ -687,19 +740,19 @@ public partial class MainWindow : Window
     private NativeMenu BuildTrayMenu()
     {
         var menu = new NativeMenu();
-        menu.Add(TrayItem($"{TrayMenuIcons.UniOpen}  {Loc.T("Tray.Open")}", ShowFromTray));
-        menu.Add(TrayItem($"{TrayMenuIcons.UniReconnect}  {Loc.T("Tray.Reconnect")}",
+        menu.Add(TrayItem(Loc.T("Tray.Open"), ShowFromTray));
+        menu.Add(TrayItem(Loc.T("Tray.Reconnect"),
             () => _ = _host.Connections.ReconnectNowAsync()));
         var projectChrome = ProjectionUi.Tray(ProjectionUi.Resolve(_host.ScreenExtend));
         menu.Add(TrayItem(ProjectionUi.FormatLine(projectChrome), () => _ = OpenProjectionFromUiAsync()));
         menu.Add(new NativeMenuItemSeparator());
 
-        var switchRoot = new NativeMenuItem($"{TrayMenuIcons.UniSwitch}  {Loc.T("Tray.Switch")}");
+        var switchRoot = new NativeMenuItem(Loc.T("Tray.Switch"));
         var switchSub = new NativeMenu();
         foreach (var item in TraySwitchMenu.BuildItems(_host.Settings))
         {
             var machine = item.MachineName;
-            switchSub.Add(TrayItem($"{TrayMenuIcons.UniComputer}  {item.Label}",
+            switchSub.Add(TrayItem(item.Label,
                 () => TraySwitchToMachine(machine)));
         }
 
@@ -710,7 +763,7 @@ public partial class MainWindow : Window
         switchRoot.Menu = switchSub;
         menu.Add(switchRoot);
 
-        var toolsRoot = new NativeMenuItem($"{TrayMenuIcons.UniTools}  {Loc.T("Tray.Tools")}");
+        var toolsRoot = new NativeMenuItem(Loc.T("Tray.Tools"));
         var toolsSub = new NativeMenu();
         var shortcuts = TrayToolsMenu.BuildItems();
         if (shortcuts.Count > 0)
@@ -730,18 +783,18 @@ public partial class MainWindow : Window
         toolsRoot.Menu = toolsSub;
         menu.Add(toolsRoot);
 
-        var lockRoot = new NativeMenuItem($"{TrayMenuIcons.UniLock}  {TrayLockMenu.LockLabel}");
+        var lockRoot = new NativeMenuItem(TrayLockMenu.LockLabel);
         var lockSub = new NativeMenu();
         foreach (var item in TrayLockMenu.BuildItems(_host.Settings, _host.Connections))
         {
             var machine = item.MachineName;
-            lockSub.Add(TrayItem($"{TrayMenuIcons.UniComputer}  {item.Label}",
+            lockSub.Add(TrayItem(item.Label,
                 () => TrayLockMachine(machine)));
         }
 
         if (lockSub.Items.Count > 0)
             lockSub.Add(new NativeMenuItemSeparator());
-        lockSub.Add(TrayItem($"{TrayMenuIcons.UniLockAll}  {TrayLockMenu.AllLabel}", TrayLockAll));
+        lockSub.Add(TrayItem(TrayLockMenu.AllLabel, TrayLockAll));
         // 息屏 UI 暂隐藏（TurnOffDisplayUiEnabled）；恢复时在此加可勾选项
         if (TrayLockMenu.TurnOffDisplayUiEnabled)
         {
@@ -755,18 +808,18 @@ public partial class MainWindow : Window
             lockSub.Add(turnOffItem);
         }
 
-        lockSub.Add(TrayItem($"{TrayMenuIcons.UniUnlockAll}  {TrayLockMenu.UnlockAllLabel}", TrayUnlockAll));
-        lockSub.Add(TrayItem($"{TrayMenuIcons.UniShutdownAll}  {TrayLockMenu.ShutdownAllLabel}", TrayShutdownAll));
+        lockSub.Add(TrayItem(TrayLockMenu.UnlockAllLabel, TrayUnlockAll));
+        lockSub.Add(TrayItem(TrayLockMenu.ShutdownAllLabel, TrayShutdownAll));
         lockRoot.Menu = lockSub;
         menu.Add(lockRoot);
 
         menu.Add(new NativeMenuItemSeparator());
-        menu.Add(TrayItem($"{TrayMenuIcons.UniAbout}  {Loc.T("Tray.About")}", () =>
+        menu.Add(TrayItem(Loc.T("Tray.About"), () =>
         {
             ShowFromTray();
             ShowPage(5);
         }));
-        menu.Add(TrayItem($"{TrayMenuIcons.UniExit}  {Loc.T("Tray.Exit")}",
+        menu.Add(TrayItem(Loc.T("Tray.Exit"),
             () => Exit_Click(null, new RoutedEventArgs())));
         return menu;
     }
@@ -900,9 +953,13 @@ public partial class MainWindow : Window
         TitlePlatformActionsPanel.Children.Clear();
         foreach (var (label, icon, invoke) in _host.PlatformActions)
         {
+            var iconCode = ResolvePlatformActionIcon(icon);
+            IBrush? fg = null;
+            if (Application.Current?.TryGetResource("Text", ActualThemeVariant, out var fgRes) == true && fgRes is IBrush b)
+                fg = b;
             var btn = new Button
             {
-                Content = string.IsNullOrWhiteSpace(icon) ? "⚙" : icon,
+                Content = AvaloniaIcon.Create(iconCode, fg ?? Brushes.Gray, 16),
                 Classes = { "link" },
                 Width = 36,
                 Height = 32,
@@ -1652,15 +1709,19 @@ public partial class MainWindow : Window
             };
         }
 
-        return new TextBlock
-        {
-            Text = "◆",
-            FontSize = size * 0.6,
-            Foreground = textBrush ?? Brushes.Gray,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-        };
+        var path = AvaloniaIcon.Create(IconCodes.Placeholder, textBrush ?? Brushes.Gray, size * 0.65);
+        path.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        path.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        return path;
     }
+
+    private static string ResolvePlatformActionIcon(string? icon) => icon switch
+    {
+        "⌨" => IconCodes.Keyboard,
+        "⏺" => IconCodes.Cast,
+        _ when !string.IsNullOrWhiteSpace(icon) && IconCatalog.TryGetPath(icon, out _) => icon!,
+        _ => IconCodes.Settings
+    };
 
     private void WireToolsShortcutDrop(Border slot, IReadOnlyList<ToolCardRow> rows, int? replaceIndex)
     {
@@ -2080,8 +2141,16 @@ public partial class MainWindow : Window
             if (!primary && row.IsInstalled)
             {
                 var r = await ToolService.Instance.UninstallAsync(row.Id);
-                if (r.Success)
-                    StatusText.Text = r.Message;
+                StatusText.Text = r.Message;
+                if (!r.Success)
+                {
+                    await ConfirmDialog.ShowAsync(
+                        this,
+                        Loc.T("Tool.Uninstall"),
+                        r.Message,
+                        primaryText: Loc.T("Dlg.Ok"),
+                        cancelText: null);
+                }
                 RefreshToolsPage();
                 return;
             }
@@ -3216,7 +3285,7 @@ public partial class MainWindow : Window
             _endpoints.ToList(),
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
-            CurrentDeviceProjectingPeer(),
+            CollectDeviceProjectingPeers(),
             _host.Connections.LocalAnnounceIp);
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
@@ -3233,25 +3302,60 @@ public partial class MainWindow : Window
             DiscoveryList.ItemsSource = UnusedDiscoveredPeers();
     }
 
-    private string? _deviceMgmtProjectRemote;
+    private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
 
-    private string? CurrentDeviceProjectingPeer()
+    private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
     {
-        if (!string.IsNullOrWhiteSpace(_deviceMgmtProjectRemote))
-            return _deviceMgmtProjectRemote;
-        var se = _host.ScreenExtend;
-        if (!se.IsActive || se.Role != ScreenExtendRole.Sink)
-            return null;
-        return string.IsNullOrWhiteSpace(se.Peer) ? null : se.Peer;
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in _deviceMgmtProjectRemotes)
+        {
+            var t = (n ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        foreach (var p in _host.ScreenExtend.GetSinkPeers())
+        {
+            var t = (p ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        if (_host.ScreenExtend.TryGetRelayPeers(out var upstream, out _)
+            && !string.IsNullOrWhiteSpace(upstream))
+            set.Add(upstream.Trim());
+
+        return set;
     }
 
-    private void OnDeviceProjectSessionEnded()
+    private bool IsDeviceProjectingPeer(string remote)
+        => CollectDeviceProjectingPeers().Contains(remote);
+
+    private void OnDeviceProjectSessionEnded(string? peer = null)
     {
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            RefreshDiscovery();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(peer))
+        {
+            _deviceMgmtProjectRemotes.Remove(peer);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
+            RefreshDiscovery();
+            return;
+        }
+
+        if (_host.ScreenExtend.IsActive || _host.ScreenExtend.GetSinkPeers().Count > 0)
+        {
+            RefreshDiscovery();
+            return;
+        }
+
         foreach (var item in _deviceInventory.Where(i => i.IsProjecting).ToList())
             _ = _host.Connections.ReleaseAdHocPeerAsync(item.Name);
-        if (!string.IsNullOrWhiteSpace(_deviceMgmtProjectRemote))
-            _ = _host.Connections.ReleaseAdHocPeerAsync(_deviceMgmtProjectRemote);
-        _deviceMgmtProjectRemote = null;
+        foreach (var n in _deviceMgmtProjectRemotes.ToList())
+            _ = _host.Connections.ReleaseAdHocPeerAsync(n);
+        _deviceMgmtProjectRemotes.Clear();
         RefreshDiscovery();
     }
 
@@ -3454,6 +3558,13 @@ public partial class MainWindow : Window
         switch (item.Kind)
         {
             case DeviceInventoryItem.KindLocal:
+                // 布局中的其它电脑：与远程/服务一样，请对端作 Host 推到所选 Sink
+                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
+                {
+                    _ = ToggleDeviceProjectAsync(item);
+                    break;
+                }
+
                 if (item.LayoutSlotIndex >= 0)
                     LocateLayoutSlot(item.LayoutSlotIndex);
                 else if (item.Peer != null)
@@ -3491,31 +3602,50 @@ public partial class MainWindow : Window
         var remote = (item.Name ?? "").Trim();
         if (string.IsNullOrWhiteSpace(remote)) return;
 
-        if (item.IsProjecting
-            || string.Equals(CurrentDeviceProjectingPeer(), remote, StringComparison.OrdinalIgnoreCase))
+        if (item.IsProjecting || IsDeviceProjectingPeer(remote))
         {
             try
             {
                 await _host.ScreenExtend.RequestPeerEndHostAsync(remote).ConfigureAwait(true);
-                await _host.ScreenExtend.StopAsync("device-mgmt-stop").ConfigureAwait(true);
+                await _host.ScreenExtend.StopSessionAsync(remote, "device-mgmt-stop").ConfigureAwait(true);
             }
             catch { /* ignore */ }
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             RefreshDiscovery();
             StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
             return;
         }
 
-        var targets = RemoteBindingHelper.ListLayoutTargets(_slots);
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
+            RefreshDiscovery();
+            return;
+        }
+
+        IReadOnlyList<RemoteBindingHelper.LayoutTarget> BuildTargets(bool relayOn)
+        {
+            var cands = ProjectionRoutePolicy.ListSinkCandidatesForHost(
+                _host.Connections, remote, relayOn);
+            return cands.Select(c => new RemoteBindingHelper.LayoutTarget(
+                c.PeerName,
+                c.Label,
+                c.ViaOperatorRelay ? "relay" : "")).ToList();
+        }
+
+        var relayOn = _host.Settings.ProjectionOperatorRelay;
+        var targets = BuildTargets(relayOn);
+        if (targets.Count == 0 && !relayOn)
+            targets = BuildTargets(true);
         if (targets.Count == 0)
         {
-            StatusText.Text = Loc.T("Net.BindNoLayout");
+            StatusText.Text = "无可达接收端";
             return;
         }
 
         var choice = await RemoteBindDialog.ShowChoiceAsync(
-                this, remote, targets, LocalPeerIdentity.MachineName, _host.Settings)
+                this, remote, targets, LocalPeerIdentity.MachineName, _host.Settings, BuildTargets)
             .ConfigureAwait(true);
         if (choice == null || string.IsNullOrWhiteSpace(choice.DeviceId)) return;
 
@@ -3527,6 +3657,17 @@ public partial class MainWindow : Window
             || _slots.FirstOrDefault(s =>
                    string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase))?.IsLocal == true)
             sink = LocalPeerIdentity.MachineName;
+
+        var route = ProjectionRoutePolicy.ResolveRoute(
+            _host.Connections, remote, sink, choice.OperatorRelay);
+        if (route.Kind == ProjectionRouteKind.None)
+        {
+            StatusText.Text = "所选接收端当前不可达";
+            return;
+        }
+        var relayPeer = route.Kind == ProjectionRouteKind.ViaOperatorRelay
+            ? (route.RelayPeer ?? LocalPeerIdentity.MachineName)
+            : null;
 
         try
         {
@@ -3547,31 +3688,33 @@ public partial class MainWindow : Window
                 preferredHeight: choice.Height,
                 fps: choice.Fps,
                 remoteControl: true,
-                jpegQuality: choice.JpegQuality).ConfigureAwait(true);
+                jpegQuality: choice.JpegQuality,
+                relayPeer: relayPeer,
+                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                _deviceMgmtProjectRemote = null;
+                _deviceMgmtProjectRemotes.Remove(remote);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 RefreshDiscovery();
                 return;
             }
 
-            _deviceMgmtProjectRemote = remote;
+            _deviceMgmtProjectRemotes.Add(remote);
             RefreshDiscovery();
             StatusText.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemote = null;
+            _deviceMgmtProjectRemotes.Remove(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             RefreshDiscovery();
         }
@@ -3733,7 +3876,8 @@ public partial class MainWindow : Window
                 preferredHeight: remembered.Height,
                 fps: remembered.Fps,
                 remoteControl: true,
-                jpegQuality: remembered.JpegQuality).ConfigureAwait(true);
+                jpegQuality: remembered.JpegQuality,
+                privacyHostShield: remembered.PrivacyHostShield).ConfigureAwait(true);
             if (!ok)
             {
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");

@@ -64,7 +64,7 @@ public sealed class UserProgram : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsActivelyRunning));
             OnPropertyChanged(nameof(IsIdleForAction));
-            OnPropertyChanged(nameof(ActionToggleGlyph));
+            OnPropertyChanged(nameof(ActionToggleIconCode));
             OnPropertyChanged(nameof(ActionToggleTip));
         }
     }
@@ -78,9 +78,12 @@ public sealed class UserProgram : INotifyPropertyChanged
     [JsonIgnore]
     public bool IsIdleForAction => !IsActivelyRunning;
 
-    /// <summary>列表行启停按钮字形：▶ 启动 / ■ 停止。</summary>
+    /// <summary>列表行启停按钮 Theme 图标码：启动 / 停止。</summary>
     [JsonIgnore]
-    public string ActionToggleGlyph => IsActivelyRunning ? "■" : "▶";
+    public string ActionToggleIconCode
+        => IsActivelyRunning
+            ? Ui.Theme.Icons.IconCodes.Stop
+            : Ui.Theme.Icons.IconCodes.Play;
 
     /// <summary>列表行启停按钮提示。</summary>
     [JsonIgnore]

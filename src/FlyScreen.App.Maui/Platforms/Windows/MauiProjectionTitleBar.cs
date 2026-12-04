@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Helpers;
+using FlyScreen.Ui.Theme.Icons;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,6 +14,8 @@ using WinTextBlock = Microsoft.UI.Xaml.Controls.TextBlock;
 using WinOrientation = Microsoft.UI.Xaml.Controls.Orientation;
 using WinThickness = Microsoft.UI.Xaml.Thickness;
 using WinVerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment;
+using WinPath = Microsoft.UI.Xaml.Shapes.Path;
+using WinStretch = Microsoft.UI.Xaml.Media.Stretch;
 
 namespace FlyScreen.AppMaui.Platforms.Windows;
 
@@ -23,11 +26,17 @@ namespace FlyScreen.AppMaui.Platforms.Windows;
 internal static class MauiProjectionTitleBar
 {
     public static Action? OpenProjection { get; set; }
+    public static Action? OpenMessages { get; set; }
     public static Func<ProjectionUiPhase>? ResolvePhase { get; set; }
+    /// <summary>可选：覆盖 tip（中继时带上下游路径）。</summary>
+    public static Func<string?>? ResolveTooltip { get; set; }
 
     private static readonly HashSet<int> Hooked = [];
     private static WinButton? _btn;
-    private static WinTextBlock? _iconTb;
+    private static WinButton? _msgBtn;
+    private static Microsoft.UI.Xaml.Controls.Border? _msgBadge;
+    private static WinTextBlock? _msgBadgeText;
+    private static WinPath? _iconPath;
     private static WinTextBlock? _labelTb;
     private static bool _hovered;
     private static bool _pointerHooked;
@@ -60,8 +69,29 @@ internal static class MauiProjectionTitleBar
             if (native.Content is not DependencyObject tree) return;
             if (FindByName(tree, "TitleProjectBtn") is not WinButton btn) return;
             Attach(btn, native);
+            AttachMessage(tree);
         }
         catch { /* ignore */ }
+    }
+
+    public static void RefreshMessageBadge(int count)
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            try
+            {
+                if (_msgBadge == null || _msgBadgeText == null) return;
+                if (count <= 0)
+                {
+                    _msgBadge.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+                    return;
+                }
+
+                _msgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+                _msgBadge.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
+            }
+            catch { /* ignore */ }
+        });
     }
 
     /// <summary>兼容旧调用：仅 Hosting/Idle。</summary>
@@ -98,10 +128,20 @@ internal static class MauiProjectionTitleBar
         var brush = ResolveForeground(chrome.Emphasized);
 
         EnsureContentHost();
-        if (_iconTb != null)
+        if (_iconPath != null)
         {
-            _iconTb.Text = chrome.Mdl2Glyph;
-            _iconTb.Foreground = brush;
+            var pathData = IconCatalog.GetPath(chrome.IconCode);
+            try
+            {
+                _iconPath.Data = string.IsNullOrEmpty(pathData)
+                    ? null
+                    : WinUiPathGeometry.Parse(pathData);
+            }
+            catch
+            {
+                _iconPath.Data = null;
+            }
+            _iconPath.Fill = brush;
         }
 
         if (_labelTb != null)
@@ -119,10 +159,11 @@ internal static class MauiProjectionTitleBar
             : new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
 
         // ToolTip 也是 COM 出站；仅在文案变化时更新，避免悬停风暴
-        if (!string.Equals(_lastTooltip, chrome.Tooltip, StringComparison.Ordinal))
+        var tip = ResolveTooltip?.Invoke() ?? chrome.Tooltip;
+        if (!string.Equals(_lastTooltip, tip, StringComparison.Ordinal))
         {
-            _lastTooltip = chrome.Tooltip;
-            ToolTipService.SetToolTip(_btn, chrome.Tooltip);
+            _lastTooltip = tip;
+            ToolTipService.SetToolTip(_btn, tip);
         }
     }
 
@@ -155,18 +196,19 @@ internal static class MauiProjectionTitleBar
     private static void EnsureContentHost()
     {
         if (_btn == null) return;
-        if (_iconTb != null && _labelTb != null)
+        if (_iconPath != null && _labelTb != null)
             return;
 
-        _iconTb = FindByName(_btn, "TitleProjectIcon") as WinTextBlock;
+        _iconPath = FindByName(_btn, "TitleProjectIcon") as WinPath;
         _labelTb = FindByName(_btn, "TitleProjectLabel") as WinTextBlock;
-        if (_iconTb != null && _labelTb != null)
+        if (_iconPath != null && _labelTb != null)
             return;
 
-        _iconTb = new WinTextBlock
+        _iconPath = new WinPath
         {
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 13,
+            Width = 14,
+            Height = 14,
+            Stretch = WinStretch.Uniform,
             VerticalAlignment = WinVerticalAlignment.Center,
             Margin = new WinThickness(0, 0, 5, 0)
         };
@@ -177,7 +219,7 @@ internal static class MauiProjectionTitleBar
             VerticalAlignment = WinVerticalAlignment.Center
         };
         var row = new WinStackPanel { Orientation = WinOrientation.Horizontal };
-        row.Children.Add(_iconTb);
+        row.Children.Add(_iconPath);
         row.Children.Add(_labelTb);
         _btn.Content = row;
     }
@@ -193,6 +235,41 @@ internal static class MauiProjectionTitleBar
 
             if (FindByName(tree, "TitleProjectBtn") is not WinButton btn) return;
             Attach(btn, native);
+            AttachMessage(tree);
+        }
+        catch { /* ignore */ }
+    }
+
+    private static void AttachMessage(DependencyObject tree)
+    {
+        try
+        {
+            _msgBtn = FindByName(tree, "TitleMsgBtn") as WinButton;
+            _msgBadge = FindByName(tree, "TitleMsgBadge") as Microsoft.UI.Xaml.Controls.Border;
+            _msgBadgeText = FindByName(tree, "TitleMsgBadgeText") as WinTextBlock;
+            if (_msgBtn == null) return;
+            _msgBtn.Click -= OnMsgClick;
+            _msgBtn.Click += OnMsgClick;
+            try
+            {
+                var fg = _msgBtn.Foreground as Microsoft.UI.Xaml.Media.SolidColorBrush;
+                WinUiThemeIcon.SetButtonIcon(_msgBtn, IconCodes.Message, fg);
+            }
+            catch { /* ignore */ }
+        }
+        catch { /* ignore */ }
+    }
+
+    private static void OnMsgClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var open = OpenMessages;
+            if (open == null) return;
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                try { open(); } catch { /* ignore */ }
+            });
         }
         catch { /* ignore */ }
     }
@@ -202,7 +279,7 @@ internal static class MauiProjectionTitleBar
         if (!ReferenceEquals(_btn, btn))
         {
             _btn = btn;
-            _iconTb = null;
+            _iconPath = null;
             _labelTb = null;
             _lastTooltip = null;
             _pointerHooked = false;
@@ -233,8 +310,15 @@ internal static class MauiProjectionTitleBar
             var wid = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(wid);
             var inset = (int)appWindow.TitleBar.RightInset;
+            // 投影+消息在同一右侧 StackPanel；边距落在容器上，避免只挤开投影按钮
             if (inset > 0)
-                btn.Margin = new WinThickness(0, 0, Math.Max(inset, 140), 0);
+            {
+                var right = Math.Max(inset, 140);
+                if (VisualTreeHelper.GetParent(btn) is FrameworkElement parent)
+                    parent.Margin = new WinThickness(0, 0, right, 0);
+                else
+                    btn.Margin = new WinThickness(0, 0, right, 0);
+            }
         }
         catch { /* keep default margin */ }
 

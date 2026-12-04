@@ -1,6 +1,9 @@
 namespace FlyScreen.Tool.FileVault.Store;
 
-/// <summary>尽力安全删除。SSD/TRIM 下无法保证物理不可恢复。</summary>
+/// <summary>
+/// 尽力安全删除（单遍覆写后删除）。SSD/TRIM 下无法保证物理不可恢复；
+/// 产品级请启用 BitLocker / 设备加密，本工具不承诺物理擦除。
+/// </summary>
 internal static class SecureDelete
 {
     public static void File(string path, int passes = 1)

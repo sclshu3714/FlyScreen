@@ -74,7 +74,7 @@
 | 文件接收（DirectTransfer） | 完整 | ✅ | — |
 | Desktop → Phone（Easy Mouse） | 桌面发送 | ⚠️ 须开「玄鸟键鼠注入」无障碍；点击/滑动为主；组字浮层 `Composition*` | ❌ |
 | 手机→电脑复制投屏 | 桌面 Sink ✅ | ✅ MediaProjection Host（声音/回控可选） | — |
-| LayoutSync | 桌面能力 | ❌ 不宣告 | ❌ |
+| LayoutSync | ✅ 布局成员双向同步 | ✅ 布局成员双向同步 | — |
 | 用户程序（本机自动化） | 编辑/共享 ✅；设备控制 ❌ | ✅ `Fly.*`（HasText/OCR/手势）；须无障碍 | — |
 
 详见 [runbooks/programs-android.md](runbooks/programs-android.md)。

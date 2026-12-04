@@ -46,6 +46,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
     private bool _edgeDragSwallowLeftUp;
     /// <summary>由本机钩子消息维护的左键状态（勿用 GetAsyncKeyState：吞掉 UP 后会粘滞）。</summary>
     private bool _hookLeftDown;
+    private readonly RemoteKeyboardState _forwardedKeys = new();
 
     public EdgeFileDragService? EdgeFileDrag { get; set; }
     public bool EasyMouseEnabled { get; set; } = true;
@@ -79,6 +80,9 @@ public sealed class WindowsEdgeInputRouter : IDisposable
 
     public void Stop()
     {
+        var peerToFlush = _controllingRemote ? _activePeer : null;
+        _controllingRemote = false;
+        FlushForwardedKeysTo(peerToFlush);
         ShowLocalCursor();
         if (_mouseHook != IntPtr.Zero) Win32.UnhookWindowsHookEx(_mouseHook);
         if (_keyHook != IntPtr.Zero) Win32.UnhookWindowsHookEx(_keyHook);
@@ -125,12 +129,33 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         ApplyInactiveCursorPresentation();
         if (_controllingRemote)
         {
+            var peerToFlush = _activePeer;
             _controllingRemote = false;
             _activePeer = null;
             _peerSide = 0;
+            FlushForwardedKeysTo(peerToFlush);
         }
 
         _receivingRemoteControl = false;
+    }
+
+    /// <summary>活动对端断线：补发未抬起的按键（含修饰键）。</summary>
+    public void OnPeerDisconnected(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (_controllingRemote
+            && string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+        {
+            _controllingRemote = false;
+            _activePeer = null;
+            _peerSide = 0;
+            FlushForwardedKeysTo(peer);
+            BecomeCursorOwner(broadcast: true);
+            return;
+        }
+
+        if (!_controllingRemote)
+            _forwardedKeys.Clear();
     }
 
     public void MoveAbsoluteNormalized(double nx, double ny)
@@ -194,6 +219,10 @@ public sealed class WindowsEdgeInputRouter : IDisposable
     {
         if (!_connections.IsPeerReachable(peer)) return;
         if (!_connections.PeerSupports(peer, PeerCaps.InjectInput)) return;
+        if (_controllingRemote
+            && !string.IsNullOrEmpty(_activePeer)
+            && !string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            FlushForwardedKeysTo(_activePeer);
         if (!_hasSavedLocalPos && _lastX != 0)
         {
             _savedLocalX = _lastX;
@@ -218,6 +247,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         var (sx, sy) = _remoteCursor.Clamped01();
         _ = SendSwitchAsync(peer, sx, sy);
         EdgeFileDrag?.SetHover(peer);
+        SyncHeldModifiersIntoPeer(peer);
     }
 
     private void TakeLocalControl()
@@ -225,10 +255,12 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         GetVirtualBounds(out var screenL, out var screenT, out var screenW, out var screenH);
         var briefRemote = _switchedToRemoteAtTick > 0
                           && Environment.TickCount64 - _switchedToRemoteAtTick < BriefRemoteMs;
+        var peerToFlush = _controllingRemote ? _activePeer : null;
         _controllingRemote = false;
         _receivingRemoteControl = false;
         _activePeer = null;
         _peerSide = 0;
+        FlushForwardedKeysTo(peerToFlush);
         _edgeGate.Reset();
         _switchedToRemoteAtTick = 0;
         ArmSwitchCooldown();
@@ -893,6 +925,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
 
     private async Task SendKeyAsync(string peer, ushort vk, bool down, bool extended)
     {
+        _forwardedKeys.Observe(vk, down, extended);
         try
         {
             await _connections.SendToAsync(peer, MessageType.KeyEvent,
@@ -904,6 +937,45 @@ public sealed class WindowsEdgeInputRouter : IDisposable
                 })).ConfigureAwait(false);
         }
         catch { /* ignore */ }
+    }
+
+    private void FlushForwardedKeysTo(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer))
+        {
+            _forwardedKeys.Clear();
+            return;
+        }
+
+        var peerName = peer;
+        _forwardedKeys.Flush((vk, down, ext) =>
+        {
+            _ = _connections.SendToAsync(peerName, MessageType.KeyEvent,
+                MessageCodec.JsonBytes(new KeyEventPayload
+                {
+                    VirtualKey = vk,
+                    Down = down,
+                    Extended = ext
+                }));
+        });
+    }
+
+    /// <summary>
+    /// 按住修饰键再穿入：对端补 Down；本机注入 Up，避免切入后物理 KeyUp 只转发对端导致本机粘滞。
+    /// </summary>
+    private void SyncHeldModifiersIntoPeer(string peer)
+    {
+        foreach (var (vk, ext) in RemoteKeyboardState.SyncModifiers)
+        {
+            if ((Win32.GetAsyncKeyState(vk) & 0x8000) == 0) continue;
+            _ = SendKeyAsync(peer, vk, down: true, extended: ext);
+            Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = false,
+                Extended = ext
+            });
+        }
     }
 
     private static void SendMouse(uint flags, int dx, int dy, uint data)

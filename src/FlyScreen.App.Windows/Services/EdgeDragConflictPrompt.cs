@@ -7,6 +7,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Network;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
@@ -82,7 +84,7 @@ internal static class EdgeDragConflictPrompt
         });
 
         body.Children.Add(CommandLink(
-            "✓",
+            IconCodes.Check,
             "替换目标中的文件",
             null,
             () =>
@@ -91,7 +93,7 @@ internal static class EdgeDragConflictPrompt
                 window.Close();
             }));
         body.Children.Add(CommandLink(
-            "↻",
+            IconCodes.Refresh,
             one ? "跳过该文件" : "跳过这些文件",
             null,
             () =>
@@ -119,7 +121,7 @@ internal static class EdgeDragConflictPrompt
         };
 
         body.Children.Add(CommandLink(
-            "⇄",
+            IconCodes.SwapHorizontal,
             "比较两个文件的信息",
             null,
             () =>
@@ -176,17 +178,14 @@ internal static class EdgeDragConflictPrompt
         return result;
     }
 
-    private static Border CommandLink(string glyph, string title, string? subtitle, Action click)
+    private static Border CommandLink(string iconCode, string title, string? subtitle, Action click)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        panel.Children.Add(new TextBlock
-        {
-            Text = glyph,
-            FontSize = 18,
-            Width = 28,
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush(0x16, 0xA3, 0x4A)
-        });
+        var icon = WpfIcon.Create(iconCode, Brush(0x16, 0xA3, 0x4A), 16);
+        icon.Width = 28;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        panel.Children.Add(icon);
         var texts = new StackPanel();
         texts.Children.Add(new TextBlock
         {

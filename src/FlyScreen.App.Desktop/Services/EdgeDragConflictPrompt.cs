@@ -8,6 +8,8 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Network;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.DesktopUi.Services;
 
@@ -63,12 +65,12 @@ public static class EdgeDragConflictPrompt
         });
 
         var links = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
-        links.Children.Add(CommandLink("✓  替换目标中的文件", () =>
+        links.Children.Add(CommandLink("替换目标中的文件", IconCodes.Check, () =>
         {
             result = EdgeDragConflictAction.Replace;
             window.Close();
         }));
-        links.Children.Add(CommandLink(one ? "↻  跳过该文件" : "↻  跳过这些文件", () =>
+        links.Children.Add(CommandLink(one ? "跳过该文件" : "跳过这些文件", IconCodes.Refresh, () =>
         {
             result = EdgeDragConflictAction.Skip;
             window.Close();
@@ -84,7 +86,7 @@ public static class EdgeDragConflictPrompt
             Text = BuildDetails(request)
         };
 
-        links.Children.Add(CommandLink("⇄  比较两个文件的信息", () =>
+        links.Children.Add(CommandLink("比较两个文件的信息", IconCodes.SwapHorizontal, () =>
         {
             detailsVisible = !detailsVisible;
             details.IsVisible = detailsVisible;
@@ -140,16 +142,26 @@ public static class EdgeDragConflictPrompt
         return result;
     }
 
-    private static Button CommandLink(string text, Action click)
+    private static Button CommandLink(string label, string iconCode, Action click)
     {
+        var accent = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        row.Children.Add(AvaloniaIcon.Create(iconCode, accent, 14));
+        row.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 14,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        });
         var button = new Button
         {
-            Content = new TextBlock
-            {
-                Text = text,
-                FontSize = 14,
-                TextWrapping = TextWrapping.Wrap
-            },
+            Content = row,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(12, 10, 12, 10),

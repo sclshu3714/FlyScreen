@@ -1,11 +1,14 @@
+using System.Text.RegularExpressions;
+
 namespace FlyScreen.Tool.FileVault;
 
-/// <summary>主密码强度策略（创建保险箱时强制；分数 &gt; 80 才可启用）。</summary>
+/// <summary>V2 口令策略：熵门槛（四词短语或高熵串），不再要求符号复杂度。</summary>
 public static class VaultPasswordPolicy
 {
-    public const int MinLength = 8;
+    public const int MinEntropyBits = 40;
+    public const int MinWords = 4;
 
-    /// <summary>启用门槛：分数必须严格大于此值。</summary>
+    /// <summary>启用门槛：分数必须严格大于此值（对齐四词 / ≥40 bit）。</summary>
     public const int MinAcceptableScore = 80;
 
     public enum StrengthLevel
@@ -16,106 +19,38 @@ public static class VaultPasswordPolicy
         Strong = 3
     }
 
-    public static bool MeetsRequirements(string? password)
+    public static bool MeetsRequirements(string? password) => IsAcceptableV2(password);
+
+    public static bool IsAcceptableV2(string? pwd)
     {
-        if (string.IsNullOrEmpty(password) || password.Length < MinLength)
-            return false;
-
-        var hasUpper = false;
-        var hasLower = false;
-        var hasDigit = false;
-        var hasSpecial = false;
-        foreach (var c in password)
-        {
-            if (char.IsUpper(c)) hasUpper = true;
-            else if (char.IsLower(c)) hasLower = true;
-            else if (char.IsDigit(c)) hasDigit = true;
-            else if (!char.IsWhiteSpace(c)) hasSpecial = true;
-        }
-
-        return hasUpper && hasLower && hasDigit && hasSpecial;
+        if (string.IsNullOrWhiteSpace(pwd)) return false;
+        var s = pwd.Trim();
+        if (IsCommon(s)) return false;
+        if (EstimateWords(s) >= MinWords) return true;
+        return EstimateEntropyBits(s) >= MinEntropyBits;
     }
 
-    /// <summary>计算 0–100 强度分。1–60 弱，60–80 中，&gt;80 强。</summary>
+    public static bool IsAcceptable(string? password) => IsAcceptableV2(password);
+
+    /// <summary>基于估算熵映射 0–100，供 UI 强度条。</summary>
     public static int ComputeScore(string? password)
     {
-        if (string.IsNullOrEmpty(password))
+        if (string.IsNullOrWhiteSpace(password))
             return 0;
 
-        var len = password.Length;
-        var hasUpper = false;
-        var hasLower = false;
-        var hasDigit = false;
-        var hasSpecial = false;
-        var digitCount = 0;
-        var specialCount = 0;
-        var unique = new HashSet<char>();
-        var maxRun = 1;
-        var run = 1;
+        var s = password.Trim();
+        if (IsCommon(s))
+            return Math.Min(20, s.Length * 2);
 
-        for (var i = 0; i < len; i++)
+        var words = EstimateWords(s);
+        if (words >= MinWords)
         {
-            var c = password[i];
-            unique.Add(c);
-            if (char.IsUpper(c)) hasUpper = true;
-            else if (char.IsLower(c)) hasLower = true;
-            else if (char.IsDigit(c)) { hasDigit = true; digitCount++; }
-            else if (!char.IsWhiteSpace(c)) { hasSpecial = true; specialCount++; }
-
-            if (i > 0 && c == password[i - 1])
-            {
-                run++;
-                if (run > maxRun) maxRun = run;
-            }
-            else run = 1;
+            // 每词约 13 bit（EFF 量级），四词约 52 → 强
+            var bits = words * 13.0;
+            return EntropyToScore(bits);
         }
 
-        var classCount = (hasLower ? 1 : 0) + (hasUpper ? 1 : 0) + (hasDigit ? 1 : 0) + (hasSpecial ? 1 : 0);
-        var meets = classCount == 4 && len >= MinLength;
-
-        // 满足硬性要求给较高基数，使「四类齐全 + 足够长度」能自然过 80
-        var score = meets ? 52 : Math.Min(28, len * 3);
-
-        // 字符类（未达标时仍可逐步加分）
-        if (!meets)
-        {
-            if (hasLower) score += 8;
-            if (hasUpper) score += 8;
-            if (hasDigit) score += 8;
-            if (hasSpecial) score += 8;
-        }
-
-        // 长度：超出 8 位后稳步加分（11 位约 +12，14 位约 +20）
-        if (len > MinLength)
-            score += Math.Min(24, (len - MinLength) * 4);
-
-        // 多样性：独特字符越多越好（上限 20）
-        score += Math.Min(20, unique.Count * 2);
-
-        // 数字/特殊字符数量小加分
-        if (digitCount >= 2) score += 4;
-        if (digitCount >= 4) score += 4;
-        if (specialCount >= 2) score += 4;
-
-        // 轻量扣分：只惩罚真正糟糕的形态，避免误伤正常口令
-        if (unique.Count <= 2) score = Math.Min(score, 25);
-        if (maxRun >= 4) score -= 8;
-        if (maxRun >= 6) score -= 10;
-
-        // 连续序列：≥4 才扣；嵌在混合口令中只轻扣
-        if (HasSequentialRun(password, 4))
-            score -= meets ? 6 : 12;
-
-        // 常见弱口令片段：整串命中重扣，仅包含则轻扣
-        if (IsEntirelyCommonPattern(password))
-            score = Math.Min(score, 20);
-        else if (ContainsCommonPattern(password))
-            score -= meets ? 4 : 12;
-
-        if (!meets)
-            score = Math.Min(score, 60);
-
-        return Math.Clamp(score, 0, 100);
+        return EntropyToScore(EstimateEntropyBits(s));
     }
 
     public static StrengthLevel GetLevel(int score)
@@ -128,12 +63,6 @@ public static class VaultPasswordPolicy
 
     public static StrengthLevel GetLevel(string? password) => GetLevel(ComputeScore(password));
 
-    public static bool IsAcceptable(string? password)
-        => MeetsRequirements(password) && ComputeScore(password) > MinAcceptableScore;
-
-    /// <summary>
-    /// 三段进度填充比例（弱 0–60、中 60–80、强 80–100），便于 UI 画胶囊条。
-    /// </summary>
     public static void GetSegmentFills(int score, out double weak, out double medium, out double strong)
     {
         score = Math.Clamp(score, 0, 100);
@@ -145,62 +74,180 @@ public static class VaultPasswordPolicy
     public static bool TryValidate(string? password, out string errorKey)
     {
         errorKey = "";
-        if (string.IsNullOrEmpty(password))
+        if (string.IsNullOrWhiteSpace(password))
         {
             errorKey = "Tool.FileVault.PasswordEmpty";
             return false;
         }
 
-        if (password.Length < MinLength)
-        {
-            errorKey = "Tool.FileVault.PasswordTooShort";
-            return false;
-        }
-
-        if (!MeetsRequirements(password))
-        {
-            errorKey = "Tool.FileVault.PasswordRequirements";
-            return false;
-        }
-
-        if (ComputeScore(password) <= MinAcceptableScore)
+        var s = password.Trim();
+        if (IsCommon(s))
         {
             errorKey = "Tool.FileVault.PasswordTooWeak";
+            return false;
+        }
+
+        if (!IsAcceptableV2(s))
+        {
+            errorKey = EstimateWords(s) > 0 && EstimateWords(s) < MinWords
+                ? "Tool.FileVault.PasswordRequirements"
+                : "Tool.FileVault.PasswordTooWeak";
             return false;
         }
 
         return true;
     }
 
-    private static bool HasSequentialRun(string password, int runLength)
+    public static int EstimateWords(string s)
     {
-        if (password.Length < runLength) return false;
-        for (var i = 0; i <= password.Length - runLength; i++)
-        {
-            var asc = true;
-            var desc = true;
-            for (var j = 1; j < runLength; j++)
-            {
-                var prev = char.ToLowerInvariant(password[i + j - 1]);
-                var cur = char.ToLowerInvariant(password[i + j]);
-                if (cur != prev + 1) asc = false;
-                if (cur != prev - 1) desc = false;
-            }
-            if (asc || desc) return true;
-        }
-        return false;
+        if (string.IsNullOrWhiteSpace(s)) return 0;
+        var parts = Regex.Split(s.Trim(), @"[\s\-_]+")
+            .Where(p => p.Length > 0)
+            .ToArray();
+        return parts.Length;
     }
 
-    private static bool ContainsCommonPattern(string password)
+    /// <summary>
+    /// 估算有效熵。长度主导；常见子串 / 连续升降 / 重复只做有上限的温和扣减，
+    /// 避免「尾巴加 123456」比更短口令分数还低。
+    /// </summary>
+    public static double EstimateEntropyBits(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return 0;
+        var charset = EstimateCharsetSize(s);
+        if (charset <= 1) return 0;
+
+        var logC = Math.Log2(charset);
+        var unique = s.Distinct().Count();
+        var bits = s.Length * logC;
+
+        // 重复字符：有效字符集塌缩
+        if (unique <= 2) bits *= 0.35;
+        else if (unique < s.Length / 2.0) bits *= 0.75;
+
+        if (IsEntirelyCommonPattern(s))
+            return Math.Min(bits, 10);
+
+        // 常见子串：只扣「多算出来的那部分」的一部分，且不超过基础熵的 25%
+        var commonLen = LongestCommonPatternLength(s);
+        if (commonLen > 0)
+        {
+            // 子串按小词表选取 ≈ 12 bit，多出来的按 55% 回收（承认仍有一点贡献）
+            const double patternBits = 12.0;
+            var excess = Math.Max(0, commonLen * logC - patternBits);
+            bits -= Math.Min(bits * 0.25, excess * 0.55);
+        }
+
+        // 连续升/降序：按最长 run 温和扣；若已被常见数字串覆盖则不再叠加重罚
+        var seq = MaxSequentialRunLength(s);
+        if (seq >= 3 && commonLen < seq)
+            bits -= Math.Min(8.0, (seq - 2) * 1.2);
+
+        // 同一字符连打
+        var rep = MaxRunLength(s);
+        if (rep >= 3)
+            bits -= Math.Min(10.0, (rep - 2) * 2.0);
+
+        return Math.Max(0, bits);
+    }
+
+    private static int EntropyToScore(double bits)
+    {
+        // 0–20 → 弱；20–40 → 中；≥40 → 强（>80）
+        if (bits <= 0) return 0;
+        if (bits < 20) return (int)Math.Round(bits / 20.0 * 60);
+        if (bits < 40) return 60 + (int)Math.Round((bits - 20) / 20.0 * 20);
+        var extra = Math.Min(20, (bits - 40) / 20.0 * 20);
+        return Math.Clamp(81 + (int)Math.Round(extra), 81, 100);
+    }
+
+    private static int EstimateCharsetSize(string s)
+    {
+        var lower = false;
+        var upper = false;
+        var digit = false;
+        var special = false;
+        var other = false;
+        foreach (var c in s)
+        {
+            if (c is >= 'a' and <= 'z') lower = true;
+            else if (c is >= 'A' and <= 'Z') upper = true;
+            else if (char.IsDigit(c)) digit = true;
+            else if (c is ' ' or '-' or '_') special = true;
+            else other = true;
+        }
+        var size = 0;
+        if (lower) size += 26;
+        if (upper) size += 26;
+        if (digit) size += 10;
+        if (special) size += 3;
+        if (other) size += 20;
+        return Math.Max(size, 1);
+    }
+
+    private static int MaxRunLength(string password)
+    {
+        var maxRun = 1;
+        var run = 1;
+        for (var i = 1; i < password.Length; i++)
+        {
+            if (password[i] == password[i - 1])
+            {
+                run++;
+                if (run > maxRun) maxRun = run;
+            }
+            else run = 1;
+        }
+        return maxRun;
+    }
+
+    private static int MaxSequentialRunLength(string password)
+    {
+        if (password.Length < 2) return password.Length;
+        var maxRun = 1;
+        var asc = 1;
+        var desc = 1;
+        for (var i = 1; i < password.Length; i++)
+        {
+            var prev = char.ToLowerInvariant(password[i - 1]);
+            var cur = char.ToLowerInvariant(password[i]);
+            if (cur == prev + 1)
+            {
+                asc++;
+                desc = 1;
+            }
+            else if (cur == prev - 1)
+            {
+                desc++;
+                asc = 1;
+            }
+            else
+            {
+                asc = 1;
+                desc = 1;
+            }
+            maxRun = Math.Max(maxRun, Math.Max(asc, desc));
+        }
+        return maxRun;
+    }
+
+    private static int LongestCommonPatternLength(string password)
     {
         var lower = password.ToLowerInvariant();
+        var best = 0;
         foreach (var p in CommonPatterns)
         {
-            if (lower.Contains(p, StringComparison.Ordinal))
-                return true;
+            if (p.Length > best && lower.Contains(p, StringComparison.Ordinal))
+                best = p.Length;
         }
-        return false;
+        return best;
     }
+
+    private static bool IsCommon(string s)
+        => IsEntirelyCommonPattern(s) || (s.Length <= 6 && ContainsCommonPattern(s));
+
+    private static bool ContainsCommonPattern(string password)
+        => LongestCommonPatternLength(password) > 0;
 
     private static bool IsEntirelyCommonPattern(string password)
     {

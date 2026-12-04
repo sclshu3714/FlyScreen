@@ -3,6 +3,8 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.VideoWall.Contracts;
 using FlyScreen.Tool.VideoWall.Sources;
 using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Maui;
 
@@ -280,14 +282,7 @@ internal sealed class VideoWallSourceForm : VerticalStackLayout
             MinimumHeightRequest = 36,
             WidthRequest = 40,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 },
-            Content = new Label
-            {
-                Text = "▾",
-                FontSize = 11,
-                TextColor = _muted,
-                HorizontalOptions = LayoutOptions.Center,
-                VerticalOptions = LayoutOptions.Center
-            }
+            Content = MauiIcon.Create(IconCodes.ChevronDown, _muted, 12)
         };
         var tap = new TapGestureRecognizer();
         tap.Tapped += (_, _) => ShowEditableOptions(field, entry, arrowBtn);

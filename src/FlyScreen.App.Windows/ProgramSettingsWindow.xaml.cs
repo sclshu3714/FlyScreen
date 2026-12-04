@@ -3,6 +3,10 @@ using System.Windows;
 using System.Windows.Controls;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Programs;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Wpf.Icons;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using CheckBox = System.Windows.Controls.CheckBox;
 using TextBox = System.Windows.Controls.TextBox;
 using ComboBox = System.Windows.Controls.ComboBox;
@@ -342,7 +346,10 @@ public partial class ProgramSettingsWindow : Window
         var row = new DockPanel { Margin = new Thickness(0, 0, 0, 0) };
         var browse = new System.Windows.Controls.Button
         {
-            Content = "…", Width = 36, Height = 28, Margin = new Thickness(6, 0, 0, 0)
+            Content = WpfIcon.Create(IconCodes.Ellipsis, TryResourceBrush("Text") ?? System.Windows.Media.Brushes.Gray, 14),
+            Width = 36,
+            Height = 28,
+            Margin = new Thickness(6, 0, 0, 0)
         };
         DockPanel.SetDock(browse, Dock.Right);
         var tb = new TextBox { Text = cur ?? "", Height = 28, VerticalContentAlignment = VerticalAlignment.Center };
@@ -520,7 +527,7 @@ public partial class ProgramSettingsWindow : Window
                 var rr = r;
                 var btn = new System.Windows.Controls.Button
                 {
-                    Content = "▶",
+                    Content = WpfIcon.Create(IconCodes.Play, TryResourceBrush("Text") ?? System.Windows.Media.Brushes.Gray, 12),
                     Width = 32,
                     Height = 26,
                     Margin = new Thickness(2),
@@ -595,4 +602,7 @@ public partial class ProgramSettingsWindow : Window
         DialogResult = false;
         Close();
     }
+
+    private System.Windows.Media.Brush? TryResourceBrush(string key)
+        => TryFindResource(key) as System.Windows.Media.Brush;
 }

@@ -28,6 +28,11 @@ public sealed class ProjectionDisplayChoice
     public int Fps { get; set; } = ProjectionDisplayPresets.DefaultFps;
     /// <summary>JPEG 质量 1–100。默认 60。</summary>
     public int JpegQuality { get; set; } = ProjectionDisplayPresets.DefaultJpegQuality;
+    /// <summary>
+    /// 本机采集屏键：<c>primary</c> / <c>monitor:\\.\DISPLAYn</c> / <c>bounds:…</c> / <c>virtual-new</c>。
+    /// 不进协议；空表示由模式填默认。
+    /// </summary>
+    public string CaptureMonitorKey { get; set; } = "";
 
     public string ResolutionLabel => $"{Width}×{Height}";
     public string ScaleLabel => $"{ScalePercent}%";
@@ -41,7 +46,8 @@ public sealed class ProjectionDisplayChoice
         RefreshHz = RefreshHz,
         CropBlackBars = CropBlackBars,
         Fps = Fps,
-        JpegQuality = JpegQuality
+        JpegQuality = JpegQuality,
+        CaptureMonitorKey = CaptureMonitorKey
     };
 }
 
@@ -152,6 +158,7 @@ public static class ProjectionDisplayPresets
         settings.ScreenExtendAudioSync = audioSync;
         settings.ScreenExtendRemoteControl = remoteControl;
         settings.ScreenExtendCropBlackBars = choice.CropBlackBars;
+        settings.ScreenExtendCaptureMonitor = (choice.CaptureMonitorKey ?? "").Trim();
     }
 
     public static int ClampScale(int percent)

@@ -4,7 +4,6 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
 using FlyScreen.Ui.Theme.Wpf;
 using FlyScreen.Ui.Wpf;
-using Microsoft.Win32;
 using Button = System.Windows.Controls.Button;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using Orientation = System.Windows.Controls.Orientation;
@@ -24,9 +23,10 @@ internal static class GenericToolUninstallDialog
         var win = new Window
         {
             Title = string.IsNullOrWhiteSpace(schema.Title) ? "卸载决策" : schema.Title,
-            Width = 480,
+            Width = 520,
+            MinHeight = 220,
             SizeToContent = SizeToContent.Height,
-            MaxHeight = 560,
+            MaxHeight = 640,
             WindowStartupLocation = owner == null
                 ? WindowStartupLocation.CenterScreen
                 : WindowStartupLocation.CenterOwner,
@@ -58,143 +58,137 @@ internal static class GenericToolUninstallDialog
             rebuilding = true;
             try
             {
-            fieldHost.Children.Clear();
-            controls.Clear();
-            foreach (var field in schema.Fields)
-            {
-                if (!ToolUninstallUiEvaluator.IsVisible(field, values))
-                    continue;
+                // 重建前同步已有密码/目录，避免切选项后丢失
+                SyncControlValues();
 
-                fieldHost.Children.Add(new TextBlock
+                fieldHost.Children.Clear();
+                controls.Clear();
+                foreach (var field in schema.Fields)
                 {
-                    Text = field.Label,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 8, 0, 4),
-                    FontWeight = FontWeights.SemiBold
-                });
+                    if (!ToolUninstallUiEvaluator.IsVisible(field, values))
+                        continue;
 
-                switch (field.Type.ToLowerInvariant())
-                {
-                    case "choice":
+                    fieldHost.Children.Add(new TextBlock
                     {
-                        var panel = new StackPanel();
-                        foreach (var opt in field.Options ?? [])
+                        Text = field.Label,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 8, 0, 4),
+                        FontWeight = FontWeights.SemiBold
+                    });
+
+                    switch (field.Type.ToLowerInvariant())
+                    {
+                        case "choice":
                         {
-                            var rb = new RadioButton
+                            var panel = new StackPanel();
+                            foreach (var opt in field.Options ?? [])
                             {
-                                Content = opt.Label,
-                                Tag = opt.Value,
-                                GroupName = "f_" + field.Id + "_" + toolId,
-                                Margin = new Thickness(0, 2, 0, 2)
-                            };
-                            rb.Checked += (_, _) =>
-                            {
-                                if (rebuilding) return;
-                                if (rb.Tag is string v)
+                                var rb = new RadioButton
                                 {
-                                    values[field.Id] = v;
-                                    Rebuild();
-                                }
-                            };
-                            rb.IsChecked = values.TryGetValue(field.Id, out var cur)
-                                && string.Equals(cur, opt.Value, StringComparison.OrdinalIgnoreCase);
-                            panel.Children.Add(rb);
-                        }
-                        if (!values.ContainsKey(field.Id) && field.Options is { Count: > 0 })
-                        {
-                            values[field.Id] = field.Options[0].Value;
-                            if (panel.Children[0] is RadioButton first)
-                                first.IsChecked = true;
-                        }
-                        controls[field.Id] = panel;
-                        fieldHost.Children.Add(panel);
-                        break;
-                    }
-                    case "password":
-                    {
-                        var box = new SecurePasswordBox
-                        {
-                            Height = 36,
-                            Margin = new Thickness(0, 0, 0, 4),
-                            Placeholder = field.Label,
-                            ShowPasswordTip = Loc.T("Sec.ShowPassword"),
-                            HidePasswordTip = Loc.T("Sec.HidePassword")
-                        };
-                        if (values.TryGetValue(field.Id, out var pv))
-                            box.Password = pv;
-                        box.PasswordChanged += (_, _) => values[field.Id] = box.Password;
-                        controls[field.Id] = box;
-                        fieldHost.Children.Add(box);
-                        break;
-                    }
-                    case "folder":
-                    {
-                        // 手输 + 框内嵌选夹图标按钮
-                        var tb = new TextBox
-                        {
-                            Text = values.TryGetValue(field.Id, out var fv) ? fv : "",
-                            Padding = new Thickness(6, 4, 34, 4),
-                            VerticalContentAlignment = VerticalAlignment.Center
-                        };
-                        tb.TextChanged += (_, _) => values[field.Id] = tb.Text?.Trim() ?? "";
-                        var btn = new Button
-                        {
-                            Content = "📁",
-                            Width = 30,
-                            Height = 26,
-                            Padding = new Thickness(0),
-                            Margin = new Thickness(0, 0, 3, 0),
-                            HorizontalAlignment = HorizontalAlignment.Right,
-                            VerticalAlignment = VerticalAlignment.Center,
-                            Background = System.Windows.Media.Brushes.Transparent,
-                            BorderThickness = new Thickness(0),
-                            Cursor = System.Windows.Input.Cursors.Hand,
-                            ToolTip = "选择文件夹"
-                        };
-                        btn.Click += (_, _) =>
-                        {
-                            try
-                            {
-                                var dlg = new OpenFolderDialog { Title = field.Label };
-                                if (dlg.ShowDialog(win) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
+                                    Content = opt.Label,
+                                    Tag = opt.Value,
+                                    GroupName = "f_" + field.Id + "_" + toolId,
+                                    Margin = new Thickness(0, 2, 0, 2)
+                                };
+                                rb.Checked += (_, _) =>
                                 {
-                                    values[field.Id] = dlg.FolderName;
-                                    tb.Text = dlg.FolderName;
-                                }
+                                    if (rebuilding) return;
+                                    if (rb.Tag is string v)
+                                    {
+                                        values[field.Id] = v;
+                                        Rebuild();
+                                    }
+                                };
+                                rb.IsChecked = values.TryGetValue(field.Id, out var cur)
+                                    && string.Equals(cur, opt.Value, StringComparison.OrdinalIgnoreCase);
+                                panel.Children.Add(rb);
                             }
-                            catch (Exception ex)
+                            if (!values.ContainsKey(field.Id) && field.Options is { Count: > 0 })
                             {
-                                MessageBox.Show(win,
-                                    "未能打开文件夹对话框，请直接在输入框粘贴路径。\n" + ex.Message,
-                                    win.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                                values[field.Id] = field.Options[0].Value;
+                                if (panel.Children[0] is RadioButton first)
+                                    first.IsChecked = true;
                             }
-                        };
-                        var chrome = new Grid();
-                        chrome.Children.Add(tb);
-                        chrome.Children.Add(btn);
-                        controls[field.Id] = chrome;
-                        fieldHost.Children.Add(chrome);
-                        break;
+                            controls[field.Id] = panel;
+                            fieldHost.Children.Add(panel);
+                            break;
+                        }
+                        case "password":
+                        {
+                            var box = new SecurePasswordBox
+                            {
+                                Height = 36,
+                                Margin = new Thickness(0, 0, 0, 4),
+                                Placeholder = field.Label,
+                                ShowPasswordTip = Loc.T("Sec.ShowPassword"),
+                                HidePasswordTip = Loc.T("Sec.HidePassword")
+                            };
+                            if (values.TryGetValue(field.Id, out var pv))
+                                box.Password = pv;
+                            box.PasswordChanged += (_, _) => values[field.Id] = box.Password;
+                            controls[field.Id] = box;
+                            fieldHost.Children.Add(box);
+                            break;
+                        }
+                        case "folder":
+                        {
+                            var pathEdit = new ButtonEdit
+                            {
+                                Text = values.TryGetValue(field.Id, out var fv) ? fv : "",
+                                Placeholder = Loc.T("Tool.FileVault.PickDecryptDir"),
+                                Height = 36,
+                                Margin = new Thickness(0, 0, 0, 4)
+                            };
+                            pathEdit.Buttons.Add(new ButtonEditItem
+                            {
+                                Content = "…",
+                                Mode = ButtonEditMode.OpenFolder,
+                                Tip = Loc.T("Tool.FileVault.PickDecryptDir")
+                            });
+                            pathEdit.TextChanged += (_, _) => values[field.Id] = pathEdit.Text?.Trim() ?? "";
+                            controls[field.Id] = pathEdit;
+                            fieldHost.Children.Add(pathEdit);
+                            break;
+                        }
+                        case "confirm":
+                        {
+                            var box = new TextBox { Margin = new Thickness(0, 0, 0, 4), MinHeight = 28 };
+                            if (values.TryGetValue(field.Id, out var cv))
+                                box.Text = cv;
+                            box.TextChanged += (_, _) => values[field.Id] = box.Text;
+                            controls[field.Id] = box;
+                            fieldHost.Children.Add(box);
+                            break;
+                        }
+                        default:
+                            fieldHost.Children.Add(new TextBlock { Text = $"不支持的字段类型: {field.Type}" });
+                            break;
                     }
-                    case "confirm":
-                    {
-                        var box = new TextBox { Margin = new Thickness(0, 0, 0, 4) };
-                        if (values.TryGetValue(field.Id, out var cv))
-                            box.Text = cv;
-                        box.TextChanged += (_, _) => values[field.Id] = box.Text;
-                        controls[field.Id] = box;
-                        fieldHost.Children.Add(box);
-                        break;
-                    }
-                    default:
-                        fieldHost.Children.Add(new TextBlock { Text = $"不支持的字段类型: {field.Type}" });
-                        break;
                 }
-            }
             }
             finally
             {
                 rebuilding = false;
+            }
+        }
+
+        void SyncControlValues()
+        {
+            foreach (var field in schema.Fields)
+            {
+                if (!controls.TryGetValue(field.Id, out var el)) continue;
+                switch (el)
+                {
+                    case SecurePasswordBox spb:
+                        values[field.Id] = spb.Password;
+                        break;
+                    case ButtonEdit be:
+                        values[field.Id] = be.Text?.Trim() ?? "";
+                        break;
+                    case TextBox plain:
+                        values[field.Id] = plain.Text ?? "";
+                        break;
+                }
             }
         }
 
@@ -209,28 +203,56 @@ internal static class GenericToolUninstallDialog
         var cancel = new Button { Content = "取消", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(14, 6, 14, 6), IsCancel = true };
         var ok = new Button { Content = "确定", Padding = new Thickness(14, 6, 14, 6), IsDefault = true };
         ToolUninstallAnswers result = ToolUninstallAnswers.Cancel();
+        var closing = false;
+
         cancel.Click += (_, _) =>
         {
+            if (closing) return;
             result = ToolUninstallAnswers.Cancel();
-            win.DialogResult = false;
+            closing = true;
+            try { win.DialogResult = false; }
+            catch { win.Close(); }
         };
         ok.Click += (_, _) =>
         {
-            // 同步 password 控件
-            foreach (var field in schema.Fields)
-            {
-                if (controls.TryGetValue(field.Id, out var el) && el is SecurePasswordBox spb)
-                    values[field.Id] = spb.Password;
-            }
+            if (closing) return;
+            SyncControlValues();
+
             var missing = ToolUninstallUiEvaluator.ValidateRequired(schema, values);
             if (missing != null)
             {
                 MessageBox.Show(win, $"请填写：{missing}", win.Title, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
+
+            // 额外兜底：解密保留必须有目录（即使 schema 漏标 Required）
+            if (values.TryGetValue("action", out var action)
+                && string.Equals(action, "decryptKeep", StringComparison.OrdinalIgnoreCase)
+                && schema.Fields.Any(f => string.Equals(f.Id, "decryptDir", StringComparison.OrdinalIgnoreCase)))
+            {
+                values.TryGetValue("decryptDir", out var dir);
+                if (string.IsNullOrWhiteSpace(dir))
+                {
+                    MessageBox.Show(win,
+                        Loc.T("Tool.FileVault.PickDecryptDir"),
+                        win.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+            }
+
             result = ToolUninstallAnswers.From(values);
-            win.DialogResult = true;
+            closing = true;
+            ok.IsEnabled = false;
+            try { win.DialogResult = true; }
+            catch { win.Close(); }
         };
+
+        win.Closed += (_, _) =>
+        {
+            if (result.Cancelled && win.DialogResult != true)
+                result = ToolUninstallAnswers.Cancel();
+        };
+
         buttons.Children.Add(cancel);
         buttons.Children.Add(ok);
         root.Children.Add(buttons);

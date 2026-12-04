@@ -27,13 +27,15 @@ public static class MttVddEnvironment
         Services.ScreenExtend.LayoutEdgeSide layoutSide = Services.ScreenExtend.LayoutEdgeSide.Unknown,
         int? secondaryWidth = null,
         int? secondaryHeight = null,
-        int? secondaryRefreshHz = null)
+        int? secondaryRefreshHz = null,
+        bool forceVirtualDriver = false)
     {
+        // 扩展=虚拟新建：即使已有物理副屏也要走 VDD，不能把物理副屏当成「已就绪」
         if (!await IsDriverReadyAsync(ct).ConfigureAwait(false)
-            && !HasSecondaryMonitor())
+            && !(HasSecondaryMonitor() && !forceVirtualDriver))
             return false;
 
-        // 改拓扑前快照主屏，停止投影时恢复（禁止 /internal）
+        // 改拓扑前快照主屏，停止投影时恢复
         DisplayTopologyGuard.CaptureIfEmpty();
 
         var primary = DisplayModeHelper.GetPrimaryInfo();
@@ -43,7 +45,12 @@ public static class MttVddEnvironment
         progress?.Report($"正在配置虚拟屏 {tw}x{th}（主屏 {primary.Width}x{primary.Height} 不变）…");
         TryAlignVddSettings(tw, th, tr);
 
-        if (!HasSecondaryMonitor())
+        var beforeKeys = SnapshotSecondaryKeys();
+        // 仅真物理副屏才算「已有真屏」；残留虚拟屏不算，否则会误禁 /extend 与误禁停投 /internal
+        var hadPhysicalSecondary = DisplayMonitorEnum.GetAll()
+            .Any(m => !m.IsPrimary && !m.IsVirtual);
+        var needCreate = forceVirtualDriver || !hadPhysicalSecondary;
+        if (needCreate)
         {
             progress?.Report("正在创建虚拟显示器…");
             try
@@ -55,46 +62,80 @@ public static class MttVddEnvironment
                 // 部分构建无响应；仍继续尝试扩展拓扑
             }
 
-            // SETDISPLAYCOUNT 会重载驱动并弄掉控制台；先把管道拉回，再切扩展，否则会出现
-            // 「检查通过 → 点开始投影立刻失败」。
+            // SETDISPLAYCOUNT 会重载驱动并弄掉控制台；先把管道拉回
             progress?.Report("正在恢复虚拟显示控制台…");
             await Task.Delay(400, ct).ConfigureAwait(false);
             await MttVddInstaller.TryEnsureConsoleAsync(ct, waitAttempts: 12, delayMs: 600)
                 .ConfigureAwait(false);
 
-            // DisplaySwitch 至多一次：反复 /extend 会拖垮 DWM/显示栈直至整机卡死
-            // 拓扑切换时常把指针甩到新屏左上角；先记下位置，切换后再拉回，避免投影画面闪一下
-            progress?.Report("正在切换为扩展显示…");
-            // 杀进程时来不及 Finalize：落盘脏标记，下次启动收拢
-            DisplayTopologyDirty.Mark();
-            var hadCursor = NativeMethods.GetCursorPos(out var cursorBefore);
-            DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Extend);
-            if (hadCursor)
-            {
-                try { NativeMethods.SetCursorPos(cursorBefore.X, cursorBefore.Y); }
-                catch { /* ignore */ }
-            }
-
-            for (var i = 0; i < 36; i++)
+            // 先等 IDD 自行进桌面。已有物理副屏时禁止 DisplaySwitch /extend，
+            // 否则会打断真屏扩展拓扑，并让虚拟屏抢 Win+P 优先级。
+            DisplayTopologyDirty.Mark(hadPhysicalSecondary);
+            for (var i = 0; i < 16; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 await Task.Delay(200, ct).ConfigureAwait(false);
-                if (HasSecondaryMonitor())
+                if (IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
                     break;
-                // 中途再补一次控制台，避免重载后管道又掉
-                if (i is 8 or 18)
+                if (i is 6 or 12)
                     await MttVddInstaller.TryEnsureConsoleAsync(ct, waitAttempts: 4, delayMs: 400)
                         .ConfigureAwait(false);
+            }
+
+            if (!IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
+            {
+                if (hadPhysicalSecondary)
+                {
+                    // 多等一轮让 IDD 自挂；绝不 /extend
+                    progress?.Report("已有物理副屏，附加虚拟屏中（不改系统扩展）…");
+                    for (var i = 0; i < 24; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        await Task.Delay(250, ct).ConfigureAwait(false);
+                        if (IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
+                            break;
+                        if (i is 8 or 16)
+                            await MttVddInstaller.TryEnsureConsoleAsync(ct, waitAttempts: 4, delayMs: 400)
+                                .ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    progress?.Report("正在激活虚拟屏到桌面…");
+                    var hadCursor = NativeMethods.GetCursorPos(out var cursorBefore);
+                    DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Extend);
+                    if (hadCursor)
+                    {
+                        try { NativeMethods.SetCursorPos(cursorBefore.X, cursorBefore.Y); }
+                        catch { /* ignore */ }
+                    }
+
+                    for (var i = 0; i < 24; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        await Task.Delay(200, ct).ConfigureAwait(false);
+                        if (IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
+                            break;
+                        if (i is 8 or 16)
+                            await MttVddInstaller.TryEnsureConsoleAsync(ct, waitAttempts: 4, delayMs: 400)
+                                .ConfigureAwait(false);
+                    }
+                }
             }
         }
         else
         {
-            // 已有副屏：不要再发 SETDISPLAYCOUNT（会重载驱动、弄掉管道，下一轮检查又失败）
+            // 非强制且已有副屏：不要再发 SETDISPLAYCOUNT（会重载驱动、弄掉管道）
             await Task.Delay(150, ct).ConfigureAwait(false);
         }
 
-        if (!HasSecondaryMonitor())
+        if (!IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
             return false;
+
+        var created = FindNewSecondary(beforeKeys);
+        var targetDevice = created?.DeviceName;
+        if (string.IsNullOrWhiteSpace(targetDevice) && !hadPhysicalSecondary)
+            targetDevice = DisplayMonitorEnum.FindBestExtendTarget()?.DeviceName;
 
         var sideHint = layoutSide switch
         {
@@ -105,12 +146,51 @@ public static class MttVddEnvironment
             _ => null
         };
         progress?.Report(sideHint == null
-            ? $"正在将副屏模式设为 {tw}x{th}…"
-            : $"正在将副屏放到主屏{sideHint}（{tw}x{th}）…");
-        // 仅临时改副屏模式/位置，不写注册表、不碰主屏 DPI
-        DisplayModeHelper.TrySetSecondaryMode(tw, th, tr, layoutSide);
+            ? $"正在将虚拟屏模式设为 {tw}x{th}…"
+            : $"正在将虚拟屏放到主屏{sideHint}（{tw}x{th}）…");
+        // 只改新建虚拟屏，绝不碰物理副屏
+        if (!string.IsNullOrWhiteSpace(targetDevice))
+            DisplayModeHelper.TrySetSecondaryMode(tw, th, tr, layoutSide, targetDevice);
 
-        return HasSecondaryMonitor();
+        return IsVirtualTargetReady(beforeKeys, forceVirtualDriver);
+    }
+
+    private static HashSet<string> SnapshotSecondaryKeys()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in DisplayMonitorEnum.GetAll())
+        {
+            if (m.IsPrimary) continue;
+            set.Add(m.CaptureKey);
+        }
+
+        return set;
+    }
+
+    internal static MonitorRect? FindNewSecondary(HashSet<string> beforeKeys)
+    {
+        MonitorRect? best = null;
+        long bestArea = 0;
+        foreach (var m in DisplayMonitorEnum.GetAll())
+        {
+            if (m.IsPrimary) continue;
+            if (beforeKeys.Contains(m.CaptureKey)) continue;
+            var area = m.Width * (long)m.Height;
+            if (best == null || area > bestArea)
+            {
+                best = m;
+                bestArea = area;
+            }
+        }
+
+        return best;
+    }
+
+    private static bool IsVirtualTargetReady(HashSet<string> beforeKeys, bool forceVirtualDriver)
+    {
+        if (!forceVirtualDriver || beforeKeys.Count == 0)
+            return HasSecondaryMonitor();
+        return FindNewSecondary(beforeKeys) != null;
     }
 
     /// <summary>兼容旧调用：副屏对齐主屏分辨率。</summary>
@@ -176,7 +256,7 @@ public static class MttVddEnvironment
         }
     }
 
-    /// <summary>写入 C:\VirtualDisplayDriver\vdd_settings.xml 的 monitors/count（若存在）。</summary>
+    /// <summary>写入 VDD 设置里的 monitors/count（路径来自注册表或官方默认 C:\VirtualDisplayDriver）。</summary>
     public static bool TrySetXmlMonitorCount(int count)
     {
         count = Math.Clamp(count, 0, 8);
@@ -303,12 +383,7 @@ public static class MttVddEnvironment
     /// <inheritdoc cref="CheckExtendReadyAsync"/>
     public static (bool Ready, string Detail) CheckExtendInstallReady()
     {
-        if (HasSecondaryMonitor())
-        {
-            var m = DisplayMonitorEnum.FindBestExtendTarget()!;
-            return (true, $"已有副屏 {m.Value.Width}x{m.Value.Height}");
-        }
-
+        // 扩展=虚拟新建：物理副屏不能充当「扩展已就绪」
         MttVddInstaller.EnsureOfflineMaterialized();
         var product = IsProductInstalled();
         var control = MttVddInstaller.HasAnyControlExecutable()
@@ -334,7 +409,7 @@ public static class MttVddEnvironment
         }
 
         return (false,
-            "未检测到真副屏，且未安装虚拟显示驱动（MTT VDD），也缺少离线安装包。可点「自动修复环境」尝试安装"
+            "未安装虚拟显示驱动（MTT VDD），也缺少离线安装包。扩展需虚拟屏；物理屏请用复制。可点「自动修复环境」尝试安装"
             + competing);
     }
 

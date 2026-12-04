@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 
 namespace FlyScreen.Ui.Theme.Wpf;
 
@@ -11,6 +12,7 @@ public partial class WpfTheme : ResourceDictionary
     {
         InitializeComponent();
         RegisterIcons();
+        this["IconCodeToGeometry"] = IconCodeToGeometryConverter.Instance;
     }
 
     private void RegisterIcons()

@@ -4,8 +4,10 @@ using FlyScreen.Helpers;
 using FlyScreen.Input;
 using FlyScreen.LockInput;
 using FlyScreen.Models;
+using FlyScreen.ScreenExtend;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
+using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -25,6 +27,8 @@ public sealed class AppHost : IAsyncDisposable
     public ClipboardMonitor Clipboard { get; }
     public ScreenExtendService ScreenExtend { get; }
     public ScreenExtendController ScreenExtendUi { get; }
+    /// <summary>设备管理投影：Host 源机隐私屏保。</summary>
+    public ProjectionHostPrivacy HostPrivacy { get; } = new();
 
     public event Action<string>? StatusMessage;
 
@@ -46,6 +50,9 @@ public sealed class AppHost : IAsyncDisposable
     private FlyScreen.SharedDevices.WindowsSharedDevicesProviderMedia? _sharedDevicesProviderMedia;
     private DisplayInfoService? _displayInfo;
     private ISharedDevicesRuntime? _sharedDevices;
+    /// <summary>对端注入到本机仍处于 Down 的按键（断线时本地补 KeyUp）。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
     public ScreenSaverBlockService ScreenSaverBlock { get; }
     private AppHost()
     {
@@ -75,13 +82,34 @@ public sealed class AppHost : IAsyncDisposable
         ScreenExtend = new ScreenExtendService(Connections);
         EdgeDrag.RejectPeer = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);
         ScreenExtendUi = new ScreenExtendController(ScreenExtend, Dispatcher.CurrentDispatcher);
+        HostPrivacy.ShowOverlay = PrivacyHostShieldHost.Show;
+        HostPrivacy.HideOverlay = PrivacyHostShieldHost.Hide;
+        HostPrivacy.LockWorkstation = () =>
+        {
+            try { WindowsScreenLock.TryLock(turnOffDisplay: false); }
+            catch { /* ignore */ }
+        };
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.UserNotice += OnProjectionUserNotice;
         ScreenExtend.OnHostRequestAsync = HandleRemoteHostRequestAsync;
+        ScreenExtend.OnApplySettingsAsync = HandleProjectionSettingsUpdateAsync;
+        ScreenExtend.FeatureRequestReceived += OnProjectionFeatureRequest;
+        ScreenExtend.PrivacyHostShieldChanged += on =>
+        {
+            if (on) HostPrivacy.Enable();
+            else HostPrivacy.DismissWithoutLock();
+        };
+        ScreenExtend.HostSessionReady += () =>
+        {
+            HostPrivacy.OnHostSessionReady();
+            if (HostPrivacy.IsActive)
+                ScreenExtend.SetHostPrivacyShieldState(true);
+        };
         Input.IsEdgeCrossExcluded = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);
         Input.ShouldPauseEasyMouseForExtend = () => ScreenExtend.ShouldPauseLocalEasyMouse;
         ScreenExtend.SessionEnded += peer =>
         {
+            try { HostPrivacy.OnHostSessionEnded(); } catch { /* ignore */ }
             try { Input.EasyMouseEnabled = Settings.EasyMouse; } catch { /* ignore */ }
             // 投影会话结束后清掉「投影中」标记，避免穿边仍指向远程
             try
@@ -149,6 +177,7 @@ public sealed class AppHost : IAsyncDisposable
         Connections.StatusMessage += PublishStatus;
         Transfers.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
 
         // 鼠标回到本机：文件挂占位启用粘贴（粘贴时再传）；内联仍后台拉取
         Input.ControlTargetChanged += peer =>
@@ -315,8 +344,8 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// 开始投影：复制推主屏；扩展需真副屏或 MTT。缺环境时返回 NeedEnvironmentRepair。
-    /// 扩展模式下在此创建虚拟显示通道；停止投影时再收拢为仅电脑屏幕。
+    /// 开始投影：按所选本机屏采集推流。不驱动 Win+P；
+    /// 仅当采集源为「新建虚拟屏」时才创建 VDD，停止时再收拢。
     /// </summary>
     public async Task<ProjectionStartResult> StartProjectionAsync(
         ProjectionTarget? target,
@@ -337,11 +366,10 @@ public sealed class AppHost : IAsyncDisposable
             peer = target.Id.Trim();
             if (string.IsNullOrEmpty(peer))
                 return ProjectionStartResult.Fail("请选择目标电脑");
-            if (!Connections.GetPeerStatus(peer).Bidirectional)
-                return ProjectionStartResult.Fail($"「{peer}」未双向连接，无法投影");
-            // 已在布局内：以槽位为准，发现来源误标 Remote 不再挡主窗投影
-            if (!Connections.IsLayoutPeer(peer) && Connections.IsLayoutIneligiblePeer(peer))
-                return ProjectionStartResult.Fail($"「{peer}」是远程/中转设备，请在设备管理中投影");
+            if (!Connections.IsPeerReachable(peer)
+                && !Connections.GetPeerStatus(peer).Bidirectional)
+                return ProjectionStartResult.Fail($"「{peer}」未连接，无法投影");
+            // 本机作 Host：已连通且可作 Sink 即可（含信令/远程直连）；勿再挡 IsLayoutIneligiblePeer
             if (!ScreenExtendTargets.IsEligiblePeer(Connections, peer))
                 return ProjectionStartResult.Fail($"「{peer}」不是可投影的电脑/大屏");
             Settings.ScreenExtendPeer = peer;
@@ -368,35 +396,35 @@ public sealed class AppHost : IAsyncDisposable
         }
 
         var choice = ResolveDisplayChoice(mode, display, peer);
-        // 扩展：HostPrimary 只表示分辨率模板，选屏由 Mode 决定；纠正语义避免误采主屏
+        // 扩展：HostPrimary 只表示分辨率模板；纠正语义避免与采集屏混淆
         if (mode == DisplayProjectionMode.Extend
             && choice.Source == ProjectionDisplaySource.HostPrimary)
             choice.Source = ProjectionDisplaySource.TargetPeer;
+        // 扩展强制虚拟新建；复制不得带 virtual-new（旧记忆钳制）
+        choice.CaptureMonitorKey = ProjectionCaptureMonitor.ClampForMode(
+            mode, choice.CaptureMonitorKey);
+
         Settings.ScreenExtendProjectionMode = (int)mode;
         ProjectionDisplayPresets.WriteRemembered(Settings, choice, audioSync, remoteControl);
         Settings.Save();
         ScreenExtendUi.SetProjectionMode(mode);
         ScreenExtendUi.SetDisplayChoice(choice);
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
 
-        // 任何 DisplaySwitch / 改模式前先快照主屏
-        FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
+        var needsVirtual = ProjectionCaptureMonitor.NeedsVirtualDisplay(choice.CaptureMonitorKey);
+        if (needsVirtual)
+            FlyScreen.ScreenExtend.DisplayTopologyGuard.CaptureIfEmpty();
 
-        if (mode == DisplayProjectionMode.Extend)
+        if (needsVirtual)
         {
-            progress?.Report("② 检查扩展环境（驱动/控制台）…");
-            if (target.Kind == ProjectionTargetKind.Peer)
-            {
-                var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
-                    .ConfigureAwait(false);
-                if (!ready)
-                    return ProjectionStartResult.NeedRepair(detail);
-            }
-            else if (!FlyScreen.ScreenExtend.MttVddEnvironment.HasSecondaryMonitor())
-            {
-                return ProjectionStartResult.Fail("未找到本机副屏，请刷新或改选电脑目标");
-            }
+            progress?.Report("② 检查虚拟屏环境（驱动/控制台）…");
+            var (ready, detail) = await FlyScreen.ScreenExtend.MttVddEnvironment.CheckExtendReadyAsync()
+                .ConfigureAwait(false);
+            if (!ready)
+                return ProjectionStartResult.NeedRepair(detail);
 
-            progress?.Report("③ 创建虚拟显示通道并配置拓扑…");
+            progress?.Report("③ 创建虚拟显示通道…");
             var layoutSide = target.Kind == ProjectionTargetKind.Peer
                 ? LayoutPeerDirection.Resolve(
                     Settings.MachineSlots,
@@ -409,22 +437,24 @@ public sealed class AppHost : IAsyncDisposable
                 .ConfigureAwait(false);
             if (!dispOk)
             {
-                // 已装驱动但通道拉不起（黄叹号/冲突/控制台未起）→ 可自动修复
                 var canRepair = FlyScreen.ScreenExtend.MttVddEnvironment.IsProductInstalled()
                     || FlyScreen.ScreenExtend.MttVddInstaller.HasAnyControlExecutable();
                 return canRepair
-                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建第二输出（通道）")
-                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建第二输出（通道）");
+                    ? ProjectionStartResult.NeedRepair(dispInfo ?? "无法创建虚拟屏")
+                    : ProjectionStartResult.Fail(dispInfo ?? "无法创建虚拟屏");
             }
-            PublishStatus($"投影：本机第二输出已就绪 {dispInfo}"
+            PublishStatus($"投影：虚拟屏已就绪 {dispInfo}"
                           + (layoutSide == LayoutEdgeSide.Unknown
                               ? ""
                               : $"，方位={layoutSide}"));
         }
         else
         {
-            progress?.Report("② 切换为复制模式…");
-            FlyScreen.ScreenExtend.DisplayProjection.TryApply(DisplayProjectionMode.Clone);
+            progress?.Report("② 绑定采集显示器…");
+            var (bindOk, bindInfo) = await ScreenExtendUi.EnsureHostDisplayAsync().ConfigureAwait(false);
+            if (!bindOk)
+                return ProjectionStartResult.Fail(bindInfo ?? "无法绑定采集显示器");
+            PublishStatus($"投影：采集 {bindInfo} → {peer}");
         }
 
         if (sameHostPeer
@@ -451,7 +481,8 @@ public sealed class AppHost : IAsyncDisposable
 
         progress?.Report("④ 向目标发起投影会话…");
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                peer, choice.Width, choice.Height, audioSync: audioSync, remoteControl: remoteControl)
+                peer, choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl)
             .ConfigureAwait(false);
         if (!ok)
             return ProjectionStartResult.Fail(err ?? "发起投影失败");
@@ -470,10 +501,13 @@ public sealed class AppHost : IAsyncDisposable
         ProjectionDisplayChoice? display,
         string peer)
     {
+        var rememberedMonitor = (Settings.ScreenExtendCaptureMonitor ?? "").Trim();
         if (display != null && display.Width > 0 && display.Height > 0)
         {
             display.ScalePercent = ProjectionDisplayPresets.ClampScale(
                 display.ScalePercent > 0 ? display.ScalePercent : 100);
+            if (string.IsNullOrWhiteSpace(display.CaptureMonitorKey))
+                display.CaptureMonitorKey = rememberedMonitor;
             return display;
         }
 
@@ -486,7 +520,10 @@ public sealed class AppHost : IAsyncDisposable
                 Width = local.Width,
                 Height = local.Height,
                 ScalePercent = local.ScalePercent,
-                RefreshHz = local.RefreshHz
+                RefreshHz = local.RefreshHz,
+                CaptureMonitorKey = string.IsNullOrEmpty(rememberedMonitor)
+                    ? ProjectionCaptureMonitor.Primary
+                    : rememberedMonitor
             };
         }
 
@@ -500,7 +537,8 @@ public sealed class AppHost : IAsyncDisposable
                 Width = Settings.ScreenExtendWidth,
                 Height = Settings.ScreenExtendHeight,
                 ScalePercent = ProjectionDisplayPresets.ClampScale(
-                    Settings.ScreenExtendScalePercent > 0 ? Settings.ScreenExtendScalePercent : 100)
+                    Settings.ScreenExtendScalePercent > 0 ? Settings.ScreenExtendScalePercent : 100),
+                CaptureMonitorKey = rememberedMonitor
             };
         }
 
@@ -511,17 +549,60 @@ public sealed class AppHost : IAsyncDisposable
             Width = primary.Width,
             Height = primary.Height,
             ScalePercent = primary.ScalePercent,
+            CaptureMonitorKey = rememberedMonitor,
             RefreshHz = primary.RefreshHz
         };
     }
 
     public async Task StopProjectionAsync()
     {
-        if (ScreenExtend.IsActive)
+        // 纯中继时 Role/Peer 为空，IsActive=false；仍须 TearDownRelay 通知投影端停推
+        if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
         // ReleaseHostDisplay 内：释放 VDD → /internal 收回窗口 → 恢复主屏快照
         await ScreenExtendUi.ReleaseHostDisplayAsync().ConfigureAwait(false);
-        PublishStatus("投影：已停止（已切回仅电脑屏幕）");
+        PublishStatus("投影：已停止");
+    }
+
+    /// <summary>投影中途热更画面参数：更新采集 choice 并重拉推流，不断开。</summary>
+    private Task<(bool Ok, string? Error)> HandleProjectionSettingsUpdateAsync(
+        ScreenExtendSettingsUpdatePayload update, CancellationToken ct)
+    {
+        try
+        {
+            var choice = ScreenExtendUi.DisplayChoice.Clone();
+            ProjectionSettingsHotUpdate.ApplyToChoice(choice, update);
+            ScreenExtendUi.SetDisplayChoice(choice);
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+            ScreenExtend.NotifyHostSessionReady();
+            return Task.FromResult<(bool, string?)>((true, null));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult<(bool, string?)>((false, ex.Message));
+        }
+    }
+
+    private void OnProjectionFeatureRequest(string peer, ScreenExtendFeatureRequestPayload req)
+        => AppMessageInbox.Shared.Add(ProjectionSettingsHotUpdate.ToInboxItem(peer, req));
+
+    /// <summary>主窗消息中心：同意/拒绝投影功能申请。</summary>
+    public Task<(bool Ok, string? Error)> RespondProjectionFeatureAsync(
+        AppMessageItem item, bool accepted, string? reason = null)
+    {
+        if (item.Kind != AppMessageKind.ProjectionFeatureRequest
+            || string.IsNullOrWhiteSpace(item.Peer)
+            || string.IsNullOrWhiteSpace(item.RequestId))
+            return Task.FromResult<(bool, string?)>((false, "无效申请"));
+
+        return ScreenExtend.RespondFeatureAsync(
+            item.Peer!,
+            item.RequestId!,
+            item.SessionId ?? "",
+            item.Feature,
+            accepted,
+            reason);
     }
 
     /// <summary>
@@ -534,17 +615,11 @@ public sealed class AppHost : IAsyncDisposable
         CancellationToken ct)
     {
         var sink = string.IsNullOrWhiteSpace(req.SinkPeer) ? fromPeer : req.SinkPeer.Trim();
-        if (string.IsNullOrWhiteSpace(sink))
-            return (false, "未指定接收端");
+        var (mediaPeer, finalSink, routeErr) = await ProjectionHostRequestMedia.ResolveAsync(
+            Connections, sink, req.RelayPeer, ct).ConfigureAwait(false);
+        if (routeErr != null)
+            return (false, routeErr);
         var sinkIsLocal = string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-        {
-            // 投影目标不在布局：临时建连（AdHoc），不写布局
-            try { await Connections.EnsureAdHocPeerAsync(sink, ct).ConfigureAwait(false); }
-            catch { /* ignore */ }
-        }
-        if (!sinkIsLocal && !Connections.IsPeerReachable(sink))
-            return (false, $"接收端「{sink}」未连接");
 
         var local = GetLocalDisplayInfo();
         var choice = new ProjectionDisplayChoice
@@ -557,38 +632,57 @@ public sealed class AppHost : IAsyncDisposable
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
             JpegQuality = req.JpegQuality > 0
                 ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality
+                : ProjectionDisplayPresets.DefaultJpegQuality,
+            CropBlackBars = req.CropBlackBars
         };
         ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);
         ScreenExtendUi.SetDisplayChoice(choice);
+        ScreenExtend.SetHostDisplayState(
+            choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+        HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)
         {
             var same = ScreenExtend.Role == ScreenExtendRole.Host
-                       && string.Equals(ScreenExtend.Peer, sink, StringComparison.OrdinalIgnoreCase);
+                       && string.Equals(ScreenExtend.Peer, mediaPeer, StringComparison.OrdinalIgnoreCase);
             if (!same)
+            {
+                HostPrivacy.CancelRequest();
                 return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtend.Role, ScreenExtend.Peer));
-            // 已在推同一 Sink：重新拉起采集，避免卡在无画面
+            }
             ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);
             ScreenExtendUi.SetDisplayChoice(choice);
+            ScreenExtend.SetHostDisplayState(
+                choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
             try { ScreenExtend.NotifyHostSessionReady(); } catch { /* ignore */ }
             return (true, null);
         }
 
         // 勿 waitForAccept：回执需尽快返回；Accept/推流在消息循环异步完成，否则易超时
         var (ok, err) = await ScreenExtend.StartHostAsync(
-                sink,
+                mediaPeer,
                 choice.Width,
                 choice.Height,
                 fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: req.AudioSync,
                 remoteControl: req.RemoteControl,
-                ct: ct)
+                ct: ct,
+                finalSinkPeer: finalSink)
             .ConfigureAwait(false);
         if (ok)
-            PublishStatus($"投影：复制主屏 → {sink}（应 {fromPeer} 请求）");
-        else if (!sinkIsLocal)
-            try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
+            PublishStatus(finalSink == null
+                ? $"投影：复制主屏 → {mediaPeer}（应 {fromPeer} 请求）"
+                : $"投影：复制主屏 → {finalSink} 经 {mediaPeer}（应 {fromPeer} 请求）");
+        else
+        {
+            HostPrivacy.CancelRequest();
+            if (!sinkIsLocal)
+            {
+                try { await Connections.ReleaseAdHocPeerAsync(sink).ConfigureAwait(false); } catch { /* ignore */ }
+                if (finalSink != null)
+                    try { await Connections.ReleaseAdHocPeerAsync(mediaPeer).ConfigureAwait(false); } catch { /* ignore */ }
+            }
+        }
         return (ok, err);
     }
 
@@ -671,13 +765,23 @@ public sealed class AppHost : IAsyncDisposable
             }
             case MessageType.KeyEvent:
             {
-                if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<KeyEventPayload>(msg.Payload);
                 if (p == null) return;
+                // KeyUp 允许在离边/断线补发时注入，勿因未在被控而丢弃或重新 BeginReceiving
+                if (!p.Down && string.IsNullOrEmpty(p.Text))
+                {
+                    ObserveInjectedKey(peer, p);
+                    InputInjector.Key(p);
+                    break;
+                }
+                if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (!string.IsNullOrEmpty(p.Text))
                     InputInjector.InsertText(p.Text);
                 else
+                {
+                    ObserveInjectedKey(peer, p);
                     InputInjector.Key(p);
+                }
                 break;
             }
             case MessageType.SwitchFocus:
@@ -756,6 +860,36 @@ public sealed class AppHost : IAsyncDisposable
         if (!Connections.PeerSupports(peer, PeerCaps.AbsPointer)) return false;
         Input.BeginReceivingRemoteControl(0.5, 0.5);
         return Input.IsReceivingRemoteControl;
+    }
+
+    private void OnPeerLinkChangedForKeys(string peer, bool outbound, bool inbound)
+    {
+        if (outbound || inbound) return;
+        try { Input.OnPeerDisconnected(peer); } catch { /* ignore */ }
+        FlushInjectedKeysFrom(peer);
+    }
+
+    private void ObserveInjectedKey(string peer, KeyEventPayload p)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || p.VirtualKey == 0) return;
+        var state = _injectedKeysByPeer.GetOrAdd(peer.Trim(), _ => new RemoteKeyboardState());
+        state.Observe(p.VirtualKey, p.Down, p.Extended);
+    }
+
+    private void FlushInjectedKeysFrom(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!_injectedKeysByPeer.TryRemove(peer.Trim(), out var state))
+            return;
+        state.Flush((vk, down, ext) =>
+        {
+            InputInjector.Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = down,
+                Extended = ext
+            });
+        });
     }
 
     /// <summary>本机修改布局后权威替换广播（移除电脑）。</summary>

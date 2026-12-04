@@ -62,6 +62,8 @@ public sealed class InputRouter : IDisposable
     private int _edgeStickSide;
     private long _edgeStickTick;
     private const int EdgeStickAdmitMs = 80;
+    /// <summary>已转发到对端仍处于 Down 的按键（离开/断线时补 KeyUp）。</summary>
+    private readonly RemoteKeyboardState _forwardedKeys = new();
 
     /// <summary>按住文件拖过屏幕边缘时，把路径交给布局里的下一台。</summary>
     public EdgeFileDragService? EdgeFileDrag { get; set; }
@@ -115,6 +117,9 @@ public sealed class InputRouter : IDisposable
 
     public void Stop()
     {
+        var peerToFlush = _controllingRemote ? _activePeer : null;
+        _controllingRemote = false;
+        FlushForwardedKeysTo(peerToFlush);
         ShowLocalCursor();
         if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
         if (_keyHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyHook);
@@ -128,11 +133,13 @@ public sealed class InputRouter : IDisposable
         var side = _peerSide;
         var briefRemote = _switchedToRemoteAtTick > 0
                           && Environment.TickCount64 - _switchedToRemoteAtTick < BriefRemoteMs;
+        var peerToFlush = _controllingRemote ? _activePeer : null;
         _controllingRemote = false;
         _receivingRemoteControl = false;
         _focusOnLocal = true;
         _activePeer = null;
         _peerSide = 0;
+        FlushForwardedKeysTo(peerToFlush);
         _edgeGate.Reset();
         _switchedToRemoteAtTick = 0;
         ArmSwitchCooldown();
@@ -245,13 +252,36 @@ public sealed class InputRouter : IDisposable
         ApplyInactiveCursorPresentation();
         if (_controllingRemote)
         {
+            var peerToFlush = _activePeer;
             _controllingRemote = false;
             _activePeer = null;
             _peerSide = 0;
+            FlushForwardedKeysTo(peerToFlush);
             ControlTargetChanged?.Invoke(null);
         }
 
         _receivingRemoteControl = false;
+    }
+
+    /// <summary>活动对端断线：补发未抬起的按键（含修饰键）。</summary>
+    public void OnPeerDisconnected(string peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (_controllingRemote
+            && string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+        {
+            _controllingRemote = false;
+            _activePeer = null;
+            _peerSide = 0;
+            FlushForwardedKeysTo(peer);
+            ControlTargetChanged?.Invoke(null);
+            BecomeCursorOwner(broadcast: true);
+            return;
+        }
+
+        // 非活动对端：若曾误记到同一账本，仍清掉（本路由只向 _activePeer 转发）
+        if (!_controllingRemote)
+            _forwardedKeys.Clear();
     }
 
     public void SwitchToPeer(string peer, double entryX, double entryY, int peerSide)
@@ -259,6 +289,12 @@ public sealed class InputRouter : IDisposable
         // 控对端需可达，且交集含 InjectInput（旧端无 Caps 视为具备全量本机能力）
         if (!_connections.IsPeerReachable(peer)) return;
         if (!_connections.PeerSupports(peer, PeerCaps.InjectInput)) return;
+
+        if (_controllingRemote
+            && !string.IsNullOrEmpty(_activePeer)
+            && !string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            FlushForwardedKeysTo(_activePeer);
+
         if (_hasSavedLocalPos == false && _lastX != 0)
         {
             _savedLocalX = _lastX;
@@ -287,6 +323,8 @@ public sealed class InputRouter : IDisposable
         var (sx, sy) = _remoteCursor.Clamped01();
         _ = SendSwitchAsync(peer, sx, sy);
         EdgeFileDrag?.SetHover(peer);
+        // 本机已按住修饰键再穿入：补发 Down 到对端，并在本机注入 Up（否则后续 KeyUp 被吞会导致本机粘滞）
+        SyncHeldModifiersIntoPeer(peer);
 
         if (PeerComposition.NeedsHostComposition(_connections.GetPeerRemoteInfo(peer)))
             _composition?.Activate(peer);
@@ -729,6 +767,7 @@ public sealed class InputRouter : IDisposable
     public void RestoreCursorWhenLeavingCluster()
     {
         var wasRemote = _controllingRemote || _receivingRemoteControl || !_isCursorOwner;
+        var peerToFlush = _controllingRemote ? _activePeer : null;
         _controllingRemote = false;
         _receivingRemoteControl = false;
         _activePeer = null;
@@ -736,6 +775,7 @@ public sealed class InputRouter : IDisposable
         _focusOnLocal = true;
         _isCursorOwner = true;
         _edgeGate.Reset();
+        FlushForwardedKeysTo(peerToFlush);
         _composition?.Deactivate();
         ShowLocalCursor();
         if (wasRemote)
@@ -1378,12 +1418,53 @@ public sealed class InputRouter : IDisposable
 
     private async Task SendKeyAsync(string peer, ushort vk, bool down, bool extended)
     {
+        _forwardedKeys.Observe(vk, down, extended);
         try
         {
             await _connections.SendToAsync(peer, MessageType.KeyEvent,
                 MessageCodec.JsonBytes(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = extended })).ConfigureAwait(false);
         }
         catch { /* ignore */ }
+    }
+
+    /// <summary>离开对端/断线时补发 KeyUp；不经过 Observe，避免账本抖动。</summary>
+    private void FlushForwardedKeysTo(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer))
+        {
+            _forwardedKeys.Clear();
+            return;
+        }
+
+        var peerName = peer;
+        _forwardedKeys.Flush((vk, down, ext) =>
+        {
+            _ = _connections.SendToAsync(peerName, MessageType.KeyEvent,
+                MessageCodec.JsonBytes(new KeyEventPayload
+                {
+                    VirtualKey = vk,
+                    Down = down,
+                    Extended = ext
+                }));
+        });
+    }
+
+    /// <summary>
+    /// 按住 Ctrl/Alt/Shift/Win 再穿入对端：对端补 Down；本机注入 Up，避免切入后物理 KeyUp 只转发对端导致本机粘滞。
+    /// </summary>
+    private void SyncHeldModifiersIntoPeer(string peer)
+    {
+        foreach (var (vk, ext) in RemoteKeyboardState.SyncModifiers)
+        {
+            if (!ModifierKeyRelease.IsPhysicallyDown(vk)) continue;
+            _ = SendKeyAsync(peer, vk, down: true, extended: ext);
+            InputInjector.Key(new KeyEventPayload
+            {
+                VirtualKey = vk,
+                Down = false,
+                Extended = ext
+            });
+        }
     }
 
     private async Task SendCompositionUpdateAsync(string peer, CompositionUpdatePayload payload)

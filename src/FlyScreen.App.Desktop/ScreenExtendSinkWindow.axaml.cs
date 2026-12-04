@@ -10,7 +10,11 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FlyScreen.Helpers.Localization;
+using FlyScreen.Services.Input;
+using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Ui.Avalonia;
+using FlyScreen.Ui.Theme.Icons;
 
 namespace FlyScreen.DesktopUi;
 
@@ -22,6 +26,7 @@ public partial class ScreenExtendSinkWindow : Window
     private readonly Func<string, Task> _startProjection;
     private readonly SinkLocalCursorIdleHide _cursorIdle = new();
     private readonly ScreenExtendReverseMoveGate _reverseGate = new();
+    private readonly RemoteKeyboardState _reverseKeys = new();
     private readonly List<SinkTabState> _tabs = [];
     private string? _activePeer;
     private ScreenExtendService? _session;
@@ -88,6 +93,8 @@ public partial class ScreenExtendSinkWindow : Window
         Closing += (_, _) => NotifyWindowClose();
         Closed += (_, _) =>
         {
+            if (_session != null)
+                _session.RemoteControlChanged -= OnRemoteControlChanged;
             DetachCapture();
             _cursorIdle.EndSession();
             _cursorIdle.Dispose();
@@ -112,10 +119,22 @@ public partial class ScreenExtendSinkWindow : Window
 
     public void BindSession(ScreenExtendService service)
     {
+        if (_session != null)
+            _session.RemoteControlChanged -= OnRemoteControlChanged;
         _session = service;
+        _session.RemoteControlChanged += OnRemoteControlChanged;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
+    }
+
+    private void OnRemoteControlChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            DetachCapture();
+            TryAttachCapture();
+        });
     }
 
     private SinkTabState CreateTabUi(string peer)
@@ -131,6 +150,24 @@ public partial class ScreenExtendSinkWindow : Window
             MaxWidth = 180,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        var smartBtn = new Button
+        {
+            Width = 28,
+            Height = 18,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = "智能",
+            FontSize = 11,
+            Foreground = Brush.Parse("#9CA3AF"),
+            Tag = peer,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 2, 0)
+        };
+        ToolTip.SetTip(smartBtn, "画面与功能");
+        smartBtn.Click += TabSmart_Click;
+
         var closeBtn = new Button
         {
             Width = 18,
@@ -139,9 +176,7 @@ public partial class ScreenExtendSinkWindow : Window
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             Cursor = new Cursor(StandardCursorType.Hand),
-            Content = "×",
-            FontSize = 13,
-            Foreground = Brush.Parse("#9CA3AF"),
+            Content = AvaloniaIcon.Create(IconCodes.Close, Brush.Parse("#9CA3AF"), 11),
             Tag = peer,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
@@ -153,7 +188,7 @@ public partial class ScreenExtendSinkWindow : Window
             Orientation = Avalonia.Layout.Orientation.Horizontal,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             Spacing = 0,
-            Children = { signalCanvas, nameText, closeBtn }
+            Children = { signalCanvas, nameText, smartBtn, closeBtn }
         };
 
         var tabBorder = new Border
@@ -326,6 +361,248 @@ public partial class ScreenExtendSinkWindow : Window
         e.Handled = true;
     }
 
+    private async void TabSmart_Click(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Control anchor) return;
+        var peer = anchor.Tag as string ?? _activePeer;
+        if (string.IsNullOrWhiteSpace(peer) || _session == null) return;
+        SetActiveTab(peer);
+        await ShowSmartMenuAsync(anchor, peer.Trim()).ConfigureAwait(true);
+    }
+
+    private async Task ShowSmartMenuAsync(Control anchor, string peer)
+    {
+        if (_session == null) return;
+        _session.TryGetSinkSessionState(peer, out var state);
+        var menu = new MenuFlyout();
+
+        var curW = state.PreferredWidth;
+        var curH = state.PreferredHeight;
+        var curFps = state.Fps;
+        var curQ = state.JpegQuality;
+
+        menu.Items.Add(new MenuItem { Header = "画面选项", IsEnabled = false });
+
+        var res = new MenuItem { Header = ProjectionSmartMenuLabels.ResolutionParent(curW, curH) };
+        if (!ProjectionSmartMenuLabels.ResolutionInPresets(curW, curH) && curW > 0 && curH > 0)
+        {
+            res.Items.Add(new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(curW, curH), selected: true),
+                IsEnabled = false
+            });
+        }
+
+        foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
+        {
+            var ww = w;
+            var hh = h;
+            var on = ProjectionSmartMenuLabels.IsCurrentResolution(curW, curH, w, h);
+            var mi = new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.ResolutionLabel(w, h), on),
+                FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal
+            };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Size,
+                    PreferredWidth = ww,
+                    PreferredHeight = hh
+                }).ConfigureAwait(true);
+            };
+            res.Items.Add(mi);
+        }
+
+        menu.Items.Add(res);
+
+        var fps = new MenuItem { Header = ProjectionSmartMenuLabels.FpsParent(curFps) };
+        if (!ProjectionSmartMenuLabels.FpsInPresets(curFps) && curFps > 0)
+        {
+            fps.Items.Add(new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.FpsLabel(curFps), selected: true),
+                IsEnabled = false
+            });
+        }
+
+        foreach (var rate in ProjectionDisplayPresets.FrameRates)
+        {
+            var f = rate;
+            var on = ProjectionSmartMenuLabels.IsCurrentFps(curFps, rate);
+            var mi = new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(ProjectionDisplayPresets.FpsLabel(rate), on),
+                FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal
+            };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Fps,
+                    Fps = f
+                }).ConfigureAwait(true);
+            };
+            fps.Items.Add(mi);
+        }
+
+        menu.Items.Add(fps);
+
+        var quality = new MenuItem { Header = ProjectionSmartMenuLabels.QualityParent(curQ) };
+        foreach (var q in ProjectionDisplayPresets.JpegQualities)
+        {
+            var qq = q;
+            var on = ProjectionSmartMenuLabels.IsCurrentQuality(curQ, q);
+            var mi = new MenuItem
+            {
+                Header = ProjectionSmartMenuLabels.Mark(
+                    ProjectionDisplayPresets.JpegQualityLabel(q), on),
+                FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal
+            };
+            mi.Click += async (_, _) =>
+            {
+                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.JpegQuality,
+                    JpegQuality = qq
+                }).ConfigureAwait(true);
+            };
+            quality.Items.Add(mi);
+        }
+
+        menu.Items.Add(quality);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "功能选项", IsEnabled = false });
+
+        var audio = new MenuItem { Header = state.AudioSync ? "同步声音 ✓" : "同步声音" };
+        audio.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.AudioSync, !state.AudioSync,
+                state.AudioSyncAllowed || state.AudioSync).ConfigureAwait(true);
+        };
+        menu.Items.Add(audio);
+
+        var rc = new MenuItem { Header = state.RemoteControl ? "远程控制 ✓" : "远程控制" };
+        rc.Click += async (_, _) =>
+        {
+            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
+                state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
+        };
+        menu.Items.Add(rc);
+
+        var privacy = new MenuItem { Header = state.PrivacyHostShield ? "隐私屏保 ✓" : "隐私屏保" };
+        ToolTip.SetTip(privacy, "开启后投影源电脑遮盖屏幕；关闭后结束投影不再锁屏");
+        privacy.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.PrivacyHostShield,
+                PrivacyHostShield = !state.PrivacyHostShield
+            }).ConfigureAwait(true);
+        };
+        menu.Items.Add(privacy);
+
+        var crop = new MenuItem { Header = state.CropBlackBars ? "去除黑边 ✓" : "去除黑边" };
+        crop.Click += async (_, _) =>
+        {
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)ScreenExtendSettingsFlags.CropBlackBars,
+                CropBlackBars = !state.CropBlackBars
+            }).ConfigureAwait(true);
+        };
+        menu.Items.Add(crop);
+
+        StyleSinkContextMenu(menu);
+        menu.ShowAt(anchor, true);
+        await Task.CompletedTask;
+    }
+
+    private static readonly IBrush SinkMenuFg = new SolidColorBrush(Color.FromRgb(0xF3, 0xF4, 0xF6));
+    private static readonly IBrush SinkMenuHeaderFg = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA));
+
+    private static void StyleSinkMenuItem(MenuItem mi, bool header = false)
+    {
+        mi.Foreground = header || !mi.IsEnabled ? SinkMenuHeaderFg : SinkMenuFg;
+        foreach (var child in mi.Items)
+        {
+            if (child is MenuItem childMi)
+                StyleSinkMenuItem(childMi, !childMi.IsEnabled);
+        }
+    }
+
+    private static void StyleSinkContextMenu(MenuFlyout menu)
+    {
+        foreach (var item in menu.Items)
+        {
+            if (item is MenuItem mi)
+                StyleSinkMenuItem(mi, !mi.IsEnabled);
+        }
+    }
+
+    private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
+    {
+        if (_session == null) return;
+        var (ok, err) = await _session.SendSettingsUpdateAsync(peer, update).ConfigureAwait(true);
+        if (!ok && !string.IsNullOrWhiteSpace(err) && VisualRoot is Window win)
+            await new Window
+            {
+                Title = "投影设置",
+                Width = 360,
+                Height = 140,
+                Content = new TextBlock
+                {
+                    Text = err,
+                    Margin = new Thickness(16),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            }.ShowDialog(win);
+    }
+
+    private async Task ToggleFeatureAsync(string peer, int feature, bool enable, bool allowed)
+    {
+        if (_session == null) return;
+        if (!enable || allowed)
+        {
+            var flags = feature == ScreenExtendFeatureKind.AudioSync
+                ? ScreenExtendSettingsFlags.AudioSync
+                : ScreenExtendSettingsFlags.RemoteControl;
+            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            {
+                Flags = (int)flags,
+                AudioSync = feature == ScreenExtendFeatureKind.AudioSync && enable,
+                RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl && enable
+            }).ConfigureAwait(true);
+            return;
+        }
+
+        var name = feature == ScreenExtendFeatureKind.AudioSync ? "同步声音" : "远程控制";
+        var (ok, err) = await _session.RequestFeatureAsync(peer, feature, $"申请开启{name}")
+            .ConfigureAwait(true);
+        if (!ok && VisualRoot is Window win)
+        {
+            await new Window
+            {
+                Title = "投影申请",
+                Width = 360,
+                Height = 140,
+                Content = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(err) ? "申请未获同意" : err,
+                    Margin = new Thickness(16),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            }.ShowDialog(win);
+        }
+    }
+
     private void CloseCurrentTab_Click(object? sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrWhiteSpace(_activePeer))
@@ -433,11 +710,28 @@ public partial class ScreenExtendSinkWindow : Window
     {
         if (!_captureBound) return;
         _captureBound = false;
+        FlushReverseKeys();
         _reverseGate.OnCaptureDetached();
         ContentHost.PointerMoved -= OnPointerMoved;
         ContentHost.PointerPressed -= OnPointerPressed;
         ContentHost.PointerReleased -= OnPointerReleased;
         ContentHost.PointerWheelChanged -= OnPointerWheel;
+    }
+
+    private void FlushReverseKeys()
+    {
+        var svc = _session;
+        if (svc == null)
+        {
+            _reverseKeys.Clear();
+            return;
+        }
+
+        _reverseKeys.Flush((vk, down, ext) =>
+        {
+            _ = down;
+            _ = svc.SendReverseKeyReleaseAsync(vk, ext);
+        });
     }
 
     private bool TryMap(PointerEventArgs e, out double nx, out double ny)
@@ -530,6 +824,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = ToWindowsVk(e.Key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: true, IsExtended(e.Key));
         _ = _session.SendReverseKeyAsync(vk, down: true, extended: IsExtended(e.Key));
     }
 
@@ -540,6 +835,7 @@ public partial class ScreenExtendSinkWindow : Window
         var vk = ToWindowsVk(e.Key);
         if (vk == 0) return;
         e.Handled = true;
+        _reverseKeys.Observe(vk, down: false, IsExtended(e.Key));
         _ = _session.SendReverseKeyAsync(vk, down: false, extended: IsExtended(e.Key));
     }
 
@@ -719,6 +1015,8 @@ public partial class ScreenExtendSinkWindow : Window
             _cursorIdle.BeginSession();
             Cursor = new Cursor(StandardCursorType.None);
             ToolTip.SetTip(FullscreenBtn, "退出全屏");
+            if (TitleFullscreenIcon != null)
+                TitleFullscreenIcon.Data = AvaloniaIcon.Parse(IconCodes.FullscreenExit);
             Dispatcher.UIThread.Post(ResetFsToolbarToTopCenter, DispatcherPriority.Loaded);
         }
         else
@@ -728,6 +1026,8 @@ public partial class ScreenExtendSinkWindow : Window
             _cursorIdle.EndSession();
             Cursor = new Cursor(StandardCursorType.Arrow);
             ToolTip.SetTip(FullscreenBtn, "全屏");
+            if (TitleFullscreenIcon != null)
+                TitleFullscreenIcon.Data = AvaloniaIcon.Parse(IconCodes.Fullscreen);
         }
     }
 
@@ -802,7 +1102,8 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void RefreshMaxIcon()
     {
-        MaxBtn.Content = _workAreaFilled ? "❐" : "□";
+        if (MaxBtnIcon != null)
+            MaxBtnIcon.Data = AvaloniaIcon.Parse(_workAreaFilled ? IconCodes.WindowRestore : IconCodes.WindowMaximize);
         ToolTip.SetTip(MaxBtn, _workAreaFilled ? "还原" : "最大化");
     }
 

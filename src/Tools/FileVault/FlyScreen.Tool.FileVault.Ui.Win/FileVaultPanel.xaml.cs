@@ -8,9 +8,13 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
+using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.Ui.Theme.Wpf;
+using FlyScreen.Ui.Theme.Wpf.Icons;
 using FlyScreen.Ui.Wpf;
 using Microsoft.Win32;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace FlyScreen.Tool.FileVault.Ui.Win;
 
@@ -33,6 +37,7 @@ public partial class FileVaultPanel : UserControl
     private ExplorerFileDropTarget? _explorerDrop;
     private HwndSource? _dropSource;
     private HwndSourceHook? _dropHook;
+    private double _sideIconSize = 48;
 
     public Action<string>? StatusReporter { get; set; }
 
@@ -66,6 +71,7 @@ public partial class FileVaultPanel : UserControl
                 .ToList();
         };
         AllowDrop = false;
+        UpdateChromeMaxGlyph();
         ApplyLabels();
         GatePassword.PasswordChanged += (_, _) => UpdateGateStrength();
         GatePasswordConfirm.PasswordChanged += (_, _) => UpdateGateStrength();
@@ -107,10 +113,32 @@ public partial class FileVaultPanel : UserControl
         await EnterRequirePasswordAsync();
     }
 
-    private void HostWindow_StateChanged(object? sender, EventArgs e)
+    private void HostWindow_StateChanged(object? sender, EventArgs e) => UpdateChromeMaxGlyph();
+
+    private void UpdateChromeMaxGlyph()
     {
-        if (Window.GetWindow(this) is { } win)
-            ChromeMaxBtn.Content = win.WindowState == WindowState.Maximized ? "❐" : "☐";
+        var win = Window.GetWindow(this);
+        var key = win?.WindowState == WindowState.Maximized ? "GeoWindowRestore" : "GeoWindowMaximize";
+        if (ChromeMaxBtn.Content is not Path path)
+        {
+            path = new Path
+            {
+                Width = 12,
+                Height = 12,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            path.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding("Foreground")
+            {
+                RelativeSource = new System.Windows.Data.RelativeSource(
+                    System.Windows.Data.RelativeSourceMode.FindAncestor,
+                    typeof(System.Windows.Controls.Button),
+                    1)
+            });
+            ChromeMaxBtn.Content = path;
+        }
+        path.Data = FindResource(key) as Geometry ?? WpfIcon.GeometryOf(
+            win?.WindowState == WindowState.Maximized ? IconCodes.WindowRestore : IconCodes.WindowMaximize);
     }
 
     private void SearchBtn_Click(object sender, RoutedEventArgs e)
@@ -268,7 +296,7 @@ public partial class FileVaultPanel : UserControl
         win.WindowState = win.WindowState == WindowState.Maximized
             ? WindowState.Normal
             : WindowState.Maximized;
-        ChromeMaxBtn.Content = win.WindowState == WindowState.Maximized ? "❐" : "☐";
+        UpdateChromeMaxGlyph();
     }
 
     private void CloseHostWindow()
@@ -313,18 +341,36 @@ public partial class FileVaultPanel : UserControl
                 ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.UnlockPrompt"),
                     needsConfirm: false, actionEnabled: true);
                 GateActionBtn.Content = Loc.T("Tool.FileVault.Unlock");
+                GateRecoveryBtn.Content = Loc.T("Tool.FileVault.UseRecoveryKey");
+                GateRecoveryBtn.Visibility = _service.CanOfferRecovery ? Visibility.Visible : Visibility.Collapsed;
             }
             else
             {
                 ShowGate(Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.NoVaultPrompt"),
                     needsConfirm: true, actionEnabled: false);
                 GateActionBtn.Content = Loc.T("Tool.FileVault.Enable");
+                GateRecoveryBtn.Visibility = Visibility.Collapsed;
                 UpdateGateStrength();
             }
             return;
         }
 
+        if (_service.PendingRecoveryKey != null)
+        {
+            if (!AwaitRecoveryConfirm(_service.PendingRecoveryKey))
+            {
+                _ = _service.LockAsync();
+                GateError.Text = Loc.T("Tool.FileVault.RecoveryHint");
+                ShowGate(Loc.T("Tool.FileVault.RecoveryTitle"), Loc.T("Tool.FileVault.RecoveryHint"),
+                    needsConfirm: false, actionEnabled: true);
+                GateActionBtn.Content = Loc.T("Tool.FileVault.Unlock");
+                return;
+            }
+            _service.ClearPendingRecoveryKey();
+        }
+
         HideGate();
+        GateRecoveryBtn.Visibility = Visibility.Collapsed;
         var items = _service.ListCurrent();
         _pathBar.SetItems(_service.GetPathSegments());
         _pathBar.SetNavState(
@@ -340,7 +386,7 @@ public partial class FileVaultPanel : UserControl
                 Id = e.Id,
                 Name = e.Name,
                 IsDir = e.IsDir,
-                Icon = e.IsDir ? "📁" : "📄",
+                IconCode = e.IsDir ? IconCodes.FileFolder : IconCodes.FileGeneric,
                 TypeText = e.IsDir ? Loc.T("Tool.FileVault.TypeFolder") : Loc.T("Tool.FileVault.TypeFile"),
                 SizeText = e.IsDir ? "" : FormatSize(e.Size),
                 ModifiedText = e.ModifiedUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm"),
@@ -603,7 +649,7 @@ public partial class FileVaultPanel : UserControl
         NavTree.Visibility = _view.NavigationPane ? Visibility.Visible : Visibility.Collapsed;
         SidePane.Visibility = _view.SidePane == VaultSidePane.None ? Visibility.Collapsed : Visibility.Visible;
         SidePane.Width = _view.SidePane == VaultSidePane.Preview ? 260 : 220;
-        SideIcon.FontSize = _view.SidePane == VaultSidePane.Preview ? 72 : 48;
+        _sideIconSize = _view.SidePane == VaultSidePane.Preview ? 72 : 48;
     }
 
     private void RebuildNavTree()
@@ -613,7 +659,7 @@ public partial class FileVaultPanel : UserControl
             return;
         var root = new TreeViewItem
         {
-            Header = "🔐 " + Loc.T("Tool.FileVault.BreadcrumbRoot"),
+            Header = BuildNavHeader(IconCodes.Lock, Loc.T("Tool.FileVault.BreadcrumbRoot")),
             Tag = (string?)null,
             IsExpanded = true
         };
@@ -628,13 +674,31 @@ public partial class FileVaultPanel : UserControl
         {
             var node = new TreeViewItem
             {
-                Header = "📁 " + folder.Name,
+                Header = BuildNavHeader(IconCodes.FileFolder, folder.Name),
                 Tag = folder.Id,
                 IsExpanded = true
             };
             AddNavChildren(node, folder.Id);
             parent.Items.Add(node);
         }
+    }
+
+    private static System.Windows.Controls.StackPanel BuildNavHeader(string iconCode, string title)
+    {
+        var muted = System.Windows.Application.Current?.TryFindResource("Muted") as System.Windows.Media.Brush
+            ?? System.Windows.Media.Brushes.Gray;
+        var row = new System.Windows.Controls.StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal
+        };
+        row.Children.Add(WpfIcon.Create(iconCode, muted, 14));
+        row.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = title,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return row;
     }
 
     private void NavTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -650,12 +714,13 @@ public partial class FileVaultPanel : UserControl
             return;
         if (EntryList.SelectedItem is not EntryRow { IsHeader: false } row)
         {
-            SideIcon.Text = "";
+            SideIcon.Content = null;
             SideTitle.Text = Loc.T("Tool.FileVault.ViewNoSelection");
             SideMeta.Text = "";
             return;
         }
-        SideIcon.Text = row.Icon;
+        var size = _sideIconSize;
+        SideIcon.Content = WpfIcon.Create(row.IconCode, FindResource("Muted") as Brush ?? Brushes.Gray, size);
         SideTitle.Text = string.IsNullOrEmpty(row.DisplayName) ? row.Name : row.DisplayName;
         SideMeta.Text = string.Join(Environment.NewLine, new[]
         {
@@ -714,9 +779,14 @@ public partial class FileVaultPanel : UserControl
             check.SetValue(TextBlock.FontSizeProperty, 11.0);
             root.AppendChild(check);
         }
-        var icon = new FrameworkElementFactory(typeof(TextBlock));
-        icon.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(EntryRow.Icon)));
-        icon.SetValue(TextBlock.FontSizeProperty, iconSize * 0.55);
+        var icon = new FrameworkElementFactory(typeof(Path));
+        icon.SetBinding(Path.DataProperty, new System.Windows.Data.Binding(nameof(EntryRow.IconCode))
+        {
+            Converter = IconCodeToGeometryConverter.Instance
+        });
+        icon.SetValue(Path.FillProperty, FindResource("Muted") as Brush);
+        icon.SetValue(FrameworkElement.WidthProperty, iconSize * 0.55);
+        icon.SetValue(FrameworkElement.HeightProperty, iconSize * 0.55);
         icon.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
         root.AppendChild(icon);
         var name = new FrameworkElementFactory(typeof(TextBlock));
@@ -749,9 +819,15 @@ public partial class FileVaultPanel : UserControl
             check.SetValue(DockPanel.DockProperty, Dock.Left);
             root.AppendChild(check);
         }
-        var icon = new FrameworkElementFactory(typeof(TextBlock));
-        icon.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(EntryRow.Icon)));
-        icon.SetValue(FrameworkElement.WidthProperty, 24.0);
+        var icon = new FrameworkElementFactory(typeof(Path));
+        icon.SetBinding(Path.DataProperty, new System.Windows.Data.Binding(nameof(EntryRow.IconCode))
+        {
+            Converter = IconCodeToGeometryConverter.Instance
+        });
+        icon.SetValue(Path.FillProperty, FindResource("Muted") as Brush);
+        icon.SetValue(FrameworkElement.WidthProperty, 18.0);
+        icon.SetValue(FrameworkElement.HeightProperty, 18.0);
+        icon.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 6, 0));
         icon.SetValue(DockPanel.DockProperty, Dock.Left);
         root.AppendChild(icon);
         if (mode == VaultLayoutMode.Content)
@@ -804,7 +880,15 @@ public partial class FileVaultPanel : UserControl
                     GateError.Text = Loc.T("Tool.FileVault.PasswordMismatch");
                     return;
                 }
-                await _service.CreateDefaultVaultAsync(pwd);
+                var material = await _service.CreateDefaultVaultAsync(pwd);
+                if (!AwaitRecoveryConfirm(material))
+                {
+                    _service.RollbackCreate();
+                    GateError.Text = Loc.T("Tool.FileVault.RecoveryConfirmMismatch");
+                    RefreshUi();
+                    return;
+                }
+                _service.ClearPendingRecoveryKey();
             }
             else
             {
@@ -814,6 +898,19 @@ public partial class FileVaultPanel : UserControl
                     return;
                 }
                 await _service.UnlockAsync(pwd);
+                if (_service.PendingRecoveryKey != null)
+                {
+                    if (!AwaitRecoveryConfirm(_service.PendingRecoveryKey))
+                    {
+                        await _service.LockAsync();
+                        GateError.Text = Loc.T("Tool.FileVault.RecoveryConfirmMismatch");
+                        RefreshUi();
+                        return;
+                    }
+                    _service.ClearPendingRecoveryKey();
+                }
+                if (_service.NeedsDeviceRebind)
+                    await TryRebindAsync(pwd);
             }
             SearchBox.Text = "";
             RefreshUi();
@@ -821,7 +918,54 @@ public partial class FileVaultPanel : UserControl
         catch (Exception ex)
         {
             GateError.Text = ex.Message;
+            RefreshUi();
         }
+    }
+
+    private async void GateRecoveryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_service == null) return;
+        GateError.Text = "";
+        try
+        {
+            var key = FileVaultRecoveryKeyDialog.PromptRecoveryKey(Window.GetWindow(this));
+            if (string.IsNullOrWhiteSpace(key)) return;
+            await _service.UnlockWithRecoveryAsync(key);
+            if (_service.NeedsDeviceRebind)
+            {
+                var pwd = FileVaultPasswordDialog.Show(Window.GetWindow(this), Loc.T("Tool.FileVault.RebindTitle"));
+                if (string.IsNullOrEmpty(pwd) || !VaultPasswordPolicy.IsAcceptable(pwd))
+                {
+                    await _service.LockAsync();
+                    GateError.Text = Loc.T("Tool.FileVault.PasswordTooWeak");
+                    RefreshUi();
+                    return;
+                }
+                await TryRebindAsync(pwd);
+            }
+            SearchBox.Text = "";
+            RefreshUi();
+        }
+        catch (Exception ex)
+        {
+            GateError.Text = ex.Message;
+            RefreshUi();
+        }
+    }
+
+    private bool AwaitRecoveryConfirm(VaultRecoveryMaterial material)
+        => FileVaultRecoveryKeyDialog.ShowAndConfirm(Window.GetWindow(this), material);
+
+    private async Task TryRebindAsync(string password)
+    {
+        if (_service == null || !_service.NeedsDeviceRebind) return;
+        var material = await _service.CompleteRebindAsync(password);
+        if (!AwaitRecoveryConfirm(material))
+        {
+            // 已重绑设备；用户未抄写新恢复密钥时仍提示，但不回滚（数据已可用）
+            GateError.Text = Loc.T("Tool.FileVault.RecoveryHint");
+        }
+        _service.ClearPendingRecoveryKey();
     }
 
     private void VaultMenu_Opened(object sender, RoutedEventArgs e)
@@ -1186,7 +1330,7 @@ public partial class FileVaultPanel : UserControl
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public bool IsDir { get; set; }
-        public string Icon { get; set; } = "";
+        public string IconCode { get; set; } = IconCodes.FileGeneric;
         public string TypeText { get; set; } = "";
         public string SizeText { get; set; } = "";
         public string ModifiedText { get; set; } = "";

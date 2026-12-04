@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using FlyScreen.Ui.Maui;
 using FlyScreen.AppMaui.Helpers;
+using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.AppMaui.Services;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Clipboard;
@@ -15,10 +16,6 @@ namespace FlyScreen.AppMaui;
 
 public partial class DirectTransferPage : ContentPage
 {
-    private const string IcAddFiles = "＋";
-    private const string IcAddFolder = "📁";
-    private const string IcRemove = "－";
-    private const string IcClear = "✕";
 
     private readonly MauiAppHost _host;
     private readonly ObservableCollection<PathItem> _paths = [];
@@ -107,10 +104,20 @@ public partial class DirectTransferPage : ContentPage
     private void ApplyToolbarIcons()
     {
         var narrow = IsPhoneOrTabletUi() || Width > 0 && Width < 640;
-        AddFilesBtn.Text = narrow ? IcAddFiles : $"{IcAddFiles}  {Loc.T("DT.AddFiles")}";
-        AddFolderBtn.Text = narrow ? IcAddFolder : $"{IcAddFolder}  {Loc.T("DT.AddFolder")}";
-        RemoveSelectedBtn.Text = narrow ? IcRemove : $"{IcRemove}  {Loc.T("DT.Remove")}";
-        ClearPathsBtn.Text = narrow ? IcClear : $"{IcClear}  {Loc.T("DT.Clear")}";
+        if (narrow)
+        {
+            MauiAppIcons.SetIconOnly(AddFilesBtn, IconCodes.Add);
+            MauiAppIcons.SetIconOnly(AddFolderBtn, IconCodes.FileFolder);
+            MauiAppIcons.SetIconOnly(RemoveSelectedBtn, IconCodes.Minus);
+            MauiAppIcons.SetIconOnly(ClearPathsBtn, IconCodes.Close);
+        }
+        else
+        {
+            MauiAppIcons.SetIconButton(AddFilesBtn, IconCodes.Add, Loc.T("DT.AddFiles"));
+            MauiAppIcons.SetIconButton(AddFolderBtn, IconCodes.FileFolder, Loc.T("DT.AddFolder"));
+            MauiAppIcons.SetIconButton(RemoveSelectedBtn, IconCodes.Minus, Loc.T("DT.Remove"));
+            MauiAppIcons.SetIconButton(ClearPathsBtn, IconCodes.Close, Loc.T("DT.Clear"));
+        }
 
         var pad = narrow ? new Thickness(0) : new Thickness(10, 0);
         foreach (var b in new[] { AddFilesBtn, AddFolderBtn, RemoveSelectedBtn, ClearPathsBtn })

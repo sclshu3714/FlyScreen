@@ -1,4 +1,6 @@
 using FlyScreen.Models;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Theme.Maui.Icons;
 
 namespace FlyScreen.AppMaui;
 
@@ -45,23 +47,27 @@ public sealed class TransferListRowView : ContentView
         var status = new Label { FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
         status.SetBinding(Label.TextProperty, nameof(TransferItem.Status));
 
-        var deleteBtn = new Button
+        // 列表操作：Path 直接量边长，避免 Button.ImageSource 在 WinUI 上撑大
+        var deleteIcon = MauiIcon.Create(IconCodes.Delete, Color.FromArgb("#EF4444"), 16);
+        var deleteHit = new Border
         {
-            Text = "🗑",
-            FontSize = 14,
-            TextColor = Color.FromArgb("#EF4444"),
-            BackgroundColor = Colors.Transparent,
-            BorderWidth = 0,
             WidthRequest = 28,
             HeightRequest = 28,
+            BackgroundColor = Colors.Transparent,
+            StrokeThickness = 0,
             Padding = 0,
-            VerticalOptions = LayoutOptions.Center
+            VerticalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.Center,
+            Content = deleteIcon
         };
-        deleteBtn.Clicked += async (_, _) =>
+        deleteHit.GestureRecognizers.Add(new TapGestureRecognizer
         {
-            if (BindingContext is TransferItem item && FindMainPage() is { } page)
-                await page.DeleteTransferAsync(item);
-        };
+            Command = new Command(async () =>
+            {
+                if (BindingContext is TransferItem item && FindMainPage() is { } page)
+                    await page.DeleteTransferAsync(item);
+            })
+        });
 
         _grid = new Grid
         {
@@ -74,7 +80,7 @@ public sealed class TransferListRowView : ContentView
         _grid.Add(peer, 2);
         _grid.Add(size, 3);
         _grid.Add(status, 4);
-        _grid.Add(deleteBtn, 5);
+        _grid.Add(deleteHit, 5);
 
         var progress = new ProgressBar
         {

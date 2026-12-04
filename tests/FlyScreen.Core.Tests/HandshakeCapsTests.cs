@@ -40,7 +40,7 @@ public class HandshakeCapsTests
     }
 
     [Fact]
-    public void IntersectCaps_AndroidMobile_EdgeMouseAndInject_NoLayoutSync()
+    public void IntersectCaps_AndroidMobile_IncludesLayoutSync()
     {
         LocalPeerIdentity.Configure(caps: PeerCaps.DesktopFull);
         var effective = LocalPeerIdentity.IntersectCaps(PeerCaps.AndroidMobile);
@@ -48,7 +48,14 @@ public class HandshakeCapsTests
         Assert.Contains(PeerCaps.InjectInput, effective);
         Assert.Contains(PeerCaps.AbsPointer, effective);
         Assert.Contains(PeerCaps.BulkTransfer, effective);
-        Assert.DoesNotContain(PeerCaps.LayoutSync, effective);
+        Assert.Contains(PeerCaps.LayoutSync, effective);
+    }
+
+    [Fact]
+    public void AndroidMobile_AndHarmonyMobile_AdvertiseLayoutSync()
+    {
+        Assert.Contains(PeerCaps.LayoutSync, PeerCaps.AndroidMobile);
+        Assert.Contains(PeerCaps.LayoutSync, PeerCaps.HarmonyMobile);
     }
 
     [Fact]

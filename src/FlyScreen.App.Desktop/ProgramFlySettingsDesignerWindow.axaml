@@ -33,7 +33,11 @@
       <Border x:Name="ClientTitleBar" DockPanel.Dock="Top" Classes="dlgTitleBar" IsVisible="False">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock x:Name="ClientTitleText" Text="fly-settings 配置" Classes="dlgTitleText" IsHitTestVisible="False"/>
-          <Button x:Name="TitleCloseBtn" Grid.Column="1" Classes="titleBtn" Content="×"/>
+          <Button x:Name="TitleCloseBtn" Grid.Column="1" Classes="titleBtn">
+            <Viewbox Width="12" Height="12">
+              <Path Data="{StaticResource GeoClose}" Fill="{DynamicResource Text}"/>
+            </Viewbox>
+          </Button>
         </Grid>
       </Border>
       <Border DockPanel.Dock="Bottom" Classes="dlgFooter">
@@ -88,10 +92,16 @@
                         <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoEdit}"/>
                       </Viewbox>
                     </Button>
-                    <Button Classes="iconOp" Tag="{Binding}" Click="RowUp_Click" ToolTip.Tip="上移"
-                            Content="↑" FontWeight="SemiBold" Foreground="{DynamicResource Blue}"/>
-                    <Button Classes="iconOp" Tag="{Binding}" Click="RowDown_Click" ToolTip.Tip="下移"
-                            Content="↓" FontWeight="SemiBold" Foreground="{DynamicResource Blue}"/>
+                    <Button Classes="iconOp" Tag="{Binding}" Click="RowUp_Click" ToolTip.Tip="上移">
+                      <Viewbox Width="14" Height="14">
+                        <Path Data="{StaticResource GeoArrowUp}" Fill="{DynamicResource Blue}"/>
+                      </Viewbox>
+                    </Button>
+                    <Button Classes="iconOp" Tag="{Binding}" Click="RowDown_Click" ToolTip.Tip="下移">
+                      <Viewbox Width="14" Height="14">
+                        <Path Data="{StaticResource GeoArrowDown}" Fill="{DynamicResource Blue}"/>
+                      </Viewbox>
+                    </Button>
                     <Button Classes="iconOp" Tag="{Binding}" Click="RowDelete_Click" ToolTip.Tip="删除">
                       <Viewbox Width="14" Height="14">
                         <Path Fill="#EF4444" Data="{StaticResource GeoDelete}"/>

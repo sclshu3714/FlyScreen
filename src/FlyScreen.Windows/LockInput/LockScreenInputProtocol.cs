@@ -11,10 +11,10 @@ public static class LockScreenInputProtocol
     public const string MediaPipeName = "FlyScreen.LockInputHelper.Media";
     public const string ServiceName = "FlyScreenLockInputHelper";
     /// <summary>服务管理器中的显示名。</summary>
-    public const string ServiceDisplayName = "FlyScreen Service";
+    public const string ServiceDisplayName = "FlyScreen Control Enhancement Service Helper";
     /// <summary>服务描述：能力说明。</summary>
     public const string ServiceDescription =
-        "服务助手：允许对端在本机锁屏与 UAC 安全桌面抓屏并注入键鼠";
+        "控制增强服务助手：允许对端在本机锁屏与 UAC 安全桌面抓屏并注入键鼠";
     public const string ExeName = "FlyScreen.LockInputHelper.exe";
     public const string BinName = "FlyScreen.LockInputHelper.bin";
 

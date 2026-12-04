@@ -28,6 +28,12 @@ internal static class DockerRemotePacker
         if (!File.Exists(Path.Combine(relayRoot, "Dockerfile")))
             throw new FileNotFoundException("未找到 Dockerfile", Path.Combine(relayRoot, "Dockerfile"));
 
+        // Dockerfile 上下文为 src/（FlyScreen.Relay + Theme/FlyScreen.Ui.Theme）
+        var srcRoot = Path.GetFullPath(Path.Combine(relayRoot, ".."));
+        var themeRoot = Path.Combine(srcRoot, "Theme", "FlyScreen.Ui.Theme");
+        if (!File.Exists(Path.Combine(themeRoot, "FlyScreen.Ui.Theme.csproj")))
+            throw new FileNotFoundException("未找到 Theme 工程（Docker 构建需要）", themeRoot);
+
         Directory.CreateDirectory(outputRoot);
         var imageTag = version.Trim();
         if (string.IsNullOrEmpty(imageTag))
@@ -54,25 +60,33 @@ internal static class DockerRemotePacker
                 TimeSpan.FromSeconds(30)).ConfigureAwait(false);
 
             localZip = Path.Combine(Path.GetTempPath(), $"flyscreen-relay-ctx-{Guid.NewGuid():N}.zip");
-            log("正在打包构建上下文…");
-            CreateContextZip(relayRoot, localZip);
+            log("正在打包构建上下文（Relay + Theme）…");
+            var entryCount = CreateContextZip(relayRoot, themeRoot, localZip);
             var zipSizeMb = Math.Round(new FileInfo(localZip).Length / (1024.0 * 1024.0), 2);
-            log($"上传构建上下文 ({zipSizeMb} MB) → {remoteWork}/ctx.zip（同会话，不开 SFTP）");
+            if (entryCount < 5)
+                throw new InvalidOperationException($"构建上下文异常偏小（仅 {entryCount} 个文件），请检查 Relay/Theme 源码是否完整。");
+            log($"上传构建上下文 ({zipSizeMb} MB, {entryCount} 文件) → {remoteWork}/ctx.zip（同会话，不开 SFTP）");
             await DockerSshHelper.UploadFileAsync(
                 client, localZip, remoteWork + "/ctx.zip", ct, TimeSpan.FromMinutes(15))
                 .ConfigureAwait(false);
 
             log("解压构建上下文…");
+            // unzip 优先：部分环境 python zipfile 对路径处理异常会解出空目录
             await DockerSshHelper.RunAsync(
                 client,
                 "cd " + DockerSshHelper.ShQuote(remoteWork) +
-                " && (command -v python3 >/dev/null && python3 -c \"import zipfile; zipfile.ZipFile('ctx.zip').extractall('src')\"" +
-                " || unzip -oq ctx.zip -d src)",
+                " && rm -rf src && mkdir -p src" +
+                " && (unzip -oq ctx.zip -d src || python3 -c \"import zipfile; zipfile.ZipFile('ctx.zip').extractall('src')\")" +
+                " && test -f src/FlyScreen.Relay/Dockerfile" +
+                " && test -f src/Theme/FlyScreen.Ui.Theme/FlyScreen.Ui.Theme.csproj" +
+                " && echo \"context files: $(find src -type f | wc -l)\"",
                 log,
                 ct,
                 TimeSpan.FromMinutes(5)).ConfigureAwait(false);
 
             var buildArgs = new StringBuilder();
+            // 引擎往往读不到 SSH 用户的 /tmp；由 tar 把上下文从 stdin 送进 docker build
+            buildArgs.Append("tar -C ").Append(DockerSshHelper.ShQuote(remoteWork + "/src")).Append(" -cf - . | ");
             buildArgs.Append(docker).Append(" build");
             if (mirror)
             {
@@ -81,9 +95,10 @@ internal static class DockerRemotePacker
                 log("使用国内镜像加速（DaoCloud mcr）");
             }
 
+            buildArgs.Append(" -f FlyScreen.Relay/Dockerfile");
             buildArgs.Append(" -t ").Append(DockerSshHelper.ShQuote("flyscreen-relay:" + imageTag));
             buildArgs.Append(" -t ").Append(DockerSshHelper.ShQuote("flyscreen-relay:latest"));
-            buildArgs.Append(" ").Append(DockerSshHelper.ShQuote(remoteWork + "/src"));
+            buildArgs.Append(" -");
 
             log("远端 docker build …");
             await DockerSshHelper.RunAsync(
@@ -184,19 +199,54 @@ internal static class DockerRemotePacker
         }
     }
 
-    private static void CreateContextZip(string relayRoot, string zipPath)
+    /// <summary>
+    /// 打成与本机 pack-docker 一致的 src/ 布局：FlyScreen.Relay/ + Theme/FlyScreen.Ui.Theme/。
+    /// </summary>
+    private static int CreateContextZip(string relayRoot, string themeRoot, string zipPath)
     {
         if (File.Exists(zipPath)) File.Delete(zipPath);
-        var rootFull = Path.GetFullPath(relayRoot);
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+
+        var count = 0;
+        count += AddTree(zip, themeRoot, "Theme/FlyScreen.Ui.Theme");
+        count += AddTree(zip, relayRoot, "FlyScreen.Relay");
+
+        // 上下文根 dockerignore（与 FlyScreen.Relay/.dockerignore 对齐）
+        var ignore = """
+            **/bin/
+            **/obj/
+            **/data/
+            **/.vs/
+            **/.idea/
+            **/*.user
+            **/*.suo
+            **/out/
+            **/dist/
+            **/*.tar
+            **/*.tar.gz
+            FlyScreen.Relay/tools/
+            **/*.md
+            """;
+        var ignoreEntry = zip.CreateEntry(".dockerignore", CompressionLevel.Optimal);
+        using (var writer = new StreamWriter(ignoreEntry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            writer.Write(ignore.Replace("\r\n", "\n"));
+        return count + 1;
+    }
+
+    private static int AddTree(ZipArchive zip, string directory, string zipPrefix)
+    {
+        var rootFull = Path.GetFullPath(directory);
+        var count = 0;
         foreach (var file in Directory.EnumerateFiles(rootFull, "*", SearchOption.AllDirectories))
         {
-            var rel = Path.GetRelativePath(rootFull, file);
+            var rel = Path.GetRelativePath(rootFull, file).Replace('\\', '/');
             if (ShouldExclude(rel)) continue;
-            // zip 内统一用 /
-            var entryName = rel.Replace('\\', '/');
+            var entryName = (zipPrefix.TrimEnd('/') + "/" + rel).Replace('\\', '/');
             zip.CreateEntryFromFile(file, entryName, CompressionLevel.Optimal);
+            count++;
         }
+
+        return count;
     }
 
     private static bool ShouldExclude(string relativePath)

@@ -67,6 +67,9 @@ public sealed class AndroidScreenExtendHostController : IDisposable
         _cropBlackBars = choice.CropBlackBars;
         _fps = ProjectionDisplayPresets.ClampFps(choice.Fps);
         _jpegQuality = ProjectionDisplayPresets.ClampJpegQuality(choice.JpegQuality);
+        // 已在推流时热更采集参数
+        if (_prepared)
+            FlyScreenMediaProjectionService.UpdateEncodeSettings(_cropBlackBars, _fps, _jpegQuality);
     }
 
     /// <summary>弹出系统「开始录制/投射」同意框并拉起采集服务。</summary>

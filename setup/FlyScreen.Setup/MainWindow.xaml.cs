@@ -399,11 +399,40 @@ public partial class MainWindow : Window
             DockerUserBox.IsEnabled = ssh;
     }
 
+    private string _dockerAuthMode = "tcp";
+
     private string GetDockerAuthMode()
+        => string.IsNullOrWhiteSpace(_dockerAuthMode) ? "tcp" : _dockerAuthMode;
+
+    private void DockerAuthSeg_Click(object sender, MouseButtonEventArgs e)
     {
-        if (DockerAuthKeyRadio?.IsChecked == true) return "key";
-        if (DockerAuthPasswordRadio?.IsChecked == true) return "password";
-        return "tcp";
+        if (sender is not FrameworkElement { Tag: string mode }) return;
+        SetDockerAuthMode(mode);
+        DockerAuthMode_Changed(sender, e);
+    }
+
+    private void SetDockerAuthMode(string mode)
+    {
+        mode = (mode ?? "tcp").Trim().ToLowerInvariant();
+        if (mode is not ("tcp" or "key" or "password"))
+            mode = "tcp";
+        _dockerAuthMode = mode;
+        ApplyDockerAuthSegVisual();
+    }
+
+    private void ApplyDockerAuthSegVisual()
+    {
+        ApplySegPill(DockerAuthTcpSeg, DockerAuthTcpSeg?.Child as TextBlock, _dockerAuthMode == "tcp");
+        ApplySegPill(DockerAuthKeySeg, DockerAuthKeySeg?.Child as TextBlock, _dockerAuthMode == "key");
+        ApplySegPill(DockerAuthPasswordSeg, DockerAuthPasswordSeg?.Child as TextBlock, _dockerAuthMode == "password");
+    }
+
+    private static void ApplySegPill(Border? pill, TextBlock? text, bool selected)
+    {
+        if (pill == null) return;
+        pill.Style = (Style)pill.FindResource(selected ? "SegPillSelected" : "SegPill");
+        if (text != null)
+            text.Style = (Style)pill.FindResource(selected ? "SegPillTextSelected" : "SegPillText");
     }
 
     private static bool IsLocalDockerHostUi(string? host)
@@ -426,8 +455,6 @@ public partial class MainWindow : Window
 
     private void DockerAuthMode_Changed(object sender, RoutedEventArgs e)
     {
-        if (sender is RadioButton { IsChecked: not true }) return;
-
         // 切换模式时给常用默认端口提示性纠正
         if (DockerPortBox != null && int.TryParse(DockerPortBox.Text.Trim(), out var port))
         {
@@ -456,18 +483,7 @@ public partial class MainWindow : Window
             if (DockerUserBox != null && !string.IsNullOrWhiteSpace(s.DockerUser))
                 DockerUserBox.Text = s.DockerUser.Trim();
 
-            switch ((s.DockerAuthMode ?? "tcp").Trim().ToLowerInvariant())
-            {
-                case "key":
-                    if (DockerAuthKeyRadio != null) DockerAuthKeyRadio.IsChecked = true;
-                    break;
-                case "password":
-                    if (DockerAuthPasswordRadio != null) DockerAuthPasswordRadio.IsChecked = true;
-                    break;
-                default:
-                    if (DockerAuthTcpRadio != null) DockerAuthTcpRadio.IsChecked = true;
-                    break;
-            }
+            SetDockerAuthMode(s.DockerAuthMode ?? "tcp");
 
             RefreshDockerAuthRows();
             RefreshDockerHostPanel();
@@ -833,6 +849,13 @@ public partial class MainWindow : Window
     private static string NormalizeProjectKey(string? projectPath)
         => (projectPath ?? "").Replace('/', '\\').Trim().ToLowerInvariant();
 
+    private static string FirstLine(string? message, int max = 160)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return "失败";
+        var line = message.Split('\r', '\n')[0].Trim();
+        return line.Length <= max ? line : line[..max] + "…";
+    }
+
     private async Task RunJobAsync(PublishJobItem job)
     {
         var service = new PublishService(_repoRoot);
@@ -873,7 +896,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             job.Status = PublishJobStatus.Failed;
-            job.Message = ex.Message;
+            job.Message = FirstLine(ex.Message);
             AppendJobLog(job, "错误: " + ex.Message, SetupLogLevel.Error);
         }
         finally

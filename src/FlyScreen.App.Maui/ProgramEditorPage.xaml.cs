@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using FlyScreen.AppMaui.Helpers;
+using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Theme.Maui.Icons;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services;
 using FlyScreen.Services.Programs;
@@ -47,13 +50,6 @@ public partial class ProgramEditorPage : ContentPage
     private int? _lastDebugLineSent;
     private IDispatcherTimer? _debugPollTimer;
 
-    // 通用字形：软盘、生成、运行、停止；调试钮用 Path（见 BtnDebugIcon）
-    private const string IcSave = "💾";
-    private const string IcFind = "🔍";
-    private const string IcPaste = "📋";
-    private const string IcBuild = "🔨";
-    private const string IcRun = "▷";
-    private const string IcStop = "■";
     public Task WhenClosed => _closed.Task;
 
     public ProgramEditorPage(UserProgram program)
@@ -86,7 +82,7 @@ public partial class ProgramEditorPage : ContentPage
         ToolTipProperties.SetText(BtnStop, _stopLabel);
         ToolTipProperties.SetText(BtnAddFile, Loc.T("Prog.NewFile"));
         ToolTipProperties.SetText(BtnDeps, Loc.T("Prog.DepsTitle"));
-        BtnDepsHost.IsVisible = _program.Language == ProgramLanguage.CSharp;
+        BtnDeps.IsVisible = _program.Language == ProgramLanguage.CSharp;
         ToolTipProperties.SetText(BtnFlySettings, Loc.T("Prog.FlySettingsTitle"));
         ToolTipProperties.SetText(BtnFileSwitch, Loc.T("Prog.SwitchFile"));
         OutputTitleText.Text = Loc.T("Prog.Output");
@@ -535,7 +531,7 @@ public partial class ProgramEditorPage : ContentPage
     {
         _outputExpanded = expanded;
         OutputBody.IsVisible = expanded;
-        OutputToggleGlyph.Text = expanded ? "▼" : "▲";
+        OutputToggleGlyph.Data = MauiIcon.Parse(expanded ? IconCodes.ChevronDown : IconCodes.ChevronUp);
         ToolTipProperties.SetText(OutputHeader, expanded ? Loc.T("Prog.OutputHide") : Loc.T("Prog.OutputShow"));
         if (expanded)
             ScrollOutputToEnd();
@@ -589,30 +585,8 @@ public partial class ProgramEditorPage : ContentPage
 
     private void ApplyToolLabels(bool compact)
     {
-        // 工具条统一图标钮（36 宽）；文案只放 ToolTip，避免返回钮被文字撑宽
+        // 图标与正方形尺寸由 Theme 的 ButtonHelper.TextMode=Never 决定
         _toolsCompact = compact;
-        BtnClose.Text = " ";
-        BtnSave.Text = IcSave;
-        BtnFind.Text = IcFind;
-        BtnPaste.Text = IcPaste;
-        BtnBuild.Text = IcBuild;
-        BtnDebug.Text = " ";
-        BtnRun.Text = IcRun;
-        BtnStop.Text = IcStop;
-        BtnStop.TextColor = Color.FromArgb("#DC2626");
-        foreach (var b in new[] { BtnClose, BtnSave, BtnFind, BtnPaste, BtnBuild, BtnDebug, BtnRun, BtnStop })
-        {
-            b.Padding = new Thickness(0);
-            b.WidthRequest = 36;
-            b.MinimumWidthRequest = 36;
-            b.MaximumWidthRequest = 36;
-        }
-        BtnCloseHost.WidthRequest = 36;
-        BtnCloseHost.MinimumWidthRequest = 36;
-        BtnCloseHost.MaximumWidthRequest = 36;
-        BtnDebugHost.WidthRequest = 36;
-        BtnDebugHost.MinimumWidthRequest = 36;
-        BtnDebugHost.MaximumWidthRequest = 36;
         RefreshDebugUi();
     }
 
@@ -706,7 +680,8 @@ public partial class ProgramEditorPage : ContentPage
 
     private void RefreshFilePicker()
     {
-        BtnFileSwitch.Text = ProgramEditorFileBadge.DisplayName(_currentRelativePath) + " ▾";
+        var name = ProgramEditorFileBadge.DisplayName(_currentRelativePath);
+        BtnFileSwitch.Text = name;
         Title = $"{Loc.T("Prog.EditorTitle")} — {_program.Name} · {_program.LanguageText} · {_currentRelativePath}";
         RebuildFileSwitchList();
     }
@@ -746,7 +721,7 @@ public partial class ProgramEditorPage : ContentPage
         };
         var del = new Button
         {
-            Text = "×",
+            Text = string.Empty,
             WidthRequest = 28,
             HeightRequest = 28,
             Padding = new Thickness(0),
@@ -755,6 +730,7 @@ public partial class ProgramEditorPage : ContentPage
             TextColor = Color.FromArgb("#6B7280"),
             IsVisible = canDelete
         };
+        MauiAppIcons.SetIconOnly(del, IconCodes.Close, 14);
         ToolTipProperties.SetText(del, Loc.T("Prog.RemoveFile"));
         del.Clicked += async (_, _) =>
         {
@@ -1144,13 +1120,8 @@ public partial class ProgramEditorPage : ContentPage
 
     private void SetDebugIcon(bool pausedBars, string tip, string colorHex)
     {
-        BtnDebug.Text = " ";
-        BtnDebugIconPlay.IsVisible = !pausedBars;
-        BtnDebugIconPause.IsVisible = pausedBars;
-        if (!pausedBars)
-            BtnDebugIconPlay.Fill = new SolidColorBrush(Color.FromArgb(colorHex));
-        else
-            BtnDebugIconPause.Fill = new SolidColorBrush(Color.FromArgb(colorHex));
+        ButtonHelper.SetIcon(BtnDebug, pausedBars ? MauiIcon.Pause : MauiIcon.Play);
+        ButtonHelper.SetIconColor(BtnDebug, Color.FromArgb(colorHex));
         ToolTipProperties.SetText(BtnDebug, tip);
     }
 

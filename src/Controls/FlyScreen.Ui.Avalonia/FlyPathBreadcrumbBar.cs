@@ -56,7 +56,7 @@ public sealed class FlyPathBreadcrumbBar : Grid
     public event Action<string>? PathCommitted;
     public Func<string?, IReadOnlyList<PathBreadcrumbItem>>? SiblingProvider { get; set; }
 
-    public string RootGlyph { get; set; } = "🖥";
+    public string RootIconCode { get; set; } = IconCodes.Computer;
 
     public string PathText
     {
@@ -283,13 +283,7 @@ public sealed class FlyPathBreadcrumbBar : Grid
             CornerRadius = new CornerRadius(4),
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new TextBlock
-            {
-                Text = RootGlyph,
-                FontSize = 13,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            Child = AvaloniaIcon.Create(RootIconCode, TryBrush("Muted") ?? Brushes.Gray, 14)
         };
         host.PointerPressed += (_, e) => e.Handled = true;
         host.PointerReleased += (_, e) =>
@@ -338,15 +332,7 @@ public sealed class FlyPathBreadcrumbBar : Grid
             CornerRadius = new CornerRadius(4),
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new TextBlock
-            {
-                Text = "…",
-                FontSize = 14,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = TryBrush("Text"),
-                Margin = new Thickness(6, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            Child = AvaloniaIcon.Create(IconCodes.Ellipsis, TryBrush("Text") ?? Brushes.Black, 14)
         };
         chip.PointerPressed += (_, e) => e.Handled = true;
         chip.PointerReleased += (_, e) =>
@@ -369,14 +355,7 @@ public sealed class FlyPathBreadcrumbBar : Grid
             MinWidth = 16,
             Padding = new Thickness(2),
             Cursor = canMenu ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
-            Child = new TextBlock
-            {
-                Text = "›",
-                FontSize = 16,
-                Foreground = TryBrush("Muted"),
-                Margin = new Thickness(2, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            Child = AvaloniaIcon.Create(IconCodes.ChevronRight, TryBrush("Muted") ?? Brushes.Gray, 12)
         };
         if (canMenu)
         {
