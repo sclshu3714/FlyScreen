@@ -1,0 +1,73 @@
+# FlyScreen.Ui 架构说明
+
+独立、可迁移、可 NuGet 发布的跨平台控件库（能力对标 [lepoco/wpfui](https://github.com/lepoco/wpfui)）。
+
+## 目录
+
+```text
+src/FlyScreen.Ui/
+  FlyScreen.Ui.sln
+  Directory.Build.props
+  docs/
+  src/
+    FlyScreen.Ui/           # 无 UI 依赖：主题令牌 / Typography / Appearance / 契约
+    FlyScreen.Ui.Icons/     # 图标码表与 Path（框架无关）
+    FlyScreen.Ui.Wpf/       # WPF：Themes/Controls.xaml 总引入；Controls/<Name>/ 每控件独立 .cs+.xaml
+    FlyScreen.Ui.Maui/      # MAUI 挂接骨架
+    FlyScreen.Ui.Avalonia/  # Avalonia 挂接骨架
+  samples/
+    FlyScreen.Ui.Gallery/            # WPF Gallery（Windows）
+    FlyScreen.Ui.Gallery.Avalonia/   # Avalonia Gallery（Windows 桌面）
+    FlyScreen.Ui.Gallery.Maui/       # MAUI Gallery（Windows）
+```
+
+## 依赖
+
+```text
+FlyScreen.Ui.Icons  → FlyScreen.Ui
+FlyScreen.Ui.Wpf    → FlyScreen.Ui + Icons
+FlyScreen.Ui.Maui   → FlyScreen.Ui + Icons
+FlyScreen.Ui.Avalonia → FlyScreen.Ui + Icons
+Gallery             → FlyScreen.Ui.Wpf
+```
+
+本库 **不** 引用仓库内 `src/Theme/*` 或 `src/Controls/*`。
+
+## WPF 接入
+
+```xml
+<Application.Resources>
+  <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ui:ThemesDictionary Theme="Light"/>
+      <ui:ControlsDictionary/>
+    </ResourceDictionary.MergedDictionaries>
+  </ResourceDictionary>
+</Application.Resources>
+```
+
+运行时切换：
+
+```csharp
+ThemeService.Apply(ApplicationTheme.Dark);
+```
+
+## 图标
+
+所有图标经 `FlyScreen.Ui.Icons`（`Symbol` / `IconCodes` / `IconCatalog`）提供；WPF 使用 `SymbolIcon`。
+
+## 演示（均在 Windows 可运行）
+
+```bash
+dotnet run --project samples/FlyScreen.Ui.Gallery
+dotnet run --project samples/FlyScreen.Ui.Gallery.Avalonia
+dotnet run --project samples/FlyScreen.Ui.Gallery.Maui -f net10.0-windows10.0.19041.0
+```
+
+- **WPF Gallery**：`[DemoPage]` 自动发现；预览 / 属性面板 / 示例代码。
+- **Avalonia Gallery**：主题色板、SymbolIcon、UiButton、UiCard、Typography。
+- **MAUI Gallery**：主题令牌驱动的色板、图标目录、按钮 Appearance、卡片与字体层级。
+
+## 对标进度
+
+见 [wpfui-parity.md](wpfui-parity.md)。

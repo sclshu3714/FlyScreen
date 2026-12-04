@@ -1,0 +1,85 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls"
+                    xmlns:icons="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+                    xmlns:appearance="clr-namespace:FlyScreen.Ui.Appearance;assembly=FlyScreen.Ui"
+                    xmlns:themes="clr-namespace:FlyScreen.Ui.Themes">
+  <Style TargetType="{x:Type controls:CalendarDatePicker}">
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type controls:CalendarDatePicker}">
+          <Grid>
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <controls:TextBox x:Name="PART_DisplayTextBox"
+                                  Grid.Column="0"
+                                  IsReadOnly="True"
+                                  Focusable="False"
+                                  BorderThickness="0"
+                                  Background="Transparent"
+                                  PlaceholderText="{TemplateBinding PlaceholderText}"
+                                  VerticalContentAlignment="Center"/>
+                <controls:Button x:Name="PART_CalendarButton"
+                                 Grid.Column="1"
+                                 MinWidth="36"
+                                 Padding="8,4"
+                                 Appearance="{x:Static appearance:ControlAppearance.Transparent}"
+                                 ShowContent="False"
+                                 Focusable="False">
+                  <controls:Button.Icon>
+                    <controls:SymbolIcon Symbol="{x:Static icons:Symbol.Calendar}" FontSize="16"/>
+                  </controls:Button.Icon>
+                </controls:Button>
+              </Grid>
+            </Border>
+            <!-- StaysOpen=True：避免点开按钮的同一次点击被当成点外而立刻关掉；收回靠 PopupAssist -->
+            <Popup x:Name="PART_CalendarPopup"
+                   PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                   Placement="Bottom"
+                   AllowsTransparency="True"
+                   StaysOpen="True"
+                   controls:PopupAssist.AutoDismiss="True"
+                   IsOpen="{Binding IsCalendarOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <Border Background="{DynamicResource PopupBackgroundBrush}"
+                      BorderBrush="{DynamicResource ControlStrokeBrush}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Margin="0,4,0,0"
+                      Padding="8,10"
+                      MinWidth="280"
+                      SnapsToDevicePixels="True"
+                      themes:ThemeAssist.IsFlyout="True">
+                <Calendar x:Name="PART_Calendar"
+                          MinWidth="252"
+                          Background="Transparent"
+                          BorderBrush="Transparent"
+                          BorderThickness="0"
+                          Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+              <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

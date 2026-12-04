@@ -1,0 +1,9 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
+  <Style TargetType="{x:Type controls:TextBlock}">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="TextWrapping" Value="NoWrap"/>
+  </Style>
+</ResourceDictionary>

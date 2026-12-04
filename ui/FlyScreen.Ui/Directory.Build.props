@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Cursor 与 VS 同时改源码时 Hot Reload/EnC 会刷 ENC0033 假错误 -->
+    <HotReloadEnabled>false</HotReloadEnabled>
+    <EnableEditAndContinue>false</EnableEditAndContinue>
+  </PropertyGroup>
+</Project>

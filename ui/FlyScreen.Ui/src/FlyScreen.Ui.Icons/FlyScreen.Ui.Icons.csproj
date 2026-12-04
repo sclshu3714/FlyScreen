@@ -1,0 +1,11 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>FlyScreen.Ui.Icons</RootNamespace>
+    <AssemblyName>FlyScreen.Ui.Icons</AssemblyName>
+    <Description>玄鸟图标库：Symbol/Path 目录，与 UI 框架无关</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FlyScreen.Ui\FlyScreen.Ui.csproj" />
+  </ItemGroup>
+</Project>

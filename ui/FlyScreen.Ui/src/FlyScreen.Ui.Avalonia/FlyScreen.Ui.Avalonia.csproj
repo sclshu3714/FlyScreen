@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>FlyScreen.Ui.Avalonia</RootNamespace>
+    <AssemblyName>FlyScreen.Ui.Avalonia</AssemblyName>
+    <Description>玄鸟 UI Avalonia 实现：主题挂接与控件</Description>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FlyScreen.Ui\FlyScreen.Ui.csproj" />
+    <ProjectReference Include="..\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" />
+  </ItemGroup>
+</Project>

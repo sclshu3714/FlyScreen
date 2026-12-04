@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="FlyScreen.Ui.Gallery.Maui.MainPage"
+             Title="FlyScreen.Ui Gallery (MAUI)"
+             BackgroundColor="{DynamicResource Background}">
+  <Grid ColumnDefinitions="220,*">
+    <Border Grid.Column="0" StrokeThickness="0" BackgroundColor="{DynamicResource Layer}">
+      <VerticalStackLayout Padding="12" Spacing="8">
+        <Label Text="FlyScreen.Ui" FontSize="18" FontAttributes="Bold" TextColor="{DynamicResource TextPrimary}"/>
+        <Button x:Name="ThemeBtn" Text="切换主题" Clicked="OnToggleTheme"/>
+        <CollectionView x:Name="NavList" SelectionMode="Single" SelectionChanged="OnNavChanged">
+          <CollectionView.ItemTemplate>
+            <DataTemplate>
+              <Label Text="{Binding}" Padding="8" TextColor="{DynamicResource TextPrimary}"/>
+            </DataTemplate>
+          </CollectionView.ItemTemplate>
+        </CollectionView>
+      </VerticalStackLayout>
+    </Border>
+    <ScrollView Grid.Column="1" Padding="20">
+      <VerticalStackLayout x:Name="ContentHost" Spacing="12"/>
+    </ScrollView>
+  </Grid>
+</ContentPage>

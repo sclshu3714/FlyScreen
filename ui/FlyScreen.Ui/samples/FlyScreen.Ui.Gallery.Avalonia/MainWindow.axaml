@@ -1,0 +1,26 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FlyScreen.Ui.Gallery.Avalonia.MainWindow"
+        Title="FlyScreen.Ui Gallery (Avalonia)"
+        Width="1100" Height="720"
+        WindowStartupLocation="CenterScreen">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="12,8" Background="{DynamicResource LayerBrush}">
+      <DockPanel>
+        <Button x:Name="ThemeToggle" DockPanel.Dock="Right" Content="切换主题" Click="OnToggleTheme"/>
+        <TextBlock Text="FlyScreen.Ui Gallery · Avalonia" FontSize="18" FontWeight="SemiBold"
+                   VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+      </DockPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="240,*">
+      <Border Grid.Column="0" Background="{DynamicResource LayerBrush}"
+              BorderBrush="{DynamicResource StrokeSecondaryBrush}" BorderThickness="0,0,1,0">
+        <ListBox x:Name="NavList" SelectionChanged="OnNavChanged" Margin="8"/>
+      </Border>
+      <ScrollViewer Grid.Column="1" Padding="20" Background="{DynamicResource BackgroundBrush}">
+        <ContentControl x:Name="ContentHost"/>
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</Window>

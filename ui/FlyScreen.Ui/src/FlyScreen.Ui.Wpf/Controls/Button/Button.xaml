@@ -1,0 +1,98 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls"
+                    xmlns:appearance="clr-namespace:FlyScreen.Ui.Appearance;assembly=FlyScreen.Ui">
+  <Style TargetType="{x:Type controls:Button}">
+    <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="12,6"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type controls:Button}">
+          <Border x:Name="Root"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}"
+                  SnapsToDevicePixels="True">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <ContentPresenter x:Name="IconPresenter"
+                                Content="{TemplateBinding Icon}"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
+              <ContentPresenter x:Name="ContentPresenter"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                RecognizesAccessKey="True"/>
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="ShowContent" Value="False">
+              <Setter TargetName="ContentPresenter" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="IconPresenter" Property="Margin" Value="0"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Secondary}">
+              <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
+              <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+              <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeBrush}"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Success}">
+              <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+              <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Caution}">
+              <Setter Property="Background" Value="{DynamicResource CautionBrush}"/>
+              <Setter Property="BorderBrush" Value="{DynamicResource CautionBrush}"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Danger}">
+              <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+              <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Info}">
+              <Setter Property="Background" Value="{DynamicResource InfoBrush}"/>
+              <Setter Property="BorderBrush" Value="{DynamicResource InfoBrush}"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Transparent}">
+              <Setter Property="Background" Value="Transparent"/>
+              <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+              <Setter Property="BorderBrush" Value="Transparent"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Root" Property="Opacity" Value="0.9"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Root" Property="Opacity" Value="0.75"/>
+            </Trigger>
+            <!-- Transparent：用主题悬停填充，覆盖上方通用透明度 -->
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="Appearance" Value="{x:Static appearance:ControlAppearance.Transparent}"/>
+                <Condition Property="IsMouseOver" Value="True"/>
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+              <Setter TargetName="Root" Property="Opacity" Value="1"/>
+            </MultiTrigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="Appearance" Value="{x:Static appearance:ControlAppearance.Transparent}"/>
+                <Condition Property="IsPressed" Value="True"/>
+              </MultiTrigger.Conditions>
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
+              <Setter TargetName="Root" Property="Opacity" Value="1"/>
+            </MultiTrigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

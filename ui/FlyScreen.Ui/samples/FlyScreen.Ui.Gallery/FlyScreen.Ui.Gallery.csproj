@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>FlyScreen.Ui.Gallery</RootNamespace>
+    <AssemblyName>FlyScreen.Ui.Gallery</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <ApplicationTitle>FlyScreen.Ui Gallery</ApplicationTitle>
+    <!-- Cursor/外部改字段时 EnC 会报 ENC0033 假错误；Gallery 以完整重启为准 -->
+    <HotReloadEnabled>false</HotReloadEnabled>
+    <EnableEditAndContinue>false</EnableEditAndContinue>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FlyScreen.Ui.Wpf\FlyScreen.Ui.Wpf.csproj" />
+  </ItemGroup>
+</Project>

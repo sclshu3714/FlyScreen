@@ -1,0 +1,41 @@
+---
+description: FlyScreen.Ui 控件库结构、主题与对标约定（WPF 优先）
+globs: src/FlyScreen.Ui/**
+alwaysApply: true
+---
+
+# FlyScreen.Ui 控件库
+
+独立可迁移控件库：`src/FlyScreen.Ui`，命名 `FlyScreen.Ui.*`。WPF 优先，对标 [lepoco/wpfui](https://github.com/lepoco/wpfui)；MAUI / Avalonia 跟共享 API 骨架或同步实现。
+
+## 工程与文件
+
+| 层级 | 路径 |
+| --- | --- |
+| 共享枚举/主题模型 | `FlyScreen.Ui` |
+| 图标 | `FlyScreen.Ui.Icons` |
+| WPF 实现 | `FlyScreen.Ui.Wpf` |
+| Gallery | `samples/FlyScreen.Ui.Gallery`（及 Avalonia / MAUI Gallery） |
+
+- **`Themes/Controls.xaml` 只做 MergedDictionaries 聚合**，禁止在此写具体控件模板。
+- 每个控件独立目录：`Controls/<Name>/<Name>.cs` + `<Name>.xaml`，并在 `Controls.xaml` 中挂接。
+- 新增/对齐控件后更新 `docs/wpfui-parity.md`。
+
+## 主题
+
+- 支持 `Light` / `Dark` / `Wallpaper`（`ApplicationTheme` + `ThemeService`）。
+- Wallpaper 分层：`Background` 轻透（壁纸清晰可见）→ `Layer` 中等（导航条）→ `Card`/`Control` 近实心（字可读）→ `PopupBackground` 实心。
+- **禁止**把 `Background` 做成近实心导致壁纸失去意义；也禁止卡片高透导致亮壁纸上黑字糊掉。
+- 内容宿主尽量 `Transparent`，勿整页再铺一层 `BackgroundBrush`。
+- ContentDialog 等可选透壁纸须显式 API，默认浮层仍实心。
+
+## 控件实现
+
+- 交互控件放在 `FlyScreen.Ui.Controls`，用 `DefaultStyleKey` + 主题资源刷，禁止依赖系统默认外观凑合。
+- 缺控件时先在库内补齐，再给 Gallery / 业务使用；禁止 Gallery 长期依赖原生 WPF 控件顶替。
+
+## 反例
+
+- 在 `Controls.xaml` 内联写 Button 模板。
+- 只改 WPF 主题色，浮层仍用系统白底导致深色下白字不可读。
+- 业务/Gallery 直接 `new System.Windows.Controls.ComboBox` 而库内无对等控件。

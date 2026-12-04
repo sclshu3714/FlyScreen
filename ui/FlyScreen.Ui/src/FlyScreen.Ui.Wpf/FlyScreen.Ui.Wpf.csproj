@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>FlyScreen.Ui</RootNamespace>
+    <AssemblyName>FlyScreen.Ui.Wpf</AssemblyName>
+    <Description>玄鸟 UI WPF 实现：主题字典、控件与图标元素</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <ProjectReference Include="..\FlyScreen.Ui\FlyScreen.Ui.csproj" />
+    <ProjectReference Include="..\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" />
+  </ItemGroup>
+</Project>

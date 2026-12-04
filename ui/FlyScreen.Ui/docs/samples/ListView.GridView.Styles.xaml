@@ -1,0 +1,19 @@
+<!--
+  ListView + GridView 表格样式（可迁 Avalonia / MAUI：同名 Brush / Thickness 键）。
+  库内实现见：Controls/ListView/ListView.xaml、Controls/GridView/GridView.xaml
+  合并方式：MergedDictionaries 引入本文件，或直接使用 FlyScreen.Ui.Wpf Themes/Controls.xaml。
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf">
+
+  <SolidColorBrush x:Key="ListViewHeaderBackgroundBrush" Color="#212D42"/>
+  <SolidColorBrush x:Key="ListViewHeaderHoverBrush" Color="#2A3952"/>
+  <SolidColorBrush x:Key="ListViewRowHoverBrush" Color="#2A3952"/>
+  <SolidColorBrush x:Key="ListViewRowSelectedBrush" Color="#254B82"/>
+  <SolidColorBrush x:Key="ListViewGridLineBrush" Color="#334155"/>
+  <SolidColorBrush x:Key="ListViewHeaderForegroundBrush" Color="#E2E8F0"/>
+  <Thickness x:Key="ListViewCellPadding">12,8,12,8</Thickness>
+
+  <!-- 完整 Style/Template 以库内 ListView.xaml / GridView.xaml 为准；此处仅色板契约，便于跨端对齐。 -->
+</ResourceDictionary>

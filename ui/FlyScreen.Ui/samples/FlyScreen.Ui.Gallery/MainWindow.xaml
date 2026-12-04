@@ -1,0 +1,74 @@
+<ui:FluentWindow x:Class="FlyScreen.Ui.Gallery.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
+                 Title="FlyScreen.Ui — Fluent design system"
+                 Width="1280" Height="820"
+                 MinWidth="960" MinHeight="640"
+                 Background="Transparent"
+                 WindowStartupLocation="CenterScreen">
+  <DockPanel>
+    <ui:TitleBar DockPanel.Dock="Top"
+                 Title="FlyScreen.Ui — Fluent design system"
+                 Background="{DynamicResource LayerBrush}">
+      <ui:TitleBar.Icon>
+        <ui:SymbolIcon Symbol="Home" FontSize="16"/>
+      </ui:TitleBar.Icon>
+      <ui:TitleBar.TrailingContent>
+        <StackPanel Orientation="Horizontal" Margin="0,0,4,0">
+          <ui:Button x:Name="WallpaperBtn" Content="壁纸" Appearance="Transparent" Padding="10,4" Margin="0,0,4,0" Click="OnPickWallpaper"/>
+          <ui:Button x:Name="ThemeToggle" Content="主题" Appearance="Transparent" Padding="10,4" Margin="0,0,4,0" Click="OnToggleTheme"/>
+        </StackPanel>
+      </ui:TitleBar.TrailingContent>
+    </ui:TitleBar>
+
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="NavColumn" Width="88"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0"
+              Background="{DynamicResource LayerBrush}"
+              BorderBrush="{DynamicResource StrokeSecondaryBrush}"
+              BorderThickness="0,0,1,0">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,12" x:Name="NavFooter">
+            <ui:Button x:Name="NavLayoutToggle" Style="{StaticResource GalleryNavButtonStyle}"
+                       Click="OnCycleNavLayout" ToolTip="切换导航布局"/>
+            <ui:Button x:Name="NavHelp" Style="{StaticResource GalleryNavButtonStyle}"
+                       Click="OnFooterNav" Tag="Help" ToolTip="帮助"/>
+          </StackPanel>
+
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,12,8,8">
+            <StackPanel x:Name="NavRail"/>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+
+      <Grid Grid.Column="1" Background="Transparent">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Padding="20,12,20,8" Background="Transparent">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="280"/>
+            </Grid.ColumnDefinitions>
+            <ui:TextBlock x:Name="PageTitle" Text="Dashboard" FontTypography="Subtitle"
+                          VerticalAlignment="Center"/>
+            <ui:TextBox x:Name="SearchBox" Grid.Column="1"
+                        PlaceholderText="搜索控件…"
+                        TextChanged="OnSearchChanged"/>
+          </Grid>
+        </Border>
+
+        <Frame x:Name="ContentFrame" Grid.Row="1" NavigationUIVisibility="Hidden"
+               Background="Transparent" Margin="0"/>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</ui:FluentWindow>

@@ -1,0 +1,104 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls"
+                    xmlns:icons="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+                    xmlns:appearance="clr-namespace:FlyScreen.Ui.Appearance;assembly=FlyScreen.Ui"
+                    xmlns:themes="clr-namespace:FlyScreen.Ui.Themes">
+  <Style TargetType="{x:Type controls:TimePicker}">
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type controls:TimePicker}">
+          <Grid>
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    Padding="10,0,4,0">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" VerticalAlignment="Center">
+                  <TextBlock Text="{TemplateBinding PlaceholderText}"
+                             Foreground="{DynamicResource TextDisabledBrush}"
+                             Visibility="{Binding DisplayText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.InverseInstance}}"/>
+                  <TextBlock Text="{TemplateBinding DisplayText}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             Visibility="{Binding DisplayText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
+                </Grid>
+                <controls:Button x:Name="PART_Button"
+                                 Grid.Column="1"
+                                 MinWidth="32"
+                                 Padding="6,4"
+                                 Appearance="{x:Static appearance:ControlAppearance.Transparent}"
+                                 ShowContent="False"
+                                 Focusable="False">
+                  <controls:Button.Icon>
+                    <controls:SymbolIcon Symbol="{x:Static icons:Symbol.Clock}" FontSize="16"/>
+                  </controls:Button.Icon>
+                </controls:Button>
+              </Grid>
+            </Border>
+            <Popup x:Name="PART_Popup"
+                   PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                   Placement="Bottom"
+                   AllowsTransparency="True"
+                   StaysOpen="True"
+                   controls:PopupAssist.AutoDismiss="True"
+                   IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <Border Background="{DynamicResource PopupBackgroundBrush}"
+                      BorderBrush="{DynamicResource StrokePrimaryBrush}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Margin="0,4,0,0"
+                      Padding="10"
+                      MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                      SnapsToDevicePixels="True"
+                      themes:ThemeAssist.IsFlyout="True">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <controls:ComboBox x:Name="PART_Hour"
+                                     Grid.Column="0"
+                                     MinWidth="64"
+                                     HorizontalAlignment="Stretch"/>
+                  <TextBlock Grid.Column="1"
+                             Text=":"
+                             Margin="6,0"
+                             VerticalAlignment="Center"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource TextSecondaryBrush}"/>
+                  <controls:ComboBox x:Name="PART_Minute"
+                                     Grid.Column="2"
+                                     MinWidth="64"
+                                     HorizontalAlignment="Stretch"/>
+                  <controls:ComboBox x:Name="PART_Period"
+                                     Grid.Column="3"
+                                     MinWidth="64"
+                                     Margin="8,0,0,0"
+                                     Visibility="Collapsed"/>
+                </Grid>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

@@ -1,0 +1,43 @@
+---
+description: FlyScreen.Ui Gallery 壳层、演示布局与必须使用库控件
+globs: src/FlyScreen.Ui/samples/**
+alwaysApply: true
+---
+
+# FlyScreen.Ui Gallery
+
+Gallery 是控件库的唯一视觉验收面。改 Gallery 或演示页时必须遵守下列约定，**无需用户再次说明**。
+
+## 主界面壳层
+
+- 对标 WPF-UI Gallery：**左侧图标导航轨 + 主区 Dashboard/分类/演示**，非旧版宽树导航为主。
+- 壳层：标题栏通栏盖住左侧导航；标题与导航同用 `LayerBrush`，禁止标题透明露出 `Background` 造成与侧栏色差。
+- 左侧导航三种布局可切换：`Expanded`（图标+文字水平）、`Compact`（仅图标）、`Fluent`（图标上文字下，默认）。
+- 顶栏已有 `PageTitle` 时，内容页**禁止再重复同级大标题**（如分类名「图标」只出现一次）。
+- 首页：Hero + 热门/分类卡片；分类页：控件卡片网格；帮助在轨底。
+
+## 必须使用控件库
+
+- Gallery 内一切**可交互控件**必须来自 `FlyScreen.Ui.Controls`（`ui:` / `Fui.`），包括：导航钮、卡片钮、搜索框、属性面板、代码区切换与只读代码框。
+- 属性面板字段标题、说明文字、演示文案必须用库内 `ui:TextBlock`（`FontTypography`），**禁止**裸用原生 `System.Windows.Controls.TextBlock` 当标签。
+- **禁止**用原生 `System.Windows.Controls` 的 Button / TextBox / PasswordBox / ComboBox / CheckBox / TabControl / TextBlock 等做壳层或属性编辑（`Border` / `Grid` / `Image` / `ScrollViewer` 等布局容器除外）。
+- 缺控件 → 先在 `FlyScreen.Ui.Wpf` 补控件与样式，再改 Gallery；禁止「先凑原生、以后再换」。
+
+## 演示布局
+
+- 预览区控件**按固有尺寸居中**，禁止单行控件被父级纵向拉满（尤其 NumberBox / TextBox / PasswordBox / Button）。
+- `DemoLayout`：左预览（居中）+ 右属性 + 底示例代码；属性与代码区控件同样只用库控件。
+- 演示页背景宜透明，以配合 Wallpaper 主题。
+
+## 自检
+
+1. 属性面板下拉/输入在 Light/Dark/Wallpaper 下是否可读？浮层是否实心？
+2. 是否仍存在 `new System.Windows.Controls.ComboBox`（或同类）？
+3. 是否与壳层标题重复？
+4. 至少编译通过对应 Gallery 工程。
+
+## 反例
+
+- 属性面板 `ComboBox` 白底白字（原生未套库主题）。
+- NumberBox 预览区被拉成整块高条。
+- 分类页与顶栏同时显示「图标」一级标题。

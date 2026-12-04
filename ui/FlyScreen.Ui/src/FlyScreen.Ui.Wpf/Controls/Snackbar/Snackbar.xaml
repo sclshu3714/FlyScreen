@@ -1,0 +1,85 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls"
+                    xmlns:appearance="clr-namespace:FlyScreen.Ui.Appearance;assembly=FlyScreen.Ui">
+  <Style TargetType="{x:Type controls:SnackbarPresenter}">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Bottom"/>
+    <Setter Property="Margin" Value="24"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type controls:SnackbarPresenter}">
+          <ContentPresenter HorizontalAlignment="Center"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="{x:Type controls:Snackbar}">
+    <Setter Property="Background" Value="{DynamicResource LayerBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="Padding" Value="16,12"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="{x:Type controls:Snackbar}">
+          <Border x:Name="Root"
+                  Background="{TemplateBinding Background}"
+                  CornerRadius="8"
+                  Padding="{TemplateBinding Padding}"
+                  BorderBrush="{DynamicResource StrokePrimaryBrush}"
+                  BorderThickness="1"
+                  Visibility="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"
+                  MinWidth="280">
+            <DockPanel>
+              <Button x:Name="PART_CloseButton"
+                      DockPanel.Dock="Right"
+                      Content="✕"
+                      Width="28" Height="28"
+                      Margin="12,0,0,0"
+                      Background="Transparent"
+                      BorderThickness="0"
+                      Foreground="{TemplateBinding Foreground}"
+                      Cursor="Hand"
+                      Focusable="False"
+                      VerticalAlignment="Top"
+                      Visibility="{Binding IsCloseButtonEnabled, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"/>
+              <ContentPresenter Content="{TemplateBinding Icon}"
+                                DockPanel.Dock="Left"
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Center"
+                                Width="20" Height="20"/>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{TemplateBinding Title}" FontWeight="SemiBold"
+                           Foreground="{TemplateBinding Foreground}"/>
+                <ContentPresenter Margin="0,4,0,0"
+                                  TextElement.Foreground="{TemplateBinding Foreground}"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Primary}">
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentBrush}"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Success}">
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource SuccessBrush}"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Caution}">
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource CautionBrush}"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Danger}">
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource DangerBrush}"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+            <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Info}">
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource InfoBrush}"/>
+              <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>
