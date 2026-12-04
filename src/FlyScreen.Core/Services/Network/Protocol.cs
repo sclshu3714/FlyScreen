@@ -213,7 +213,7 @@ public static class PeerCaps
     /// <summary>可作为扩展屏从机（全屏收流）。</summary>
     public const string ScreenExtendSink = "ScreenExtendSink";
 
-    /// <summary>本机锁屏输入助手已启用：对端可在登录界面继续注入键鼠。</summary>
+    /// <summary>本机服务助手已启用：对端可在锁屏/登录界面与 UAC 安全桌面继续注入键鼠。</summary>
     public const string LockScreenInput = "LockScreenInput";
 
     /// <summary>已安装共享设备工具（扬声器/麦克风/摄像头）。</summary>
@@ -273,21 +273,22 @@ public static class PeerCaps
     /// <summary>
     /// Android 手机/平板：触控板控桌面 + 文本剪贴板 + 收文件；
     /// 另宣告 EdgeMouse/InjectInput，便于桌面边缘切入并由无障碍服务注入键鼠（须用户授权）。
-    /// ScreenExtendHost：可「复制」投屏到电脑（MediaProjection）；不含 Sink（不作接收端）。
+    /// ScreenExtendHost：可「复制」投屏到电脑（MediaProjection）；
+    /// ScreenExtendSink：可全屏接收电脑/其它端投影（JPEG）。
     /// 不含 LayoutSync（不参与桌面布局同步主路径）。
     /// 功能/行为同步（BehaviorSync）不依赖 LayoutSync，手机仍会收到穿边模式等设置。
     /// </summary>
     public static readonly string[] AndroidMobile =
     [
         EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, InjectInput, BulkTransfer,
-        ScreenExtendHost
+        ScreenExtendHost, ScreenExtendSink
     ];
 
     /// <summary>鸿蒙手机/平板（W5a）：对标 AndroidMobile。</summary>
     public static readonly string[] HarmonyMobile =
     [
         EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, InjectInput, BulkTransfer,
-        ScreenExtendHost
+        ScreenExtendHost, ScreenExtendSink
     ];
 
     /// <summary>鸿蒙电脑（W5b）：对标桌面；API 不足时由宿主降级去掉 EdgeMouse/Capture。</summary>
@@ -650,7 +651,7 @@ public sealed class BehaviorSyncPayload
     public bool BlockMouseAtCorners { get; set; }
     public bool EasyMouse { get; set; } = true;
     /// <summary>
-    /// 锁屏输入助手偏好。可空：旧端未发此字段时对端不改本地服务状态。
+    /// 服务助手偏好。可空：旧端未发此字段时对端不改本地服务状态。
     /// 各端收到后在本机 Apply（Win 装服务 / Mac·Linux 开 uinput 等）。
     /// </summary>
     public bool? LockScreenInputHelper { get; set; }
@@ -721,6 +722,8 @@ public sealed class ScreenExtendOfferPayload
     public bool AudioSync { get; set; }
     /// <summary>为 true 时从机全屏播放器内键鼠可回控主机采集区。旧端忽略。</summary>
     public bool RemoteControl { get; set; }
+    /// <summary>主机可发送的视频编码（位标志，见 <see cref="ScreenExtendVideoCodecFlags"/>）。旧端缺省 0 视为仅 JPEG。</summary>
+    public int VideoCodecs { get; set; }
 }
 
 /// <summary>
@@ -754,6 +757,24 @@ public sealed class ScreenExtendAcceptPayload
     public int SinkHeight { get; set; }
     /// <summary>从机主屏缩放百分比（100=100%）；旧端缺省 0 表示未知。</summary>
     public int SinkScalePercent { get; set; }
+    /// <summary>从机可解码的视频编码（位标志）。旧端缺省 0 视为仅 JPEG。</summary>
+    public int VideoCodecs { get; set; }
+}
+
+/// <summary>投影帧编码。协议 int 值写入 v3 帧头。</summary>
+public enum ScreenExtendVideoCodec
+{
+    Jpeg = 0,
+    H264 = 1
+}
+
+/// <summary>Offer/Accept 协商用编码能力位。</summary>
+[Flags]
+public enum ScreenExtendVideoCodecFlags
+{
+    None = 0,
+    Jpeg = 1,
+    H264 = 2
 }
 
 /// <summary>对端主屏显示信息（投影弹窗默认值 / 扩展副屏对齐）。</summary>
@@ -850,46 +871,90 @@ public sealed class ScreenExtendHostRequestResultPayload
 
 /// <summary>
 /// ScreenExtendFrame 二进制：
-/// v2：16 字节 SessionId + int32 W + int32 H + int32 Seq + int64 CapturedUnixMs + JPEG；
+/// v3：16 字节 SessionId + int32 W + int32 H + int32 Seq + int64 CapturedUnixMs + int32 Codec + 载荷；
+/// v2：头 36 字节后直接 JPEG（无 Codec）；
 /// v1（旧）：无 CapturedUnixMs，头 28 字节。
 /// </summary>
 public static class ScreenExtendFrameCodec
 {
+    public const int HeaderSizeV3 = 40;
     public const int HeaderSize = 36;
     public const int LegacyHeaderSize = 28;
 
     public static byte[] Encode(Guid sessionId, int width, int height, int seq, ReadOnlySpan<byte> jpeg,
         long capturedUnixMs = 0)
+        => Encode(sessionId, width, height, seq, jpeg, capturedUnixMs, ScreenExtendVideoCodec.Jpeg);
+
+    public static byte[] Encode(Guid sessionId, int width, int height, int seq, ReadOnlySpan<byte> payload,
+        long capturedUnixMs, ScreenExtendVideoCodec codec)
     {
         if (capturedUnixMs <= 0)
             capturedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var buf = new byte[HeaderSize + jpeg.Length];
-        sessionId.TryWriteBytes(buf.AsSpan(0, 16));
-        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(16, 4), width);
-        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(20, 4), height);
-        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(24, 4), seq);
-        BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(28, 8), capturedUnixMs);
-        jpeg.CopyTo(buf.AsSpan(HeaderSize));
-        return buf;
+
+        // JPEG 保持 v2 头，兼容旧从机；H.264 用 v3。
+        if (codec == ScreenExtendVideoCodec.Jpeg)
+        {
+            var buf = new byte[HeaderSize + payload.Length];
+            sessionId.TryWriteBytes(buf.AsSpan(0, 16));
+            BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(16, 4), width);
+            BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(20, 4), height);
+            BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(24, 4), seq);
+            BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(28, 8), capturedUnixMs);
+            payload.CopyTo(buf.AsSpan(HeaderSize));
+            return buf;
+        }
+
+        var v3 = new byte[HeaderSizeV3 + payload.Length];
+        sessionId.TryWriteBytes(v3.AsSpan(0, 16));
+        BinaryPrimitives.WriteInt32LittleEndian(v3.AsSpan(16, 4), width);
+        BinaryPrimitives.WriteInt32LittleEndian(v3.AsSpan(20, 4), height);
+        BinaryPrimitives.WriteInt32LittleEndian(v3.AsSpan(24, 4), seq);
+        BinaryPrimitives.WriteInt64LittleEndian(v3.AsSpan(28, 8), capturedUnixMs);
+        BinaryPrimitives.WriteInt32LittleEndian(v3.AsSpan(36, 4), (int)codec);
+        payload.CopyTo(v3.AsSpan(HeaderSizeV3));
+        return v3;
     }
 
     public static bool TryDecode(ReadOnlySpan<byte> payload,
         out Guid sessionId, out int width, out int height, out int seq, out ReadOnlySpan<byte> jpeg)
-        => TryDecode(payload, out sessionId, out width, out height, out seq, out _, out jpeg);
+        => TryDecode(payload, out sessionId, out width, out height, out seq, out _, out jpeg, out _);
 
     public static bool TryDecode(ReadOnlySpan<byte> payload,
         out Guid sessionId, out int width, out int height, out int seq, out long capturedUnixMs,
         out ReadOnlySpan<byte> jpeg)
+        => TryDecode(payload, out sessionId, out width, out height, out seq, out capturedUnixMs, out jpeg,
+            out _);
+
+    public static bool TryDecode(ReadOnlySpan<byte> payload,
+        out Guid sessionId, out int width, out int height, out int seq, out long capturedUnixMs,
+        out ReadOnlySpan<byte> body, out ScreenExtendVideoCodec codec)
     {
         sessionId = default;
         width = height = seq = 0;
         capturedUnixMs = 0;
-        jpeg = default;
+        body = default;
+        codec = ScreenExtendVideoCodec.Jpeg;
         if (payload.Length < LegacyHeaderSize) return false;
         sessionId = new Guid(payload[..16]);
         width = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(16, 4));
         height = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(20, 4));
         seq = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(24, 4));
+
+        // v3：offset 40 起是载荷；Codec 在 36。H.264 Annex-B 以 00 00 00 01 / 00 00 01 开头。
+        if (payload.Length >= HeaderSizeV3 + 1)
+        {
+            var codecVal = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(36, 4));
+            if (codecVal == (int)ScreenExtendVideoCodec.H264
+                && IsAnnexBStart(payload[HeaderSizeV3..]))
+            {
+                capturedUnixMs = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(28, 8));
+                if (capturedUnixMs < 0) capturedUnixMs = 0;
+                body = payload[HeaderSizeV3..];
+                codec = ScreenExtendVideoCodec.H264;
+                return true;
+            }
+        }
+
         // 优先认 v2：offset 36 起是 JPEG SOI（时间戳低字节偶发 FF D8，不能只看 offset 28）。
         if (payload.Length >= HeaderSize + 2
             && payload[HeaderSize] == 0xFF
@@ -897,7 +962,7 @@ public static class ScreenExtendFrameCodec
         {
             capturedUnixMs = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(28, 8));
             if (capturedUnixMs < 0) capturedUnixMs = 0;
-            jpeg = payload[HeaderSize..];
+            body = payload[HeaderSize..];
             return true;
         }
 
@@ -906,16 +971,21 @@ public static class ScreenExtendFrameCodec
             && payload[LegacyHeaderSize] == 0xFF
             && payload[LegacyHeaderSize + 1] == 0xD8)
         {
-            jpeg = payload[LegacyHeaderSize..];
+            body = payload[LegacyHeaderSize..];
             return true;
         }
 
         if (payload.Length < HeaderSize) return false;
         capturedUnixMs = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(28, 8));
         if (capturedUnixMs < 0) capturedUnixMs = 0;
-        jpeg = payload[HeaderSize..];
+        body = payload[HeaderSize..];
         return true;
     }
+
+    private static bool IsAnnexBStart(ReadOnlySpan<byte> data)
+        => data.Length >= 4
+           && ((data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 1)
+               || (data[0] == 0 && data[1] == 0 && data[2] == 1));
 }
 
 /// <summary>

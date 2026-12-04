@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>FlyScreen.H264</RootNamespace>
+    <AssemblyName>FlyScreen.H264</AssemblyName>
+    <Description>跨端 OpenH264（H264Sharp）软编解码，供投影 Mac/Linux/Android/Desktop 与 Win 软解共用</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- PlatformH264* 在运行时按 OS 分支调用 VT；CA1416 误报跨平台门面 -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="H264Sharp" Version="1.6.0" />
+  </ItemGroup>
+
+</Project>

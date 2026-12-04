@@ -28,6 +28,9 @@ public sealed class MauiScreenExtendController : IDisposable
     private readonly ProjectionAudioBridge _audio;
     private readonly ConcurrentDictionary<string, LatestFrameSlot> _framesByPeer =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, MfH264Decoder> _h264ByPeer =
+        new(StringComparer.OrdinalIgnoreCase);
+    private ProjectionH264Capture? _h264Capture;
     private int _decodePosted;
 
     public Func<IReadOnlyList<string>>? ListAddablePeers { get; set; }
@@ -48,6 +51,12 @@ public sealed class MauiScreenExtendController : IDisposable
             var info = DisplayModeHelper.ToDisplayInfoPayload();
             return (info.Width, info.Height, info.ScalePercent);
         };
+        _service.GetSinkVideoCodecs = () =>
+            ScreenExtendVideoCodecFlags.Jpeg | ScreenExtendVideoCodecFlags.H264;
+        _service.GetHostVideoCodecs = () =>
+            ProjectionH264Capture.IsSupported
+                ? ScreenExtendVideoCodecFlags.Jpeg | ScreenExtendVideoCodecFlags.H264
+                : ScreenExtendVideoCodecFlags.Jpeg;
     }
 
     public void SetProjectionMode(DisplayProjectionMode mode) => _mode = mode;
@@ -160,6 +169,16 @@ public sealed class MauiScreenExtendController : IDisposable
         var cts = new CancellationTokenSource();
         _captureCts = cts;
         var token = cts.Token;
+        var useH264 = _service.HostVideoCodec == ScreenExtendVideoCodec.H264
+                      && ProjectionH264Capture.IsSupported;
+        if (useH264)
+            _h264Capture ??= new ProjectionH264Capture();
+        else
+        {
+            _h264Capture?.Dispose();
+            _h264Capture = null;
+        }
+
         _ = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
@@ -176,17 +195,33 @@ public sealed class MauiScreenExtendController : IDisposable
                 var started = Environment.TickCount64;
                 try
                 {
-                    var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     var picture = ProjectionDisplayPresets.DescribeQuality(display.JpegQuality);
                     var maxEdge = picture.Passthrough ? 0 : Math.Max(display.Width, display.Height);
                     if (!picture.Passthrough && picture.ExtraLongEdgeCap > 0)
                         maxEdge = Math.Min(maxEdge, picture.ExtraLongEdgeCap);
-                    var frame = ScreenCaptureJpeg.Capture(target.Value, picture.EncodeQuality, maxEdge);
-                    if (frame is { Jpeg.Length: > 0 })
+
+                    if (useH264 && _h264Capture != null)
                     {
-                        await _service.SendFrameAsync(frame.Value.Jpeg, frame.Value.Width, frame.Value.Height,
-                                capturedAt, token)
-                            .ConfigureAwait(false);
+                        var encoded = _h264Capture.Capture(target.Value, display.Fps, display.JpegQuality,
+                            maxEdge);
+                        if (encoded is { Payload.Length: > 0 })
+                        {
+                            await _service.SendFrameAsync(encoded.Value.Payload, encoded.Value.Width,
+                                    encoded.Value.Height, encoded.Value.CapturedUnixMs, encoded.Value.Codec,
+                                    token)
+                                .ConfigureAwait(false);
+                        }
+                    }
+                    else
+                    {
+                        var frame = ScreenCaptureJpeg.Capture(target.Value, picture.EncodeQuality, maxEdge);
+                        if (frame is { Jpeg.Length: > 0 })
+                        {
+                            var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                            await _service.SendFrameAsync(frame.Value.Jpeg, frame.Value.Width,
+                                    frame.Value.Height, capturedAt, ScreenExtendVideoCodec.Jpeg, token)
+                                .ConfigureAwait(false);
+                        }
                     }
                 }
                 catch { /* ignore */ }
@@ -291,11 +326,12 @@ public sealed class MauiScreenExtendController : IDisposable
         });
     }
 
-    private void OnFrame(ReadOnlyMemory<byte> jpeg, int w, int h, long capturedUnixMs, string peer)
+    private void OnFrame(ReadOnlyMemory<byte> body, int w, int h, long capturedUnixMs, string peer,
+        ScreenExtendVideoCodec codec)
     {
         if (string.IsNullOrWhiteSpace(peer)) return;
         var slot = _framesByPeer.GetOrAdd(peer.Trim(), _ => new LatestFrameSlot());
-        if (!slot.Offer(jpeg, w, h, capturedUnixMs, peer.Trim())) return;
+        if (!slot.Offer(body, w, h, capturedUnixMs, peer.Trim(), codec)) return;
         KickDecode();
     }
 
@@ -327,13 +363,25 @@ public sealed class MauiScreenExtendController : IDisposable
                 {
                     var slot = kv.Value;
                     var peerKey = kv.Key;
-                    while (!_disposed && slot.TryTake(out var jpeg, out _, out _, out var capturedAt, out var gen, out _))
+                    while (!_disposed && slot.TryTake(out var body, out var fw, out var fh, out var capturedAt,
+                               out var gen, out _, out var codec))
                     {
                         progressed = true;
                         DecodedBgra? frame = null;
                         try
                         {
-                            frame = await DecodeBgraAsync(jpeg).ConfigureAwait(false);
+                            if (codec == ScreenExtendVideoCodec.H264)
+                            {
+                                var dec = _h264ByPeer.GetOrAdd(peerKey, _ => new MfH264Decoder());
+                                var decoded = dec.Decode(body, fw, fh);
+                                if (decoded != null)
+                                    frame = new DecodedBgra(decoded.Value.Width, decoded.Value.Height,
+                                        decoded.Value.Bgra);
+                            }
+                            else
+                            {
+                                frame = await DecodeBgraAsync(body).ConfigureAwait(false);
+                            }
                         }
                         catch
                         {
@@ -404,9 +452,14 @@ public sealed class MauiScreenExtendController : IDisposable
     {
         MainThread.BeginInvokeOnMainThread(ProjectionHostCursor.EndSessionOnHookThread);
 
-        if (!string.IsNullOrWhiteSpace(peer)
-            && _framesByPeer.TryRemove(peer.Trim(), out var removed))
-            removed.Clear();
+        if (!string.IsNullOrWhiteSpace(peer))
+        {
+            var key = peer.Trim();
+            if (_framesByPeer.TryRemove(key, out var removed))
+                removed.Clear();
+            if (_h264ByPeer.TryRemove(key, out var dec))
+                dec.Dispose();
+        }
 
         var wasHost = _hostSessionActive;
         var hostEnded = wasHost && _service.Role != ScreenExtendRole.Host;
@@ -417,6 +470,10 @@ public sealed class MauiScreenExtendController : IDisposable
             _wantDisplay = false;
             foreach (var s in _framesByPeer.Values) s.Clear();
             _framesByPeer.Clear();
+            foreach (var d in _h264ByPeer.Values) d.Dispose();
+            _h264ByPeer.Clear();
+            _h264Capture?.Dispose();
+            _h264Capture = null;
             _ = FinalizeAfterSessionEndedAsync(releaseHost);
         }
 
@@ -461,6 +518,12 @@ public sealed class MauiScreenExtendController : IDisposable
         try { _captureCts?.Cancel(); } catch { /* ignore */ }
         _captureCts?.Dispose();
         _captureCts = null;
+        if (releaseDisplay)
+        {
+            _h264Capture?.Dispose();
+            _h264Capture = null;
+        }
+
         if (releaseDisplay && _vdd != null)
         {
             await _vdd.DisposeAsync().ConfigureAwait(false);
@@ -481,6 +544,10 @@ public sealed class MauiScreenExtendController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _service.ReverseInputReceived -= OnReverseInput;
+        foreach (var d in _h264ByPeer.Values) d.Dispose();
+        _h264ByPeer.Clear();
+        _h264Capture?.Dispose();
+        _h264Capture = null;
         try
         {
             if (_service.IsActive)

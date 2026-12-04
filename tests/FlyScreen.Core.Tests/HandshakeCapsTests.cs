@@ -70,12 +70,12 @@ public class HandshakeCapsTests
     }
 
     [Fact]
-    public void AndroidMobile_IncludesScreenExtendHost_NotSink()
+    public void AndroidMobile_IncludesScreenExtendHostAndSink()
     {
         Assert.Contains(PeerCaps.ScreenExtendHost, PeerCaps.AndroidMobile);
-        Assert.DoesNotContain(PeerCaps.ScreenExtendSink, PeerCaps.AndroidMobile);
+        Assert.Contains(PeerCaps.ScreenExtendSink, PeerCaps.AndroidMobile);
         Assert.Contains(PeerCaps.ScreenExtendHost, PeerCaps.HarmonyMobile);
-        Assert.DoesNotContain(PeerCaps.ScreenExtendSink, PeerCaps.HarmonyMobile);
+        Assert.Contains(PeerCaps.ScreenExtendSink, PeerCaps.HarmonyMobile);
     }
 
     [Fact]

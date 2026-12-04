@@ -7,7 +7,14 @@ namespace FlyScreen.LockInput;
 public static class LockScreenInputProtocol
 {
     public const string PipeName = "FlyScreen.LockInputHelper";
+    /// <summary>抓屏/桌面查询专用管道，与键鼠注入分离，避免 JPEG 应答堵住鼠标。</summary>
+    public const string MediaPipeName = "FlyScreen.LockInputHelper.Media";
     public const string ServiceName = "FlyScreenLockInputHelper";
+    /// <summary>服务管理器中的显示名。</summary>
+    public const string ServiceDisplayName = "FlyScreen Service";
+    /// <summary>服务描述：能力说明。</summary>
+    public const string ServiceDescription =
+        "服务助手：允许对端在本机锁屏与 UAC 安全桌面抓屏并注入键鼠";
     public const string ExeName = "FlyScreen.LockInputHelper.exe";
     public const string BinName = "FlyScreen.LockInputHelper.bin";
 
@@ -31,14 +38,45 @@ public static class LockScreenInputProtocol
         public ushort? Vk { get; set; }
         public bool? Extended { get; set; }
         public string? Text { get; set; }
+
+        /// <summary>抓屏区域（物理像素）；宽高 ≤0 表示主屏全屏。</summary>
+        public int? Left { get; set; }
+        public int? Top { get; set; }
+        public int? Width { get; set; }
+        public int? Height { get; set; }
+        public long? Quality { get; set; }
+        public int? MaxEdge { get; set; }
+        public bool? DrawCursor { get; set; }
+    }
+
+    /// <summary>需应答的操作（desktop / capture）返回一行 JSON。</summary>
+    public sealed class Response
+    {
+        public string Op { get; set; } = "";
+        public bool Ok { get; set; }
+        public string? Desktop { get; set; }
+        public bool? Secure { get; set; }
+        public int? Width { get; set; }
+        public int? Height { get; set; }
+        public string? JpegBase64 { get; set; }
+        public string? Error { get; set; }
     }
 
     public static string Encode(Command cmd)
         => JsonSerializer.Serialize(cmd, JsonOptions);
 
+    public static string Encode(Response resp)
+        => JsonSerializer.Serialize(resp, JsonOptions);
+
     public static Command? Decode(string line)
     {
         try { return JsonSerializer.Deserialize<Command>(line, JsonOptions); }
+        catch { return null; }
+    }
+
+    public static Response? DecodeResponse(string line)
+    {
+        try { return JsonSerializer.Deserialize<Response>(line, JsonOptions); }
         catch { return null; }
     }
 }

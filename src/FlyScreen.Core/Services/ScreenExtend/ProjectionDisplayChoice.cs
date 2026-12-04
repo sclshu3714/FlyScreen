@@ -63,10 +63,11 @@ public static class ProjectionDisplayPresets
     public static IReadOnlyList<int> ScalePercents { get; } =
         [100, 125, 150, 175, 200];
 
-    public const int DefaultFps = 30;
-    /// <summary>原画：0。不按画质档处理，采集到什么就送什么。</summary>
+    public const int DefaultFps = 60;
+    /// <summary>原画：0。JPEG 路径不缩放；H.264 路径映射为偏高码率。</summary>
     public const int OriginalJpegQuality = 0;
-    public const int DefaultJpegQuality = OriginalJpegQuality;
+    /// <summary>默认「标准」档：Win↔Win 走 H.264 时约中码率；旧 JPEG 路径也不再默认原画。</summary>
+    public const int DefaultJpegQuality = 70;
 
     public static IReadOnlyList<int> FrameRates { get; } =
         [12, 15, 20, 24, 30, 40, 50, 60, 75, 90, 120];
@@ -84,10 +85,10 @@ public static class ProjectionDisplayPresets
         15 => "较低",
         20 => "中低",
         24 => "中",
-        DefaultFps => "标准（推荐）",
+        30 => "标准",
         40 => "较高",
         50 => "高",
-        60 => "很高",
+        60 => "很高（推荐）",
         75 => "极高",
         90 => "满速",
         120 => "极限",

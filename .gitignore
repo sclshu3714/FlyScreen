@@ -44,3 +44,5 @@ mobile/harmony/.idea/
 # VS Code C# Dev Tools - Auto-generated runners
 .vscodecsdt/Runners/
 /build/version.json
+/build/version.json
+/build/version.json

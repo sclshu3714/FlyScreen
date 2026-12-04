@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace FlyScreen.LockInput;
 
-/// <summary>安装 / 启停 Windows 锁屏输入助手服务（LocalSystem）。</summary>
+/// <summary>安装 / 启停 Windows 服务助手（LocalSystem；锁屏/UAC 安全桌面）。</summary>
 public static class LockScreenInputServiceControl
 {
     /// <summary>最近一次启用/停用失败原因（供状态栏展示）。</summary>
@@ -69,7 +69,7 @@ public static class LockScreenInputServiceControl
 
             if (!IsProcessElevated())
             {
-                LastError = "需要管理员权限才能安装锁屏输入服务";
+                LastError = "需要管理员权限才能安装安全桌面输入服务";
                 return false;
             }
 
@@ -206,7 +206,7 @@ public static class LockScreenInputServiceControl
             $"create {LockScreenInputProtocol.ServiceName} " +
             $"binPath= \"{binInner}\" " +
             "start= auto obj= LocalSystem " +
-            "DisplayName= \"玄鸟锁屏输入助手\"";
+            $"DisplayName= \"{LockScreenInputProtocol.ServiceDisplayName}\"";
 
         var (ok, output) = RunSc(args);
         if (!ok)
@@ -215,8 +215,24 @@ public static class LockScreenInputServiceControl
             return false;
         }
 
-        RunSc($"description {LockScreenInputProtocol.ServiceName} \"允许对端在本机锁屏/登录界面注入键鼠\"");
+        ApplyServiceIdentity();
         return true;
+    }
+
+    /// <summary>更新已安装服务的显示名与描述（需管理员；失败忽略）。</summary>
+    public static void ApplyServiceIdentity()
+    {
+        if (!IsServiceInstalled()) return;
+        try
+        {
+            RunSc(
+                $"config {LockScreenInputProtocol.ServiceName} " +
+                $"DisplayName= \"{LockScreenInputProtocol.ServiceDisplayName}\"");
+            RunSc(
+                $"description {LockScreenInputProtocol.ServiceName} " +
+                $"\"{LockScreenInputProtocol.ServiceDescription}\"");
+        }
+        catch { /* ignore */ }
     }
 
     private static bool StartService()
@@ -285,7 +301,7 @@ public static class LockScreenInputServiceControl
         if (text.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
             || text.Contains("拒绝访问", StringComparison.Ordinal)
             || text.Contains("FAILED 5", StringComparison.OrdinalIgnoreCase))
-            return "需要管理员权限才能安装锁屏输入服务";
+            return "需要管理员权限才能安装安全桌面输入服务";
         if (text.Contains("already exists", StringComparison.OrdinalIgnoreCase)
             || text.Contains("已存在", StringComparison.Ordinal))
             return "服务已存在但无法重建，请稍后重试";

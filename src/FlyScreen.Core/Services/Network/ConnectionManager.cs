@@ -24,6 +24,8 @@ public sealed class ConnectionManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, long> _layoutJoinUntil = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, long> _keyMismatchNotice = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, long> _connectFailNotice = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>布局出站连续失败次数；达到 <see cref="MaxOutboundAttempts"/> 后暂停自动拨号，直至手动重试/刷新。</summary>
+    private readonly ConcurrentDictionary<string, int> _outboundFailCount = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>设备管理直接投影等临时保活对端（不进布局/绑定）。</summary>
     private readonly ConcurrentDictionary<string, byte> _adHocPeers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _outboundBusy = new(StringComparer.OrdinalIgnoreCase);
@@ -31,6 +33,9 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// <summary>对端最近一次 ScreenLockState；缺省未知。</summary>
     private readonly ConcurrentDictionary<string, bool> _peerScreenLocked = new(StringComparer.OrdinalIgnoreCase);
     private long _lastDialTick;
+
+    /// <summary>布局内对端自动出站最多尝试次数；失败后需点卡片重试或「刷新连接」。</summary>
+    public const int MaxOutboundAttempts = 3;
 
     public string LocalMachine => LocalPeerIdentity.MachineName;
     public DiscoveryService Discovery => _discovery;
@@ -78,6 +83,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     public async Task StartAsync()
     {
         await StopAsync().ConfigureAwait(false);
+        _outboundFailCount.Clear();
         _cts = new CancellationTokenSource();
 
         LocalPeerIdentity.SetMachineNameOverride(
@@ -623,11 +629,38 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (_cts == null) return;
         foreach (var peer in ConfiguredPeers())
         {
+            ClearOutboundPause(peer);
             // 刷新/重连时重新请求对端把本机加入布局（仅 45 秒，避免被移除的电脑后台一直加回）
             ArmLayoutJoin(peer);
             await EnsureOutboundAsync(peer, _cts.Token).ConfigureAwait(false);
             await EnsureOutboundBulkAsync(peer, _cts.Token).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>布局出站是否因连续失败已暂停自动重试。</summary>
+    public bool IsOutboundPaused(string peerName)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return false;
+        return _outboundFailCount.TryGetValue(peerName.Trim(), out var n) && n >= MaxOutboundAttempts;
+    }
+
+    public void ClearOutboundPause(string peerName)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return;
+        _outboundFailCount.TryRemove(peerName.Trim(), out _);
+    }
+
+    /// <summary>手动重试单个布局对端：清零失败计数后最多再拨 <see cref="MaxOutboundAttempts"/> 次。</summary>
+    public async Task RetryOutboundAsync(string peerName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return;
+        peerName = peerName.Trim();
+        ClearOutboundPause(peerName);
+        ArmLayoutJoin(peerName);
+        if (_cts == null) return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
+        await EnsureOutboundAsync(peerName, linked.Token).ConfigureAwait(false);
+        await EnsureOutboundBulkAsync(peerName, linked.Token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -817,6 +850,8 @@ public sealed class ConnectionManager : IAsyncDisposable
 
                 foreach (var peer in ConfiguredPeers())
                 {
+                    if (IsOutboundPaused(peer))
+                        continue;
                     var name = peer;
                     _ = Task.Run(async () =>
                     {
@@ -842,6 +877,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(peerName)) return;
         ClearLayoutJoin(peerName);
+        ClearOutboundPause(peerName);
         if (!_links.TryRemove(peerName, out var link)) return;
         try { await link.DisposeAsync().ConfigureAwait(false); }
         catch { /* ignore */ }
@@ -890,7 +926,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 var ok = await ConnectViaSignalingAsync(link, peerName, relayClient!, relayDevice!, bulk: false, ct)
                     .ConfigureAwait(false);
                 if (!ok)
-                    ReportConnectFailed(peerName, SignalingFailDetail(relayDevice));
+                    NoteOutboundFailure(peerName, SignalingFailDetail(relayDevice));
                 return;
             }
 
@@ -906,7 +942,7 @@ public sealed class ConnectionManager : IAsyncDisposable
 
             if (targets.Count == 0)
             {
-                ReportConnectFailed(peerName, "局域网未发现地址");
+                NoteOutboundFailure(peerName, "局域网未发现地址");
                 await AskPeerToDialAsync().ConfigureAwait(false);
                 return;
             }
@@ -934,7 +970,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 await AskPeerToDialAsync().ConfigureAwait(false);
                 return;
             }
-            ReportConnectFailed(peerName, string.Join("、", tried));
+            NoteOutboundFailure(peerName, string.Join("、", tried));
             await AskPeerToDialAsync().ConfigureAwait(false);
         }
         finally
@@ -1486,6 +1522,8 @@ public sealed class ConnectionManager : IAsyncDisposable
         var ct = _cts?.Token ?? CancellationToken.None;
         if (ct.IsCancellationRequested)
             return;
+        // 对端主动请求拨号：解除暂停再试
+        ClearOutboundPause(name);
         _ = EnsureOutboundAsync(name, ct);
     }
 
@@ -1503,6 +1541,15 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             // 发现口未就绪
         }
+    }
+
+    private void NoteOutboundFailure(string peerName, string detail)
+    {
+        var n = _outboundFailCount.AddOrUpdate(peerName, 1, (_, c) => c + 1);
+        ReportConnectFailed(peerName, detail);
+        if (n == MaxOutboundAttempts)
+            StatusMessage?.Invoke(string.Format(
+                Helpers.Localization.Loc.T("Status.ConnectPaused"), peerName, MaxOutboundAttempts));
     }
 
     private void ReportConnectFailed(string peerName, string detail)
@@ -1801,7 +1848,13 @@ public sealed class ConnectionManager : IAsyncDisposable
     }
 
     private void NotifyLink(string name, PeerLink link)
-        => PeerLinkChanged?.Invoke(name, link.Outbound is { IsAlive: true }, link.Inbound is { IsAlive: true });
+    {
+        var outbound = link.Outbound is { IsAlive: true };
+        var inbound = link.Inbound is { IsAlive: true };
+        if (outbound || inbound)
+            ClearOutboundPause(name);
+        PeerLinkChanged?.Invoke(name, outbound, inbound);
+    }
 
     private bool IsLayoutJoinArmed(string peerName)
     {

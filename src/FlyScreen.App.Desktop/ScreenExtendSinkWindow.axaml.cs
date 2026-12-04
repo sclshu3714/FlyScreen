@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FlyScreen.Helpers.Localization;
@@ -971,6 +972,31 @@ public partial class ScreenExtendSinkWindow : Window
         {
             using var ms = new MemoryStream(jpeg);
             return new Bitmap(ms);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static WriteableBitmap? CreateBgraBitmap(byte[] bgra, int width, int height, int stride)
+    {
+        if (bgra.Length == 0 || width <= 0 || height <= 0 || stride < width * 4)
+            return null;
+        try
+        {
+            var bmp = new WriteableBitmap(
+                new PixelSize(width, height),
+                new Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Opaque);
+            using var locked = bmp.Lock();
+            var dstStride = locked.RowBytes;
+            var row = Math.Min(stride, dstStride);
+            for (var y = 0; y < height; y++)
+                System.Runtime.InteropServices.Marshal.Copy(
+                    bgra, y * stride, locked.Address + y * dstStride, Math.Min(row, width * 4));
+            return bmp;
         }
         catch
         {

@@ -187,6 +187,20 @@ public sealed class MacAppHost : IAsyncDisposable
         Injector = new MacInputInjector();
         Capture = new MacInputCapture();
         ScreenExtend = new ScreenExtendService(Connections);
+        ScreenExtend.GetHostVideoCodecs = () =>
+        {
+            var flags = ScreenExtendVideoCodecFlags.Jpeg;
+            if (FlyScreen.H264.PlatformH264Encoder.IsSupported)
+                flags |= ScreenExtendVideoCodecFlags.H264;
+            return flags;
+        };
+        ScreenExtend.GetSinkVideoCodecs = () =>
+        {
+            var flags = ScreenExtendVideoCodecFlags.Jpeg;
+            if (FlyScreen.H264.PlatformH264Decoder.IsSupported)
+                flags |= ScreenExtendVideoCodecFlags.H264;
+            return flags;
+        };
         Projection = new FlyScreen.Mac.ScreenExtend.MacProjectionHost(ScreenExtend, Injector);
         _projectionAudio = new ProjectionAudioBridge(ScreenExtend, new MacProjectionAudio());
         EdgeDrag.RejectPeer = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);

@@ -44,8 +44,9 @@ internal static class MauiWindowChrome
                 return;
 
             var clear = new WinSolidBrush(Microsoft.UI.Colors.Transparent);
+            // 只清弹层页自身及紧邻壳，避免把主窗侧栏/主区背景一并掏空
             DependencyObject? node = fe;
-            for (var i = 0; i < 10 && node != null; i++)
+            for (var i = 0; i < 3 && node != null; i++)
             {
                 switch (node)
                 {
@@ -118,6 +119,10 @@ internal static class MauiWindowChrome
             foreach (var window in app.Windows)
             {
                 if (window.Handler?.PlatformView is not Microsoft.UI.Xaml.Window native)
+                    continue;
+
+                // 保险箱等自绘 Tab 标题栏：勿刷系统/模板标题栏色，否则会顶回白条与系统窗控
+                if (MauiFileVaultWindowChrome.IsFileVaultWindow(window))
                     continue;
 
                 if (native.Content is FrameworkElement root)

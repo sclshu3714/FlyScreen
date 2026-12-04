@@ -75,6 +75,18 @@ internal static class MacDisplayNative
         IntPtr space, uint bitmapInfo);
 
     [DllImport(CoreGraphics)]
+    public static extern IntPtr CGBitmapContextGetData(IntPtr context);
+
+    [DllImport(CoreGraphics)]
+    public static extern nuint CGBitmapContextGetBytesPerRow(IntPtr context);
+
+    [DllImport(CoreGraphics)]
+    public static extern nuint CGBitmapContextGetWidth(IntPtr context);
+
+    [DllImport(CoreGraphics)]
+    public static extern nuint CGBitmapContextGetHeight(IntPtr context);
+
+    [DllImport(CoreGraphics)]
     public static extern void CGContextRelease(IntPtr c);
 
     [DllImport(CoreGraphics)]
@@ -90,7 +102,31 @@ internal static class MacDisplayNative
     public static extern void CGContextSetRGBFillColor(IntPtr c, double r, double g, double b, double a);
 
     [DllImport(CoreGraphics)]
+    public static extern void CGContextSetRGBStrokeColor(IntPtr c, double r, double g, double b, double a);
+
+    [DllImport(CoreGraphics)]
+    public static extern void CGContextSetLineWidth(IntPtr c, double width);
+
+    [DllImport(CoreGraphics)]
     public static extern void CGContextFillEllipseInRect(IntPtr c, CGRect rect);
+
+    [DllImport(CoreGraphics)]
+    public static extern void CGContextBeginPath(IntPtr c);
+
+    [DllImport(CoreGraphics)]
+    public static extern void CGContextMoveToPoint(IntPtr c, double x, double y);
+
+    [DllImport(CoreGraphics)]
+    public static extern void CGContextAddLineToPoint(IntPtr c, double x, double y);
+
+    [DllImport(CoreGraphics)]
+    public static extern void CGContextClosePath(IntPtr c);
+
+    [DllImport(CoreGraphics)]
+    public static extern void CGContextFillPath(IntPtr c);
+
+    [DllImport(CoreGraphics)]
+    public static extern void CGContextStrokePath(IntPtr c);
 
     [DllImport(CoreGraphics)]
     public static extern IntPtr CGBitmapContextCreateImage(IntPtr c);

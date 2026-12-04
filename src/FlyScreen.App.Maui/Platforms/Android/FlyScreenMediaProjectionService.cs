@@ -10,13 +10,14 @@ using Android.Media.Projection;
 using Android.OS;
 using Android.Views;
 using FlyScreen.Services;
+using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 using Image = Android.Media.Image;
 
 namespace FlyScreen.AppMaui.Platforms.Android;
 
 /// <summary>
-/// 手机投影主机：持有 MediaProjection + VirtualDisplay，把屏幕帧 JPEG 推给 ScreenExtend。
+/// 手机投影主机：持有 MediaProjection + VirtualDisplay，把屏幕帧 JPEG/H.264 推给 ScreenExtend。
 /// Android 10+ 要求 MediaProjection 绑定前台服务（mediaProjection 类型）。
 /// </summary>
 [Service(
@@ -571,9 +572,9 @@ public sealed class FlyScreenMediaProjectionService : Service
         try
         {
             var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var jpeg = FinishJpeg(width, height, out var outW, out var outH);
+            var jpeg = FinishJpeg(width, height, out var jw, out var jh);
             if (jpeg is { Length: > 0 })
-                extend.SendFrameAsync(jpeg, outW, outH, capturedAt).GetAwaiter().GetResult();
+                extend.SendFrameAsync(jpeg, jw, jh, capturedAt).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
