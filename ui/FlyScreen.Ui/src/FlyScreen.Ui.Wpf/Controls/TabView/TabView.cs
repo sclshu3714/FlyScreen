@@ -22,6 +22,7 @@ public class TabView : System.Windows.Controls.TabControl
     private System.Windows.Controls.Button? _moreButton;
     private FrameworkElement? _tabStripHost;
     private bool _isUpdating;
+    private bool _isUpdatingOverflow;
     private bool _overflowScheduled;
     private TabViewItem? _dragItem;
     private Point _dragStart;
@@ -324,82 +325,108 @@ public class TabView : System.Windows.Controls.TabControl
 
     private void ScheduleOverflowUpdate()
     {
-        if (_overflowScheduled)
+        if (_overflowScheduled || _isUpdatingOverflow)
             return;
         _overflowScheduled = true;
         Dispatcher.BeginInvoke(() =>
         {
             _overflowScheduled = false;
             UpdateTabOverflow();
-        }, DispatcherPriority.Loaded);
+        }, DispatcherPriority.Background);
     }
 
     private void UpdateTabOverflow()
     {
-        if (!IsLoaded || _tabStripHost is null)
+        if (!IsLoaded || _tabStripHost is null || _isUpdatingOverflow)
             return;
 
-        var containers = GetContainersInOrder();
-        if (containers.Count == 0)
+        _isUpdatingOverflow = true;
+        try
         {
-            SetMoreVisible(false);
-            _overflowItems.Clear();
-            return;
-        }
+            var containers = GetContainersInOrder();
+            if (containers.Count == 0)
+            {
+                _overflowItems.Clear();
+                SetMoreVisible(false);
+                return;
+            }
 
-        // 先全部展开以便测量
-        foreach (var c in containers)
-            c.Visibility = Visibility.Visible;
-
-        _tabStripHost.UpdateLayout();
-        var available = _tabStripHost.ActualWidth;
-        if (available <= 1)
-        {
-            SetMoreVisible(false);
-            return;
-        }
-
-        ApplyOverflowVisibility(containers, available);
-
-        var selected = GetSelectedContainer();
-        if (selected is { Visibility: Visibility.Collapsed })
-        {
-            MoveContainerToFront(selected);
-            containers = GetContainersInOrder();
+            // 先全部可见以便测固有宽度（不调用 UpdateLayout，避免 SizeChanged 震荡）
             foreach (var c in containers)
-                c.Visibility = Visibility.Visible;
-            _tabStripHost.UpdateLayout();
-            available = _tabStripHost.ActualWidth;
-            ApplyOverflowVisibility(containers, available);
-        }
+                SetTabVisible(c, true);
 
-        SetMoreVisible(_overflowItems.Count > 0);
+            var widths = new double[containers.Count];
+            double total = 0;
+            for (var i = 0; i < containers.Count; i++)
+            {
+                widths[i] = MeasureTabWidth(containers[i]);
+                total += widths[i];
+            }
+
+            var moreWidth = EstimateMoreButtonWidth();
+            var stripWidth = _tabStripHost.ActualWidth;
+            if (stripWidth <= 1)
+            {
+                SetMoreVisible(false);
+                return;
+            }
+
+            // More 与条带并列：当前若已显示 More，条带 ActualWidth 已扣过；还原为「无 More」预算
+            var moreShown = _moreButton?.Visibility == Visibility.Visible;
+            var availableWithoutMore = moreShown ? stripWidth + moreWidth : stripWidth;
+
+            if (total <= availableWithoutMore + 0.5)
+            {
+                _overflowItems.Clear();
+                for (var i = 0; i < containers.Count; i++)
+                    SetTabVisible(containers[i], true);
+                SetMoreVisible(false);
+                return;
+            }
+
+            // 需要 More：用预留后的宽度分配，避免「显示 More ↔ 刚好放得下」来回切换卡死
+            var availableWithMore = Math.Max(0, availableWithoutMore - moreWidth);
+            ApplyOverflowVisibility(containers, widths, availableWithMore);
+            SetMoreVisible(_overflowItems.Count > 0);
+        }
+        finally
+        {
+            _isUpdatingOverflow = false;
+        }
     }
 
-    private void ApplyOverflowVisibility(IReadOnlyList<TabViewItem> containers, double available)
+    private void ApplyOverflowVisibility(IReadOnlyList<TabViewItem> containers, IReadOnlyList<double> widths, double available)
     {
         _overflowItems.Clear();
         double used = 0;
         for (var i = 0; i < containers.Count; i++)
         {
             var c = containers[i];
-            var width = MeasureTabWidth(c);
-            // 至少保证第一个（或已移到最左的选中项）可见，即使略超宽
+            var width = widths[i];
+            // 至少保证第一个可见，即使略超宽
             if (used + width <= available + 0.5 || used < 0.5)
             {
-                c.Visibility = Visibility.Visible;
+                SetTabVisible(c, true);
                 used += width;
             }
             else
             {
-                c.Visibility = Visibility.Collapsed;
+                SetTabVisible(c, false);
                 _overflowItems.Add(c);
             }
         }
     }
 
+    private static void SetTabVisible(TabViewItem item, bool visible)
+    {
+        var next = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (item.Visibility != next)
+            item.Visibility = next;
+    }
+
     private static double MeasureTabWidth(TabViewItem item)
     {
+        item.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         if (item.DesiredSize.Width > 0)
             return item.DesiredSize.Width;
         if (item.ActualWidth > 0)
@@ -407,10 +434,32 @@ public class TabView : System.Windows.Controls.TabControl
         return item.MinWidth > 0 ? item.MinWidth : 120;
     }
 
+    private double EstimateMoreButtonWidth()
+    {
+        if (_moreButton is null)
+            return 32;
+
+        var margin = _moreButton.Margin.Left + _moreButton.Margin.Right;
+        if (_moreButton.Visibility == Visibility.Visible && _moreButton.ActualWidth > 0)
+            return _moreButton.ActualWidth + margin;
+
+        var previous = _moreButton.Visibility;
+        // 临时测量固有宽度（Collapsed 时 DesiredSize 常为 0）
+        if (previous != Visibility.Visible)
+            _moreButton.Visibility = Visibility.Hidden;
+        _moreButton.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var width = _moreButton.DesiredSize.Width;
+        if (previous != Visibility.Visible)
+            _moreButton.Visibility = previous;
+        return Math.Max(28, width + margin);
+    }
+
     private void SetMoreVisible(bool visible)
     {
         if (_moreButton is null) return;
-        _moreButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        var next = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (_moreButton.Visibility != next)
+            _moreButton.Visibility = next;
     }
 
     private List<TabViewItem> GetContainersInOrder()

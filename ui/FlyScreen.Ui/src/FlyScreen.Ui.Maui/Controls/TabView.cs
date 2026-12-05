@@ -106,6 +106,7 @@ public class TabView : Border
     private readonly Flyout _moreFlyout = new() { Placement = FlyoutPlacementMode.Bottom };
     private readonly List<TabViewItem> _overflowItems = new();
     private bool _overflowScheduled;
+    private bool _isUpdatingOverflow;
 
     public TabView()
     {
@@ -312,11 +313,15 @@ public class TabView : Border
         _moreGlyph.TextColor = ThemeColors.Get("TabViewIcon", ThemeColors.Get("TextSecondary", Colors.Gray));
     }
 
-    private void SetMoreVisible(bool visible) => _moreButton.IsVisible = visible;
+    private void SetMoreVisible(bool visible)
+    {
+        if (_moreButton.IsVisible != visible)
+            _moreButton.IsVisible = visible;
+    }
 
     private void ScheduleOverflowUpdate()
     {
-        if (_overflowScheduled)
+        if (_overflowScheduled || _isUpdatingOverflow)
             return;
         _overflowScheduled = true;
         Dispatcher.Dispatch(() =>
@@ -328,57 +333,82 @@ public class TabView : Border
 
     private void UpdateTabOverflow()
     {
-        var tabs = Tabs.ToList();
-        if (tabs.Count == 0)
-        {
-            SetMoreVisible(false);
-            _overflowItems.Clear();
+        if (_isUpdatingOverflow)
             return;
-        }
 
-        foreach (var tab in tabs)
+        _isUpdatingOverflow = true;
+        try
         {
-            if (_chips.TryGetValue(tab, out var chip))
-                chip.IsVisible = true;
-        }
+            var tabs = Tabs.ToList();
+            if (tabs.Count == 0)
+            {
+                _overflowItems.Clear();
+                SetMoreVisible(false);
+                return;
+            }
 
-        var available = _tabStripHost.Width;
-        if (available <= 1)
-        {
-            SetMoreVisible(false);
-            return;
-        }
-
-        ApplyOverflowVisibility(tabs, available);
-
-        if (SelectedItem is not null && _overflowItems.Contains(SelectedItem))
-        {
-            MoveTabToFront(SelectedItem);
-            tabs = Tabs.ToList();
             foreach (var tab in tabs)
             {
                 if (_chips.TryGetValue(tab, out var chip))
                     chip.IsVisible = true;
             }
 
-            available = _tabStripHost.Width;
-            if (available > 1)
-                ApplyOverflowVisibility(tabs, available);
-        }
+            var widths = new List<double>(tabs.Count);
+            double total = 0;
+            foreach (var tab in tabs)
+            {
+                if (!_chips.TryGetValue(tab, out var chip))
+                {
+                    widths.Add(0);
+                    continue;
+                }
 
-        SetMoreVisible(_overflowItems.Count > 0);
+                var w = MeasureChipWidth(chip);
+                widths.Add(w);
+                total += w;
+            }
+
+            var stripWidth = _tabStripHost.Width;
+            if (stripWidth <= 1)
+            {
+                SetMoreVisible(false);
+                return;
+            }
+
+            var moreWidth = EstimateMoreButtonWidth();
+            var availableWithoutMore = _moreButton.IsVisible ? stripWidth + moreWidth : stripWidth;
+            if (total <= availableWithoutMore + 0.5)
+            {
+                _overflowItems.Clear();
+                foreach (var tab in tabs)
+                {
+                    if (_chips.TryGetValue(tab, out var chip))
+                        chip.IsVisible = true;
+                }
+
+                SetMoreVisible(false);
+                return;
+            }
+
+            ApplyOverflowVisibility(tabs, widths, Math.Max(0, availableWithoutMore - moreWidth));
+            SetMoreVisible(_overflowItems.Count > 0);
+        }
+        finally
+        {
+            _isUpdatingOverflow = false;
+        }
     }
 
-    private void ApplyOverflowVisibility(IReadOnlyList<TabViewItem> tabs, double available)
+    private void ApplyOverflowVisibility(IReadOnlyList<TabViewItem> tabs, IReadOnlyList<double> widths, double available)
     {
         _overflowItems.Clear();
         double used = 0;
-        foreach (var tab in tabs)
+        for (var i = 0; i < tabs.Count; i++)
         {
+            var tab = tabs[i];
             if (!_chips.TryGetValue(tab, out var chip))
                 continue;
-            var width = MeasureChipWidth(chip);
-            // 至少保证第一个可见，即使略超宽
+            var width = widths[i];
             if (used + width <= available + 0.5 || used < 0.5)
             {
                 chip.IsVisible = true;
@@ -390,6 +420,14 @@ public class TabView : Border
                 _overflowItems.Add(tab);
             }
         }
+    }
+
+    private double EstimateMoreButtonWidth()
+    {
+        var margin = _moreButton.Margin.Left + _moreButton.Margin.Right;
+        if (_moreButton.WidthRequest > 0)
+            return _moreButton.WidthRequest + margin;
+        return 28 + margin;
     }
 
     private static double MeasureChipWidth(TabChip chip)
