@@ -1,232 +1,170 @@
-# 业务 UI → FlyScreen.Ui 替换可行性（方案验证）
+# 业务 UI → FlyScreen.Ui 替换台账
 
-> **范围**：`src/FlyScreen.App.Windows` / `Maui` / `Desktop`、`src/Tools/*/Ui.*`、`setup/*`，以及过渡期仍被引用的 `src/Controls`、`src/Theme`。  
-> **唯一目标库**：本仓库 `ui/FlyScreen.Ui`。命名空间 `FlyScreen.Ui*` **一律按本库理解**（替换目标）；`src/Controls` / `src/Theme` 仅为历史实现落点，**计划移除**，不是长期双轨。  
-> **验收约束**：替换后 **视觉保持不变**；达不到则记入本文，**不假装可替换**。  
-> **本文性质**：只做方案与缺口记录；不修改业务代码。对标 WPF-UI 进度见 [wpfui-parity.md](wpfui-parity.md)。
+> **目标库**：`ui/FlyScreen.Ui`（命名空间 `FlyScreen.Ui*` 归属本库）。  
+> **待删**：`src/Controls`、`src/Theme`（过渡实现，终态移除）。  
+> **验收**：替换后视觉与现网一致；达不到则「需迁移」记为阻塞。  
+> **本文**：只做方案记录，不改业务代码。对标见 [wpfui-parity.md](wpfui-parity.md)。
 
 ---
 
-## 0. 迁移前提（必读）
+## 列说明
 
-| 项 | 约定 |
+| 列 | 含义 |
 | --- | --- |
-| `src/Controls` | **待移除**。其中的控件能力须迁入 `ui/FlyScreen.Ui`（或确认由已有库控件等价承接）后删除工程引用与目录。 |
-| `src/Theme` | **待移除**。色板 / Style Key / 图标目录须由本库 `ThemeService` + 控件默认模板承接（或先在本库内补齐视觉对齐能力）后删除。 |
-| 命名空间 | `FlyScreen.Ui` / `FlyScreen.Ui.Wpf` / `Maui` / `Avalonia` / `FlyScreen.Ui.Theme*` 等 **以 `ui/FlyScreen.Ui` 为归属**。阅读业务代码时，把这些命名空间当作「应指向本库」的替换面，不要当成「旧库永久 API」。 |
-| 成功标准 | App / Tools / Setup **零引用** `src/Controls` 与 `src/Theme`，且主路径 UI **视觉与现网一致**。 |
-| 非目标 | 领域表面（编辑器、投影帧、托盘菜单体、媒体播放器等）不强制「整页进库」；周边表单控件仍须改用本库。 |
-
-```text
-过渡期（现状）                         目标态
-App ──► src/Theme + src/Controls  →  App ──► ui/FlyScreen.Ui.*（同名命名空间）
-     └► App 内嵌领域表面                   └► App 内嵌领域表面（保留）
-                                        src/Theme、src/Controls 删除
-```
+| 现网名称 | 业务 / 旧 Controls / 旧 Theme 中的控件或 Style |
+| 库内是否存在 | 本库是否有**同名**类型 |
+| 库内平替 | 有则可直接或改名使用的本库类型；无则 `-` |
+| 是否需要迁移 | **是** = 删旧库前必须处理（切引用 / 补库 / 挪平台）；**否** = 不进库或不属替换范围；**验收后切** = 已有平替，须视觉对齐后再切 |
 
 ---
 
-## 1. 结论（一句话）
+## 1. 结论
 
-在「视觉零变化」前提下：**尚不能**仅靠现有 `ui/FlyScreen.Ui` 能力立刻删掉 `src/Theme` / `src/Controls` 并完成全部替换。  
-标准表单/部分导航可迁；但 **Theme 里的业务 Style Key**、**Controls 里的复合控件**、以及 **App 内嵌定制条** 仍有缺口——这些缺口必须先补进本库（或明确接受改版），才能移除旧目录。
-
-| 判定 | 含义 |
+| 项 | 结论 |
 | --- | --- |
-| 可替换（需皮肤/API 对齐） | 本库已有对等控件；须把现网色板/圆角/高度对齐到库主题后像素级验收，再切引用 |
-| 须迁入本库（旧 Controls/Theme 能力） | 现网依赖、本库暂无；**移除旧目录前的阻塞项** |
-| 不可进库（领域/宿主） | 非通用控件职责；旧 Theme/Controls 移除后仍留在 App/平台，库只提供周边控件 |
-| 布局容器 | `Grid` / `StackPanel` / `Border` / `Canvas` 等不属「控件库替换」范围 |
+| 今日能否删 `src/Controls` + `src/Theme` 且视觉不变 | **否** |
+| 阻塞 | 无平替须迁入本库的控件；Style 外观未对齐；领域表面不进库 |
+| 终态 | App/Tools/Setup 只引用本库；旧两目录删除 |
 
 ---
 
-## 2. 命名空间与工程对照（按「替换目标」阅读）
+## 2. 旧 `src/Controls` 控件
 
-业务 csproj **当前仍引用** `src/Controls` / `src/Theme`，但命名空间与本库冲突/同名——文档与后续迁移一律按下表理解：
-
-| 命名空间 / 能力（阅读时） | 过渡期落点（待删） | 替换目标（本库） |
-| --- | --- | --- |
-| `FlyScreen.Ui.Wpf` / `Maui` / `Avalonia` 控件 | `src/Controls/FlyScreen.Ui.*` | `ui/FlyScreen.Ui/src/FlyScreen.Ui.*` |
-| 主题字典 / 色板 / Style | `src/Theme/FlyScreen.Ui.Theme*` | 本库 `ThemesDictionary` / `ThemeService` / 控件模板 |
-| 图标 `IconCodes` / Path | `src/Theme/.../Icons` | 本库 `FlyScreen.Ui.Icons` |
-| `SecurePasswordBox` | 旧 Controls | 本库 `PasswordBox`（须视觉对齐）或迁实现 |
-| `FlyPathBreadcrumbBar` | 旧 Controls | 本库 `PathBreadcrumbBar` |
-| `ButtonEdit` / `LoadingOverlay` / `MauiDialogShell` / `ButtonHelper` | 旧 Controls | **本库尚缺** → 见 §5（迁入后再删旧工程） |
-| App `FlyBreadcrumbBar` | App 内嵌 | 本库 `CapsuleBreadcrumbBar` |
-
-| 项 | 过渡期现状 | 目标（本库） |
-| --- | --- | --- |
-| 主题接入 | `WpfTheme` / `FlyTheme` / Avalonia 合并字典 | `ThemesDictionary` + `ControlsDictionary` / `ThemeService` |
-| 按钮外观 | `PrimaryBtn` / `NormalBtn` / `SoftBlueBtn` / `SoftWarnBtn` / `NetIconOpBtn`… | `ControlAppearance` + 必要时扩展 Appearance/模板以贴合现网 |
-| 色板键名 | `Blue` `Text` `Line` `CardBg` `WinBg`… | `AccentBrush` `TextPrimaryBrush` `ControlStrokeBrush`…（可在本库内做别名，但旧 Theme 工程仍要删） |
-| 默认按钮尺寸 | 高约 34、圆角 8（`Fly.Button`） | 须校准到现网；禁止未对齐的 Fluent 默认尺寸直接上线 |
-
-**关键风险**：只改 ProjectReference、不把 Style/复合控件能力收进本库，**观感必漂或编译缺口**。Light 色板数值大体同源，但资源名与模板不同，不能假设「换引用即等价」。
+| 现网名称 | 库内是否存在 | 库内平替 | 是否需要迁移 | 备注 |
+| --- | :---: | --- | :---: | --- |
+| SecurePasswordBox | 否 | PasswordBox | 验收后切 | 左输入右眼结构相近；尺寸/Tip 须对齐 |
+| FlyPathBreadcrumbBar | 否 | PathBreadcrumbBar | 验收后切 | 改名 + 事件 API |
+| ButtonEdit | 否 | - | 是 | 单边框 + 多尾钮（选文件/夹）；须迁入本库三端 |
+| LoadingOverlay | 否 | - | 是 | 遮罩 + 短弧旋转；勿用 ProgressRing 冒充 |
+| MauiDialogShell / MauiDialogLayout | 否 | ContentDialog（不等价） | 是 | 须迁入或把 ContentDialog 宿主做到现网视觉 |
+| ButtonHelper / ButtonChrome | 否 | Button.Icon（部分） | 是 | Maui 附加图标；不足则补 API |
+| FlyTheme（Maui 资源入口） | 否 | ThemesDictionary / ThemeService | 是 | 随 Theme 删除一起切 |
+| OsPictureInPictureBridge | 否 | - | 是 | **不进控件库**；挪到 App/工具平台层后删 Controls |
+| IconCodeToGeometryConverter | 否 | Icons + SymbolIcon | 验收后切 | 随图标迁到 `FlyScreen.Ui.Icons` |
 
 ---
 
-## 3. 业务 UI 面清单（摘要）
+## 3. App 内嵌 / 业务自研（非旧 Controls 工程）
 
-### 3.1 Windows（WPF）
+| 现网名称 | 库内是否存在 | 库内平替 | 是否需要迁移 | 备注 |
+| --- | :---: | --- | :---: | --- |
+| FlyBreadcrumbBar | 否 | CapsuleBreadcrumbBar | 验收后切 | 三端主窗；切完删 App 副本 |
+| 自绘 TitleBarBtn / ChromeBtn | 否 | TitleBar + FluentWindow | 验收后切 | 主壳换壳单独验收 |
+| TrayContextMenuWindow / Maui Tray Popup | 否 | NotifyIcon（仅托盘钩子） | 否 | 菜单体留 App；NotifyIcon 可选接入 |
+| RemoteCompositionHost / 组字浮层 | 否 | - | 否 | 协议领域，不进库 |
+| PhoneTouchpadPage | 否 | - | 否 | 触控板领域 |
+| ScreenExtend Sink / 投影帧表面 | 否 | - | 否 | 会话/视频宿主 |
+| EdgeFileDrag overlay | 否 | - | 否 | 拖拽提示层 |
+| AvalonEdit / AvaloniaEdit TextEditor | 否 | - | 否 | 第三方编辑器；周边钮用本库 |
+| VideoWall 播放器 / VLC / PiP / DLNA | 否 | - | 否 | 媒体表面；周边 Loading 等见上表 |
+| FileVault 资源管理壳 | 否 | - | 否 | 业务壳；路径栏用 PathBreadcrumbBar |
+| Installer CarouselView | 否 | - | 否 | Setup 自留 |
 
-| 面 | 路径 | 职责 |
+---
+
+## 4. 旧 `src/Theme` Style / 外观（套在原生控件上）
+
+删 Theme 前：下列须变成**本库控件默认外观或 Appearance 扩展**（能力进本库，不是保留 Theme 工程）。
+
+| 现网名称 | 库内是否存在 | 库内平替 | 是否需要迁移 | 备注 |
+| --- | :---: | --- | :---: | --- |
+| PrimaryBtn | 否（Style） | Button Appearance=Primary | 验收后切 | 高度 34、圆角 8 须对齐 |
+| NormalBtn / Fly.Button | 否（Style） | Button Appearance=Secondary | 验收后切 | 同上 |
+| SoftBlueBtn | 否（Style） | - | 是 | 浅蓝底+蓝边+蓝字；须扩 Appearance/模板 |
+| SoftWarnBtn | 否（Style） | Caution（不等价） | 是 | 黄底描边须单独对齐 |
+| IconActionBtn / NetIconOpBtn* | 否（Style） | Button+Icon（部分） | 是 | 行内 28px 图标钮须验收/补样式 |
+| SegBtn / SegBtnActive | 否（Style） | - | 是 | 分段切换；库无专用控件 |
+| SideNavBtn* / NavBtn（Radio） | 否（Style） | NavigationView（不等价） | 是 | 业务侧栏定制；对齐或保留 App 模板但资源进本库 |
+| DlgCard / DlgTitleBar / DlgFooter / Dlg*Btn | 否（Style） | ContentDialog / MessageBox | 是 | 对话框壳视觉须对齐现网 |
+| Card / CardList | 否（Style） | Card | 验收后切 | 圆角/边距对齐 |
+| ListRow / TransferListItemStyle / XferRowProgressBar | 否（Style） | ListView / ProgressBar | 验收后切 | 行悬停与传输条 |
+| PlaybackSeekSlider / PlaybackVolume* | 否（Style） | - | 是 | VideoWall 播放条；迁入本库或工具自留样式进本库资源 |
+| EditorToolBtn / LogToolBtn / ProgIconBtn 等 | 否（Style） | ToolBar / Button+Icon | 是 | compact 工具条须验收 |
+| 色板 Blue/Text/Line/CardBg… | 否（旧键名） | AccentBrush / TextPrimaryBrush… | 是 | 可在本库做别名；旧 Theme 仍删 |
+| Geo* 图标 Geometry | 否（旧资源） | FlyScreen.Ui.Icons | 是 | 图标目录迁入本库 |
+| FlyScrollThumb 等滚动条 | 否（Style） | DynamicScrollBar | 验收后切 | Maui 为近似，须验收 |
+
+---
+
+## 5. 业务常用原生控件 → 本库
+
+| 现网名称 | 库内是否存在 | 库内平替 | 是否需要迁移 | 备注 |
+| --- | :---: | --- | :---: | --- |
+| Button | 是 | Button | 验收后切 | 弃用 Theme Style，改 Appearance |
+| TextBox | 是 | TextBox | 验收后切 | |
+| PasswordBox（系统） | 是 | PasswordBox | 验收后切 | 业务多用 SecurePasswordBox，见 §2 |
+| CheckBox | 是 | CheckBox | 验收后切 | |
+| ComboBox | 是 | ComboBox | 验收后切 | Maui 自绘近似 |
+| ToggleSwitch / Switch | 是 | ToggleSwitch | 验收后切 | |
+| TextBlock / Label | 是 | TextBlock | 验收后切 | Typography |
+| ProgressBar | 是 | ProgressBar | 验收后切 | |
+| ListBox / ListView / DataGrid | 是 | 同名 | 验收后切 | |
+| TreeView | 是 | TreeView | 验收后切 | |
+| ScrollViewer | 是 | DynamicScrollViewer | 验收后切 | |
+| DatePicker / Calendar | 是 | CalendarDatePicker / Calendar | 验收后切 | Calendar 偏 WPF |
+| RichTextBox | 是 | RichTextBox | 验收后切 | Maui/Avalonia 近似 |
+| ContextMenu / MenuItem | 部分 | MenuItem / Flyout | 验收后切 | |
+| Grid / StackPanel / Border / Canvas / Path / Image | 布局/装饰 | Image 等可选 | 否 | 布局容器不强制换库类型 |
+
+---
+
+## 6. 按「是否需要迁移」汇总
+
+### 6.1 需要迁移（删旧库阻塞）
+
+| 现网名称 | 库内平替 | 动作 |
 | --- | --- | --- |
-| 主窗 | `MainWindow.xaml` | 侧栏导航、设备墙、网络/共享/安全/程序/工具/日志/关于；自绘标题栏 |
-| 对话框/子窗 | `ConfirmDialog` `ProjectionDialog` `RemoteBindDialog` `ProgramAdd*` `ProgramSettings*` `ProgramEditor*` `ProgramFlySettings*` `LogDateRangeDialog` `DirectTransferWindow` `AppMessageWindow` `ProjectionFeatureToastWindow` | 表单/投影/编辑器/Toast |
-| 屏扩 | `Services/ScreenExtend/ScreenExtendSinkWindow.xaml` | 扩展屏接收表面 |
-| 托盘 | `Tray/TrayContextMenuWindow.cs` `UnlockPasswordsDialog.cs` | 自定义托盘菜单、解锁密码 |
-| 工具壳 | `Tools/Ui/*` | 卸载对话框、Tool 宿主 bootstrap |
-| 组字 | `Services/Input/RemoteCompositionHost.cs` | 远程 IME 浮层（非库控件） |
+| ButtonEdit | - | 迁入本库 |
+| LoadingOverlay | - | 迁入本库 |
+| MauiDialogShell / Layout | ContentDialog 不等价 | 迁入或扩宿主至视觉等价 |
+| ButtonHelper / ButtonChrome | Button.Icon 部分 | 全量改用本库 Button 并补齐缺口 |
+| SoftBlueBtn / SoftWarnBtn | - | 本库扩 Appearance/模板 |
+| SegBtn* | - | 本库补分段或固化等价模板 |
+| SideNav* / NavBtn | NavigationView 不等价 | 侧栏视觉进本库或 App 保留结构+本库资源 |
+| Dlg* 壳与按钮 | ContentDialog 默认不等价 | 对齐现网对话框壳 |
+| NetIconOpBtn* / Editor* / Log* / Prog* 等专用钮 | 部分 Button | 样式进本库并验收 |
+| PlaybackSeekSlider 等 | - | 迁入本库或工具资源进本库 |
+| 色板旧键 / Geo* | ThemeTokens / Icons | 迁入本库后删 Theme |
+| OsPictureInPictureBridge | - | 挪出 Controls 到平台层 |
+| FlyTheme / WpfTheme 入口 | ThemeService | 切本库接入 |
 
-**主窗 XAML 控件量级（约）**：`Button` 118、`TextBlock` 187、`Path` 69、`ComboBox` 23、`CheckBox` 25、`TextBox` 27、`RadioButton` 23、`ListBox`/`ListView`/`DataGrid` 少量、`avalonedit:TextEditor` 1。
+### 6.2 有平替、验收后切引用
 
-### 3.2 Desktop（Avalonia）
-
-与 Win 镜像的 `*.axaml` 面 + `WinParity` / `ComboBoxWheel` 主题；过渡期依赖 `src/Controls` + `src/Theme.Avalonia`（均待删）。含 `TextEditor`（AvaloniaEdit）。
-
-### 3.3 Maui
-
-| 面 | 说明 |
+| 现网名称 | 库内平替 |
 | --- | --- |
-| `MainPage.xaml` + 大体积 code-behind | 主壳；大量运行时拼装 |
-| `ProgramEditorPage` / `ProgramAddPage` / `ConfirmPage` / `DirectTransferPage` / `PhoneTouchpadPage` | 编辑器、对话框页、触控板 |
-| `*Page.cs` 对话框 | `ProjectionDialogPage` `RemoteProjectDialogPage` `LogDateRangePage` `ProgramSettingsPage` 等，普遍包 `MauiDialogShell`（须迁本库或改用 ContentDialog 宿主且视觉对齐） |
-| Platforms/Windows | 托盘 Popup、窗口 chrome、投影 TitleBar、剪贴板 |
-| Platforms/Android | 投影 Sink、IME Proxy、MediaProjection |
+| SecurePasswordBox | PasswordBox |
+| FlyPathBreadcrumbBar | PathBreadcrumbBar |
+| FlyBreadcrumbBar | CapsuleBreadcrumbBar |
+| PrimaryBtn / NormalBtn | Button Appearance |
+| Card / CardList | Card |
+| 列表/滚动/表单原生控件 | 本库同名或 Dynamic* |
+| 自绘标题栏 | TitleBar + FluentWindow |
+| Icon 转换器 / Geo | SymbolIcon + Icons |
 
-### 3.4 Tools / Setup（同属替换范围）
+### 6.3 不需要迁入控件库
 
-| 区域 | 过渡期依赖（须由本库承接后删旧库） |
+| 现网名称 | 说明 |
 | --- | --- |
-| FileVault 三端 UI | `SecurePasswordBox`、`FlyPathBreadcrumbBar`、`MauiDialogShell` |
-| VideoWall 三端 UI | `LoadingOverlay`、播放 Slider 主题（`PlaybackSeekSlider` 等）、媒体表面 |
-| PortProxy / SharedDevices Maui | 对话框壳、下拉自绘 |
-| `setup/FlyScreen.Setup` / Installer / Uninstaller | `ButtonEdit`、`SecurePasswordBox`、旧 `WpfTheme`、安装向导 `CarouselView` |
+| 编辑器 / 投影 / 触控板 / 组字 / 拖拽层 / 媒体播放器 / 文件柜壳 / 托盘菜单体 / CarouselView | 领域或第三方；周边表单仍用本库 |
+| Grid/StackPanel/Border/Canvas 等 | 布局容器 |
 
 ---
 
-## 4. 可替换候选（须视觉验收后再切引用）
+## 7. 建议顺序
 
-下列本库已有对等类型；**仅当**主题/尺寸对齐 + 并排验收通过后，才可从旧 Theme 样式迁走。
-
-| 现网用法（命名空间按本库理解） | 本库对应 | 视觉/API 注意 |
-| --- | --- | --- |
-| `PrimaryBtn` / 默认按钮 | `Button` + `Appearance=Primary` / `Secondary` | 高度 34、圆角 8、Padding 须对齐现网 `Fly.Button` |
-| `TextBox` + 主题 | `TextBox` | Placeholder、边框色、聚焦描边 |
-| `SecurePasswordBox` | `PasswordBox` | 结构相近；Tip、Height 36/圆角 6 等需对齐 |
-| `CheckBox` / `ComboBox` | 同名 | 下拉须 `PopupBackground` 实心；Maui Combo 为自绘近似 |
-| 开关类 | `ToggleSwitch` | — |
-| 通用进度 | `ProgressBar` / `ProgressRing` | VideoWall 短弧 Loading 见 §5 |
-| `FlyPathBreadcrumbBar` | `PathBreadcrumbBar` | 类名/事件迁移；地址栏描边与折叠须对比 |
-| App `FlyBreadcrumbBar` | `CapsuleBreadcrumbBar` | `BreadcrumbSegment` → `CapsuleBreadcrumbSegment` |
-| 简单确认框 | `ContentDialog` / `MessageBox` | 现网 `DlgCard`/`DlgTitleBar`/`DlgFooter` 须在本库复刻或扩展 |
-| 图标 Path | `SymbolIcon` / `FontIcon` | `Geo*` 须迁入 `FlyScreen.Ui.Icons`（随 Theme 删除） |
-| 列表壳 | `ListBox`/`ListView`/`DataGrid` | 行悬停、传输列表项、表头分割线 |
-| 滚动条 | `DynamicScrollBar`/`Viewer` | 对齐现网滚动条；Maui 近似 → 风险 |
-| 窗壳（长期） | `FluentWindow` + `TitleBar` | 现网自绘 `TitleBarBtn`/`ChromeBtn`；换壳单独验收 |
-
-**不可靠映射（迁库前须先补 Appearance/模板）：**
-
-| 现网 Style（出自待删 Theme） | 本库现状 | 原因 |
-| --- | --- | --- |
-| `SoftBlueBtn` | 无同名 Appearance | 浅蓝底 + 蓝描边 + 蓝字 |
-| `SoftWarnBtn` | `Caution` 不等价 | 黄底描边需扩展 |
-| `NetIconOpBtn` / `Warn` | 无 | 行内 28px 级图标钮 |
-| `SegBtn` / `SegBtnActive` | 无分段控件 | 布局模式切换条 |
-| `SideNavBtn*` / `NavBtn` | `NavigationView` 默认不等价 | 业务侧栏 Radio+图标定制 |
-| `Dlg*` 整套 | ContentDialog 默认模板 | 对话框壳须对齐现网 |
-| `PlaybackSeekSlider` / Volume | 无 | VideoWall 播放条 |
-| `EditorToolBtn` / `LogToolBtn` 等 | ToolBar 不等价 | compact 图标工具条 |
+| 步 | 内容 |
+| --- | --- |
+| 1 | 本库补齐 §6.1 阻塞项（含 Soft*/Dlg/ButtonEdit/LoadingOverlay/DialogShell） |
+| 2 | §6.2 视觉并排验收后，App/Tools/Setup 改引用 `ui/FlyScreen.Ui` |
+| 3 | 确认零引用，删除 `src/Controls`、`src/Theme` |
+| 4 | 领域表面只换周边控件，不整页进库 |
 
 ---
 
-## 5. 移除 `src/Controls` / `src/Theme` 前的阻塞缺口
-
-下列能力目前只在待删工程中；**必须迁入本库或由本库已有控件证明视觉等价**，否则不能删除旧目录。
-
-### 5.1 待迁入本库的 Controls 能力
-
-| 缺口 | 使用处 | 视觉/行为要点 | 移除旧库前动作 |
-| --- | --- | --- | --- |
-| **ButtonEdit** | Setup、卸载 Schema、部分工具对话框 | 单边框；左 Text/Password；右多按钮（OpenFile/OpenFolder/Custom） | 迁入本库三端 |
-| **LoadingOverlay** | VideoWall 等 | 半透明遮罩 + 短弧旋转 + 可选文案 | 迁入本库；勿用 ProgressRing 自拼冒充 |
-| **MauiDialogShell** / **MauiDialogLayout** | Maui 模态页 | 页底透明 + 壳内遮罩 + 顶栏标题一次出现 | 迁入本库或扩展 ContentDialog 宿主至视觉等价 |
-| **ButtonHelper** + **ButtonChrome** | Maui 编辑器工具条等 | 原生 Button 附加 Icon/ContentLayout/TextMode | 用本库 `Button.Icon` 等全面替换并验收；不足则补 API |
-| **OsPictureInPictureBridge** | Maui 视频 PiP | 系统画中画桥接 | **不进通用控件库**；迁到 App/工具平台层后随 Controls 删除 |
-| App **FlyBreadcrumbBar** | 三端主窗面包屑 | 胶囊 + Chevron | 改为本库 `CapsuleBreadcrumbBar`，删除 App 副本 |
-
-### 5.2 待迁入本库的 Theme / Style 能力
-
-删除 `src/Theme` 前，下列现网 Style Key **不能悬空**——须变为本库控件默认外观、Appearance 扩展，或本库内的兼容资源（仍属本库，不是保留 Theme 工程）：
-
-- 按钮：`PrimaryBtn` `NormalBtn` `SoftBlueBtn` `SoftWarnBtn` `IconActionBtn` `NetIconOpBtn*` `SegBtn*` `SideNav*` `TitleBarBtn*` `ChromeBtn*` `Dlg*Btn` `Editor*Btn` `LogTool*` `ProgIconBtn`…
-- 表面：`Card` `CardList` `DlgCard` `DlgTitleBar` `DlgFooter`…
-- 列表：`ListRow` `TransferListItemStyle` `XferRowProgressBar`
-- 播放：`PlaybackSeekSlider` `PlaybackVolumeVerticalSlider` 及色刷
-- 几何图标：`Geo*` → `FlyScreen.Ui.Icons`
-
-### 5.3 跨端近似（切引用时的验收风险）
-
-摘自 [wpfui-parity.md](wpfui-parity.md)：Maui/Avalonia 上 Password、Combo/Date/Time、RichText、ProgressRing、滚动条、Dialog Overlay、NotifyIcon、FluentWindow 等为「已对齐 *」近似实现——**删除旧 Theme 后更依赖本库模板**，须按端做截图验收，不能只编过 WPF。
-
----
-
-## 6. 不可进库（领域 / 第三方 / 宿主）
-
-这些 **不阻塞** 删除 `src/Controls`/`src/Theme`（除非它们误放在旧 Controls 里，如 PiP 桥应挪到平台层），也 **不应**塞进通用控件库。
-
-| 类别 | 代表 | 说明 |
-| --- | --- | --- |
-| 代码编辑器 | AvalonEdit / AvaloniaEdit、断点/补全/高亮 | 第三方表面；周边按钮用本库 |
-| 投影 / 屏扩 | Sink 窗、帧表面、投影 TitleBar | 会话宿主 |
-| 远程输入 | `RemoteCompositionHost`、触控板、IME Proxy | 协议浮层 |
-| 托盘菜单体 | `TrayContextMenuWindow`、Maui Tray Popup | 可用本库 `NotifyIcon` 挂托盘，菜单视觉仍属 App |
-| 拖拽叠加 | EdgeFileDrag overlay / cue | 跨屏提示层 |
-| 媒体墙播放器 | VLC/后端、PiP、DLNA | 媒体表面；Loading/路径栏等周边进库 |
-| 文件柜壳 | 列表/拖放/窗 chrome | 业务壳；路径栏等用本库 |
-| 安装器轮播 | `CarouselView` | Setup 自留或另议；非 Theme/Controls 核心 |
-| 布局与装饰 | `Grid`/`StackPanel`/`Border`/`Path`/`Canvas`/`Image` | 保留 |
-
----
-
-## 7. 分端：删旧库可行性
-
-| 端 | 表单/对话框 | 主壳 | 领域表面 | 今日能否删 `src/Theme`+`src/Controls` 且视觉不变 |
-| --- | --- | --- | --- | --- |
-| WPF App | 中高（先补 Soft*/Dlg/ButtonEdit） | 中 | 低 | **否** |
-| Avalonia Desktop | 同左 | 中 | 低 | **否** |
-| Maui | 中低（DialogShell/滚动/输入） | 低 | 低 | **否** |
-| Tools | 复合控件依赖多 | — | 媒体/文件柜 | **否** |
-| Setup | ButtonEdit/密码框 | 向导专用 | — | **否** |
-
----
-
-## 8. 推荐迁移顺序（实施时；本文不改代码）
-
-1. **本库视觉贴合现网**：高度/圆角/Soft* / Dlg 壳 / 色板别名（能力落在本库，不是保留 Theme 工程）。  
-2. **迁入阻塞控件**：`ButtonEdit`、`LoadingOverlay`、Maui DialogShell；PiP 桥挪出 Controls。  
-3. **切 App/Tools/Setup 引用** → `ui/FlyScreen.Ui`；命名空间保持 `FlyScreen.Ui*`。  
-4. **面包屑**：Path / Capsule 全面改用本库；删 App 内 `FlyBreadcrumbBar`。  
-5. **主壳** TitleBar/侧栏单独验收。  
-6. **确认零引用后删除** `src/Controls`、`src/Theme` 目录与解决方案项。  
-7. 领域表面只换周边控件，不整页进库。
-
-验收：与现网截图并排（先 Light，再 Dark/Wallpaper）。
-
----
-
-## 9. 与其它文档分工
+## 8. 相关文档
 
 | 文档 | 职责 |
 | --- | --- |
-| [architecture.md](architecture.md) | 本库工程结构与接入；声明不依赖且终态无 `src/Theme`/`src/Controls` |
-| [wpfui-parity.md](wpfui-parity.md) | 对外对标 lepoco/wpfui |
-| **本文** | 删除旧 Theme/Controls 的替换可行性、命名空间读法、缺口台账 |
-
----
-
-## 10. 记录维护
-
-- 缺口迁入本库并经业务视觉验收后，移入「已关闭」并注明日期与端。  
-- 旧目录真正删除后，在本文顶部标注删除提交/日期。  
-- 禁止仅因 Gallery 可演示或 parity「已对齐 *」就关闭缺口。
+| [architecture.md](architecture.md) | 本库结构；旧 Theme/Controls 待删 |
+| [wpfui-parity.md](wpfui-parity.md) | 对标 WPF-UI |
+| 本文 | 替换台账（上表） |
