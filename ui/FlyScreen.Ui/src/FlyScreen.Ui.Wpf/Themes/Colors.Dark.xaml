@@ -75,4 +75,16 @@
   <SolidColorBrush x:Key="ListViewRowSelectedBrush" Color="{StaticResource AccentLightColor}"/>
   <SolidColorBrush x:Key="ListViewGridLineBrush" Color="{StaticResource StrokeSecondaryColor}"/>
   <SolidColorBrush x:Key="ListViewHeaderForegroundBrush" Color="{StaticResource TextPrimaryColor}"/>
+
+  <!-- TabView 向日葵条带（随主题切换） -->
+  <SolidColorBrush x:Key="TabViewStripBackgroundBrush" Color="{StaticResource FillSecondaryColor}"/>
+  <SolidColorBrush x:Key="TabViewContentBackgroundBrush" Color="{StaticResource BackgroundColor}"/>
+  <SolidColorBrush x:Key="TabViewItemInactiveBrush" Color="{StaticResource LayerAltColor}"/>
+  <SolidColorBrush x:Key="TabViewItemActiveBrush" Color="{StaticResource CardBackgroundColor}"/>
+  <SolidColorBrush x:Key="TabViewItemHoverBrush" Color="{StaticResource ControlFillHoverColor}"/>
+  <SolidColorBrush x:Key="TabViewSeparatorBrush" Color="{StaticResource StrokeSecondaryColor}"/>
+  <SolidColorBrush x:Key="TabViewChromeHoverBrush" Color="{StaticResource ControlFillHoverColor}"/>
+  <SolidColorBrush x:Key="TabViewIconBrush" Color="{StaticResource TextSecondaryColor}"/>
+  <SolidColorBrush x:Key="TabViewHeaderForegroundBrush" Color="{StaticResource TextPrimaryColor}"/>
+  <SolidColorBrush x:Key="TabViewCloseHoverBrush" Color="{StaticResource ControlFillPressedColor}"/>
 </ResourceDictionary>

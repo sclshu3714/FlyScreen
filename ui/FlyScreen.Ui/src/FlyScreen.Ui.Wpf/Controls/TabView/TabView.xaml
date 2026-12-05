@@ -3,27 +3,16 @@
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
 
   <!--
-    对齐投影播放器 ScreenExtendSinkWindow 向日葵式 Tab：
-    条 #1A1A1D；未选 #18181B / 选中 #2C2C30；圆角顶 6；高 28；MinWidth 120。
+    向日葵式 Tab：条带 + 圆角顶页签 + 关闭靠右。
+    色板走 Themes/Colors.*.xaml 中 TabView* DynamicResource，随主题切换。
   -->
-  <SolidColorBrush x:Key="TabViewStripBackgroundBrush" Color="#1A1A1D"/>
-  <SolidColorBrush x:Key="TabViewContentBackgroundBrush" Color="#0B0B0C"/>
-  <SolidColorBrush x:Key="TabViewItemInactiveBrush" Color="#18181B"/>
-  <SolidColorBrush x:Key="TabViewItemActiveBrush" Color="#2C2C30"/>
-  <SolidColorBrush x:Key="TabViewItemHoverBrush" Color="#222226"/>
-  <SolidColorBrush x:Key="TabViewSeparatorBrush" Color="#3F3F46"/>
-  <SolidColorBrush x:Key="TabViewChromeHoverBrush" Color="#2A2A2E"/>
-  <SolidColorBrush x:Key="TabViewIconBrush" Color="#9CA3AF"/>
-  <SolidColorBrush x:Key="TabViewHeaderForegroundBrush" Color="#F3F4F6"/>
-  <SolidColorBrush x:Key="TabViewCloseHoverBrush" Color="#3A3A40"/>
-
   <Style x:Key="FlyTabViewCloseButtonStyle" TargetType="Button">
     <Setter Property="Width" Value="18"/>
     <Setter Property="Height" Value="18"/>
     <Setter Property="MinWidth" Value="0"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{StaticResource TabViewIconBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TabViewIconBrush}"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Focusable" Value="False"/>
@@ -38,8 +27,8 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{StaticResource TabViewCloseHoverBrush}"/>
-              <Setter Property="Foreground" Value="{StaticResource TabViewHeaderForegroundBrush}"/>
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource TabViewCloseHoverBrush}"/>
+              <Setter Property="Foreground" Value="{DynamicResource TabViewHeaderForegroundBrush}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -54,7 +43,7 @@
     <Setter Property="Margin" Value="0,0,4,4"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Background" Value="Transparent"/>
-    <Setter Property="Foreground" Value="{StaticResource TabViewIconBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TabViewIconBrush}"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Focusable" Value="False"/>
@@ -70,7 +59,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="Background" Value="{StaticResource TabViewChromeHoverBrush}"/>
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource TabViewChromeHoverBrush}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -79,8 +68,8 @@
   </Style>
 
   <Style TargetType="{x:Type controls:TabViewItem}">
-    <Setter Property="Foreground" Value="{StaticResource TabViewHeaderForegroundBrush}"/>
-    <Setter Property="Background" Value="{StaticResource TabViewItemInactiveBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TabViewHeaderForegroundBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource TabViewItemInactiveBrush}"/>
     <Setter Property="Padding" Value="10,0,6,0"/>
     <Setter Property="Margin" Value="0,0,4,0"/>
     <Setter Property="MinWidth" Value="120"/>
@@ -99,36 +88,40 @@
                   Height="{TemplateBinding Height}"
                   CornerRadius="6,6,0,0"
                   SnapsToDevicePixels="True">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <ContentPresenter x:Name="IconHost"
-                                Content="{TemplateBinding Icon}"
-                                Margin="0,0,8,0"
-                                VerticalAlignment="Center"
-                                Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
-              <ContentPresenter ContentSource="Header"
-                                VerticalAlignment="Center"
-                                RecognizesAccessKey="True"
-                                TextElement.Foreground="{TemplateBinding Foreground}"
-                                TextElement.FontSize="12"/>
+            <!-- Dock：关闭钮默认靠右；Icon+Header 占剩余空间 -->
+            <DockPanel LastChildFill="True">
               <Button x:Name="PART_CloseButton"
+                      DockPanel.Dock="Right"
                       Style="{StaticResource FlyTabViewCloseButtonStyle}"
                       Margin="8,0,0,0"
-                      Visibility="{Binding IsClosable, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"/>
-            </StackPanel>
+                      VerticalAlignment="Center"/>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ContentPresenter x:Name="IconHost"
+                                  Content="{TemplateBinding Icon}"
+                                  Margin="0,0,8,0"
+                                  VerticalAlignment="Center"
+                                  Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
+                <ContentPresenter ContentSource="Header"
+                                  VerticalAlignment="Center"
+                                  RecognizesAccessKey="True"
+                                  TextElement.Foreground="{TemplateBinding Foreground}"
+                                  TextElement.FontSize="12"/>
+              </StackPanel>
+            </DockPanel>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsSelected" Value="True">
-              <Setter TargetName="Bd" Property="Background" Value="{StaticResource TabViewItemActiveBrush}"/>
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabViewItemActiveBrush}"/>
             </Trigger>
             <Trigger Property="IsSelected" Value="False">
-              <Setter TargetName="Bd" Property="Background" Value="{StaticResource TabViewItemInactiveBrush}"/>
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabViewItemInactiveBrush}"/>
             </Trigger>
             <MultiTrigger>
               <MultiTrigger.Conditions>
                 <Condition Property="IsMouseOver" Value="True"/>
                 <Condition Property="IsSelected" Value="False"/>
               </MultiTrigger.Conditions>
-              <Setter TargetName="Bd" Property="Background" Value="{StaticResource TabViewItemHoverBrush}"/>
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabViewItemHoverBrush}"/>
             </MultiTrigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.45"/>
@@ -140,9 +133,9 @@
   </Style>
 
   <Style TargetType="{x:Type controls:TabView}">
-    <Setter Property="Background" Value="{StaticResource TabViewContentBackgroundBrush}"/>
-    <Setter Property="Foreground" Value="{StaticResource TabViewHeaderForegroundBrush}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource TabViewSeparatorBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource TabViewContentBackgroundBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TabViewHeaderForegroundBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TabViewSeparatorBrush}"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Template">
@@ -158,13 +151,13 @@
                 <RowDefinition Height="*"/>
               </Grid.RowDefinitions>
 
-              <Border Grid.Row="0" Background="{StaticResource TabViewStripBackgroundBrush}">
+              <Border Grid.Row="0" Background="{DynamicResource TabViewStripBackgroundBrush}">
                 <DockPanel LastChildFill="True" Margin="8,4,8,0">
                   <StackPanel DockPanel.Dock="Right"
                               Orientation="Horizontal"
                               VerticalAlignment="Bottom">
                     <Border Width="1" Height="18"
-                            Background="{StaticResource TabViewSeparatorBrush}"
+                            Background="{DynamicResource TabViewSeparatorBrush}"
                             Margin="6,0,4,4"
                             VerticalAlignment="Bottom"
                             Visibility="{Binding CanAddTabs, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"/>
@@ -180,7 +173,7 @@
               </Border>
 
               <Border Grid.Row="1"
-                      Background="{StaticResource TabViewContentBackgroundBrush}"
+                      Background="{DynamicResource TabViewContentBackgroundBrush}"
                       Padding="{TemplateBinding Padding}">
                 <ContentPresenter x:Name="PART_SelectedContentHost"
                                   ContentSource="SelectedContent"

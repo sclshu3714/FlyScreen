@@ -91,7 +91,7 @@ public class NumberBox : Border
         };
 
         PropertyChanged += OnOwnPropertyChanged;
-        ApplyTheme();
+        FlyTheme.Track(this, ApplyTheme);
         UpdateText();
         UpdatePlaceholder();
         UpdateSpinVisibility();

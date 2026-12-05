@@ -19,9 +19,12 @@ public sealed class CapsuleBreadcrumbSegmentEventArgs : EventArgs
 
 /// <summary>
 /// 胶囊段面包屑（对标 WPF）：胶囊芯片 + Chevron 分隔；激活态 AccentLight / Accent；可 ShowClose。
+/// 点击可点击段只切换激活焦点（类似步骤条），不移除其它胶囊。
 /// </summary>
 public class CapsuleBreadcrumbBar : StackPanel
 {
+    private bool _suppressRebuild;
+
     public ObservableCollection<CapsuleBreadcrumbSegment> Items { get; } = new();
     public event EventHandler<CapsuleBreadcrumbSegmentEventArgs>? SegmentClicked;
     public event EventHandler<CapsuleBreadcrumbSegmentEventArgs>? SegmentCloseClicked;
@@ -42,13 +45,27 @@ public class CapsuleBreadcrumbBar : StackPanel
 
     public void SetItems(IEnumerable<CapsuleBreadcrumbSegment> items)
     {
-        Items.Clear();
-        foreach (var item in items)
-            Items.Add(item);
+        _suppressRebuild = true;
+        try
+        {
+            Items.Clear();
+            foreach (var item in items)
+                Items.Add(item);
+        }
+        finally
+        {
+            _suppressRebuild = false;
+            Rebuild();
+        }
     }
 
     private void OnThemeChanged(object? sender, Appearance.ApplicationTheme theme) => Rebuild();
-    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e) => Rebuild();
+
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_suppressRebuild) return;
+        Rebuild();
+    }
 
     private void Rebuild()
     {
@@ -61,15 +78,26 @@ public class CapsuleBreadcrumbBar : StackPanel
         }
     }
 
+    /// <summary>切换激活胶囊（步骤焦点）；保留全部项，不截断。</summary>
+    public void NavigateTo(CapsuleBreadcrumbSegment segment)
+    {
+        if (!Items.Contains(segment)) return;
+        if (segment.IsActive) return;
+
+        foreach (var item in Items)
+            item.IsActive = ReferenceEquals(item, segment);
+        Rebuild();
+    }
+
     private Control CreateSeparator() =>
         new SymbolIcon
         {
             Symbol = Symbol.ChevronRight,
             IconSize = 10,
-            Width = 6,
-            Height = 11,
-            Margin = new Thickness(6, 0),
-            Opacity = 0.85,
+            Width = 10,
+            Height = 12,
+            Margin = new Thickness(8, 0),
+            Opacity = 0.75,
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
             Foreground = Brush("TextSecondaryBrush") ?? Brushes.Gray
@@ -86,22 +114,25 @@ public class CapsuleBreadcrumbBar : StackPanel
                 ? Brush("AccentBrush") ?? Brushes.DodgerBlue
                 : Brush("TextPrimaryBrush") ?? Brushes.Black,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = seg.ShowClose ? new Thickness(0, 0, 2, 0) : new Thickness(0),
+            Margin = seg.ShowClose ? new Thickness(0, 0, 4, 0) : new Thickness(0),
             IsHitTestVisible = false
         };
 
         var row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
+            Spacing = 0,
             VerticalAlignment = VerticalAlignment.Center,
             Children = { label }
         };
 
         var chip = new Border
         {
+            MinHeight = 28,
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 4, seg.ShowClose ? 4 : 10, 4),
-            BorderThickness = new Thickness(seg.IsActive ? 1 : 0),
+            Padding = new Thickness(12, 5, seg.ShowClose ? 6 : 12, 5),
+            // 始终 1px 边框，未激活透明，避免选中时高度跳动
+            BorderThickness = new Thickness(1),
             BorderBrush = seg.IsActive
                 ? Brush("AccentBrush") ?? Brushes.DodgerBlue
                 : Brushes.Transparent,
@@ -126,10 +157,9 @@ public class CapsuleBreadcrumbBar : StackPanel
             };
             var close = new Border
             {
-                Width = 16,
-                Height = 16,
-                Margin = new Thickness(2, 0, 0, 0),
-                CornerRadius = new CornerRadius(3),
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
                 Background = Brushes.Transparent,
                 Cursor = new Cursor(StandardCursorType.Hand),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -172,6 +202,8 @@ public class CapsuleBreadcrumbBar : StackPanel
             {
                 if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
                 if (e.Source is Visual v && IsCloseHit(v)) return;
+                if (!seg.IsActive)
+                    NavigateTo(seg);
                 SegmentClicked?.Invoke(this, new CapsuleBreadcrumbSegmentEventArgs(seg));
                 e.Handled = true;
             };

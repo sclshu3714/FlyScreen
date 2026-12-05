@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using FlyScreen.Ui.Controls;
 
 namespace FlyScreen.Ui.Avalonia.Controls;
 
@@ -49,6 +50,10 @@ public class TabView : Border
         AvaloniaProperty.Register<TabView, bool>(nameof(CanAddTabs), true);
     public static readonly StyledProperty<bool> CanReorderTabsProperty =
         AvaloniaProperty.Register<TabView, bool>(nameof(CanReorderTabs), true);
+    public static readonly StyledProperty<TabViewCloseButtonOverlayMode> CloseButtonOverlayModeProperty =
+        AvaloniaProperty.Register<TabView, TabViewCloseButtonOverlayMode>(nameof(CloseButtonOverlayMode), TabViewCloseButtonOverlayMode.Auto);
+    public static readonly StyledProperty<TabViewCloseButtonPosition> CloseButtonPositionProperty =
+        AvaloniaProperty.Register<TabView, TabViewCloseButtonPosition>(nameof(CloseButtonPosition), TabViewCloseButtonPosition.Right);
     public static readonly StyledProperty<TabViewItem?> SelectedItemProperty =
         AvaloniaProperty.Register<TabView, TabViewItem?>(nameof(SelectedItem));
 
@@ -131,6 +136,16 @@ public class TabView : Border
     public ObservableCollection<TabViewItem> Tabs { get; } = new();
     public bool CanAddTabs { get => GetValue(CanAddTabsProperty); set => SetValue(CanAddTabsProperty, value); }
     public bool CanReorderTabs { get => GetValue(CanReorderTabsProperty); set => SetValue(CanReorderTabsProperty, value); }
+    public TabViewCloseButtonOverlayMode CloseButtonOverlayMode
+    {
+        get => GetValue(CloseButtonOverlayModeProperty);
+        set => SetValue(CloseButtonOverlayModeProperty, value);
+    }
+    public TabViewCloseButtonPosition CloseButtonPosition
+    {
+        get => GetValue(CloseButtonPositionProperty);
+        set => SetValue(CloseButtonPositionProperty, value);
+    }
     public TabViewItem? SelectedItem { get => GetValue(SelectedItemProperty); set => SetValue(SelectedItemProperty, value); }
     public event EventHandler<TabViewItemClosingEventArgs>? TabClosing;
     public event EventHandler<TabViewItemAddingEventArgs>? TabAdding;
@@ -159,6 +174,8 @@ public class TabView : Border
             OnSelectedChanged();
         else if (change.Property == CanAddTabsProperty)
             ApplyChrome();
+        else if (change.Property == CloseButtonOverlayModeProperty || change.Property == CloseButtonPositionProperty)
+            RefreshAllChips();
     }
 
     private void OnThemeChanged(object? sender, Appearance.ApplicationTheme theme)
@@ -279,15 +296,21 @@ public class TabView : Border
         {
             Width = 18,
             Height = 18,
-            Margin = new Thickness(8, 0, 0, 0),
             CornerRadius = new CornerRadius(3),
-            Cursor = new Cursor(StandardCursorType.Hand)
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center
         };
         private readonly global::Avalonia.Controls.TextBlock _closeGlyph = new()
         {
             Text = "×",
             FontSize = 13,
             HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        private readonly DockPanel _row = new();
+        private readonly StackPanel _content = new()
+        {
+            Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
         };
         private bool _hovered;
@@ -317,12 +340,11 @@ public class TabView : Border
                 }
             };
 
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { _iconHost, _header, _close }
-            };
+            _content.Children.Add(_iconHost);
+            _content.Children.Add(_header);
+            _row.Children.Add(_close);
+            _row.Children.Add(_content);
+            Child = _row;
 
             PointerEntered += (_, _) => { _hovered = true; Refresh(); };
             PointerExited += (_, _) => { _hovered = false; Refresh(); };
@@ -357,7 +379,24 @@ public class TabView : Border
 
             _iconHost.Content = _item.Icon;
             _iconHost.IsVisible = _item.Icon is not null;
-            _close.IsVisible = _item.IsClosable;
+
+            var showClose = _item.IsClosable && _owner.CloseButtonOverlayMode switch
+            {
+                TabViewCloseButtonOverlayMode.OnPointerOver => selected || _hovered,
+                _ => true
+            };
+            _close.IsVisible = showClose;
+            if (_owner.CloseButtonPosition == TabViewCloseButtonPosition.Left)
+            {
+                DockPanel.SetDock(_close, Dock.Left);
+                _close.Margin = new Thickness(0, 0, 8, 0);
+            }
+            else
+            {
+                DockPanel.SetDock(_close, Dock.Right);
+                _close.Margin = new Thickness(8, 0, 0, 0);
+            }
+
             _close.Background = _closeHovered
                 ? _owner.Brush("TabViewCloseHoverBrush") ?? _owner.Brush("ControlFillPressedBrush") ?? Brushes.Transparent
                 : Brushes.Transparent;

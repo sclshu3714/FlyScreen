@@ -66,6 +66,11 @@ public class ContentDialog : ContentControl
     private global::Avalonia.Controls.Button? _closeButton;
     private OverlayLayer? _overlay;
 
+    public ContentDialog()
+    {
+        FlyTheme.Track(this, ApplyPanelSurface);
+    }
+
     public object? Title
     {
         get => GetValue(TitleProperty);

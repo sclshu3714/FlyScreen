@@ -10,8 +10,8 @@ using FlyScreen.Ui.Navigation;
 namespace FlyScreen.Ui.Controls;
 
 /// <summary>
-/// 资源管理器风格路径条（自 FlyPathBreadcrumbBar 迁移）：
-/// 后退/前进/上级/刷新 + 地址栏（段点击、› 同级菜单、… 折叠、空白编辑）。
+/// 资源管理器风格路径条：透明导航 + 单层地址栏描边；
+/// 段点击、› 同级菜单、… 折叠、空白编辑（无嵌套输入框描边）。
 /// </summary>
 [TemplatePart(Name = "PART_BackButton", Type = typeof(System.Windows.Controls.Button))]
 [TemplatePart(Name = "PART_ForwardButton", Type = typeof(System.Windows.Controls.Button))]

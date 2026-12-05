@@ -227,7 +227,7 @@ internal static class NavigationDemos
 
         return DemoUi.Build(
             DemoUi.Stack(bar, log),
-            DemoUi.Stack(DemoUi.Hint("胶囊芯片 + Chevron；激活 AccentLight/Accent；内嵌关闭；主题悬停"), reset),
+            DemoUi.Stack(DemoUi.Hint("步骤式焦点：点击只切换激活胶囊，不移除其它项；关闭需 ShowClose"), reset),
             () => """
                   bar.SetItems(new[] {
                     new CapsuleBreadcrumbSegment { Id="a", Title="网络" },
@@ -236,8 +236,8 @@ internal static class NavigationDemos
                   """,
             () => """
                   var bar = new CapsuleBreadcrumbBar();
-                  bar.SegmentClicked += (_, e) => { /* e.Segment */ };
-                  bar.SegmentCloseClicked += (_, e) => { /* 关闭 */ };
+                  bar.SegmentClicked += (_, e) => { /* 已 NavigateTo：仅切换 IsActive */ };
+                  bar.SegmentCloseClicked += (_, e) => bar.Items.Remove(e.Segment);
                   """);
     }
 
@@ -316,7 +316,7 @@ internal static class NavigationDemos
 
         return DemoUi.Build(
             DemoUi.Stack(bar, log),
-            DemoUi.Stack(DemoUi.Hint("资源管理器路径条：透明导航钮 + 地址栏芯片；› 同级菜单；空白处编辑提交"), reset),
+            DemoUi.Stack(DemoUi.Hint("透明导航 + 单层地址栏；› 同级菜单；空白处编辑（无嵌套输入框描边）"), reset),
             () => """
                   <ui:PathBreadcrumbBar/>
                   <!-- SetItems / SiblingProvider / SetNavState -->
@@ -349,18 +349,26 @@ internal static class NavigationDemos
         return DemoUi.Build(
             DemoUi.Stack(tabs, log),
             DemoUi.Stack(
-                DemoUi.Hint("向日葵式 Tab：主题条带；页签悬停/选中；内嵌关闭；条带 + 新增。"),
-                DemoUi.BoundCheck("CanAddTabs", tabs, Fui.TabView.CanAddTabsProperty, 12)),
+                DemoUi.Hint("向日葵式 Tab：主题条带；关闭钮默认靠右；OverlayMode / Position 可调。"),
+                DemoUi.BoundCheck("CanAddTabs", tabs, Fui.TabView.CanAddTabsProperty, 12),
+                DemoUi.Label("CloseButtonOverlayMode", 12),
+                DemoUi.EnumCombo(tabs.CloseButtonOverlayMode, v => tabs.CloseButtonOverlayMode = v),
+                DemoUi.Label("CloseButtonPosition", 12),
+                DemoUi.EnumCombo(tabs.CloseButtonPosition, v => tabs.CloseButtonPosition = v)),
             () => $"""
-                   <ui:TabView CanAddTabs="{tabs.CanAddTabs}">
+                   <ui:TabView CanAddTabs="{tabs.CanAddTabs}"
+                               CloseButtonOverlayMode="{tabs.CloseButtonOverlayMode}"
+                               CloseButtonPosition="{tabs.CloseButtonPosition}">
                      <ui:TabViewItem Header="概况">...</ui:TabViewItem>
                      <ui:TabViewItem Header="固定" IsClosable="False">...</ui:TabViewItem>
                    </ui:TabView>
                    """,
             () => """
-                  var tabs = new TabView { CanAddTabs = true };
-                  tabs.Tabs.Add(new TabViewItem { Header = "概况", Content = "..." });
-                  tabs.TabClosing += (_, e) => { /* e.Cancel = true 可阻止 */ };
+                  var tabs = new TabView {
+                    CanAddTabs = true,
+                    CloseButtonPosition = TabViewCloseButtonPosition.Right,
+                    CloseButtonOverlayMode = TabViewCloseButtonOverlayMode.OnPointerOver
+                  };
                   """);
     }
 }

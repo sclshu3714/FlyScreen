@@ -32,6 +32,14 @@ public class TabView : System.Windows.Controls.TabControl
         DependencyProperty.Register(nameof(CanReorderTabs), typeof(bool), typeof(TabView),
             new PropertyMetadata(true));
 
+    public static readonly DependencyProperty CloseButtonOverlayModeProperty =
+        DependencyProperty.Register(nameof(CloseButtonOverlayMode), typeof(TabViewCloseButtonOverlayMode), typeof(TabView),
+            new PropertyMetadata(TabViewCloseButtonOverlayMode.Auto, OnCloseChromeChanged));
+
+    public static readonly DependencyProperty CloseButtonPositionProperty =
+        DependencyProperty.Register(nameof(CloseButtonPosition), typeof(TabViewCloseButtonPosition), typeof(TabView),
+            new PropertyMetadata(TabViewCloseButtonPosition.Right, OnCloseChromeChanged));
+
     public bool CanAddTabs
     {
         get => (bool)GetValue(CanAddTabsProperty);
@@ -43,6 +51,27 @@ public class TabView : System.Windows.Controls.TabControl
     {
         get => (bool)GetValue(CanReorderTabsProperty);
         set => SetValue(CanReorderTabsProperty, value);
+    }
+
+    /// <summary>关闭按钮显示模式（对标 WinUI CloseButtonOverlayMode）。</summary>
+    public TabViewCloseButtonOverlayMode CloseButtonOverlayMode
+    {
+        get => (TabViewCloseButtonOverlayMode)GetValue(CloseButtonOverlayModeProperty);
+        set => SetValue(CloseButtonOverlayModeProperty, value);
+    }
+
+    /// <summary>关闭按钮在页签内的位置；默认 Right（靠右）。</summary>
+    public TabViewCloseButtonPosition CloseButtonPosition
+    {
+        get => (TabViewCloseButtonPosition)GetValue(CloseButtonPositionProperty);
+        set => SetValue(CloseButtonPositionProperty, value);
+    }
+
+    private static void OnCloseChromeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not TabView view) return;
+        foreach (var container in view._containers)
+            container.UpdateCloseChrome();
     }
 
     public event EventHandler<TabViewItemClosingEventArgs>? TabClosing;

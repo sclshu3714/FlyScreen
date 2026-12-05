@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using FlyScreen.Ui.Controls;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.Ui.Maui.Controls;
@@ -48,6 +49,14 @@ public class TabView : Border
             propertyChanged: (b, _, _) => ((TabView)b).ApplyChrome());
     public static readonly BindableProperty CanReorderTabsProperty =
         BindableProperty.Create(nameof(CanReorderTabs), typeof(bool), typeof(TabView), true);
+    public static readonly BindableProperty CloseButtonOverlayModeProperty =
+        BindableProperty.Create(nameof(CloseButtonOverlayMode), typeof(TabViewCloseButtonOverlayMode), typeof(TabView),
+            TabViewCloseButtonOverlayMode.Auto,
+            propertyChanged: (b, _, _) => ((TabView)b).RefreshAllChips());
+    public static readonly BindableProperty CloseButtonPositionProperty =
+        BindableProperty.Create(nameof(CloseButtonPosition), typeof(TabViewCloseButtonPosition), typeof(TabView),
+            TabViewCloseButtonPosition.Right,
+            propertyChanged: (b, _, _) => ((TabView)b).RefreshAllChips());
     public static readonly BindableProperty SelectedItemProperty =
         BindableProperty.Create(nameof(SelectedItem), typeof(TabViewItem), typeof(TabView),
             defaultBindingMode: BindingMode.TwoWay,
@@ -138,6 +147,16 @@ public class TabView : Border
     public ObservableCollection<TabViewItem> Tabs { get; } = new();
     public bool CanAddTabs { get => (bool)GetValue(CanAddTabsProperty); set => SetValue(CanAddTabsProperty, value); }
     public bool CanReorderTabs { get => (bool)GetValue(CanReorderTabsProperty); set => SetValue(CanReorderTabsProperty, value); }
+    public TabViewCloseButtonOverlayMode CloseButtonOverlayMode
+    {
+        get => (TabViewCloseButtonOverlayMode)GetValue(CloseButtonOverlayModeProperty);
+        set => SetValue(CloseButtonOverlayModeProperty, value);
+    }
+    public TabViewCloseButtonPosition CloseButtonPosition
+    {
+        get => (TabViewCloseButtonPosition)GetValue(CloseButtonPositionProperty);
+        set => SetValue(CloseButtonPositionProperty, value);
+    }
     public TabViewItem? SelectedItem { get => (TabViewItem?)GetValue(SelectedItemProperty); set => SetValue(SelectedItemProperty, value); }
     public event EventHandler<TabViewItemClosingEventArgs>? TabClosing;
     public event EventHandler<TabViewItemAddingEventArgs>? TabAdding;
@@ -266,7 +285,7 @@ public class TabView : Border
             WidthRequest = 18,
             HeightRequest = 18,
             StrokeThickness = 0,
-            Margin = new Thickness(8, 0, 0, 0),
+            VerticalOptions = LayoutOptions.Center,
             StrokeShape = new RoundRectangle { CornerRadius = 3 }
         };
         private readonly Label _closeGlyph = new()
@@ -275,6 +294,21 @@ public class TabView : Border
             FontSize = 13,
             HorizontalTextAlignment = TextAlignment.Center,
             VerticalTextAlignment = TextAlignment.Center
+        };
+        private readonly Grid _row = new()
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            VerticalOptions = LayoutOptions.Center
+        };
+        private readonly HorizontalStackLayout _content = new()
+        {
+            Spacing = 0,
+            VerticalOptions = LayoutOptions.Center
         };
 
         public TabChip(TabViewItem item, TabView owner)
@@ -295,13 +329,11 @@ public class TabView : Border
             _close.GestureRecognizers.Add(closeTap);
             ListRowChrome.WireHover(_close, Refresh);
 
-            var row = new HorizontalStackLayout
-            {
-                Spacing = 0,
-                VerticalOptions = LayoutOptions.Center,
-                Children = { _iconHost, _header, _close }
-            };
-            Content = row;
+            _content.Children.Add(_iconHost);
+            _content.Children.Add(_header);
+            _row.Add(_content);
+            _row.Add(_close);
+            Content = _row;
 
             var selectTap = new TapGestureRecognizer();
             selectTap.Tapped += (_, _) => _owner.Select(_item);
@@ -335,7 +367,28 @@ public class TabView : Border
             _iconHost.Content = icon;
             _iconHost.IsVisible = icon is not null;
 
-            _close.IsVisible = _item.IsClosable;
+            var showClose = _item.IsClosable && _owner.CloseButtonOverlayMode switch
+            {
+                TabViewCloseButtonOverlayMode.OnPointerOver => selected || hovered,
+                _ => true
+            };
+            _close.IsVisible = showClose;
+
+            if (_owner.CloseButtonPosition == TabViewCloseButtonPosition.Left)
+            {
+                Grid.SetColumn(_close, 0);
+                Grid.SetColumn(_content, 1);
+                Grid.SetColumnSpan(_content, 2);
+                _close.Margin = new Thickness(0, 0, 8, 0);
+            }
+            else
+            {
+                Grid.SetColumn(_close, 2);
+                Grid.SetColumn(_content, 0);
+                Grid.SetColumnSpan(_content, 2);
+                _close.Margin = new Thickness(8, 0, 0, 0);
+            }
+
             _close.BackgroundColor = closeHovered
                 ? ThemeColors.Get("TabViewCloseHover", ThemeColors.Get("ControlFillHover", Colors.Transparent))
                 : Colors.Transparent;

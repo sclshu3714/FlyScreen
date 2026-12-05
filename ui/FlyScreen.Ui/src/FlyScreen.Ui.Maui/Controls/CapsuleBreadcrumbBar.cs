@@ -14,9 +14,12 @@ public sealed class CapsuleBreadcrumbSegmentEventArgs : EventArgs
 
 /// <summary>
 /// 胶囊段面包屑（对标 WPF）：胶囊芯片 + Chevron 分隔；激活态 AccentLight / Accent；可 ShowClose。
+/// 点击可点击段只切换激活焦点（类似步骤条），不移除其它胶囊。
 /// </summary>
 public class CapsuleBreadcrumbBar : HorizontalStackLayout
 {
+    private bool _suppressRebuild;
+
     public ObservableCollection<CapsuleBreadcrumbSegment> Items { get; } = new();
     public event EventHandler<CapsuleBreadcrumbSegmentEventArgs>? SegmentClicked;
     public event EventHandler<CapsuleBreadcrumbSegmentEventArgs>? SegmentCloseClicked;
@@ -31,12 +34,25 @@ public class CapsuleBreadcrumbBar : HorizontalStackLayout
 
     public void SetItems(IEnumerable<CapsuleBreadcrumbSegment> items)
     {
-        Items.Clear();
-        foreach (var item in items)
-            Items.Add(item);
+        _suppressRebuild = true;
+        try
+        {
+            Items.Clear();
+            foreach (var item in items)
+                Items.Add(item);
+        }
+        finally
+        {
+            _suppressRebuild = false;
+            Rebuild();
+        }
     }
 
-    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e) => Rebuild();
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_suppressRebuild) return;
+        Rebuild();
+    }
 
     private void Rebuild()
     {
@@ -49,14 +65,25 @@ public class CapsuleBreadcrumbBar : HorizontalStackLayout
         }
     }
 
-    private static View CreateSeparator() =>
+    /// <summary>切换激活胶囊（步骤焦点）；保留全部项，不截断。</summary>
+    public void NavigateTo(CapsuleBreadcrumbSegment segment)
+    {
+        if (!Items.Contains(segment)) return;
+        if (segment.IsActive) return;
+
+        foreach (var item in Items)
+            item.IsActive = ReferenceEquals(item, segment);
+        Rebuild();
+    }
+
+    private View CreateSeparator() =>
         new SymbolIcon(Symbol.ChevronRight)
         {
             IconSize = 10,
-            WidthRequest = 6,
-            HeightRequest = 11,
-            Margin = new Thickness(6, 0),
-            Opacity = 0.85,
+            WidthRequest = 10,
+            HeightRequest = 12,
+            Margin = new Thickness(8, 0),
+            Opacity = 0.75,
             VerticalOptions = LayoutOptions.Center,
             InputTransparent = true,
             Foreground = ThemeColors.Get("TextSecondary", Colors.Gray)
@@ -73,7 +100,7 @@ public class CapsuleBreadcrumbBar : HorizontalStackLayout
                 ? ThemeColors.Get("Accent", Colors.DodgerBlue)
                 : ThemeColors.Get("TextPrimary", Colors.Black),
             VerticalTextAlignment = TextAlignment.Center,
-            Margin = seg.ShowClose ? new Thickness(0, 0, 2, 0) : new Thickness(0),
+            Margin = seg.ShowClose ? new Thickness(0, 0, 4, 0) : new Thickness(0),
             InputTransparent = true
         };
 
@@ -86,9 +113,10 @@ public class CapsuleBreadcrumbBar : HorizontalStackLayout
 
         var chip = new Border
         {
+            MinimumHeightRequest = 28,
             StrokeShape = new RoundRectangle { CornerRadius = 8 },
-            Padding = new Thickness(10, 4, seg.ShowClose ? 4 : 10, 4),
-            StrokeThickness = seg.IsActive ? 1 : 0,
+            Padding = new Thickness(12, 5, seg.ShowClose ? 6 : 12, 5),
+            StrokeThickness = 1,
             Stroke = seg.IsActive
                 ? ThemeColors.Get("Accent", Colors.DodgerBlue)
                 : Colors.Transparent,
@@ -111,11 +139,10 @@ public class CapsuleBreadcrumbBar : HorizontalStackLayout
             };
             var close = new Border
             {
-                WidthRequest = 16,
-                HeightRequest = 16,
-                Margin = new Thickness(2, 0, 0, 0),
+                WidthRequest = 18,
+                HeightRequest = 18,
                 StrokeThickness = 0,
-                StrokeShape = new RoundRectangle { CornerRadius = 3 },
+                StrokeShape = new RoundRectangle { CornerRadius = 4 },
                 BackgroundColor = Colors.Transparent,
                 VerticalOptions = LayoutOptions.Center,
                 Content = closeIcon
@@ -142,7 +169,11 @@ public class CapsuleBreadcrumbBar : HorizontalStackLayout
         {
             var tap = new TapGestureRecognizer();
             tap.Tapped += (_, _) =>
+            {
+                if (!seg.IsActive)
+                    NavigateTo(seg);
                 SegmentClicked?.Invoke(this, new CapsuleBreadcrumbSegmentEventArgs(seg));
+            };
             chip.GestureRecognizers.Add(tap);
             ListRowChrome.WireHover(chip, () =>
             {

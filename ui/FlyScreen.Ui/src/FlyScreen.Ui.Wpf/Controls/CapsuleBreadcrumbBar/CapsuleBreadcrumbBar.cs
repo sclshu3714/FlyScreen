@@ -10,12 +10,14 @@ using FlyScreen.Ui.Navigation;
 namespace FlyScreen.Ui.Controls;
 
 /// <summary>
-/// 胶囊段面包屑导航（自 FlyBreadcrumbBar 迁移）：胶囊芯片 + Chevron 分隔，激活态强调色。
+/// 胶囊段面包屑导航：胶囊芯片 + Chevron 分隔，激活态强调色。
+/// 点击可点击段只切换激活焦点（类似步骤条），不移除其它胶囊。
 /// </summary>
 [TemplatePart(Name = "PART_Host", Type = typeof(Panel))]
 public class CapsuleBreadcrumbBar : Control
 {
     private Panel? _host;
+    private bool _suppressRebuild;
 
     static CapsuleBreadcrumbBar()
     {
@@ -26,7 +28,7 @@ public class CapsuleBreadcrumbBar : Control
     public CapsuleBreadcrumbBar()
     {
         Items = new ObservableCollection<CapsuleBreadcrumbSegment>();
-        Items.CollectionChanged += (_, _) => Rebuild();
+        Items.CollectionChanged += OnItemsChanged;
     }
 
     public ObservableCollection<CapsuleBreadcrumbSegment> Items { get; }
@@ -54,15 +56,41 @@ public class CapsuleBreadcrumbBar : Control
     /// <summary>批量替换项（对齐旧 <c>FlyBreadcrumbBar.SetItems</c>）。</summary>
     public void SetItems(IEnumerable<CapsuleBreadcrumbSegment> items)
     {
-        Items.Clear();
-        foreach (var item in items)
-            Items.Add(item);
+        _suppressRebuild = true;
+        try
+        {
+            Items.Clear();
+            foreach (var item in items)
+                Items.Add(item);
+        }
+        finally
+        {
+            _suppressRebuild = false;
+            Rebuild();
+        }
+    }
+
+    /// <summary>切换激活胶囊（步骤焦点）；保留全部项，不截断。</summary>
+    public void NavigateTo(CapsuleBreadcrumbSegment segment)
+    {
+        if (!Items.Contains(segment)) return;
+        if (segment.IsActive) return;
+
+        foreach (var item in Items)
+            item.IsActive = ReferenceEquals(item, segment);
+        Rebuild();
     }
 
     public override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
         _host = GetTemplateChild("PART_Host") as Panel;
+        Rebuild();
+    }
+
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_suppressRebuild) return;
         Rebuild();
     }
 
@@ -84,10 +112,10 @@ public class CapsuleBreadcrumbBar : Control
         return new SymbolIcon(Symbol.ChevronRight)
         {
             FontSize = 10,
-            Width = 6,
-            Height = 11,
-            Margin = new Thickness(6, 0, 6, 0),
-            Opacity = 0.85,
+            Width = 10,
+            Height = 12,
+            Margin = new Thickness(8, 0, 8, 0),
+            Opacity = 0.75,
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
             Foreground = TryBrush("TextSecondaryBrush", Colors.Gray)
@@ -111,21 +139,22 @@ public class CapsuleBreadcrumbBar : Control
                 ? TryBrush("AccentBrush", Color.FromRgb(0x25, 0x63, 0xEB))
                 : TryBrush("TextPrimaryBrush", Color.FromRgb(0x11, 0x18, 0x27)),
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = seg.ShowClose ? new Thickness(0, 0, 2, 0) : new Thickness(0)
+            Margin = seg.ShowClose ? new Thickness(0, 0, 4, 0) : new Thickness(0)
         };
         row.Children.Add(label);
 
         var chip = new Border
         {
+            MinHeight = 28,
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 4, seg.ShowClose ? 4 : 10, 4),
+            Padding = new Thickness(12, 5, seg.ShowClose ? 6 : 12, 5),
             Background = seg.IsActive
                 ? TryBrush("AccentLightBrush", Color.FromRgb(0xDB, 0xEA, 0xFE))
                 : Brushes.Transparent,
             BorderBrush = seg.IsActive
                 ? TryBrush("AccentBrush", Color.FromRgb(0x25, 0x63, 0xEB))
                 : Brushes.Transparent,
-            BorderThickness = new Thickness(seg.IsActive ? 1 : 0),
+            BorderThickness = new Thickness(1),
             Cursor = seg.IsClickable ? Cursors.Hand : Cursors.Arrow,
             Child = row,
             Tag = seg,
@@ -145,10 +174,9 @@ public class CapsuleBreadcrumbBar : Control
             };
             var close = new Border
             {
-                Width = 16,
-                Height = 16,
-                Margin = new Thickness(2, 0, 0, 0),
-                CornerRadius = new CornerRadius(3),
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 Child = closeIcon,
@@ -180,6 +208,8 @@ public class CapsuleBreadcrumbBar : Control
             {
                 if (IsCloseHit(e.OriginalSource as DependencyObject))
                     return;
+                if (!seg.IsActive)
+                    NavigateTo(seg);
                 RaiseEvent(new CapsuleBreadcrumbSegmentEventArgs(SegmentClickedEvent, this, seg));
                 e.Handled = true;
             };

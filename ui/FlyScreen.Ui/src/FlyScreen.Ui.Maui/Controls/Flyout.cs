@@ -46,6 +46,7 @@ public class Flyout : ContentView
             if (e.PropertyName == nameof(Padding))
                 _panel.Padding = Padding;
         };
+        FlyVisuals.TrackTheme(this, ApplyPanelTheme);
 
         var dismiss = new BoxView { Color = Colors.Transparent };
         var tap = new TapGestureRecognizer();
@@ -104,8 +105,7 @@ public class Flyout : ContentView
             return;
         }
 
-        _panel.BackgroundColor = ThemeColors.Get("PopupBackground", Colors.White);
-        _panel.Stroke = ThemeColors.Get("StrokePrimary", Colors.LightGray);
+        ApplyPanelTheme();
         _panel.Padding = Padding;
         _panel.HorizontalOptions = LayoutOptions.Start;
         _panel.VerticalOptions = LayoutOptions.Start;
@@ -169,5 +169,11 @@ public class Flyout : ContentView
             y = Math.Clamp(y, 0, Math.Max(0, _layer.Height - ph));
 
         AbsoluteLayout.SetLayoutBounds(_panel, new Rect(x, y, AbsoluteLayout.AutoSize, AbsoluteLayout.AutoSize));
+    }
+
+    private void ApplyPanelTheme()
+    {
+        _panel.BackgroundColor = ThemeColors.Get("PopupBackground", Colors.White);
+        _panel.Stroke = ThemeColors.Get("StrokePrimary", Colors.LightGray);
     }
 }

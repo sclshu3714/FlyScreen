@@ -38,6 +38,7 @@ public class AutoSuggestBox : UserControl
     private readonly TextBox _textBox;
     private readonly global::Avalonia.Controls.ListBox _suggestions;
     private readonly Popup _popup;
+    private readonly Border _popupBorder;
     private bool _syncing;
 
     public AutoSuggestBox()
@@ -48,19 +49,18 @@ public class AutoSuggestBox : UserControl
             MaxHeight = 280,
             MinWidth = 160
         };
+        _popupBorder = new Border
+        {
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Child = _suggestions
+        };
         _popup = new Popup
         {
             Placement = PlacementMode.Bottom,
             PlacementTarget = _textBox,
             IsLightDismissEnabled = true,
-            Child = new Border
-            {
-                Background = ResolveBrush("ControlFillBrush", Brushes.White),
-                BorderBrush = ResolveBrush("ControlStrokeBrush", Brushes.Gray),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Child = _suggestions
-            }
+            Child = _popupBorder
         };
 
         var host = new Grid();
@@ -79,6 +79,7 @@ public class AutoSuggestBox : UserControl
         };
         _textBox.KeyDown += OnTextBoxKeyDown;
         _suggestions.SelectionChanged += OnSuggestionSelected;
+        FlyTheme.Track(this, ApplyPopupTheme);
     }
 
     public string Text
@@ -175,10 +176,16 @@ public class AutoSuggestBox : UserControl
             ? content.ToString() ?? string.Empty
             : item.ToString() ?? string.Empty;
 
-    private static IBrush ResolveBrush(string key, IBrush fallback)
+    private void ApplyPopupTheme()
+    {
+        _popupBorder.Background = ResolveBrush("PopupBackgroundBrush", ResolveBrush("ControlFillBrush", Brushes.White));
+        _popupBorder.BorderBrush = ResolveBrush("ControlStrokeBrush", Brushes.Gray);
+    }
+
+    private IBrush ResolveBrush(string key, IBrush fallback)
     {
         var app = Application.Current;
-        return app?.TryGetResource(key, app.ActualThemeVariant, out var value) == true &&
+        return app?.TryGetResource(key, ActualThemeVariant, out var value) == true &&
                value is IBrush brush
             ? brush
             : fallback;

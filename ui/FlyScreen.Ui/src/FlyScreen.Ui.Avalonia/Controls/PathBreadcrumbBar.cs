@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Navigation;
 
@@ -21,9 +25,9 @@ public sealed class PathBreadcrumbCommittedEventArgs : EventArgs
 }
 
 /// <summary>
-/// 资源管理器风格路径条（对标 WPF）：导航钮 + 地址栏段芯片 / › 同级菜单 / … 折叠 / 空白编辑。
+/// 资源管理器风格路径条：透明导航 + 单层地址栏（唯一描边）/ › 同级 / … 折叠 / 空白编辑。
 /// </summary>
-public class PathBreadcrumbBar : Grid
+public class PathBreadcrumbBar : Border
 {
     public static readonly StyledProperty<string> PathTextProperty =
         AvaloniaProperty.Register<PathBreadcrumbBar, string>(nameof(PathText), "/");
@@ -35,60 +39,92 @@ public class PathBreadcrumbBar : Grid
     private readonly Border _up;
     private readonly Border _refresh;
     private readonly Border _address;
-    private readonly StackPanel _segments = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border _spacer = new() { Background = Brushes.Transparent, MinWidth = 24, Height = 28, Cursor = new Cursor(StandardCursorType.Ibeam) };
-    private readonly DockPanel _display = new();
-    private readonly TextBox _editor = new()
+    private readonly StackPanel _segments = new()
     {
-        IsVisible = false,
-        BorderThickness = new Thickness(0),
-        Background = Brushes.Transparent,
-        Padding = new Thickness(6, 0),
-        FontSize = 13,
-        VerticalContentAlignment = VerticalAlignment.Center
+        Orientation = Orientation.Horizontal,
+        VerticalAlignment = VerticalAlignment.Center,
+        Spacing = 0
     };
+    private readonly Border _spacer = new()
+    {
+        Background = Brushes.Transparent,
+        MinWidth = 24,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+        Cursor = new Cursor(StandardCursorType.Ibeam)
+    };
+    private readonly DockPanel _display = new() { LastChildFill = true };
+    private readonly global::Avalonia.Controls.TextBox _editor;
+    private readonly Panel _stage;
     private IReadOnlyList<PathBreadcrumbItem> _items = Array.Empty<PathBreadcrumbItem>();
     private bool _editing;
     private bool _canBack;
     private bool _canForward;
     private bool _canUp = true;
-    private double _addressWidth;
+    private double _pathWidth;
 
     public PathBreadcrumbBar()
     {
+        // 自身无描边：导航透明在外，唯一圆角壳在地址栏
         Height = 32;
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        ColumnSpacing = 8;
+        Background = Brushes.Transparent;
+        BorderThickness = new Thickness(0);
+        Padding = new Thickness(0);
+        CornerRadius = default;
 
         _back = CreateNavButton(Symbol.ChevronLeft, () => BackClicked?.Invoke(this, EventArgs.Empty));
         _forward = CreateNavButton(Symbol.ChevronRight, () => ForwardClicked?.Invoke(this, EventArgs.Empty));
         _up = CreateNavButton(Symbol.ChevronUp, () => UpClicked?.Invoke(this, EventArgs.Empty));
         _refresh = CreateNavButton(Symbol.Refresh, () => RefreshClicked?.Invoke(this, EventArgs.Empty));
+
         var nav = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
             Children = { _back, _forward, _up, _refresh }
         };
-        Children.Add(nav);
 
         DockPanel.SetDock(_segments, Dock.Left);
         _display.Children.Add(_segments);
         _display.Children.Add(_spacer);
 
+        // 原生 TextBox + 空主题，避免 Fluent 描边叠在地址栏内
+        _editor = new global::Avalonia.Controls.TextBox
+        {
+            IsVisible = false,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Padding = new Thickness(6, 0),
+            FontSize = 13,
+            MinHeight = 0,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Theme = CreateBareTextBoxTheme()
+        };
+
+        _stage = new Panel { Children = { _display, _editor } };
+
         _address = new Border
         {
-            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(4, 0),
-            Height = 32,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(4, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Stretch,
             Cursor = new Cursor(StandardCursorType.Ibeam),
-            Child = new Grid { Children = { _display, _editor } }
+            Child = _stage
         };
+
+        var root = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        root.Children.Add(nav);
         Grid.SetColumn(_address, 1);
-        Children.Add(_address);
+        root.Children.Add(_address);
+        Child = root;
 
         _spacer.PointerPressed += (_, e) =>
         {
@@ -100,7 +136,7 @@ public class PathBreadcrumbBar : Grid
         };
         _address.SizeChanged += (_, e) =>
         {
-            _addressWidth = e.NewSize.Width;
+            _pathWidth = e.NewSize.Width;
             if (!_editing) RebuildDisplay();
         };
         _editor.KeyDown += OnEditorKeyDown;
@@ -160,14 +196,14 @@ public class PathBreadcrumbBar : Grid
 
     private void ApplyChrome()
     {
-        _address.Background = Brush("CardBackgroundBrush") ?? Brushes.White;
+        Background = Brushes.Transparent;
+        BorderBrush = null;
+        BorderThickness = new Thickness(0);
+        _address.Background = Brush("ControlFillBrush") ?? Brush("CardBackgroundBrush") ?? Brushes.White;
         _address.BorderBrush = Brush("ControlStrokeBrush") ?? Brush("StrokePrimaryBrush") ?? Brushes.Gray;
         _editor.Foreground = Brush("TextPrimaryBrush") ?? Brushes.Black;
         _editor.CaretBrush = Brush("AccentBrush") ?? Brushes.DodgerBlue;
-        ApplyNavChrome(_back, _canBack);
-        ApplyNavChrome(_forward, _canForward);
-        ApplyNavChrome(_up, _canUp);
-        ApplyNavChrome(_refresh, true);
+        ApplyNavState();
     }
 
     private void ApplyNavState()
@@ -198,6 +234,7 @@ public class PathBreadcrumbBar : Grid
             CornerRadius = new CornerRadius(4),
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
             Child = icon
         };
         ListRowChrome.WireHover(border, () =>
@@ -251,13 +288,13 @@ public class PathBreadcrumbBar : Grid
 
     private int ComputeVisibleStart()
     {
-        var avail = _addressWidth;
+        var avail = _pathWidth;
         if (avail <= 0 || _items.Count == 0) return 0;
 
         const double icon = 28;
         const double chevron = 18;
         const double overflowChip = 28;
-        const double pad = 16;
+        const double pad = 8;
         var budget = Math.Max(40, avail - icon - pad);
 
         var widths = new double[_items.Count];
@@ -308,7 +345,7 @@ public class PathBreadcrumbBar : Grid
         {
             Width = 24,
             Height = 24,
-            Margin = new Thickness(4, 0, 2, 0),
+            Margin = new Thickness(2, 0, 2, 0),
             CornerRadius = new CornerRadius(4),
             Background = Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Center,
@@ -484,6 +521,39 @@ public class PathBreadcrumbBar : Grid
             CancelEdit();
             e.Handled = true;
         }
+    }
+
+    private static ControlTheme CreateBareTextBoxTheme()
+    {
+        // 极简模板：无外框、无内边槽，避免与外壳双重描边
+        return new ControlTheme(typeof(global::Avalonia.Controls.TextBox))
+        {
+            Setters =
+            {
+                new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<global::Avalonia.Controls.TextBox>((box, ns) =>
+                {
+                    var presenter = new TextPresenter
+                    {
+                        Name = "PART_TextPresenter",
+                        TextWrapping = TextWrapping.NoWrap
+                    };
+                    presenter[!TextPresenter.TextProperty] = box[!global::Avalonia.Controls.TextBox.TextProperty];
+                    presenter[!TextPresenter.CaretIndexProperty] = box[!global::Avalonia.Controls.TextBox.CaretIndexProperty];
+                    presenter[!TextPresenter.SelectionStartProperty] = box[!global::Avalonia.Controls.TextBox.SelectionStartProperty];
+                    presenter[!TextPresenter.SelectionEndProperty] = box[!global::Avalonia.Controls.TextBox.SelectionEndProperty];
+                    presenter[!TextPresenter.CaretBrushProperty] = box[!global::Avalonia.Controls.TextBox.CaretBrushProperty];
+                    presenter[!TextPresenter.SelectionBrushProperty] = box[!global::Avalonia.Controls.TextBox.SelectionBrushProperty];
+                    ns.Register(presenter.Name!, presenter);
+                    return new ScrollViewer
+                    {
+                        Focusable = false,
+                        HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                        Content = presenter
+                    };
+                }))
+            }
+        };
     }
 
     private static bool IsRootToken(PathBreadcrumbItem i) =>

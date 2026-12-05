@@ -105,8 +105,8 @@
 | NavigationViewItemSeparator | NavigationViewItemSeparator | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | BreadcrumbBar | BreadcrumbBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | ItemClicked.Index + MaxDisplayedItems（斜杠分隔） |
 | CapsuleBreadcrumb / FlyBreadcrumbBar | CapsuleBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 胶囊芯片；激活 AccentLight/Accent；Chevron；内嵌关闭；主题悬停 |
-| PathBreadcrumb / FlyPathBreadcrumbBar | PathBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 透明导航钮+地址栏芯片；› 同级 / … 折叠；空白编辑；主题 ControlFillHover |
-| TabView / TabViewItem | TabView / TabViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 向日葵条带；TabView* 主题令牌；内嵌关闭/+；不含拖拽重排 |
+| PathBreadcrumb / FlyPathBreadcrumbBar | PathBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 透明导航 + 单层地址栏描边；› 同级 / … 折叠；空白编辑无嵌套输入框；ControlFillHover |
+| TabView / TabViewItem | TabView / TabViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 向日葵条带；TabView* 主题令牌；CloseButtonOverlayMode / CloseButtonPosition（默认靠右）；内嵌关闭/+；WPF 可拖拽重排 |
 | MenuItem (Symbol) | MenuItem | 已对齐 | 已对齐 * | 已对齐 | 已对齐 * | Icon 属性；MAUI 基于 Button 近似 |
 
 ---

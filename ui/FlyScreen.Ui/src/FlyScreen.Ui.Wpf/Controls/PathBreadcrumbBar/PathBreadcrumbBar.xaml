@@ -3,6 +3,7 @@
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls"
                     xmlns:icons="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons">
 
+  <!-- 透明导航钮：无外框，悬停浅底 -->
   <Style x:Key="FlyPathNavButtonStyle" TargetType="Button">
     <Setter Property="Width" Value="28"/>
     <Setter Property="Height" Value="28"/>
@@ -12,6 +13,7 @@
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Focusable" Value="False"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
@@ -31,19 +33,50 @@
     </Setter>
   </Style>
 
+  <!-- 地址栏内编辑：仅 ContentHost，禁止系统 TextBox 描边再叠一层 -->
+  <Style x:Key="FlyPathEditBoxStyle" TargetType="TextBox">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Padding" Value="6,0"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <ScrollViewer x:Name="PART_ContentHost"
+                        Margin="0"
+                        Focusable="False"
+                        HorizontalScrollBarVisibility="Hidden"
+                        VerticalScrollBarVisibility="Disabled"
+                        Background="Transparent"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style TargetType="{x:Type controls:PathBreadcrumbBar}">
     <Setter Property="Height" Value="32"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="SnapsToDevicePixels" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type controls:PathBreadcrumbBar}">
-          <Grid>
+          <!-- 资源管理器布局：透明导航 | 单层地址栏（唯一描边） -->
+          <Grid Background="Transparent" SnapsToDevicePixels="True">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+            <StackPanel Grid.Column="0"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="0,0,8,0">
               <Button x:Name="PART_BackButton" Style="{StaticResource FlyPathNavButtonStyle}" ToolTip="后退">
                 <controls:SymbolIcon Symbol="{x:Static icons:Symbol.ChevronLeft}" FontSize="14"/>
               </Button>
@@ -58,16 +91,18 @@
               </Button>
             </StackPanel>
 
+            <!-- 唯一圆角描边：芯片 + 空白编辑，禁止再套内框 -->
             <Border x:Name="PART_Address"
                     Grid.Column="1"
-                    Background="{DynamicResource CardBackgroundBrush}"
+                    Background="{DynamicResource ControlFillBrush}"
                     BorderBrush="{DynamicResource ControlStrokeBrush}"
                     BorderThickness="1"
                     CornerRadius="6"
-                    Padding="4,0"
+                    Padding="4,0,8,0"
                     Cursor="IBeam"
                     Focusable="True"
-                    SnapsToDevicePixels="True">
+                    SnapsToDevicePixels="True"
+                    UseLayoutRounding="True">
               <Grid>
                 <DockPanel x:Name="PART_Display" LastChildFill="True">
                   <StackPanel x:Name="PART_Segments"
@@ -76,18 +111,13 @@
                               VerticalAlignment="Center"/>
                   <Border x:Name="PART_Spacer"
                           Background="Transparent"
+                          BorderThickness="0"
                           MinWidth="24"
                           Cursor="IBeam"/>
                 </DockPanel>
                 <TextBox x:Name="PART_EditBox"
-                         Visibility="Collapsed"
-                         BorderThickness="0"
-                         Background="Transparent"
-                         Padding="6,0"
-                         FontSize="13"
-                         VerticalContentAlignment="Center"
-                         Foreground="{DynamicResource TextPrimaryBrush}"
-                         CaretBrush="{DynamicResource AccentBrush}"/>
+                         Style="{StaticResource FlyPathEditBoxStyle}"
+                         Visibility="Collapsed"/>
               </Grid>
             </Border>
           </Grid>

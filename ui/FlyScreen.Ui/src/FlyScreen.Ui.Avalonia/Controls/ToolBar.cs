@@ -111,11 +111,8 @@ public class ToolBar : Border
         _more.IsCheckedChanged += (_, _) => IsOverflowOpen = _more.IsChecked == true;
         PropertyChanged += OnOwnPropertyChanged;
         SizeChanged += (_, _) => Relayout();
-        AttachedToVisualTree += (_, _) =>
-        {
-            ApplyChrome();
-            Relayout();
-        };
+        AttachedToVisualTree += (_, _) => Relayout();
+        FlyTheme.Track(this, ApplyChrome);
     }
 
     public ObservableCollection<ToolBarItem> Items => _items;

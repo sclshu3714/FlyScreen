@@ -17,9 +17,9 @@ public sealed class PathBreadcrumbCommittedEventArgs : EventArgs
 }
 
 /// <summary>
-/// 资源管理器风格路径条（对标 WPF）：导航钮 + 地址栏段芯片 / › 同级菜单 / … 折叠 / 空白编辑。
+/// 资源管理器风格路径条：透明导航 + 单层地址栏（唯一描边）/ › 同级 / … 折叠 / 空白编辑。
 /// </summary>
-public class PathBreadcrumbBar : Grid
+public class PathBreadcrumbBar : Border
 {
     public static readonly BindableProperty PathTextProperty =
         BindableProperty.Create(nameof(PathText), typeof(string), typeof(PathBreadcrumbBar), "/",
@@ -33,23 +33,32 @@ public class PathBreadcrumbBar : Grid
     private readonly Border _refresh;
     private readonly Border _address;
     private readonly HorizontalStackLayout _segments = new() { Spacing = 0, VerticalOptions = LayoutOptions.Center };
-    private readonly Border _spacer = new() { BackgroundColor = Colors.Transparent, MinimumWidthRequest = 24, HeightRequest = 28 };
+    private readonly Border _spacer = new()
+    {
+        BackgroundColor = Colors.Transparent,
+        StrokeThickness = 0,
+        MinimumWidthRequest = 24,
+        HorizontalOptions = LayoutOptions.Fill,
+        VerticalOptions = LayoutOptions.Fill
+    };
     private readonly Grid _display = new();
     private readonly Entry _editor;
+    private readonly Grid _stage = new();
     private readonly Flyout _menuFlyout = new() { Placement = FlyoutPlacementMode.Bottom };
     private IReadOnlyList<PathBreadcrumbItem> _items = Array.Empty<PathBreadcrumbItem>();
     private bool _editing;
     private bool _canBack;
     private bool _canForward = true;
     private bool _canUp = true;
-    private double _addressWidth;
+    private double _pathWidth;
 
     public PathBreadcrumbBar()
     {
+        // 自身无描边：导航透明在外，唯一圆角壳在地址栏
         HeightRequest = 32;
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        ColumnSpacing = 8;
+        StrokeThickness = 0;
+        BackgroundColor = Colors.Transparent;
+        Padding = new Thickness(0);
 
         _back = CreateNavButton(Symbol.ChevronLeft, () => BackClicked?.Invoke(this, EventArgs.Empty));
         _forward = CreateNavButton(Symbol.ChevronRight, () => ForwardClicked?.Invoke(this, EventArgs.Empty));
@@ -58,10 +67,10 @@ public class PathBreadcrumbBar : Grid
         var nav = new HorizontalStackLayout
         {
             Spacing = 2,
+            Margin = new Thickness(0, 0, 8, 0),
             VerticalOptions = LayoutOptions.Center,
             Children = { _back, _forward, _up, _refresh }
         };
-        Children.Add(nav);
 
         _editor = FlyInput.Configure(new Entry
         {
@@ -69,7 +78,10 @@ public class PathBreadcrumbBar : Grid
             FontSize = 13,
             BackgroundColor = Colors.Transparent
         });
+        // 去掉平台 Entry 外框，避免地址栏内再叠一层输入框
+        _editor.HandlerChanged += (_, _) => StripEntryChrome(_editor);
         _editor.Completed += (_, _) => CommitEdit();
+        _editor.Unfocused += (_, _) => { if (_editing) CancelEdit(); };
 
         var dock = new Grid
         {
@@ -83,16 +95,30 @@ public class PathBreadcrumbBar : Grid
         dock.Add(_spacer, 1, 0);
         _display.Children.Add(dock);
 
+        _stage.Children.Add(_display);
+        _stage.Children.Add(_editor);
+
         _address = new Border
         {
             StrokeThickness = 1,
             StrokeShape = new RoundRectangle { CornerRadius = 6 },
-            Padding = new Thickness(4, 0),
-            HeightRequest = 32,
-            Content = new Grid { Children = { _display, _editor } }
+            Padding = new Thickness(4, 0, 8, 0),
+            VerticalOptions = LayoutOptions.Fill,
+            Content = _stage
         };
-        Grid.SetColumn(_address, 1);
-        Children.Add(_address);
+
+        var root = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Star)
+            },
+            VerticalOptions = LayoutOptions.Fill
+        };
+        root.Add(nav, 0, 0);
+        root.Add(_address, 1, 0);
+        Content = root;
 
         var spacerTap = new TapGestureRecognizer();
         spacerTap.Tapped += (_, _) => EnterEdit();
@@ -100,7 +126,7 @@ public class PathBreadcrumbBar : Grid
 
         _address.SizeChanged += (_, _) =>
         {
-            _addressWidth = _address.Width;
+            _pathWidth = _address.Width;
             if (!_editing) RebuildDisplay();
         };
 
@@ -142,10 +168,6 @@ public class PathBreadcrumbBar : Grid
 
     public void SetNavTips(string back, string forward, string up, string refresh)
     {
-        AutomationProperties.SetHelpText(_back, back);
-        AutomationProperties.SetHelpText(_forward, forward);
-        AutomationProperties.SetHelpText(_up, up);
-        AutomationProperties.SetHelpText(_refresh, refresh);
         ToolTipProperties.SetText(_back, back);
         ToolTipProperties.SetText(_forward, forward);
         ToolTipProperties.SetText(_up, up);
@@ -154,13 +176,12 @@ public class PathBreadcrumbBar : Grid
 
     private void ApplyChrome()
     {
-        _address.BackgroundColor = ThemeColors.Get("CardBackground", Colors.White);
+        BackgroundColor = Colors.Transparent;
+        StrokeThickness = 0;
+        _address.BackgroundColor = ThemeColors.Get("ControlFill", ThemeColors.Get("CardBackground", Colors.White));
         _address.Stroke = ThemeColors.Get("ControlStroke", ThemeColors.Get("StrokePrimary", Colors.Gray));
         _editor.TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
-        ApplyNavChrome(_back, _canBack);
-        ApplyNavChrome(_forward, _canForward);
-        ApplyNavChrome(_up, _canUp);
-        ApplyNavChrome(_refresh, true);
+        ApplyNavState();
     }
 
     private void ApplyNavState()
@@ -175,8 +196,7 @@ public class PathBreadcrumbBar : Grid
     {
         btn.Opacity = enabled ? 1 : 0.35;
         btn.InputTransparent = !enabled;
-        var icon = btn.Content as SymbolIcon;
-        if (icon is not null)
+        if (btn.Content is SymbolIcon icon)
             icon.Foreground = ThemeColors.Get("TextPrimary", Colors.Black);
         if (!ListRowChrome.GetIsHovered(btn))
             btn.BackgroundColor = Colors.Transparent;
@@ -192,6 +212,7 @@ public class PathBreadcrumbBar : Grid
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = 4 },
             BackgroundColor = Colors.Transparent,
+            VerticalOptions = LayoutOptions.Center,
             Content = icon
         };
         var tap = new TapGestureRecognizer();
@@ -242,13 +263,13 @@ public class PathBreadcrumbBar : Grid
 
     private int ComputeVisibleStart()
     {
-        var avail = _addressWidth;
+        var avail = _pathWidth;
         if (avail <= 0 || _items.Count == 0) return 0;
 
         const double icon = 28;
         const double chevron = 18;
         const double overflowChip = 28;
-        const double pad = 16;
+        const double pad = 8;
         var budget = Math.Max(40, avail - icon - pad);
 
         var widths = new double[_items.Count];
@@ -281,28 +302,24 @@ public class PathBreadcrumbBar : Grid
         return Math.Clamp(start, 0, Math.Max(0, _items.Count - 1));
     }
 
-    private static double EstimateTextWidth(string text) =>
-        Math.Max(8, text.Length * 7.2); // 13px 近似
+    private static double EstimateTextWidth(string text) => Math.Max(8, text.Length * 7.2);
 
     private View CreateRootIcon()
     {
-        // RootIconGeometry 预留；MAUI 首期统一用 Home 符号，避免几何解析平台差异
         var glyph = new SymbolIcon(Symbol.Home)
         {
             IconSize = 14,
             Foreground = ThemeColors.Get("TextSecondary", Colors.Gray),
             InputTransparent = true
         };
-
         var rootItem = _items.FirstOrDefault(i => i.Id is null)
                        ?? _items.FirstOrDefault(IsRootToken)
                        ?? new PathBreadcrumbItem { Id = null, Title = "/", ParentId = null };
-
         var host = new Border
         {
             WidthRequest = 24,
             HeightRequest = 24,
-            Margin = new Thickness(4, 0, 2, 0),
+            Margin = new Thickness(2, 0, 2, 0),
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = 4 },
             BackgroundColor = Colors.Transparent,
@@ -450,7 +467,7 @@ public class PathBreadcrumbBar : Grid
             }
         }
 
-        var panel = new Border
+        _menuFlyout.Content = new Border
         {
             StrokeThickness = 1,
             Stroke = ThemeColors.Get("StrokePrimary", Colors.Gray),
@@ -458,7 +475,6 @@ public class PathBreadcrumbBar : Grid
             BackgroundColor = ThemeColors.Get("PopupBackground", ThemeColors.Get("CardBackground", Colors.White)),
             Content = list
         };
-        _menuFlyout.Content = panel;
         _menuFlyout.PlacementTarget = anchor;
         _menuFlyout.IsOpen = true;
     }
@@ -502,6 +518,28 @@ public class PathBreadcrumbBar : Grid
         PathText = text;
         PathCommitted?.Invoke(this, new PathBreadcrumbCommittedEventArgs(text));
         RebuildDisplay();
+    }
+
+    private static void StripEntryChrome(Entry entry)
+    {
+        var view = entry.Handler?.PlatformView;
+        if (view is null) return;
+        var t = view.GetType();
+        // WinUI TextBox
+        if (t.FullName is not ("Microsoft.UI.Xaml.Controls.TextBox" or "Windows.UI.Xaml.Controls.TextBox"))
+            return;
+        try
+        {
+            var thicknessType = t.Assembly.GetType("Microsoft.UI.Xaml.Thickness")
+                ?? t.Assembly.GetType("Windows.UI.Xaml.Thickness");
+            if (thicknessType is not null)
+                t.GetProperty("BorderThickness")?.SetValue(view, Activator.CreateInstance(thicknessType, 0d, 0d, 0d, 0d));
+            t.GetProperty("Background")?.SetValue(view, null);
+        }
+        catch
+        {
+            // 平台差异忽略
+        }
     }
 
     private static bool IsRootToken(PathBreadcrumbItem i) =>

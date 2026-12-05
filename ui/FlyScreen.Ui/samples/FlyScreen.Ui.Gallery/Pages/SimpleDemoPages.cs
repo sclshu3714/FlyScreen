@@ -38,6 +38,23 @@ internal static class DemoUi
         Margin = new Thickness(0, topMargin, 0, 0)
     };
 
+    public static Fui.ComboBox EnumCombo<T>(T selected, Action<T> changed, double width = 220) where T : struct, Enum
+    {
+        var combo = new Fui.ComboBox
+        {
+            Width = width,
+            ItemsSource = Enum.GetValues(typeof(T)),
+            SelectedItem = selected,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedItem is T value)
+                changed(value);
+        };
+        return combo;
+    }
+
     /// <summary>属性面板勾选与控件 bool/bool? 属性双向联动。</summary>
     public static Fui.CheckBox BoundCheckBox(string content, object source, string path, Thickness? margin = null)
     {
@@ -1053,10 +1070,14 @@ public sealed class CapsuleBreadcrumbBarPage : DemoPageBase
         });
         var log = DemoUi.Hint("", topMargin: 12);
         bar.SegmentClicked += (_, e) => log.Text = $"点击: {e.Segment.Title}";
-        bar.SegmentCloseClicked += (_, e) => log.Text = $"关闭: {e.Segment.Title}";
+        bar.SegmentCloseClicked += (_, e) =>
+        {
+            log.Text = $"关闭: {e.Segment.Title}";
+            bar.Items.Remove(e.Segment);
+        };
         Content = DemoUi.Build(
             new StackPanel { Children = { bar, log }, VerticalAlignment = VerticalAlignment.Center },
-            DemoUi.Hint("自 FlyBreadcrumbBar 迁移：胶囊段 + Chevron；激活态 Accent；可 ShowClose"),
+            DemoUi.Hint("步骤式焦点：点击只切换激活胶囊，不移除其它项；可 ShowClose"),
             () => """
                   bar.SetItems(new[] {
                     new CapsuleBreadcrumbSegment { Id="a", Title="网络" },
@@ -1065,7 +1086,7 @@ public sealed class CapsuleBreadcrumbBarPage : DemoPageBase
                   """,
             () => """
                   var bar = new CapsuleBreadcrumbBar();
-                  bar.SegmentClicked += (_, e) => { /* e.Segment */ };
+                  bar.SegmentClicked += (_, e) => { /* 已 NavigateTo：仅切换 IsActive */ };
                   """);
     }
 }
@@ -1112,7 +1133,7 @@ public sealed class PathBreadcrumbBarPage : DemoPageBase
 
         Content = DemoUi.Build(
             new StackPanel { Children = { bar, log } },
-            DemoUi.Hint("自 FlyPathBreadcrumbBar 迁移：导航钮 + 地址栏；› 同级菜单；空白编辑；缩窄出现 …"),
+            DemoUi.Hint("透明导航 + 单层地址栏；› 同级菜单；空白处编辑（无嵌套输入框描边）"),
             () => """
                   <ui:PathBreadcrumbBar/>
                   <!-- SetItems / SiblingProvider / SetNavState -->
@@ -1168,20 +1189,29 @@ public sealed class TabViewPage : DemoPageBase
             {
                 Children =
                 {
-                    DemoUi.Hint("投影播放器向日葵式 Tab：深色条、圆角顶页签、分隔 +、可关闭/拖拽。"),
+                    DemoUi.Hint("向日葵式 Tab：主题条带；关闭钮靠右；OverlayMode / Position 可调。"),
                     DemoUi.BoundCheckBox("CanAddTabs", tabs, nameof(Fui.TabView.CanAddTabs), new Thickness(0, 12, 0, 0)),
-                    DemoUi.BoundCheckBox("CanReorderTabs", tabs, nameof(Fui.TabView.CanReorderTabs))
+                    DemoUi.BoundCheckBox("CanReorderTabs", tabs, nameof(Fui.TabView.CanReorderTabs)),
+                    DemoUi.Label("CloseButtonOverlayMode", 12),
+                    DemoUi.EnumCombo(tabs.CloseButtonOverlayMode, v => tabs.CloseButtonOverlayMode = v),
+                    DemoUi.Label("CloseButtonPosition", 12),
+                    DemoUi.EnumCombo(tabs.CloseButtonPosition, v => tabs.CloseButtonPosition = v)
                 }
             },
             () => """
-                  <ui:TabView CanAddTabs="True">
+                  <ui:TabView CanAddTabs="True"
+                              CloseButtonOverlayMode="OnPointerOver"
+                              CloseButtonPosition="Right">
                     <ui:TabViewItem Header="概况">...</ui:TabViewItem>
                     <ui:TabViewItem Header="固定" IsClosable="False">...</ui:TabViewItem>
                   </ui:TabView>
                   """,
             () => """
-                  var tabs = new TabView { CanAddTabs = true };
-                  tabs.Items.Add(new TabViewItem { Header = "概况", Content = "..." });
+                  var tabs = new TabView {
+                    CanAddTabs = true,
+                    CloseButtonPosition = TabViewCloseButtonPosition.Right,
+                    CloseButtonOverlayMode = TabViewCloseButtonOverlayMode.OnPointerOver
+                  };
                   """);
     }
 }

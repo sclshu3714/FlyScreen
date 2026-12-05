@@ -5,8 +5,8 @@ public sealed class CapsuleBreadcrumbSegment
 {
     public required string Id { get; init; }
     public required string Title { get; init; }
-    public bool IsActive { get; init; }
+    public bool IsActive { get; set; }
     public bool IsClickable { get; init; } = true;
     /// <summary>是否显示关闭按钮（如工具工作区 Tab）。</summary>
-    public bool ShowClose { get; init; }
+    public bool ShowClose { get; set; }
 }

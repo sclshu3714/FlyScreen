@@ -33,11 +33,8 @@ public class Button : global::Avalonia.Controls.Button, IAppearanceControl, IIco
         Padding = new Thickness(12, 6);
         CornerRadius = new CornerRadius(6);
         HorizontalContentAlignment = HorizontalAlignment.Center;
-        AttachedToVisualTree += (_, _) =>
-        {
-            ApplyAppearance();
-            RebuildContent();
-        };
+        AttachedToVisualTree += (_, _) => RebuildContent();
+        FlyTheme.Track(this, ApplyAppearance);
     }
 
     public ControlAppearance Appearance
