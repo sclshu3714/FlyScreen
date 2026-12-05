@@ -40,6 +40,8 @@
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/TimePicker/TimePicker.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/MenuItem/MenuItem.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ToolBar/ToolBar.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ButtonEdit/ButtonEdit.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/SegmentedControl/SegmentedControl.xaml"/>
 
     <!-- Surfaces -->
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/Card/Card.xaml"/>
@@ -53,6 +55,7 @@
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/Snackbar/Snackbar.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ProgressRing/ProgressRing.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ProgressBar/ProgressBar.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/LoadingOverlay/LoadingOverlay.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/InfoBadge/InfoBadge.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/Arc/Arc.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ContentDialog/ContentDialog.xaml"/>

@@ -2126,6 +2126,124 @@ public sealed class ImageIconPage : DemoPageBase
     }
 }
 
+[DemoPage("LoadingOverlay", "反馈", 35)]
+public sealed class LoadingOverlayPage : DemoPageBase
+{
+    public LoadingOverlayPage()
+    {
+        var overlay = new Fui.LoadingOverlay
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        var host = new Grid
+        {
+            Width = 320,
+            Height = 180,
+            Background = System.Windows.Media.Brushes.DimGray,
+            Children =
+            {
+                new Fui.TextBlock
+                {
+                    Text = "内容区域",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = System.Windows.Media.Brushes.White
+                },
+                overlay
+            }
+        };
+        var toggle = new Fui.Button { Content = "显示 / 隐藏", Appearance = ControlAppearance.Primary };
+        toggle.Click += (_, _) =>
+        {
+            if (overlay.IsActive)
+                overlay.Hide();
+            else
+                overlay.Show("加载中…");
+        };
+        var preview = new StackPanel
+        {
+            Children =
+            {
+                host,
+                toggle.Also(b => b.Margin = new Thickness(0, 12, 0, 0))
+            }
+        };
+        Content = DemoUi.Build(
+            preview,
+            DemoUi.Hint("短弧旋转遮罩；对标业务 LoadingOverlay。"),
+            () => """
+                  <Grid>
+                    <ui:LoadingOverlay x:Name="Overlay"/>
+                  </Grid>
+                  """,
+            () => """
+                  overlay.Show("加载中…");
+                  overlay.Hide();
+                  """);
+    }
+}
+
+[DemoPage("ButtonEdit", "基础", 85)]
+public sealed class ButtonEditPage : DemoPageBase
+{
+    public ButtonEditPage()
+    {
+        var edit = new Fui.ButtonEdit
+        {
+            Width = 320,
+            Placeholder = "选择文件或输入路径",
+            Buttons =
+            {
+                new Fui.ButtonEditItem { Content = "浏览", Mode = Fui.ButtonEditMode.OpenFile, Tip = "选择文件" }
+            }
+        };
+        Content = DemoUi.Build(
+            edit,
+            DemoUi.Hint("单边框 + 尾部动作钮；对标业务 ButtonEdit。"),
+            () => """
+                  <ui:ButtonEdit Placeholder="路径">
+                    <ui:ButtonEditItem Content="浏览" Mode="OpenFile"/>
+                  </ui:ButtonEdit>
+                  """,
+            () => """
+                  var edit = new ButtonEdit { Placeholder = "路径" };
+                  edit.Buttons.Add(new ButtonEditItem { Content = "浏览", Mode = ButtonEditMode.OpenFile });
+                  """);
+    }
+}
+
+[DemoPage("SegmentedControl", "基础", 90)]
+public sealed class SegmentedControlPage : DemoPageBase
+{
+    public SegmentedControlPage()
+    {
+        var seg = new Fui.SegmentedControl
+        {
+            SelectedIndex = 1,
+            Items =
+            {
+                new Fui.SegmentedControlItem { Content = "1×4" },
+                new Fui.SegmentedControlItem { Content = "2×2" },
+                new Fui.SegmentedControlItem { Content = "列表" }
+            }
+        };
+        Content = DemoUi.Build(
+            seg,
+            DemoUi.Hint("对标现网 SegBtn / SegBtnActive（SoftPrimary 选中）。"),
+            () => """
+                  <ui:SegmentedControl SelectedIndex="1">
+                    <ui:SegmentedControlItem Content="1×4"/>
+                    <ui:SegmentedControlItem Content="2×2"/>
+                  </ui:SegmentedControl>
+                  """,
+            () => """
+                  var seg = new SegmentedControl { SelectedIndex = 0 };
+                  seg.Items.Add(new SegmentedControlItem { Content = "A" });
+                  """);
+    }
+}
+
 internal static class FluentExtensions
 {
     public static T Also<T>(this T value, Action<T> action)

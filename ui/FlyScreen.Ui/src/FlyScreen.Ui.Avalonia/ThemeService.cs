@@ -59,7 +59,7 @@ public static class ThemeService
 
         app.Resources["CornerRadiusSmall"] = new CornerRadius(4);
         app.Resources["CornerRadiusMedium"] = new CornerRadius(8);
-        app.Resources["ControlHeight"] = 32d;
+        app.Resources["ControlHeight"] = 34d;
         app.Resources["ListViewCellPadding"] = new Thickness(12, 8, 12, 8);
 
         app.Resources["Theme.SupportsWallpaper"] = tokens.SupportsWallpaper;

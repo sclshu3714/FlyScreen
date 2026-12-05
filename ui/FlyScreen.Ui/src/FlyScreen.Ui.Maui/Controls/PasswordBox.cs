@@ -30,6 +30,12 @@ public class PasswordBox : TextBox
         BindableProperty.Create(nameof(PeekDuration), typeof(TimeSpan), typeof(PasswordBox),
             TimeSpan.FromSeconds(1));
 
+    public static readonly BindableProperty ShowPasswordTipProperty =
+        BindableProperty.Create(nameof(ShowPasswordTip), typeof(string), typeof(PasswordBox), string.Empty);
+
+    public static readonly BindableProperty HidePasswordTipProperty =
+        BindableProperty.Create(nameof(HidePasswordTip), typeof(string), typeof(PasswordBox), string.Empty);
+
     private readonly Border _reveal;
     private readonly SymbolIcon _eye = new(Symbol.EyeOpen) { IconSize = 14 };
     private bool _syncing;
@@ -37,6 +43,8 @@ public class PasswordBox : TextBox
 
     public PasswordBox()
     {
+        HeightRequest = 36;
+        MinimumHeightRequest = 36;
         EntryControl.IsPassword = true;
         EntryControl.TextChanged += (_, e) =>
         {
@@ -49,8 +57,8 @@ public class PasswordBox : TextBox
 
         _reveal = new Border
         {
-            WidthRequest = 22,
-            HeightRequest = 22,
+            WidthRequest = 28,
+            HeightRequest = 28,
             Margin = new Thickness(2, 0, 0, 0),
             StrokeThickness = 0,
             BackgroundColor = Colors.Transparent,
@@ -99,7 +107,35 @@ public class PasswordBox : TextBox
         set => SetValue(PeekDurationProperty, value);
     }
 
+    public string ShowPasswordTip
+    {
+        get => (string)GetValue(ShowPasswordTipProperty);
+        set => SetValue(ShowPasswordTipProperty, value ?? string.Empty);
+    }
+
+    public string HidePasswordTip
+    {
+        get => (string)GetValue(HidePasswordTipProperty);
+        set => SetValue(HidePasswordTipProperty, value ?? string.Empty);
+    }
+
+    /// <summary>与 SecurePasswordBox.IsRevealed 同义。</summary>
+    public bool IsRevealed
+    {
+        get => IsPasswordRevealed;
+        set => IsPasswordRevealed = value;
+    }
+
+    /// <summary>与 SecurePasswordBox.Placeholder 同义。</summary>
+    public string Placeholder
+    {
+        get => PlaceholderText;
+        set => PlaceholderText = value ?? string.Empty;
+    }
+
     public event EventHandler? PasswordChanged;
+
+    public void FocusInput() => EntryControl.Focus();
 
     private async Task ToggleRevealAsync()
     {

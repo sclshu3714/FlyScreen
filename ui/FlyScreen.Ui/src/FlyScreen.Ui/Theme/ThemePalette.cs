@@ -134,7 +134,7 @@ public static class ThemePalette
         SpacingM: 12,
         SpacingL: 16,
         SpacingXL: 24,
-        ControlHeight: 32);
+        ControlHeight: 34);
 
     public static bool SupportsWallpaper(ApplicationTheme theme) =>
         theme == ApplicationTheme.Wallpaper;

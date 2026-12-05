@@ -46,7 +46,7 @@ public class Button : global::Avalonia.Controls.Button, IAppearanceControl, IIco
     {
         MinHeight = 32;
         Padding = new Thickness(12, 6);
-        CornerRadius = new CornerRadius(6);
+        CornerRadius = new CornerRadius(8);
         HorizontalContentAlignment = HorizontalAlignment.Center;
         AttachedToVisualTree += (_, _) => RebuildContent();
         FlyTheme.Track(this, ApplyAppearance);
@@ -194,6 +194,12 @@ public class Button : global::Avalonia.Controls.Button, IAppearanceControl, IIco
                     Bracket == ButtonBracketKind.None
                         ? Brushes.Transparent
                         : Resource("ControlStrokeBrush", Brushes.Gray)),
+            ControlAppearance.SoftPrimary =>
+                (Resource("AccentLightBrush", Brushes.LightBlue), accent, accent),
+            ControlAppearance.SoftCaution =>
+                (Resource("CautionBackgroundBrush", Brushes.LightYellow),
+                    Resource("CautionBrush", Brushes.Orange),
+                    Resource("CautionBrush", Brushes.Orange)),
             _ => (accent, Resource("TextOnAccentBrush", Brushes.White), accent)
         };
         BorderThickness = Bracket == ButtonBracketKind.None ? new Thickness(1) : new Thickness(0);

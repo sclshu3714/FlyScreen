@@ -15,6 +15,15 @@ public static class ThemeService
     public static IReadOnlyDictionary<string, string> GetColorMap(ApplicationTheme? theme = null) =>
         ThemePalette.ToColorMap(ThemePalette.Get(theme ?? Current));
 
+    /// <summary>弹层页写入实心 ForDialog 色板（<see cref="Controls.DialogShell.PrepareOverlayPage"/> 等）。</summary>
+    public static void ApplyForDialogColors(Page page, ApplicationTheme? theme = null, bool useWallpaper = false)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        var map = ThemePalette.ToColorMap(ThemePalette.ForDialog(theme ?? Current, useWallpaper));
+        foreach (var (key, hex) in map)
+            page.Resources[key] = Color.FromArgb(hex);
+    }
+
     public static void Apply(ApplicationTheme theme, Action<IReadOnlyDictionary<string, string>> applyToResources)
     {
         Current = theme;

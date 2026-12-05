@@ -32,6 +32,14 @@ internal static class ControlTheme
                 Colors.Transparent,
                 ThemeColors.Get("TextPrimary", Colors.Black),
                 Colors.Transparent),
+            ControlAppearance.SoftPrimary => (
+                ThemeColors.Get("AccentLight", Color.FromArgb("#DBEAFE")),
+                ThemeColors.Get("Accent", Color.FromArgb("#2563EB")),
+                ThemeColors.Get("Accent", Color.FromArgb("#2563EB"))),
+            ControlAppearance.SoftCaution => (
+                ThemeColors.Get("CautionBackground", Color.FromArgb("#FEF3C7")),
+                ThemeColors.Get("Caution", Color.FromArgb("#D97706")),
+                ThemeColors.Get("Caution", Color.FromArgb("#D97706"))),
             _ => Solid("Accent", Colors.DodgerBlue)
         };
 
@@ -58,7 +66,7 @@ public class Button : Border
 
     public static readonly BindableProperty CornerRadiusProperty =
         BindableProperty.Create(nameof(CornerRadius), typeof(CornerRadius), typeof(Button),
-            new CornerRadius(6), propertyChanged: OnVisualPropertyChanged);
+            new CornerRadius(8), propertyChanged: OnVisualPropertyChanged);
 
     public static readonly BindableProperty ShowContentProperty =
         BindableProperty.Create(nameof(ShowContent), typeof(bool), typeof(Button), true,

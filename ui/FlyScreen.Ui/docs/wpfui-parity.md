@@ -45,11 +45,11 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Button | Button | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Appearance + Icon + CornerRadius + ShowContent；Bracket 8 种异形描边（四向 × 普通/外撇） |
+| Button | Button | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Appearance 含 SoftPrimary/SoftCaution；默认高 34 / 圆角 8（贴合现网）；Bracket 8 种 |
 | HyperlinkButton | HyperlinkButton | 已对齐 | 已对齐 | 已对齐 | 已对齐 | NavigateUri |
 | ToggleSwitch | ToggleSwitch | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | TextBox | TextBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | PlaceholderText |
-| PasswordBox | PasswordBox | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | 眼睛显隐 + Placeholder；peek 行为按平台近似 |
+| PasswordBox | PasswordBox | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 高 36 / 圆角 6；ShowPasswordTip/HidePasswordTip/IsRevealed/Placeholder 别名；peek 按平台近似 |
 | NumberBox | NumberBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | 增减按钮 + FormatString |
 | CheckBox | CheckBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | ComboBox | ComboBox / ComboBoxItem | 已对齐 | 已对齐 * | 已对齐 | 已对齐 * | 实心下拉；MAUI 基于 Picker |
@@ -61,6 +61,8 @@
 | CalendarDatePicker | CalendarDatePicker | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | SelectedDate；跨端日期选择器近似 |
 | TimePicker | TimePicker | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | SelectedTime；跨端时间选择器近似 |
 | ToolBar | ToolBar / ToolBarItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 左右停靠；统一 ButtonAppearance |
+| — | ButtonEdit | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 业务迁入；尾钮 OpenFile/OpenFolder/Custom |
+| — | SegmentedControl | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 对标 SegBtn；选中 SoftPrimary |
 
 ---
 
@@ -85,7 +87,9 @@
 | SnackbarPresenter | SnackbarPresenter | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | ProgressRing | ProgressRing | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | 不确定动画 + Progress 确定弧；MAUI 用 GraphicsView 绘制近似 |
 | ProgressBar | ProgressBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Value 确定进度 + IsIndeterminate |
+| — | LoadingOverlay | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 业务迁入；短弧旋转 + 遮罩 + Message |
 | ContentDialog | ContentDialog + ContentDialogHost / Service | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | ShowAsync；Host 隔离浮层；Avalonia 无 Host 时挂 OverlayLayer，MAUI 挂当前页覆盖层 |
+| — | DialogShell（MAUI） | — | 已对齐 * | — | 已对齐 * | 对标 MauiDialogShell；Title/Body/Footer；PrepareOverlayPage |
 | MessageBox | MessageBox | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ShowDialogAsync；扩展 Severity / ShowAsync；WPF 为 Window，Avalonia/MAUI 为 Overlay 覆盖层 |
 | Badge | Badge | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Appearance；扩展 CornerRadius |
 | InfoBadge | InfoBadge | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Severity + Value |

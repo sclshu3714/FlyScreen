@@ -54,6 +54,14 @@ public class PasswordBox : TextBox
         DependencyProperty.Register(nameof(PeekDuration), typeof(TimeSpan), typeof(PasswordBox),
             new PropertyMetadata(TimeSpan.FromSeconds(DefaultPeekSeconds), OnPeekDurationChanged));
 
+    public static readonly DependencyProperty ShowPasswordTipProperty =
+        DependencyProperty.Register(nameof(ShowPasswordTip), typeof(string), typeof(PasswordBox),
+            new PropertyMetadata(string.Empty, OnTipChanged));
+
+    public static readonly DependencyProperty HidePasswordTipProperty =
+        DependencyProperty.Register(nameof(HidePasswordTip), typeof(string), typeof(PasswordBox),
+            new PropertyMetadata(string.Empty, OnTipChanged));
+
     public static readonly RoutedEvent PasswordChangedEvent = EventManager.RegisterRoutedEvent(
         nameof(PasswordChanged), RoutingStrategy.Bubble, typeof(RoutedEventHandler), typeof(PasswordBox));
 
@@ -90,6 +98,41 @@ public class PasswordBox : TextBox
     {
         get => (TimeSpan)GetValue(PeekDurationProperty);
         set => SetValue(PeekDurationProperty, value);
+    }
+
+    /// <summary>掩码态眼睛按钮提示（对标 SecurePasswordBox.ShowPasswordTip）。</summary>
+    public string ShowPasswordTip
+    {
+        get => (string)GetValue(ShowPasswordTipProperty);
+        set => SetValue(ShowPasswordTipProperty, value ?? string.Empty);
+    }
+
+    /// <summary>明文态眼睛按钮提示（对标 SecurePasswordBox.HidePasswordTip）。</summary>
+    public string HidePasswordTip
+    {
+        get => (string)GetValue(HidePasswordTipProperty);
+        set => SetValue(HidePasswordTipProperty, value ?? string.Empty);
+    }
+
+    /// <summary>与 SecurePasswordBox.IsRevealed 同义。</summary>
+    public bool IsRevealed
+    {
+        get => IsPasswordRevealed;
+        set => IsPasswordRevealed = value;
+    }
+
+    /// <summary>与 SecurePasswordBox.Placeholder 同义（映射 PlaceholderText）。</summary>
+    public string Placeholder
+    {
+        get => PlaceholderText;
+        set => PlaceholderText = value ?? string.Empty;
+    }
+
+    /// <summary>聚焦输入区（对标 SecurePasswordBox.FocusInput）。</summary>
+    public void FocusInput()
+    {
+        Focus();
+        CaretIndex = Text?.Length ?? 0;
     }
 
     public event RoutedEventHandler PasswordChanged
@@ -353,7 +396,10 @@ public class PasswordBox : TextBox
         {
             FontSize = 14
         };
-        _revealButton.ToolTip = IsPasswordRevealed ? "隐藏密码" : "显示密码";
+        var tip = IsPasswordRevealed
+            ? (string.IsNullOrEmpty(HidePasswordTip) ? "隐藏密码" : HidePasswordTip)
+            : (string.IsNullOrEmpty(ShowPasswordTip) ? "显示密码" : ShowPasswordTip);
+        _revealButton.ToolTip = tip;
         _revealButton.Appearance = ControlAppearance.Transparent;
     }
 
@@ -398,5 +444,11 @@ public class PasswordBox : TextBox
     {
         if (d is PasswordBox box && e.NewValue is TimeSpan span && span > TimeSpan.Zero)
             box._peekTimer.Interval = span;
+    }
+
+    private static void OnTipChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is PasswordBox box)
+            box.UpdateRevealButton();
     }
 }

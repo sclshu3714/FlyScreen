@@ -37,7 +37,7 @@ public class Button : System.Windows.Controls.Button, IAppearanceControl, IIconC
 
     public static readonly DependencyProperty CornerRadiusProperty =
         DependencyProperty.Register(nameof(CornerRadius), typeof(CornerRadius), typeof(Button),
-            new PropertyMetadata(new CornerRadius(6)));
+            new PropertyMetadata(new CornerRadius(8)));
 
     public static readonly DependencyProperty ShowContentProperty =
         DependencyProperty.Register(nameof(ShowContent), typeof(bool), typeof(Button),
