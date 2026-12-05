@@ -1153,7 +1153,7 @@ public sealed class TabViewPage : DemoPageBase
     {
         var tabs = new Fui.TabView
         {
-            Width = 520,
+            Width = 420,
             Height = 280,
             CanAddTabs = true,
             CanReorderTabs = true
@@ -1161,24 +1161,46 @@ public sealed class TabViewPage : DemoPageBase
         tabs.Items.Add(new Fui.TabViewItem
         {
             Header = "概况",
+            Icon = new Fui.SymbolIcon(Symbol.Home) { FontSize = 14 },
             Content = DemoUi.Body("第一个页签内容。")
         });
         tabs.Items.Add(new Fui.TabViewItem
         {
             Header = "详情",
+            Icon = new Fui.SymbolIcon(Symbol.List) { FontSize = 14 },
             Content = DemoUi.Body("第二个页签内容。")
         });
         tabs.Items.Add(new Fui.TabViewItem
         {
             Header = "固定",
+            Icon = new Fui.SymbolIcon(Symbol.Lock) { FontSize = 14 },
             IsClosable = false,
             Content = DemoUi.Body("不可关闭的页签。")
         });
+        // 额外页签用于演示溢出「更多」
+        foreach (var (title, symbol) in new (string, Symbol)[]
+                 {
+                     ("网络", Symbol.Network),
+                     ("安全", Symbol.Security),
+                     ("日志", Symbol.Log),
+                     ("设置", Symbol.Settings),
+                     ("帮助", Symbol.Help)
+                 })
+        {
+            tabs.Items.Add(new Fui.TabViewItem
+            {
+                Header = title,
+                Icon = new Fui.SymbolIcon(symbol) { FontSize = 14 },
+                Content = DemoUi.Body($"{title} 页签内容。")
+            });
+        }
+
         tabs.TabAdding += (_, e) =>
         {
             e.TabItem = new Fui.TabViewItem
             {
                 Header = $"新建 {tabs.Items.Count + 1}",
+                Icon = new Fui.SymbolIcon(Symbol.Add) { FontSize = 14 },
                 Content = DemoUi.Body("通过 + 新增的页签。")
             };
         };
@@ -1189,7 +1211,7 @@ public sealed class TabViewPage : DemoPageBase
             {
                 Children =
                 {
-                    DemoUi.Hint("向日葵式 Tab：主题条带；关闭钮靠右；OverlayMode / Position 可调。"),
+                    DemoUi.Hint("Icon 可选；过宽显示「⋯」更多，点溢出项会移到最左并激活。"),
                     DemoUi.BoundCheckBox("CanAddTabs", tabs, nameof(Fui.TabView.CanAddTabs), new Thickness(0, 12, 0, 0)),
                     DemoUi.BoundCheckBox("CanReorderTabs", tabs, nameof(Fui.TabView.CanReorderTabs)),
                     DemoUi.Label("CloseButtonOverlayMode", 12),
@@ -1199,19 +1221,17 @@ public sealed class TabViewPage : DemoPageBase
                 }
             },
             () => """
-                  <ui:TabView CanAddTabs="True"
-                              CloseButtonOverlayMode="OnPointerOver"
-                              CloseButtonPosition="Right">
-                    <ui:TabViewItem Header="概况">...</ui:TabViewItem>
+                  <ui:TabView CanAddTabs="True">
+                    <ui:TabViewItem Header="概况" Icon="{ui:SymbolIcon Symbol=Home}">...</ui:TabViewItem>
                     <ui:TabViewItem Header="固定" IsClosable="False">...</ui:TabViewItem>
                   </ui:TabView>
                   """,
             () => """
-                  var tabs = new TabView {
-                    CanAddTabs = true,
-                    CloseButtonPosition = TabViewCloseButtonPosition.Right,
-                    CloseButtonOverlayMode = TabViewCloseButtonOverlayMode.OnPointerOver
-                  };
+                  var tabs = new TabView { CanAddTabs = true };
+                  tabs.Items.Add(new TabViewItem {
+                    Header = "概况",
+                    Icon = new SymbolIcon(Symbol.Home) { FontSize = 14 }
+                  });
                   """);
     }
 }

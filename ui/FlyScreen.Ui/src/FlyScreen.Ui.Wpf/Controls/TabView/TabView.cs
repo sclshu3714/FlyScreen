@@ -1,20 +1,28 @@
 using System.Collections;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace FlyScreen.Ui.Controls;
 
 /// <summary>
-/// 页签控件：视觉对齐投影播放器（ScreenExtendSinkWindow）向日葵式 Tab 条；
-/// 能力对标 WPF-UI TabView（可关闭 / 可新增 / 拖拽重排）。
+/// 页签控件：向日葵式 Tab 条；可关闭 / 新增 / 拖拽重排；
+/// 可选 Icon；过宽时右侧「更多」浮层，选中溢出项会移到最左。
 /// </summary>
 [TemplatePart(Name = "PART_AddButton", Type = typeof(System.Windows.Controls.Button))]
+[TemplatePart(Name = "PART_MoreButton", Type = typeof(System.Windows.Controls.Button))]
+[TemplatePart(Name = "PART_TabStripHost", Type = typeof(FrameworkElement))]
 public class TabView : System.Windows.Controls.TabControl
 {
     private readonly HashSet<TabViewItem> _containers = new();
+    private readonly List<TabViewItem> _overflowItems = new();
     private System.Windows.Controls.Button? _addButton;
+    private System.Windows.Controls.Button? _moreButton;
+    private FrameworkElement? _tabStripHost;
     private bool _isUpdating;
+    private bool _overflowScheduled;
     private TabViewItem? _dragItem;
     private Point _dragStart;
 
@@ -46,21 +54,18 @@ public class TabView : System.Windows.Controls.TabControl
         set => SetValue(CanAddTabsProperty, value);
     }
 
-    /// <summary>允许拖拽重排页签。</summary>
     public bool CanReorderTabs
     {
         get => (bool)GetValue(CanReorderTabsProperty);
         set => SetValue(CanReorderTabsProperty, value);
     }
 
-    /// <summary>关闭按钮显示模式（对标 WinUI CloseButtonOverlayMode）。</summary>
     public TabViewCloseButtonOverlayMode CloseButtonOverlayMode
     {
         get => (TabViewCloseButtonOverlayMode)GetValue(CloseButtonOverlayModeProperty);
         set => SetValue(CloseButtonOverlayModeProperty, value);
     }
 
-    /// <summary>关闭按钮在页签内的位置；默认 Right（靠右）。</summary>
     public TabViewCloseButtonPosition CloseButtonPosition
     {
         get => (TabViewCloseButtonPosition)GetValue(CloseButtonPositionProperty);
@@ -81,6 +86,8 @@ public class TabView : System.Windows.Controls.TabControl
     {
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        SizeChanged += (_, _) => ScheduleOverflowUpdate();
+        SelectionChanged += (_, _) => ScheduleOverflowUpdate();
         PreviewMouseLeftButtonDown += OnPreviewMouseLeftButtonDown;
         PreviewMouseMove += OnPreviewMouseMove;
         PreviewMouseLeftButtonUp += OnPreviewMouseLeftButtonUp;
@@ -97,6 +104,7 @@ public class TabView : System.Windows.Controls.TabControl
         {
             _containers.Add(container);
             AttachContainer(container);
+            ScheduleOverflowUpdate();
         }
     }
 
@@ -106,6 +114,7 @@ public class TabView : System.Windows.Controls.TabControl
         {
             container.CloseRequested -= OnTabCloseRequested;
             _containers.Remove(container);
+            ScheduleOverflowUpdate();
         }
 
         base.ClearContainerForItemOverride(element, item);
@@ -114,12 +123,22 @@ public class TabView : System.Windows.Controls.TabControl
     public override void OnApplyTemplate()
     {
         DetachAddButton();
+        DetachMoreButton();
+        if (_tabStripHost is not null)
+            _tabStripHost.SizeChanged -= OnTabStripHostSizeChanged;
+
         base.OnApplyTemplate();
         _addButton = GetTemplateChild("PART_AddButton") as System.Windows.Controls.Button;
+        _moreButton = GetTemplateChild("PART_MoreButton") as System.Windows.Controls.Button;
+        _tabStripHost = GetTemplateChild("PART_TabStripHost") as FrameworkElement;
         AttachAddButton();
+        AttachMoreButton();
+        if (_tabStripHost is not null)
+            _tabStripHost.SizeChanged += OnTabStripHostSizeChanged;
+        ScheduleOverflowUpdate();
     }
 
-    public void AddTab(object? content = null, string? header = null)
+    public void AddTab(object? content = null, string? header = null, object? icon = null)
     {
         if (_isUpdating || !CanAddTabs)
             return;
@@ -149,6 +168,8 @@ public class TabView : System.Windows.Controls.TabControl
                 tab.Header = header;
             else if (tab.Header is null)
                 tab.Header = $"Tab {Items.Count + 1}";
+            if (icon is not null)
+                tab.Icon = icon;
 
             Items.Add(tab);
             SelectedItem = tab;
@@ -156,22 +177,28 @@ public class TabView : System.Windows.Controls.TabControl
         finally
         {
             _isUpdating = false;
+            ScheduleOverflowUpdate();
         }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         AttachAddButton();
+        AttachMoreButton();
         foreach (var c in _containers)
             AttachContainer(c);
+        ScheduleOverflowUpdate();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         DetachAddButton();
+        DetachMoreButton();
         foreach (var c in _containers)
             c.CloseRequested -= OnTabCloseRequested;
     }
+
+    private void OnTabStripHostSizeChanged(object sender, SizeChangedEventArgs e) => ScheduleOverflowUpdate();
 
     private void AttachAddButton()
     {
@@ -186,6 +213,19 @@ public class TabView : System.Windows.Controls.TabControl
         _addButton.Click -= OnAddButtonClick;
     }
 
+    private void AttachMoreButton()
+    {
+        if (_moreButton is null) return;
+        _moreButton.Click -= OnMoreButtonClick;
+        _moreButton.Click += OnMoreButtonClick;
+    }
+
+    private void DetachMoreButton()
+    {
+        if (_moreButton is null) return;
+        _moreButton.Click -= OnMoreButtonClick;
+    }
+
     private void AttachContainer(TabViewItem container)
     {
         container.CloseRequested -= OnTabCloseRequested;
@@ -196,6 +236,67 @@ public class TabView : System.Windows.Controls.TabControl
     {
         e.Handled = true;
         AddTab();
+    }
+
+    private void OnMoreButtonClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (_moreButton is null || _overflowItems.Count == 0)
+            return;
+
+        var menu = new ContextMenu
+        {
+            PlacementTarget = _moreButton,
+            Placement = PlacementMode.Bottom
+        };
+
+        foreach (var item in _overflowItems.ToList())
+        {
+            var headerText = item.Header?.ToString() ?? "页签";
+            var menuItem = new System.Windows.Controls.MenuItem
+            {
+                Header = headerText,
+                Tag = item
+            };
+            if (item.Icon is not null)
+                menuItem.Icon = item.Icon is UIElement ui
+                    ? CloneIconVisual(item.Icon)
+                    : item.Icon;
+            menuItem.Click += OnOverflowMenuItemClick;
+            menu.Items.Add(menuItem);
+        }
+
+        _moreButton.ContextMenu = menu;
+        menu.IsOpen = true;
+    }
+
+    private void OnOverflowMenuItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.MenuItem { Tag: TabViewItem item })
+            return;
+
+        // 溢出项：激活并移到最左
+        MoveContainerToFront(item);
+        SelectContainer(item);
+        ScheduleOverflowUpdate();
+    }
+
+    private static object? CloneIconVisual(object icon)
+    {
+        // ContextMenu 不能复用已在可视树中的 UIElement
+        if (icon is SymbolIcon symbolIcon)
+        {
+            return new SymbolIcon(symbolIcon.Symbol)
+            {
+                FontSize = symbolIcon.FontSize,
+                Filled = symbolIcon.Filled,
+                Width = symbolIcon.Width,
+                Height = symbolIcon.Height,
+                Foreground = symbolIcon.Foreground
+            };
+        }
+
+        return icon is UIElement ? null : icon;
     }
 
     private void OnTabCloseRequested(object sender, RoutedEventArgs e)
@@ -213,10 +314,148 @@ public class TabView : System.Windows.Controls.TabControl
             var model = ItemContainerGenerator.ItemFromContainer(item);
             if (model is not null && sourceList.Contains(model))
                 sourceList.Remove(model);
+            ScheduleOverflowUpdate();
             return;
         }
 
         Items.Remove(item);
+        ScheduleOverflowUpdate();
+    }
+
+    private void ScheduleOverflowUpdate()
+    {
+        if (_overflowScheduled)
+            return;
+        _overflowScheduled = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _overflowScheduled = false;
+            UpdateTabOverflow();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void UpdateTabOverflow()
+    {
+        if (!IsLoaded || _tabStripHost is null)
+            return;
+
+        var containers = GetContainersInOrder();
+        if (containers.Count == 0)
+        {
+            SetMoreVisible(false);
+            _overflowItems.Clear();
+            return;
+        }
+
+        // 先全部展开以便测量
+        foreach (var c in containers)
+            c.Visibility = Visibility.Visible;
+
+        _tabStripHost.UpdateLayout();
+        var available = _tabStripHost.ActualWidth;
+        if (available <= 1)
+        {
+            SetMoreVisible(false);
+            return;
+        }
+
+        ApplyOverflowVisibility(containers, available);
+
+        var selected = GetSelectedContainer();
+        if (selected is { Visibility: Visibility.Collapsed })
+        {
+            MoveContainerToFront(selected);
+            containers = GetContainersInOrder();
+            foreach (var c in containers)
+                c.Visibility = Visibility.Visible;
+            _tabStripHost.UpdateLayout();
+            available = _tabStripHost.ActualWidth;
+            ApplyOverflowVisibility(containers, available);
+        }
+
+        SetMoreVisible(_overflowItems.Count > 0);
+    }
+
+    private void ApplyOverflowVisibility(IReadOnlyList<TabViewItem> containers, double available)
+    {
+        _overflowItems.Clear();
+        double used = 0;
+        for (var i = 0; i < containers.Count; i++)
+        {
+            var c = containers[i];
+            var width = MeasureTabWidth(c);
+            // 至少保证第一个（或已移到最左的选中项）可见，即使略超宽
+            if (used + width <= available + 0.5 || used < 0.5)
+            {
+                c.Visibility = Visibility.Visible;
+                used += width;
+            }
+            else
+            {
+                c.Visibility = Visibility.Collapsed;
+                _overflowItems.Add(c);
+            }
+        }
+    }
+
+    private static double MeasureTabWidth(TabViewItem item)
+    {
+        if (item.DesiredSize.Width > 0)
+            return item.DesiredSize.Width;
+        if (item.ActualWidth > 0)
+            return item.ActualWidth;
+        return item.MinWidth > 0 ? item.MinWidth : 120;
+    }
+
+    private void SetMoreVisible(bool visible)
+    {
+        if (_moreButton is null) return;
+        _moreButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private List<TabViewItem> GetContainersInOrder()
+    {
+        var list = new List<TabViewItem>();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (ItemContainerGenerator.ContainerFromIndex(i) is TabViewItem container)
+                list.Add(container);
+            else if (Items[i] is TabViewItem direct)
+                list.Add(direct);
+        }
+        return list;
+    }
+
+    private TabViewItem? GetSelectedContainer()
+    {
+        if (SelectedItem is null) return null;
+        if (ItemContainerGenerator.ContainerFromItem(SelectedItem) is TabViewItem container)
+            return container;
+        return SelectedItem as TabViewItem;
+    }
+
+    private void SelectContainer(TabViewItem container)
+    {
+        var model = ItemContainerGenerator.ItemFromContainer(container);
+        SelectedItem = model ?? container;
+    }
+
+    private void MoveContainerToFront(TabViewItem container)
+    {
+        if (ItemsSource is IList sourceList)
+        {
+            var model = ItemContainerGenerator.ItemFromContainer(container) ?? (object)container;
+            var index = sourceList.IndexOf(model);
+            if (index <= 0) return;
+            sourceList.RemoveAt(index);
+            sourceList.Insert(0, model);
+            return;
+        }
+
+        var oldIndex = Items.IndexOf(container);
+        if (oldIndex <= 0) return;
+        Items.RemoveAt(oldIndex);
+        Items.Insert(0, container);
     }
 
     private void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -224,6 +463,7 @@ public class TabView : System.Windows.Controls.TabControl
         if (!CanReorderTabs) return;
         if (FindTabItem(e.OriginalSource as DependencyObject) is not { } item) return;
         if (e.OriginalSource is DependencyObject src && IsCloseButton(src)) return;
+        if (item.Visibility != Visibility.Visible) return;
 
         _dragItem = item;
         _dragStart = e.GetPosition(this);
@@ -240,11 +480,12 @@ public class TabView : System.Windows.Controls.TabControl
             return;
 
         var target = FindTabItem(e.OriginalSource as DependencyObject);
-        if (target is null || ReferenceEquals(target, _dragItem))
+        if (target is null || ReferenceEquals(target, _dragItem) || target.Visibility != Visibility.Visible)
             return;
 
         MoveTab(_dragItem, target);
         _dragStart = pos;
+        ScheduleOverflowUpdate();
     }
 
     private void OnPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => _dragItem = null;

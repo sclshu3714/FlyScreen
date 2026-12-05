@@ -67,6 +67,26 @@
     </Setter>
   </Style>
 
+  <Style x:Key="FlyTabViewMoreButtonStyle" TargetType="Button" BasedOn="{StaticResource FlyTabViewAddButtonStyle}">
+    <Setter Property="ToolTip" Value="更多页签"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="4">
+            <TextBlock Text="⋯" FontSize="16" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{TemplateBinding Foreground}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Root" Property="Background" Value="{DynamicResource TabViewChromeHoverBrush}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style TargetType="{x:Type controls:TabViewItem}">
     <Setter Property="Foreground" Value="{DynamicResource TabViewHeaderForegroundBrush}"/>
     <Setter Property="Background" Value="{DynamicResource TabViewItemInactiveBrush}"/>
@@ -98,7 +118,8 @@
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ContentPresenter x:Name="IconHost"
                                   Content="{TemplateBinding Icon}"
-                                  Margin="0,0,8,0"
+                                  Width="16" Height="16"
+                                  Margin="0,0,6,0"
                                   VerticalAlignment="Center"
                                   Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
                 <ContentPresenter ContentSource="Header"
@@ -156,19 +177,28 @@
                   <StackPanel DockPanel.Dock="Right"
                               Orientation="Horizontal"
                               VerticalAlignment="Bottom">
+                    <Button x:Name="PART_MoreButton"
+                            Style="{StaticResource FlyTabViewMoreButtonStyle}"
+                            Visibility="Collapsed"
+                            Margin="0,0,2,4"/>
                     <Border Width="1" Height="18"
                             Background="{DynamicResource TabViewSeparatorBrush}"
-                            Margin="6,0,4,4"
+                            Margin="4,0,4,4"
                             VerticalAlignment="Bottom"
                             Visibility="{Binding CanAddTabs, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"/>
                     <Button x:Name="PART_AddButton"
                             Style="{StaticResource FlyTabViewAddButtonStyle}"
                             Visibility="{Binding CanAddTabs, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}"/>
                   </StackPanel>
-                  <TabPanel IsItemsHost="True"
-                            Background="Transparent"
-                            VerticalAlignment="Bottom"
-                            KeyboardNavigation.TabIndex="1"/>
+                  <Border x:Name="PART_TabStripHost"
+                          Background="Transparent"
+                          VerticalAlignment="Bottom"
+                          ClipToBounds="True">
+                    <TabPanel IsItemsHost="True"
+                              Background="Transparent"
+                              VerticalAlignment="Bottom"
+                              KeyboardNavigation.TabIndex="1"/>
+                  </Border>
                 </DockPanel>
               </Border>
 

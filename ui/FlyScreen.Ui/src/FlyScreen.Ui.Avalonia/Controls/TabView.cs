@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using FlyScreen.Ui.Controls;
 
 namespace FlyScreen.Ui.Avalonia.Controls;
@@ -79,7 +80,29 @@ public class TabView : Border
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center
     };
+    private readonly Border _tabStripHost = new() { ClipToBounds = true };
+    private readonly Border _moreButton = new()
+    {
+        Width = 28,
+        Height = 28,
+        Margin = new Thickness(0, 0, 2, 4),
+        CornerRadius = new CornerRadius(4),
+        VerticalAlignment = VerticalAlignment.Bottom,
+        IsVisible = false,
+        Cursor = new Cursor(StandardCursorType.Hand)
+    };
+    private readonly global::Avalonia.Controls.TextBlock _moreGlyph = new()
+    {
+        Text = "⋯",
+        FontSize = 16,
+        FontWeight = FontWeight.SemiBold,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly List<TabViewItem> _overflowItems = new();
     private bool _addHovered;
+    private bool _moreHovered;
+    private bool _overflowScheduled;
 
     public TabView()
     {
@@ -95,22 +118,31 @@ public class TabView : Border
             }
         };
 
+        _moreButton.Child = _moreGlyph;
+        _moreButton.PointerEntered += (_, _) => { _moreHovered = true; ApplyMoreChrome(); };
+        _moreButton.PointerExited += (_, _) => { _moreHovered = false; ApplyMoreChrome(); };
+        _moreButton.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(_moreButton).Properties.IsLeftButtonPressed)
+            {
+                OnMoreButtonClick();
+                e.Handled = true;
+            }
+        };
+
+        _tabStripHost.Child = _tabsHost;
+        _tabStripHost.SizeChanged += (_, _) => ScheduleOverflowUpdate();
+
         var stripInner = new DockPanel { Margin = new Thickness(8, 4, 8, 0) };
         var addRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Bottom,
-            Children = { _addSeparator, _addButton }
+            Children = { _moreButton, _addSeparator, _addButton }
         };
         DockPanel.SetDock(addRow, Dock.Right);
         stripInner.Children.Add(addRow);
-        stripInner.Children.Add(new ScrollViewer
-        {
-            Content = _tabsHost,
-            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            VerticalAlignment = VerticalAlignment.Bottom
-        });
+        stripInner.Children.Add(_tabStripHost);
         _strip.Child = stripInner;
 
         var root = new Grid
@@ -130,6 +162,7 @@ public class TabView : Border
             RefreshAllChips();
         };
         DetachedFromVisualTree += (_, _) => ThemeService.Changed -= OnThemeChanged;
+        SizeChanged += (_, _) => ScheduleOverflowUpdate();
         ApplyChrome();
     }
 
@@ -150,7 +183,7 @@ public class TabView : Border
     public event EventHandler<TabViewItemClosingEventArgs>? TabClosing;
     public event EventHandler<TabViewItemAddingEventArgs>? TabAdding;
 
-    public void AddTab(object? content = null, string? header = null)
+    public void AddTab(object? content = null, string? header = null, object? icon = null)
     {
         if (!CanAddTabs) return;
         var args = new TabViewItemAddingEventArgs();
@@ -163,6 +196,8 @@ public class TabView : Border
                        Header = header ?? $"Tab {Tabs.Count + 1}",
                        Content = content
                    };
+        if (icon is not null)
+            item.Icon = icon;
         Tabs.Add(item);
         SelectedItem = item;
     }
@@ -221,11 +256,22 @@ public class TabView : Border
             }
         }
 
+        if (e.Action == NotifyCollectionChangedAction.Move && e.NewStartingIndex >= 0 && e.NewStartingIndex < Tabs.Count)
+        {
+            var moved = Tabs[e.NewStartingIndex];
+            if (_chips.TryGetValue(moved, out var chip))
+            {
+                _tabsHost.Children.Remove(chip);
+                _tabsHost.Children.Insert(e.NewStartingIndex, chip);
+            }
+        }
+
         if (SelectedItem is null || !Tabs.Contains(SelectedItem))
             SelectedItem = Tabs.FirstOrDefault();
         else
             OnSelectedChanged();
         ApplyChrome();
+        ScheduleOverflowUpdate();
     }
 
     private void OnCloseRequested(object? sender, EventArgs e)
@@ -238,12 +284,14 @@ public class TabView : Border
         Tabs.Remove(item);
         if (ReferenceEquals(SelectedItem, item))
             SelectedItem = Tabs.Count == 0 ? null : Tabs[Math.Clamp(index, 0, Tabs.Count - 1)];
+        ScheduleOverflowUpdate();
     }
 
     private void OnSelectedChanged()
     {
         _contentHost.Content = SelectedItem?.Content;
         RefreshAllChips();
+        ScheduleOverflowUpdate();
     }
 
     private void ApplyChrome()
@@ -255,6 +303,7 @@ public class TabView : Border
         _addSeparator.IsVisible = CanAddTabs;
         _addButton.IsVisible = CanAddTabs;
         ApplyAddChrome();
+        ApplyMoreChrome();
     }
 
     private void ApplyAddChrome()
@@ -263,6 +312,168 @@ public class TabView : Border
             ? Brush("TabViewChromeHoverBrush") ?? Brush("ControlFillHoverBrush") ?? Brushes.Transparent
             : Brushes.Transparent;
         _addGlyph.Foreground = Brush("TabViewIconBrush") ?? Brush("TextSecondaryBrush") ?? Brushes.Gray;
+    }
+
+    private void ApplyMoreChrome()
+    {
+        _moreButton.Background = _moreHovered
+            ? Brush("TabViewChromeHoverBrush") ?? Brush("ControlFillHoverBrush") ?? Brushes.Transparent
+            : Brushes.Transparent;
+        _moreGlyph.Foreground = Brush("TabViewIconBrush") ?? Brush("TextSecondaryBrush") ?? Brushes.Gray;
+    }
+
+    private void SetMoreVisible(bool visible) => _moreButton.IsVisible = visible;
+
+    private void ScheduleOverflowUpdate()
+    {
+        if (_overflowScheduled)
+            return;
+        _overflowScheduled = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _overflowScheduled = false;
+            UpdateTabOverflow();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void UpdateTabOverflow()
+    {
+        var tabs = Tabs.ToList();
+        if (tabs.Count == 0)
+        {
+            SetMoreVisible(false);
+            _overflowItems.Clear();
+            return;
+        }
+
+        foreach (var tab in tabs)
+        {
+            if (_chips.TryGetValue(tab, out var chip))
+                chip.IsVisible = true;
+        }
+
+        var available = _tabStripHost.Bounds.Width;
+        if (available <= 1)
+        {
+            SetMoreVisible(false);
+            return;
+        }
+
+        ApplyOverflowVisibility(tabs, available);
+
+        if (SelectedItem is not null && _overflowItems.Contains(SelectedItem))
+        {
+            MoveTabToFront(SelectedItem);
+            tabs = Tabs.ToList();
+            foreach (var tab in tabs)
+            {
+                if (_chips.TryGetValue(tab, out var chip))
+                    chip.IsVisible = true;
+            }
+
+            available = _tabStripHost.Bounds.Width;
+            if (available > 1)
+                ApplyOverflowVisibility(tabs, available);
+        }
+
+        SetMoreVisible(_overflowItems.Count > 0);
+    }
+
+    private void ApplyOverflowVisibility(IReadOnlyList<TabViewItem> tabs, double available)
+    {
+        _overflowItems.Clear();
+        double used = 0;
+        foreach (var tab in tabs)
+        {
+            if (!_chips.TryGetValue(tab, out var chip))
+                continue;
+            var width = MeasureChipWidth(chip);
+            // 至少保证第一个可见，即使略超宽
+            if (used + width <= available + 0.5 || used < 0.5)
+            {
+                chip.IsVisible = true;
+                used += width;
+            }
+            else
+            {
+                chip.IsVisible = false;
+                _overflowItems.Add(tab);
+            }
+        }
+    }
+
+    private static double MeasureChipWidth(TabChip chip)
+    {
+        if (chip.Bounds.Width > 0)
+            return chip.Bounds.Width;
+        if (chip.DesiredSize.Width > 0)
+            return chip.DesiredSize.Width;
+        return chip.MinWidth + chip.Margin.Left + chip.Margin.Right;
+    }
+
+    private void MoveTabToFront(TabViewItem item)
+    {
+        var index = Tabs.IndexOf(item);
+        if (index <= 0)
+            return;
+        Tabs.Move(index, 0);
+    }
+
+    private void OnMoreButtonClick()
+    {
+        if (_overflowItems.Count == 0)
+            return;
+
+        var menu = new ContextMenu();
+        foreach (var tab in _overflowItems.ToList())
+        {
+            var item = tab;
+            var mi = new MenuItem { Header = BuildOverflowMenuHeader(item) };
+            mi.Click += (_, _) =>
+            {
+                MoveTabToFront(item);
+                SelectedItem = item;
+                ScheduleOverflowUpdate();
+            };
+            menu.Items.Add(mi);
+        }
+
+        menu.Open(_moreButton);
+    }
+
+    private static object BuildOverflowMenuHeader(TabViewItem item)
+    {
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (item.Icon is IImage imageSource)
+        {
+            row.Children.Add(new global::Avalonia.Controls.Image
+            {
+                Source = imageSource,
+                Width = 14,
+                Height = 14,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        else if (item.Icon is not null and not Control)
+        {
+            row.Children.Add(new global::Avalonia.Controls.TextBlock
+            {
+                Text = item.Icon.ToString(),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        row.Children.Add(new global::Avalonia.Controls.TextBlock
+        {
+            Text = item.Header?.ToString() ?? "页签",
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return row;
     }
 
     private void RefreshAllChips()
@@ -360,7 +571,10 @@ public class TabView : Border
             {
                 if (e.Property == TabViewItem.HeaderProperty || e.Property == TabViewItem.IconProperty ||
                     e.Property == TabViewItem.IsClosableProperty)
+                {
                     Refresh();
+                    _owner.ScheduleOverflowUpdate();
+                }
             };
             Refresh();
         }

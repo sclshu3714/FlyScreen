@@ -84,6 +84,28 @@ public class TabView : Border
         HorizontalTextAlignment = TextAlignment.Center,
         VerticalTextAlignment = TextAlignment.Center
     };
+    private readonly Border _tabStripHost = new() { StrokeThickness = 0, HorizontalOptions = LayoutOptions.Fill };
+    private readonly Border _moreButton = new()
+    {
+        WidthRequest = 28,
+        HeightRequest = 28,
+        StrokeThickness = 0,
+        Margin = new Thickness(0, 0, 2, 4),
+        VerticalOptions = LayoutOptions.End,
+        IsVisible = false,
+        StrokeShape = new RoundRectangle { CornerRadius = 4 }
+    };
+    private readonly Label _moreGlyph = new()
+    {
+        Text = "⋯",
+        FontSize = 16,
+        FontAttributes = FontAttributes.Bold,
+        HorizontalTextAlignment = TextAlignment.Center,
+        VerticalTextAlignment = TextAlignment.Center
+    };
+    private readonly Flyout _moreFlyout = new() { Placement = FlyoutPlacementMode.Bottom };
+    private readonly List<TabViewItem> _overflowItems = new();
+    private bool _overflowScheduled;
 
     public TabView()
     {
@@ -97,6 +119,17 @@ public class TabView : Border
         _addButton.GestureRecognizers.Add(addTap);
         ListRowChrome.WireHover(_addButton, () => ApplyAddChrome());
 
+        _moreButton.Content = _moreGlyph;
+        _moreFlyout.PlacementTarget = _moreButton;
+        var moreTap = new TapGestureRecognizer();
+        moreTap.Tapped += (_, _) => OnMoreButtonClick();
+        _moreButton.GestureRecognizers.Add(moreTap);
+        ListRowChrome.WireHover(_moreButton, () => ApplyMoreChrome());
+
+        _tabsHost.HorizontalOptions = LayoutOptions.Start;
+        _tabStripHost.Content = _tabsHost;
+        _tabStripHost.SizeChanged += (_, _) => ScheduleOverflowUpdate();
+
         var stripInner = new Grid
         {
             Padding = new Thickness(8, 4, 8, 0),
@@ -106,19 +139,12 @@ public class TabView : Border
                 new ColumnDefinition(GridLength.Auto)
             }
         };
-        var scroll = new ScrollView
-        {
-            Orientation = ScrollOrientation.Horizontal,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-            Content = _tabsHost,
-            VerticalOptions = LayoutOptions.End
-        };
-        stripInner.Add(scroll, 0, 0);
+        stripInner.Add(_tabStripHost, 0, 0);
         var addRow = new HorizontalStackLayout
         {
             Spacing = 0,
             VerticalOptions = LayoutOptions.End,
-            Children = { _addSeparator, _addButton }
+            Children = { _moreButton, _addSeparator, _addButton }
         };
         stripInner.Add(addRow, 1, 0);
         _strip.Content = stripInner;
@@ -136,6 +162,7 @@ public class TabView : Border
         Content = root;
 
         Tabs.CollectionChanged += OnTabsChanged;
+        SizeChanged += (_, _) => ScheduleOverflowUpdate();
         ThemeService.Changed += (_, _) =>
         {
             ApplyChrome();
@@ -161,7 +188,7 @@ public class TabView : Border
     public event EventHandler<TabViewItemClosingEventArgs>? TabClosing;
     public event EventHandler<TabViewItemAddingEventArgs>? TabAdding;
 
-    public void AddTab(object? content = null, string? header = null)
+    public void AddTab(object? content = null, string? header = null, object? icon = null)
     {
         if (!CanAddTabs) return;
         var args = new TabViewItemAddingEventArgs();
@@ -174,6 +201,8 @@ public class TabView : Border
                        Header = header ?? $"Tab {Tabs.Count + 1}",
                        Content = FlyVisuals.ToView(content)
                    };
+        if (icon is not null)
+            item.Icon = icon;
         Tabs.Add(item);
         SelectedItem = item;
     }
@@ -215,11 +244,22 @@ public class TabView : Border
             }
         }
 
+        if (e.Action == NotifyCollectionChangedAction.Move && e.NewStartingIndex >= 0 && e.NewStartingIndex < Tabs.Count)
+        {
+            var moved = Tabs[e.NewStartingIndex];
+            if (_chips.TryGetValue(moved, out var chip))
+            {
+                _tabsHost.Children.Remove(chip);
+                _tabsHost.Children.Insert(e.NewStartingIndex, chip);
+            }
+        }
+
         if (SelectedItem is null || !Tabs.Contains(SelectedItem))
             SelectedItem = Tabs.FirstOrDefault();
         else
             OnSelectedChanged();
         ApplyChrome();
+        ScheduleOverflowUpdate();
     }
 
     private void OnCloseRequested(object? sender, EventArgs e)
@@ -232,12 +272,14 @@ public class TabView : Border
         Tabs.Remove(item);
         if (ReferenceEquals(SelectedItem, item))
             SelectedItem = Tabs.Count == 0 ? null : Tabs[Math.Clamp(index, 0, Tabs.Count - 1)];
+        ScheduleOverflowUpdate();
     }
 
     private void OnSelectedChanged()
     {
         _contentHost.Content = SelectedItem?.Content;
         RefreshAllChips();
+        ScheduleOverflowUpdate();
     }
 
     private void ApplyChrome()
@@ -249,6 +291,7 @@ public class TabView : Border
         _addSeparator.IsVisible = CanAddTabs;
         _addButton.IsVisible = CanAddTabs;
         ApplyAddChrome();
+        ApplyMoreChrome();
     }
 
     private void ApplyAddChrome()
@@ -258,6 +301,180 @@ public class TabView : Border
             ? ThemeColors.Get("TabViewChromeHover", ThemeColors.Get("ControlFillHover", Colors.Transparent))
             : Colors.Transparent;
         _addGlyph.TextColor = ThemeColors.Get("TabViewIcon", ThemeColors.Get("TextSecondary", Colors.Gray));
+    }
+
+    private void ApplyMoreChrome()
+    {
+        var hovered = ListRowChrome.GetIsHovered(_moreButton);
+        _moreButton.BackgroundColor = hovered
+            ? ThemeColors.Get("TabViewChromeHover", ThemeColors.Get("ControlFillHover", Colors.Transparent))
+            : Colors.Transparent;
+        _moreGlyph.TextColor = ThemeColors.Get("TabViewIcon", ThemeColors.Get("TextSecondary", Colors.Gray));
+    }
+
+    private void SetMoreVisible(bool visible) => _moreButton.IsVisible = visible;
+
+    private void ScheduleOverflowUpdate()
+    {
+        if (_overflowScheduled)
+            return;
+        _overflowScheduled = true;
+        Dispatcher.Dispatch(() =>
+        {
+            _overflowScheduled = false;
+            UpdateTabOverflow();
+        });
+    }
+
+    private void UpdateTabOverflow()
+    {
+        var tabs = Tabs.ToList();
+        if (tabs.Count == 0)
+        {
+            SetMoreVisible(false);
+            _overflowItems.Clear();
+            return;
+        }
+
+        foreach (var tab in tabs)
+        {
+            if (_chips.TryGetValue(tab, out var chip))
+                chip.IsVisible = true;
+        }
+
+        var available = _tabStripHost.Width;
+        if (available <= 1)
+        {
+            SetMoreVisible(false);
+            return;
+        }
+
+        ApplyOverflowVisibility(tabs, available);
+
+        if (SelectedItem is not null && _overflowItems.Contains(SelectedItem))
+        {
+            MoveTabToFront(SelectedItem);
+            tabs = Tabs.ToList();
+            foreach (var tab in tabs)
+            {
+                if (_chips.TryGetValue(tab, out var chip))
+                    chip.IsVisible = true;
+            }
+
+            available = _tabStripHost.Width;
+            if (available > 1)
+                ApplyOverflowVisibility(tabs, available);
+        }
+
+        SetMoreVisible(_overflowItems.Count > 0);
+    }
+
+    private void ApplyOverflowVisibility(IReadOnlyList<TabViewItem> tabs, double available)
+    {
+        _overflowItems.Clear();
+        double used = 0;
+        foreach (var tab in tabs)
+        {
+            if (!_chips.TryGetValue(tab, out var chip))
+                continue;
+            var width = MeasureChipWidth(chip);
+            // 至少保证第一个可见，即使略超宽
+            if (used + width <= available + 0.5 || used < 0.5)
+            {
+                chip.IsVisible = true;
+                used += width;
+            }
+            else
+            {
+                chip.IsVisible = false;
+                _overflowItems.Add(tab);
+            }
+        }
+    }
+
+    private static double MeasureChipWidth(TabChip chip)
+    {
+        if (chip.Width > 0)
+            return chip.Width;
+        var size = chip.Measure(double.PositiveInfinity, chip.HeightRequest, MeasureFlags.IncludeMargins);
+        if (size.Request.Width > 0)
+            return size.Request.Width;
+        return chip.MinimumWidthRequest + chip.Margin.Left + chip.Margin.Right;
+    }
+
+    private void MoveTabToFront(TabViewItem item)
+    {
+        var index = Tabs.IndexOf(item);
+        if (index <= 0)
+            return;
+        Tabs.Move(index, 0);
+    }
+
+    private void OnMoreButtonClick()
+    {
+        if (_overflowItems.Count == 0)
+            return;
+
+        var list = new VerticalStackLayout { Spacing = 2, Padding = 6 };
+        foreach (var tab in _overflowItems.ToList())
+        {
+            var item = tab;
+            var rowContent = new HorizontalStackLayout
+            {
+                Spacing = 8,
+                VerticalOptions = LayoutOptions.Center
+            };
+            var icon = FlyVisuals.ToView(item.Icon);
+            if (icon is not null)
+            {
+                icon.InputTransparent = true;
+                rowContent.Children.Add(icon);
+            }
+
+            rowContent.Children.Add(new Label
+            {
+                Text = item.Header?.ToString() ?? "页签",
+                FontSize = 13,
+                TextColor = ThemeColors.Get("TextPrimary", Colors.Black),
+                VerticalTextAlignment = TextAlignment.Center,
+                InputTransparent = true
+            });
+
+            var row = new Border
+            {
+                StrokeThickness = 0,
+                StrokeShape = new RoundRectangle { CornerRadius = 4 },
+                Padding = new Thickness(10, 6),
+                BackgroundColor = Colors.Transparent,
+                Content = rowContent
+            };
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) =>
+            {
+                _moreFlyout.IsOpen = false;
+                MoveTabToFront(item);
+                SelectedItem = item;
+                ScheduleOverflowUpdate();
+            };
+            row.GestureRecognizers.Add(tap);
+            ListRowChrome.WireHover(row, () =>
+            {
+                row.BackgroundColor = ListRowChrome.GetIsHovered(row)
+                    ? ThemeColors.Get("ControlFillHover", Colors.LightGray)
+                    : Colors.Transparent;
+            });
+            list.Children.Add(row);
+        }
+
+        _moreFlyout.Content = new Border
+        {
+            StrokeThickness = 1,
+            Stroke = ThemeColors.Get("StrokePrimary", Colors.Gray),
+            StrokeShape = new RoundRectangle { CornerRadius = 6 },
+            BackgroundColor = ThemeColors.Get("PopupBackground", ThemeColors.Get("CardBackground", Colors.White)),
+            Content = list
+        };
+        _moreFlyout.IsOpen = true;
     }
 
     private void RefreshAllChips()
@@ -343,7 +560,10 @@ public class TabView : Border
             item.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName is nameof(TabViewItem.Header) or nameof(TabViewItem.Icon) or nameof(TabViewItem.IsClosable))
+                {
                     Refresh();
+                    _owner.ScheduleOverflowUpdate();
+                }
             };
             Refresh();
         }
