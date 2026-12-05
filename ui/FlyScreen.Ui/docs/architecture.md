@@ -33,6 +33,12 @@ Gallery             → FlyScreen.Ui.Wpf
 
 本库 **不** 引用仓库内 `src/Theme/*` 或 `src/Controls/*`。
 
+### 与仓库过渡工程的关系
+
+- `src/Theme`、`src/Controls` 为业务过渡期实现，**计划移除**；终态只保留本库（`ui/FlyScreen.Ui`）。
+- 命名空间 `FlyScreen.Ui*` **归属本库**。阅读或迁移业务代码时，将这些命名空间视为对本库的引用目标，而不是旧目录的永久 API。
+- 移除旧目录前须先完成本库能力承接与视觉验收，台账见 [business-replacement-gaps.md](business-replacement-gaps.md)。
+
 ## WPF 接入
 
 ```xml
@@ -74,4 +80,4 @@ dotnet run --project samples/FlyScreen.Ui.Gallery.Maui -f net10.0-windows10.0.19
 
 ## 业务替换可行性
 
-业务 App 当前仍使用仓库内 `src/Theme` + `src/Controls`（与本库同名不同工程）。在「视觉保持不变」前提下能否完全改用本库，见 [business-replacement-gaps.md](business-replacement-gaps.md)（方案验证与缺口台账）。
+目标：业务 App / Tools / Setup 全部改用本库，并 **删除** `src/Theme` 与 `src/Controls`；命名空间按本库理解。过渡期仍引用旧路径时的缺口与视觉约束见 [business-replacement-gaps.md](business-replacement-gaps.md)。
