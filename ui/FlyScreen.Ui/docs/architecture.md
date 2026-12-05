@@ -71,3 +71,7 @@ dotnet run --project samples/FlyScreen.Ui.Gallery.Maui -f net10.0-windows10.0.19
 ## 对标进度
 
 见 [wpfui-parity.md](wpfui-parity.md)。
+
+## 业务替换可行性
+
+业务 App 当前仍使用仓库内 `src/Theme` + `src/Controls`（与本库同名不同工程）。在「视觉保持不变」前提下能否完全改用本库，见 [business-replacement-gaps.md](business-replacement-gaps.md)（方案验证与缺口台账）。
