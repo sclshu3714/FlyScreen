@@ -29,8 +29,11 @@
               BorderBrush="{DynamicResource StrokeSecondaryBrush}" BorderThickness="0,0,1,0">
         <DockPanel>
           <StackPanel x:Name="NavFooter" DockPanel.Dock="Bottom" Margin="8,0,8,12" Spacing="4"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,12,8,8">
-            <StackPanel x:Name="NavRail" Spacing="4"/>
+          <!-- Hidden：Fluent 主题 Auto 会预留滚动条槽，导航图标/文字整体偏左 -->
+          <ScrollViewer VerticalScrollBarVisibility="Hidden"
+                        HorizontalScrollBarVisibility="Disabled"
+                        Padding="8,12,8,8">
+            <StackPanel x:Name="NavRail" Spacing="4" HorizontalAlignment="Stretch"/>
           </ScrollViewer>
         </DockPanel>
       </Border>

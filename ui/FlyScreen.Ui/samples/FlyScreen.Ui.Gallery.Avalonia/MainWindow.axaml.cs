@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Avalonia;
 using FlyScreen.Ui.Gallery.Avalonia.Demo;
@@ -23,12 +25,12 @@ public partial class MainWindow : Fui.FluentWindow
     }
 
     private readonly IReadOnlyList<DemoPageInfo> _pages = DemoCatalog.All;
-    private readonly List<(Fui.Button Button, string Key)> _railItems = new();
+    private readonly List<(GalleryNavItem Item, string Key)> _railItems = new();
     private string _activeKey = "Home";
     private NavLayout _navLayout = NavLayout.Fluent;
     private Func<Control>? _currentPage;
-    private Fui.Button? _layoutToggle;
-    private Fui.Button? _helpButton;
+    private GalleryNavItem? _layoutToggle;
+    private GalleryNavItem? _helpButton;
 
     public MainWindow()
     {
@@ -59,86 +61,97 @@ public partial class MainWindow : Fui.FluentWindow
         _railItems.Clear();
         foreach (var (key, title, icon) in DemoCatalog.RailDefs)
         {
-            var btn = CreateNavButton(title, icon);
-            btn.Click += (_, _) => OnRailClick(key);
-            _railItems.Add((btn, key));
-            NavRail.Children.Add(btn);
+            var item = CreateNavItem(title, icon);
+            item.Clicked += () => OnRailClick(key);
+            _railItems.Add((item, key));
+            NavRail.Children.Add(item);
         }
     }
 
     private void BuildFooter()
     {
         NavFooter.Children.Clear();
-        _layoutToggle = CreateNavButton("布局", Symbol.Menu);
+        _layoutToggle = CreateNavItem("布局", Symbol.Menu);
         ToolTip.SetTip(_layoutToggle, _navLayout switch
         {
             NavLayout.Expanded => "当前：水平图标+文字 → 切换到仅图标",
             NavLayout.Compact => "当前：仅图标 → 切换到上下布局",
             _ => "当前：上下布局 → 切换到水平图标+文字"
         });
-        _layoutToggle.Click += (_, _) => OnCycleNavLayout();
-        _helpButton = CreateNavButton("帮助", Symbol.Help);
-        _helpButton.Click += (_, _) => OnHelp();
+        _layoutToggle.Clicked += OnCycleNavLayout;
+        _helpButton = CreateNavItem("帮助", Symbol.Help);
+        _helpButton.Clicked += OnHelp;
         NavFooter.Children.Add(_layoutToggle);
         NavFooter.Children.Add(_helpButton);
     }
 
-    private Fui.Button CreateNavButton(string title, Symbol icon)
+    /// <summary>
+    /// 对标 WPF GalleryNavButtonStyle：自绘圆角条，不用 Fui.Button/Fluent 模板，
+    /// 避免 ContentPresenter 拉伸导致图标与文字视觉错位。
+    /// </summary>
+    private GalleryNavItem CreateNavItem(string title, Symbol icon)
     {
-        var symbol = new Fui.SymbolIcon
+        var iconEl = new Fui.SymbolIcon
         {
             Symbol = icon,
             IconSize = _navLayout == NavLayout.Compact ? 20 : 22,
+            Foreground = ThemeBrush("TextPrimaryBrush") ?? Brushes.Black,
             VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = _navLayout == NavLayout.Expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Center
         };
+
         Control content = _navLayout switch
         {
             NavLayout.Expanded => new StackPanel
             {
                 Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 0,
                 Children =
                 {
-                    symbol,
-                    new Fui.TextBlock { Text = title, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }
+                    iconEl,
+                    new Fui.TextBlock
+                    {
+                        Text = title,
+                        FontTypography = FontTypography.Body,
+                        Margin = new Thickness(12, 0, 0, 0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
                 }
             },
-            NavLayout.Compact => symbol,
+            NavLayout.Compact => iconEl,
             _ => new StackPanel
             {
+                Orientation = Orientation.Vertical,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 0,
                 Children =
                 {
-                    symbol,
+                    iconEl,
                     new Fui.TextBlock
                     {
                         Text = title,
                         FontTypography = FontTypography.Caption,
                         Margin = new Thickness(0, 4, 0, 0),
-                        HorizontalAlignment = HorizontalAlignment.Center
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        TextAlignment = TextAlignment.Center
                     }
                 }
             }
         };
 
-        var btn = new Fui.Button
-        {
-            Appearance = ControlAppearance.Transparent,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = _navLayout == NavLayout.Expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center,
-            Padding = _navLayout == NavLayout.Fluent ? new Thickness(4, 10) : new Thickness(10, 8),
-            CornerRadius = new CornerRadius(6),
-            Content = content
-        };
-        ToolTip.SetTip(btn, title);
-        return btn;
+        return new GalleryNavItem(content, _navLayout);
     }
 
     private void HighlightRail(string key)
     {
-        foreach (var (btn, k) in _railItems)
-            btn.Appearance = k == key ? ControlAppearance.Secondary : ControlAppearance.Transparent;
+        foreach (var (item, k) in _railItems)
+            item.IsSelected = k == key;
         if (_helpButton is not null)
-            _helpButton.Appearance = key == "Help" ? ControlAppearance.Secondary : ControlAppearance.Transparent;
+            _helpButton.IsSelected = key == "Help";
+        if (_layoutToggle is not null)
+            _layoutToggle.IsSelected = false;
     }
 
     private void OnCycleNavLayout()
@@ -224,7 +237,6 @@ public partial class MainWindow : Fui.FluentWindow
     {
         ThemeService.Toggle(AvaApp.Current);
         UpdateThemeButton();
-        // Fui 控件在附加时解析主题刷，切换后重建导航与当前页
         ApplyNavLayout();
         if (_currentPage is not null)
             ContentHost.Content = _currentPage();
@@ -239,5 +251,81 @@ public partial class MainWindow : Fui.FluentWindow
             ApplicationTheme.Wallpaper => "浅色",
             _ => "主题"
         };
+    }
+
+    /// <summary>对标 WPF GalleryNavButtonStyle 的圆角命中区（Gallery 本地，不进控件库）。</summary>
+    private sealed class GalleryNavItem : Border
+    {
+        private bool _selected;
+        private bool _hover;
+
+        public GalleryNavItem(Control content, NavLayout layout)
+        {
+            Child = content;
+            CornerRadius = new CornerRadius(10);
+            Margin = new Thickness(0, 2);
+            HorizontalAlignment = HorizontalAlignment.Stretch;
+            Cursor = new Cursor(StandardCursorType.Hand);
+            Padding = layout switch
+            {
+                NavLayout.Expanded => new Thickness(12, 10),
+                NavLayout.Compact => new Thickness(8, 12),
+                _ => new Thickness(6, 10)
+            };
+            Background = Brushes.Transparent;
+
+            PointerEntered += (_, _) =>
+            {
+                _hover = true;
+                ApplyChrome();
+            };
+            PointerExited += (_, _) =>
+            {
+                _hover = false;
+                ApplyChrome();
+            };
+            PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+                Clicked?.Invoke();
+                e.Handled = true;
+            };
+        }
+
+        public bool IsSelected
+        {
+            get => _selected;
+            set
+            {
+                if (_selected == value) return;
+                _selected = value;
+                ApplyChrome();
+            }
+        }
+
+        public Action? Clicked { get; set; }
+
+        private void ApplyChrome()
+        {
+            if (_selected)
+            {
+                Background = Res("AccentLightBrush") ?? Res("ControlFillHoverBrush") ?? Brushes.Transparent;
+                return;
+            }
+
+            Background = _hover
+                ? Res("ControlFillHoverBrush") ?? Brushes.Transparent
+                : Brushes.Transparent;
+        }
+
+        private static IBrush? Res(string key) => ThemeBrush(key);
+    }
+
+    private static IBrush? ThemeBrush(string key)
+    {
+        if (AvaApp.Current?.TryGetResource(key, AvaApp.Current.ActualThemeVariant, out var v) == true
+            && v is IBrush b)
+            return b;
+        return null;
     }
 }
