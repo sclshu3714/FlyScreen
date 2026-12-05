@@ -18,7 +18,15 @@
         <ui:SymbolIcon Symbol="Home" IconSize="16"/>
       </ui:TitleBar.Icon>
       <ui:TitleBar.TrailingContent>
-        <ui:Button x:Name="ThemeToggle" Content="主题" Appearance="Transparent" Padding="10,4" Margin="0,0,4,0"/>
+        <!-- BottomFlared 接入标题栏顶边；不描边，悬停/点击仍按异形命中 -->
+        <ui:Button x:Name="ThemeToggle" Content="主题"
+                   Appearance="Transparent"
+                   Bracket="BottomFlared"
+                   BracketRadius="5" BracketFlare="8"
+                   BracketStrokeThickness="0"
+                   BorderThickness="0"
+                   Height="28" MinWidth="72" Padding="16,0"
+                   VerticalAlignment="Top" Margin="0,0,4,0"/>
       </ui:TitleBar.TrailingContent>
     </ui:TitleBar>
 

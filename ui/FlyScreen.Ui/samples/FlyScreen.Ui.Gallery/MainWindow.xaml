@@ -15,9 +15,26 @@
         <ui:SymbolIcon Symbol="Home" FontSize="16"/>
       </ui:TitleBar.Icon>
       <ui:TitleBar.TrailingContent>
-        <StackPanel Orientation="Horizontal" Margin="0,0,4,0">
-          <ui:Button x:Name="WallpaperBtn" Content="壁纸" Appearance="Transparent" Padding="10,4" Margin="0,0,4,0" Click="OnPickWallpaper"/>
-          <ui:Button x:Name="ThemeToggle" Content="主题" Appearance="Transparent" Padding="10,4" Margin="0,0,4,0" Click="OnToggleTheme"/>
+        <!-- BottomFlared 接入标题栏顶边；不描边，悬停/点击仍按异形命中 -->
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+          <ui:Button x:Name="WallpaperBtn" Content="壁纸"
+                     Appearance="Transparent"
+                     Bracket="BottomFlared"
+                     BracketRadius="5" BracketFlare="8"
+                     BracketStrokeThickness="0"
+                     BorderThickness="0"
+                     Height="28" MinWidth="72" Padding="16,0"
+                     VerticalAlignment="Top" Margin="0,0,4,0"
+                     Click="OnPickWallpaper"/>
+          <ui:Button x:Name="ThemeToggle" Content="主题"
+                     Appearance="Transparent"
+                     Bracket="BottomFlared"
+                     BracketRadius="5" BracketFlare="8"
+                     BracketStrokeThickness="0"
+                     BorderThickness="0"
+                     Height="28" MinWidth="72" Padding="16,0"
+                     VerticalAlignment="Top" Margin="0,0,4,0"
+                     Click="OnToggleTheme"/>
         </StackPanel>
       </ui:TitleBar.TrailingContent>
     </ui:TitleBar>

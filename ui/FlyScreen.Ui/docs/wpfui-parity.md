@@ -35,7 +35,7 @@
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | FluentWindow | FluentWindow | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 无边框 + TransparencyLevelHint；MAUI 为 ContentPage 近似 |
-| TitleBar | TitleBar | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 原生窗口命令/拖拽；MAUI 通过请求事件交宿主处理 |
+| TitleBar | TitleBar | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Bracket 系统按钮贴顶共边；最大化/还原图标互切；Avalonia 原生命令/拖拽；MAUI 请求事件 + IsMaximized |
 | ClientAreaBorder | ClientAreaBorder | 已对齐 | 已对齐 * | 已对齐 | 已对齐 * | Avalonia 最大化安全边距；MAUI 固定客户区边框 |
 | WindowBackdrop | WindowBackdropType | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 映射 Mica/Acrylic 提示；MAUI 保留宿主可消费状态 |
 
@@ -45,7 +45,7 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Button | Button | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Appearance + Icon + CornerRadius + ShowContent |
+| Button | Button | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Appearance + Icon + CornerRadius + ShowContent；Bracket 8 种异形描边（四向 × 普通/外撇） |
 | HyperlinkButton | HyperlinkButton | 已对齐 | 已对齐 | 已对齐 | 已对齐 | NavigateUri |
 | ToggleSwitch | ToggleSwitch | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | TextBox | TextBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | PlaceholderText |

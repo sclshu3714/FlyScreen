@@ -1,12 +1,15 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.Ui.Controls;
 
-/// <summary>自定义标题栏，对标 WPF-UI TitleBar。</summary>
-public class TitleBar : Control
+/// <summary>自定义标题栏，对标 WPF-UI TitleBar。系统按钮 Bracket 贴顶共边；最大化/还原图标互切。</summary>
+public class TitleBar : System.Windows.Controls.Control
 {
+    private Button? _maximizeButton;
+    private Window? _hostWindow;
+
     static TitleBar()
     {
         DefaultStyleKeyProperty.OverrideMetadata(typeof(TitleBar),
@@ -83,33 +86,81 @@ public class TitleBar : Control
     public override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
-        if (GetTemplateChild("PART_Minimize") is System.Windows.Controls.Button min)
-            min.Click += (_, _) => SystemCommands.MinimizeWindow(Window.GetWindow(this)!);
-        if (GetTemplateChild("PART_Maximize") is System.Windows.Controls.Button max)
-            max.Click += (_, _) =>
+        DetachHostWindow();
+
+        if (GetTemplateChild("PART_Minimize") is Button min)
+            min.Click += (_, _) =>
             {
                 var w = Window.GetWindow(this);
-                if (w is null) return;
-                if (w.WindowState == WindowState.Maximized)
-                    SystemCommands.RestoreWindow(w);
-                else
-                    SystemCommands.MaximizeWindow(w);
+                if (w is not null) SystemCommands.MinimizeWindow(w);
             };
-        if (GetTemplateChild("PART_Close") is System.Windows.Controls.Button close)
-            close.Click += (_, _) => SystemCommands.CloseWindow(Window.GetWindow(this)!);
+
+        _maximizeButton = GetTemplateChild("PART_Maximize") as Button;
+        if (_maximizeButton is not null)
+            _maximizeButton.Click += (_, _) => ToggleMaximize();
+
+        if (GetTemplateChild("PART_Close") is Button close)
+            close.Click += (_, _) =>
+            {
+                var w = Window.GetWindow(this);
+                if (w is not null) SystemCommands.CloseWindow(w);
+            };
 
         MouseLeftButtonDown += OnDrag;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+        SyncMaximizeIcon();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e) => AttachHostWindow();
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => DetachHostWindow();
+
+    private void AttachHostWindow()
+    {
+        DetachHostWindow();
+        _hostWindow = Window.GetWindow(this);
+        if (_hostWindow is null) return;
+        _hostWindow.StateChanged += OnHostStateChanged;
+        SyncMaximizeIcon();
+    }
+
+    private void DetachHostWindow()
+    {
+        if (_hostWindow is not null)
+            _hostWindow.StateChanged -= OnHostStateChanged;
+        _hostWindow = null;
+    }
+
+    private void OnHostStateChanged(object? sender, EventArgs e) => SyncMaximizeIcon();
+
+    private void ToggleMaximize()
+    {
+        var w = Window.GetWindow(this);
+        if (w is null) return;
+        if (w.WindowState == WindowState.Maximized)
+            SystemCommands.RestoreWindow(w);
+        else
+            SystemCommands.MaximizeWindow(w);
+        SyncMaximizeIcon();
+    }
+
+    private void SyncMaximizeIcon()
+    {
+        if (_maximizeButton is null) return;
+        var maximized = (_hostWindow ?? Window.GetWindow(this))?.WindowState == WindowState.Maximized;
+        _maximizeButton.Icon = new SymbolIcon(maximized ? Symbol.WindowRestore : Symbol.WindowMaximize)
+        {
+            FontSize = 12
+        };
+        _maximizeButton.ToolTip = maximized ? "还原" : "最大化";
     }
 
     private void OnDrag(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2 && ShowMaximize)
         {
-            var w = Window.GetWindow(this);
-            if (w is null) return;
-            w.WindowState = w.WindowState == WindowState.Maximized
-                ? WindowState.Normal
-                : WindowState.Maximized;
+            ToggleMaximize();
             return;
         }
 

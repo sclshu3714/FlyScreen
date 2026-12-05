@@ -1,3 +1,5 @@
+using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Icons;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.Ui.Maui.Controls;
@@ -67,7 +69,7 @@ public class FluentWindow : ContentPage
     }
 }
 
-/// <summary>MAUI 页面内标题栏；窗口命令通过事件交给宿主处理。</summary>
+/// <summary>MAUI 页面内标题栏；窗口命令通过事件交给宿主处理。系统按钮 Bracket 贴顶共边；最大化/还原图标互切。</summary>
 public class TitleBar : Grid
 {
     public static readonly BindableProperty TitleProperty = BindableProperty.Create(nameof(Title), typeof(string), typeof(TitleBar), string.Empty, propertyChanged: Changed);
@@ -77,14 +79,15 @@ public class TitleBar : Grid
     public static readonly BindableProperty ShowMinimizeProperty = BindableProperty.Create(nameof(ShowMinimize), typeof(bool), typeof(TitleBar), true, propertyChanged: Changed);
     public static readonly BindableProperty ShowMaximizeProperty = BindableProperty.Create(nameof(ShowMaximize), typeof(bool), typeof(TitleBar), true, propertyChanged: Changed);
     public static readonly BindableProperty ShowCloseProperty = BindableProperty.Create(nameof(ShowClose), typeof(bool), typeof(TitleBar), true, propertyChanged: Changed);
+    public static readonly BindableProperty IsMaximizedProperty = BindableProperty.Create(nameof(IsMaximized), typeof(bool), typeof(TitleBar), false, propertyChanged: OnMaximizedChanged);
 
     private readonly ContentView _icon = new();
     private readonly Label _title = new() { VerticalTextAlignment = TextAlignment.Center };
     private readonly ContentView _header = new();
     private readonly ContentView _trailing = new();
-    private readonly TitleBarCaptionButton _min = new("─");
-    private readonly TitleBarCaptionButton _max = new("☐");
-    private readonly TitleBarCaptionButton _close = new("✕", isClose: true);
+    private readonly Button _min = CreateCaptionButton(Symbol.WindowMinimize);
+    private readonly Button _max = CreateCaptionButton(Symbol.WindowMaximize);
+    private readonly Button _close = CreateCaptionButton(Symbol.Close);
 
     public TitleBar()
     {
@@ -98,13 +101,23 @@ public class TitleBar : Grid
         Grid.SetColumn(_title, 1); Children.Add(_title);
         Grid.SetColumn(_header, 2); Children.Add(_header);
         Grid.SetColumn(_trailing, 3); Children.Add(_trailing);
-        var commands = new HorizontalStackLayout { Spacing = 0, Children = { _min, _max, _close } };
+        var commands = new HorizontalStackLayout
+        {
+            Spacing = 0,
+            VerticalOptions = LayoutOptions.Start,
+            Children = { _min, _max, _close }
+        };
         Grid.SetColumn(commands, 4); Children.Add(commands);
         _min.Clicked += (_, _) => MinimizeRequested?.Invoke(this, EventArgs.Empty);
-        _max.Clicked += (_, _) => MaximizeRequested?.Invoke(this, EventArgs.Empty);
+        _max.Clicked += (_, _) =>
+        {
+            IsMaximized = !IsMaximized;
+            MaximizeRequested?.Invoke(this, EventArgs.Empty);
+        };
         _close.Clicked += (_, _) => CloseRequested?.Invoke(this, EventArgs.Empty);
         ThemeService.Changed += (_, _) => ApplyThemeChrome();
         Apply();
+        SyncMaximizeIcon();
     }
 
     public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
@@ -114,11 +127,30 @@ public class TitleBar : Grid
     public bool ShowMinimize { get => (bool)GetValue(ShowMinimizeProperty); set => SetValue(ShowMinimizeProperty, value); }
     public bool ShowMaximize { get => (bool)GetValue(ShowMaximizeProperty); set => SetValue(ShowMaximizeProperty, value); }
     public bool ShowClose { get => (bool)GetValue(ShowCloseProperty); set => SetValue(ShowCloseProperty, value); }
+    /// <summary>宿主可绑定窗口最大化状态；点击最大化按钮也会本地切换以刷新图标。</summary>
+    public bool IsMaximized { get => (bool)GetValue(IsMaximizedProperty); set => SetValue(IsMaximizedProperty, value); }
     public event EventHandler? MinimizeRequested;
     public event EventHandler? MaximizeRequested;
     public event EventHandler? CloseRequested;
 
+    private static Button CreateCaptionButton(Symbol symbol) => new()
+    {
+        Appearance = ControlAppearance.Transparent,
+        Bracket = ButtonBracketKind.Bottom,
+        BracketRadius = 5,
+        BracketStrokeThickness = 0,
+        ShowContent = false,
+        Icon = new SymbolIcon(symbol) { IconSize = 12 },
+        WidthRequest = 46,
+        HeightRequest = 28,
+        Padding = new Thickness(0),
+        VerticalOptions = LayoutOptions.Start
+    };
+
     private static void Changed(BindableObject bindable, object oldValue, object newValue) => ((TitleBar)bindable).Apply();
+    private static void OnMaximizedChanged(BindableObject bindable, object oldValue, object newValue) =>
+        ((TitleBar)bindable).SyncMaximizeIcon();
+
     private void Apply()
     {
         _title.Text = Title; _icon.Content = FlyVisuals.ToView(Icon); _header.Content = FlyVisuals.ToView(Header); _trailing.Content = FlyVisuals.ToView(TrailingContent);
@@ -130,65 +162,14 @@ public class TitleBar : Grid
     {
         BackgroundColor = ThemeColors.Get("Layer", Colors.Transparent);
         _title.TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
-        _min.RefreshTheme();
-        _max.RefreshTheme();
-        _close.RefreshTheme();
-    }
-}
-
-/// <summary>标题栏系统按钮：透明底 + 主题悬停，对标 WPF FlyTitleBarCaptionButtonStyle。</summary>
-internal sealed class TitleBarCaptionButton : Border
-{
-    private readonly Label _glyph;
-    private readonly bool _isClose;
-    private bool _hovered;
-
-    public TitleBarCaptionButton(string glyph, bool isClose = false)
-    {
-        _isClose = isClose;
-        WidthRequest = 46;
-        HeightRequest = 40;
-        StrokeThickness = 0;
-        BackgroundColor = Colors.Transparent;
-        Content = _glyph = new Label
-        {
-            Text = glyph,
-            FontSize = 10,
-            HorizontalTextAlignment = TextAlignment.Center,
-            VerticalTextAlignment = TextAlignment.Center
-        };
-
-        var pointer = new PointerGestureRecognizer();
-        pointer.PointerEntered += (_, _) => { _hovered = true; ApplyState(); };
-        pointer.PointerExited += (_, _) => { _hovered = false; ApplyState(); };
-        GestureRecognizers.Add(pointer);
-
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += (_, _) => Clicked?.Invoke(this, EventArgs.Empty);
-        GestureRecognizers.Add(tap);
-        RefreshTheme();
     }
 
-    public event EventHandler? Clicked;
-
-    public void RefreshTheme() => ApplyState();
-
-    private void ApplyState()
+    private void SyncMaximizeIcon()
     {
-        var text = ThemeColors.Get("TextPrimary", Colors.Black);
-        var hover = ThemeColors.Get("ControlFillHover", Color.FromArgb("#0A000000"));
-        var danger = ThemeColors.Get("Danger", Colors.IndianRed);
-        var onAccent = ThemeColors.Get("TextOnAccent", Colors.White);
-
-        if (_isClose && _hovered)
-        {
-            BackgroundColor = danger;
-            _glyph.TextColor = onAccent;
-            return;
-        }
-
-        _glyph.TextColor = text;
-        BackgroundColor = _hovered ? hover : Colors.Transparent;
+        if (_max.Icon is SymbolIcon icon)
+            icon.Symbol = IsMaximized ? Symbol.WindowRestore : Symbol.WindowMaximize;
+        else
+            _max.Icon = new SymbolIcon(IsMaximized ? Symbol.WindowRestore : Symbol.WindowMaximize) { IconSize = 12 };
     }
 }
 

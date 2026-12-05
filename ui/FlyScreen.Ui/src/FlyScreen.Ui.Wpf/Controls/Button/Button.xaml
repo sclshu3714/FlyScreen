@@ -14,30 +14,72 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type controls:Button}">
-          <Border x:Name="Root"
-                  Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{TemplateBinding CornerRadius}"
-                  Padding="{TemplateBinding Padding}"
-                  SnapsToDevicePixels="True">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-              <ContentPresenter x:Name="IconPresenter"
-                                Content="{TemplateBinding Icon}"
-                                Margin="0,0,8,0"
-                                VerticalAlignment="Center"
-                                Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
-              <ContentPresenter x:Name="ContentPresenter"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                RecognizesAccessKey="True"/>
-            </StackPanel>
-          </Border>
+          <Grid SnapsToDevicePixels="True">
+            <Border x:Name="PART_Root"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    Padding="{TemplateBinding Padding}">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ContentPresenter x:Name="IconPresenter"
+                                  Content="{TemplateBinding Icon}"
+                                  Margin="0,0,8,0"
+                                  VerticalAlignment="Center"
+                                  Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
+                <ContentPresenter x:Name="ContentPresenter"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  RecognizesAccessKey="True"/>
+              </StackPanel>
+            </Border>
+            <!-- 附图括号描边：叠在填充之上，不抢命中 -->
+            <Path x:Name="PART_Bracket"
+                  Stretch="None"
+                  Fill="Transparent"
+                  Stroke="{TemplateBinding BorderBrush}"
+                  StrokeThickness="{TemplateBinding BracketStrokeThickness}"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round"
+                  IsHitTestVisible="False"
+                  Visibility="Collapsed"/>
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="ShowContent" Value="False">
               <Setter TargetName="ContentPresenter" Property="Visibility" Value="Collapsed"/>
               <Setter TargetName="IconPresenter" Property="Margin" Value="0"/>
             </Trigger>
+            <!-- 启用 Bracket 时关掉矩形描边，只保留括号 Path -->
+            <DataTrigger Binding="{Binding Bracket, RelativeSource={RelativeSource Self}}"
+                         Value="{x:Static appearance:ButtonBracketKind.None}">
+              <!-- None：保持默认 BorderThickness -->
+            </DataTrigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.Top}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.Bottom}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.Left}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.Right}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.TopFlared}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.BottomFlared}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.LeftFlared}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+            <Trigger Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.RightFlared}">
+              <Setter TargetName="PART_Root" Property="BorderThickness" Value="0"/>
+            </Trigger>
+
             <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Secondary}">
               <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
               <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
@@ -62,33 +104,32 @@
             <Trigger Property="Appearance" Value="{x:Static appearance:ControlAppearance.Transparent}">
               <Setter Property="Background" Value="Transparent"/>
               <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-              <Setter Property="BorderBrush" Value="Transparent"/>
+              <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeBrush}"/>
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="Root" Property="Opacity" Value="0.9"/>
+              <Setter TargetName="PART_Root" Property="Opacity" Value="0.9"/>
             </Trigger>
             <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Root" Property="Opacity" Value="0.75"/>
+              <Setter TargetName="PART_Root" Property="Opacity" Value="0.75"/>
             </Trigger>
-            <!-- Transparent：用主题悬停填充，覆盖上方通用透明度 -->
             <MultiTrigger>
               <MultiTrigger.Conditions>
                 <Condition Property="Appearance" Value="{x:Static appearance:ControlAppearance.Transparent}"/>
                 <Condition Property="IsMouseOver" Value="True"/>
               </MultiTrigger.Conditions>
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
-              <Setter TargetName="Root" Property="Opacity" Value="1"/>
+              <Setter TargetName="PART_Root" Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+              <Setter TargetName="PART_Root" Property="Opacity" Value="1"/>
             </MultiTrigger>
             <MultiTrigger>
               <MultiTrigger.Conditions>
                 <Condition Property="Appearance" Value="{x:Static appearance:ControlAppearance.Transparent}"/>
                 <Condition Property="IsPressed" Value="True"/>
               </MultiTrigger.Conditions>
-              <Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
-              <Setter TargetName="Root" Property="Opacity" Value="1"/>
+              <Setter TargetName="PART_Root" Property="Background" Value="{DynamicResource ControlFillPressedBrush}"/>
+              <Setter TargetName="PART_Root" Property="Opacity" Value="1"/>
             </MultiTrigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
+              <Setter TargetName="PART_Root" Property="Opacity" Value="0.4"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

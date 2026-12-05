@@ -42,8 +42,14 @@ public partial class MainPage : ContentPage
         {
             Text = "深色",
             Appearance = ControlAppearance.Transparent,
-            Padding = new Thickness(10, 4),
-            MinimumHeightRequest = 28
+            Bracket = ButtonBracketKind.BottomFlared,
+            BracketRadius = 5,
+            BracketFlare = 8,
+            BracketStrokeThickness = 0,
+            Padding = new Thickness(16, 0),
+            HeightRequest = 28,
+            MinimumWidthRequest = 72,
+            VerticalOptions = LayoutOptions.Start
         };
         _themeToggle.Clicked += OnToggleTheme;
         UpdateThemeButton();

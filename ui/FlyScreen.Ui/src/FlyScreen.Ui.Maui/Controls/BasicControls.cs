@@ -3,6 +3,7 @@ using System.Windows.Input;
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Typography;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.Ui.Maui.Controls;
 
@@ -63,6 +64,22 @@ public class Button : Border
         BindableProperty.Create(nameof(ShowContent), typeof(bool), typeof(Button), true,
             propertyChanged: OnVisualPropertyChanged);
 
+    public static readonly BindableProperty BracketProperty =
+        BindableProperty.Create(nameof(Bracket), typeof(ButtonBracketKind), typeof(Button),
+            ButtonBracketKind.None, propertyChanged: OnVisualPropertyChanged);
+
+    public static readonly BindableProperty BracketRadiusProperty =
+        BindableProperty.Create(nameof(BracketRadius), typeof(double), typeof(Button), 8d,
+            propertyChanged: OnVisualPropertyChanged);
+
+    public static readonly BindableProperty BracketFlareProperty =
+        BindableProperty.Create(nameof(BracketFlare), typeof(double), typeof(Button), 12d,
+            propertyChanged: OnVisualPropertyChanged);
+
+    public static readonly BindableProperty BracketStrokeThicknessProperty =
+        BindableProperty.Create(nameof(BracketStrokeThickness), typeof(double), typeof(Button), 1.5d,
+            propertyChanged: OnVisualPropertyChanged);
+
     public static readonly BindableProperty TextProperty =
         BindableProperty.Create(nameof(Text), typeof(string), typeof(Button), string.Empty,
             propertyChanged: OnVisualPropertyChanged);
@@ -73,6 +90,14 @@ public class Button : Border
     public static readonly BindableProperty CommandParameterProperty =
         BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(Button));
 
+    private readonly Grid _host = new();
+    private readonly Microsoft.Maui.Controls.Shapes.Path _bracketPath = new()
+    {
+        Aspect = Stretch.None,
+        InputTransparent = true,
+        HorizontalOptions = LayoutOptions.Fill,
+        VerticalOptions = LayoutOptions.Fill
+    };
     private readonly HorizontalStackLayout _content = new()
     {
         Spacing = 8,
@@ -99,9 +124,12 @@ public class Button : Border
         MinimumHeightRequest = 32;
         Padding = new Thickness(12, 6);
         StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(6) };
-        Content = _content;
+        _host.Children.Add(_content);
+        _host.Children.Add(_bracketPath);
+        Content = _host;
         _content.Children.Add(_iconHost);
         _content.Children.Add(_label);
+        SizeChanged += (_, _) => UpdateBracketPath();
 
         var tap = new TapGestureRecognizer();
         tap.Tapped += (_, _) => RaiseClicked();
@@ -164,6 +192,30 @@ public class Button : Border
         set => SetValue(ShowContentProperty, value);
     }
 
+    public ButtonBracketKind Bracket
+    {
+        get => (ButtonBracketKind)GetValue(BracketProperty);
+        set => SetValue(BracketProperty, value);
+    }
+
+    public double BracketRadius
+    {
+        get => (double)GetValue(BracketRadiusProperty);
+        set => SetValue(BracketRadiusProperty, value);
+    }
+
+    public double BracketFlare
+    {
+        get => (double)GetValue(BracketFlareProperty);
+        set => SetValue(BracketFlareProperty, value);
+    }
+
+    public double BracketStrokeThickness
+    {
+        get => (double)GetValue(BracketStrokeThicknessProperty);
+        set => SetValue(BracketStrokeThicknessProperty, value);
+    }
+
     public string? Text
     {
         get => (string?)GetValue(TextProperty);
@@ -197,6 +249,27 @@ public class Button : Border
             Command.Execute(CommandParameter);
     }
 
+    private void UpdateBracketPath()
+    {
+        if (Bracket == ButtonBracketKind.None || Width <= 0 || Height <= 0)
+        {
+            _bracketPath.Data = null;
+            Clip = null;
+            return;
+        }
+
+        var converter = new PathGeometryConverter();
+        var stroke = ButtonBracketGeometry.Build(Bracket, Width, Height, BracketRadius, BracketFlare);
+        var fill = ButtonBracketGeometry.BuildFill(Bracket, Width, Height, BracketRadius, BracketFlare);
+        _bracketPath.Data = string.IsNullOrEmpty(stroke)
+            ? null
+            : (Geometry?)converter.ConvertFromInvariantString(stroke);
+        // 裁剪到图形内（多数平台触控也会跟随 Clip）
+        Clip = string.IsNullOrEmpty(fill)
+            ? null
+            : (Geometry?)converter.ConvertFromInvariantString(fill);
+    }
+
     protected virtual void ApplyVisuals()
     {
         var (background, foreground, stroke) = ControlTheme.Get(Appearance);
@@ -214,9 +287,16 @@ public class Button : Border
         }
 
         BackgroundColor = background;
+        var useBracket = Bracket != ButtonBracketKind.None;
+        if (useBracket && Appearance == ControlAppearance.Transparent)
+            stroke = ThemeColors.Get("ControlStroke", Colors.Gray);
         Stroke = stroke;
-        StrokeThickness = Appearance == ControlAppearance.Transparent ? 0 : 1;
-        StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = CornerRadius };
+        StrokeThickness = useBracket || Appearance == ControlAppearance.Transparent ? 0 : 1;
+        StrokeShape = new RoundRectangle { CornerRadius = CornerRadius };
+        _bracketPath.Stroke = stroke;
+        _bracketPath.StrokeThickness = BracketStrokeThickness;
+        _bracketPath.IsVisible = useBracket;
+        UpdateBracketPath();
         _label.Text = ShowContent ? Text : string.Empty;
         _label.TextColor = foreground;
         _label.IsVisible = ShowContent && !string.IsNullOrEmpty(Text);
