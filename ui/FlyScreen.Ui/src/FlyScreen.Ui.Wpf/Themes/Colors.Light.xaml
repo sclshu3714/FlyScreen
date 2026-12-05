@@ -76,10 +76,10 @@
   <SolidColorBrush x:Key="ListViewGridLineBrush" Color="{StaticResource StrokeSecondaryColor}"/>
   <SolidColorBrush x:Key="ListViewHeaderForegroundBrush" Color="{StaticResource TextPrimaryColor}"/>
 
-  <!-- TabView 向日葵条带（随主题切换） -->
+  <!-- TabView：条带灰、激活白并与内容同色，未激活弱对比 -->
   <SolidColorBrush x:Key="TabViewStripBackgroundBrush" Color="{StaticResource FillSecondaryColor}"/>
-  <SolidColorBrush x:Key="TabViewContentBackgroundBrush" Color="{StaticResource BackgroundColor}"/>
-  <SolidColorBrush x:Key="TabViewItemInactiveBrush" Color="{StaticResource LayerAltColor}"/>
+  <SolidColorBrush x:Key="TabViewContentBackgroundBrush" Color="{StaticResource CardBackgroundColor}"/>
+  <SolidColorBrush x:Key="TabViewItemInactiveBrush" Color="{StaticResource FillTertiaryColor}"/>
   <SolidColorBrush x:Key="TabViewItemActiveBrush" Color="{StaticResource CardBackgroundColor}"/>
   <SolidColorBrush x:Key="TabViewItemHoverBrush" Color="{StaticResource ControlFillHoverColor}"/>
   <SolidColorBrush x:Key="TabViewSeparatorBrush" Color="{StaticResource StrokeSecondaryColor}"/>

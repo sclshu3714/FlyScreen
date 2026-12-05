@@ -199,8 +199,33 @@ public class TabView : Border
                    };
         if (icon is not null)
             item.Icon = icon;
-        Tabs.Add(item);
+
+        if (WouldOverflowWithExtraTab())
+            Tabs.Insert(0, item);
+        else
+            Tabs.Add(item);
         SelectedItem = item;
+    }
+
+    private bool WouldOverflowWithExtraTab()
+    {
+        if (_overflowItems.Count > 0)
+            return true;
+
+        var stripWidth = _tabStripHost.Bounds.Width;
+        if (stripWidth <= 1)
+            return false;
+
+        double total = 140;
+        foreach (var tab in Tabs)
+        {
+            if (_chips.TryGetValue(tab, out var chip))
+                total += MeasureChipWidth(chip);
+        }
+
+        var moreWidth = EstimateMoreButtonWidth();
+        var availableWithoutMore = _moreButton.IsVisible ? stripWidth + moreWidth : stripWidth;
+        return total > availableWithoutMore + 0.5;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -239,7 +264,8 @@ public class TabView : Border
                 item.CloseRequested += OnCloseRequested;
                 var chip = new TabChip(item, this);
                 _chips[item] = chip;
-                _tabsHost.Children.Add(chip);
+                var index = Math.Clamp(Tabs.IndexOf(item), 0, _tabsHost.Children.Count);
+                _tabsHost.Children.Insert(index, chip);
             }
         }
 
@@ -627,7 +653,10 @@ public class TabView : Border
                     : _owner.Brush("TabViewItemInactiveBrush") ?? _owner.Brush("LayerAltBrush") ?? Brushes.WhiteSmoke;
 
             _header.Text = _item.Header?.ToString() ?? string.Empty;
-            _header.Foreground = _owner.Brush("TabViewHeaderForegroundBrush") ?? _owner.Brush("TextPrimaryBrush") ?? Brushes.Black;
+            _header.FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal;
+            _header.Foreground = selected || _hovered
+                ? _owner.Brush("TabViewHeaderForegroundBrush") ?? _owner.Brush("TextPrimaryBrush") ?? Brushes.Black
+                : _owner.Brush("TextSecondaryBrush") ?? Brushes.Gray;
 
             _iconHost.Content = _item.Icon;
             _iconHost.IsVisible = _item.Icon is not null;

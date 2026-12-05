@@ -88,8 +88,9 @@
   </Style>
 
   <Style TargetType="{x:Type controls:TabViewItem}">
-    <Setter Property="Foreground" Value="{DynamicResource TabViewHeaderForegroundBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
     <Setter Property="Background" Value="{DynamicResource TabViewItemInactiveBrush}"/>
+    <Setter Property="FontWeight" Value="Normal"/>
     <Setter Property="Padding" Value="10,0,6,0"/>
     <Setter Property="Margin" Value="0,0,4,0"/>
     <Setter Property="MinWidth" Value="120"/>
@@ -108,34 +109,51 @@
                   Height="{TemplateBinding Height}"
                   CornerRadius="6,6,0,0"
                   SnapsToDevicePixels="True">
-            <!-- Dock：关闭钮默认靠右；Icon+Header 占剩余空间 -->
-            <DockPanel LastChildFill="True">
-              <Button x:Name="PART_CloseButton"
-                      DockPanel.Dock="Right"
-                      Style="{StaticResource FlyTabViewCloseButtonStyle}"
-                      Margin="8,0,0,0"
-                      VerticalAlignment="Center"/>
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <ContentPresenter x:Name="IconHost"
-                                  Content="{TemplateBinding Icon}"
-                                  Width="16" Height="16"
-                                  Margin="0,0,6,0"
-                                  VerticalAlignment="Center"
-                                  Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
-                <ContentPresenter ContentSource="Header"
-                                  VerticalAlignment="Center"
-                                  RecognizesAccessKey="True"
-                                  TextElement.Foreground="{TemplateBinding Foreground}"
-                                  TextElement.FontSize="12"/>
-              </StackPanel>
-            </DockPanel>
+            <Grid>
+              <!-- 激活指示条：顶部 Accent，强化选中态 -->
+              <Border x:Name="ActiveIndicator"
+                      Height="2"
+                      VerticalAlignment="Top"
+                      CornerRadius="6,6,0,0"
+                      Background="{DynamicResource AccentBrush}"
+                      Visibility="Collapsed"/>
+              <DockPanel LastChildFill="True" Margin="0,2,0,0">
+                <Button x:Name="PART_CloseButton"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource FlyTabViewCloseButtonStyle}"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <ContentPresenter x:Name="IconHost"
+                                    Content="{TemplateBinding Icon}"
+                                    Width="16" Height="16"
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center"
+                                    Opacity="0.75"
+                                    Visibility="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}"/>
+                  <ContentPresenter x:Name="HeaderHost"
+                                    ContentSource="Header"
+                                    VerticalAlignment="Center"
+                                    RecognizesAccessKey="True"
+                                    TextElement.Foreground="{TemplateBinding Foreground}"
+                                    TextElement.FontSize="12"
+                                    TextElement.FontWeight="{TemplateBinding FontWeight}"/>
+                </StackPanel>
+              </DockPanel>
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabViewItemActiveBrush}"/>
+              <Setter Property="Foreground" Value="{DynamicResource TabViewHeaderForegroundBrush}"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+              <Setter TargetName="ActiveIndicator" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="IconHost" Property="Opacity" Value="1"/>
             </Trigger>
             <Trigger Property="IsSelected" Value="False">
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabViewItemInactiveBrush}"/>
+              <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+              <Setter Property="FontWeight" Value="Normal"/>
             </Trigger>
             <MultiTrigger>
               <MultiTrigger.Conditions>
@@ -143,6 +161,7 @@
                 <Condition Property="IsSelected" Value="False"/>
               </MultiTrigger.Conditions>
               <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabViewItemHoverBrush}"/>
+              <Setter Property="Foreground" Value="{DynamicResource TabViewHeaderForegroundBrush}"/>
             </MultiTrigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.45"/>

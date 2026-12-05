@@ -89,7 +89,10 @@ public sealed class CategoryPage : Page
         if (available <= 0)
             return;
 
-        // 右间距计入列宽预算，使最后一列贴齐可视区
+        // StackPanel 不会拉宽子项：显式设宽，UniformGrid 才能均分铺满
+        if (Math.Abs(_grid.Width - available) > 0.5)
+            _grid.Width = available;
+
         var cols = Math.Max(1, (int)((available + CardGap) / (MinCardWidth + CardGap)));
         if (_grid.Columns != cols)
             _grid.Columns = cols;

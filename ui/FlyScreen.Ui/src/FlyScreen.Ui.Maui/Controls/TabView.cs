@@ -204,8 +204,33 @@ public class TabView : Border
                    };
         if (icon is not null)
             item.Icon = icon;
-        Tabs.Add(item);
+
+        if (WouldOverflowWithExtraTab())
+            Tabs.Insert(0, item);
+        else
+            Tabs.Add(item);
         SelectedItem = item;
+    }
+
+    private bool WouldOverflowWithExtraTab()
+    {
+        if (_overflowItems.Count > 0)
+            return true;
+
+        var stripWidth = _tabStripHost.Width;
+        if (stripWidth <= 1)
+            return false;
+
+        double total = 140;
+        foreach (var tab in Tabs)
+        {
+            if (_chips.TryGetValue(tab, out var chip))
+                total += MeasureChipWidth(chip);
+        }
+
+        var moreWidth = EstimateMoreButtonWidth();
+        var availableWithoutMore = _moreButton.IsVisible ? stripWidth + moreWidth : stripWidth;
+        return total > availableWithoutMore + 0.5;
     }
 
     private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -227,7 +252,8 @@ public class TabView : Border
                 item.CloseRequested += OnCloseRequested;
                 var chip = new TabChip(item, this);
                 _chips[item] = chip;
-                _tabsHost.Children.Add(chip);
+                var index = Math.Clamp(Tabs.IndexOf(item), 0, _tabsHost.Children.Count);
+                _tabsHost.Children.Insert(index, chip);
             }
         }
 
@@ -619,7 +645,10 @@ public class TabView : Border
                     : ThemeColors.Get("TabViewItemInactive", ThemeColors.Get("ControlFill", Colors.WhiteSmoke));
 
             _header.Text = _item.Header?.ToString() ?? string.Empty;
-            _header.TextColor = ThemeColors.Get("TabViewHeaderForeground", ThemeColors.Get("TextPrimary", Colors.Black));
+            _header.FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None;
+            _header.TextColor = selected || hovered
+                ? ThemeColors.Get("TabViewHeaderForeground", ThemeColors.Get("TextPrimary", Colors.Black))
+                : ThemeColors.Get("TextSecondary", Colors.Gray);
 
             var icon = FlyVisuals.ToView(_item.Icon);
             _iconHost.Content = icon;

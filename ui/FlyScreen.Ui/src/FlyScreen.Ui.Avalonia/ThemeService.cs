@@ -45,10 +45,10 @@ public static class ThemeService
         Alias("ListViewGridLineBrush", "StrokeSecondary");
         Alias("ListViewHeaderForegroundBrush", "TextPrimary");
 
-        // TabView 向日葵条带语义刷
-        Alias("TabViewStripBackgroundBrush", "FillSecondary");
-        Alias("TabViewContentBackgroundBrush", "Background");
-        Alias("TabViewItemInactiveBrush", "LayerAlt");
+        // TabView：条带深 / 激活与内容同色
+        Alias("TabViewStripBackgroundBrush", "Background");
+        Alias("TabViewContentBackgroundBrush", "CardBackground");
+        Alias("TabViewItemInactiveBrush", "ControlFillPressed");
         Alias("TabViewItemActiveBrush", "CardBackground");
         Alias("TabViewItemHoverBrush", "ControlFillHover");
         Alias("TabViewSeparatorBrush", "StrokeSecondary");

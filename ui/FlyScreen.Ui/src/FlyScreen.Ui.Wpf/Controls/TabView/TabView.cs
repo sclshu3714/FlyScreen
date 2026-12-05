@@ -152,12 +152,18 @@ public class TabView : System.Windows.Controls.TabControl
             if (args.Cancel)
                 return;
 
+            // 放不下则插到最左（保证可见）；能完整放下则追加到末尾
+            var insertAtFront = WouldOverflowWithExtraTab();
+
             if (ItemsSource is IList sourceList)
             {
                 var model = args.Item ?? args.TabItem;
                 if (model is null)
                     return;
-                sourceList.Add(model);
+                if (insertAtFront)
+                    sourceList.Insert(0, model);
+                else
+                    sourceList.Add(model);
                 SelectedItem = model;
                 return;
             }
@@ -172,7 +178,10 @@ public class TabView : System.Windows.Controls.TabControl
             if (icon is not null)
                 tab.Icon = icon;
 
-            Items.Add(tab);
+            if (insertAtFront)
+                Items.Insert(0, tab);
+            else
+                Items.Add(tab);
             SelectedItem = tab;
         }
         finally
@@ -181,6 +190,32 @@ public class TabView : System.Windows.Controls.TabControl
             ScheduleOverflowUpdate();
         }
     }
+
+    /// <summary>估算再加一个页签后是否需要「更多」溢出。</summary>
+    private bool WouldOverflowWithExtraTab()
+    {
+        if (_tabStripHost is null || !IsLoaded)
+            return _overflowItems.Count > 0;
+
+        var containers = GetContainersInOrder();
+        double total = EstimateNewTabWidth();
+        foreach (var c in containers)
+        {
+            SetTabVisible(c, true);
+            total += MeasureTabWidth(c);
+        }
+
+        var moreWidth = EstimateMoreButtonWidth();
+        var stripWidth = _tabStripHost.ActualWidth;
+        if (stripWidth <= 1)
+            return _overflowItems.Count > 0;
+
+        var moreShown = _moreButton?.Visibility == Visibility.Visible;
+        var availableWithoutMore = moreShown ? stripWidth + moreWidth : stripWidth;
+        return total > availableWithoutMore + 0.5;
+    }
+
+    private static double EstimateNewTabWidth() => 140;
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
