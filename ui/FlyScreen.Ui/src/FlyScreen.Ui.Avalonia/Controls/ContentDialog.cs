@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Theme;
 
 namespace FlyScreen.Ui.Avalonia.Controls;
@@ -183,8 +184,17 @@ public class ContentDialog : ContentControl
     private void ApplyPanelSurface()
     {
         if (_panel is null) return;
-        var tokens = ThemePalette.ForDialog(ThemeService.Current, UseWallpaperBackground);
-        _panel.Background = new SolidColorBrush(Color.Parse(tokens.CardBackground));
+
+        // 默认清本地值，走模板 DynamicResource PopupBackgroundBrush；壁纸模式才挂 Card
+        var useWallpaperSurface = UseWallpaperBackground && ThemeService.Current == ApplicationTheme.Wallpaper;
+        if (!useWallpaperSurface)
+        {
+            _panel.ClearValue(Border.BackgroundProperty);
+            return;
+        }
+
+        if (this.TryFindResource("CardBackgroundBrush", out var resource) && resource is IBrush brush)
+            _panel.Background = brush;
     }
 
     private void ApplyDefaultButton()

@@ -1,8 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
-using FlyScreen.Ui.Theme;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Themes;
 
 namespace FlyScreen.Ui.Controls;
@@ -65,7 +64,7 @@ public class ContentDialog : ContentControl
     /// </summary>
     public static readonly DependencyProperty UseWallpaperBackgroundProperty =
         DependencyProperty.Register(nameof(UseWallpaperBackground), typeof(bool), typeof(ContentDialog),
-            new PropertyMetadata(false, (_, __) => { /* applied on Show */ }));
+            new PropertyMetadata(false, (d, _) => ((ContentDialog)d).ApplyPanelSurface()));
 
     public object? Title
     {
@@ -109,6 +108,17 @@ public class ContentDialog : ContentControl
         set => SetValue(UseWallpaperBackgroundProperty, value);
     }
 
+    public ContentDialog()
+    {
+        Loaded += (_, _) =>
+        {
+            ThemeService.Changed -= OnThemeChanged;
+            ThemeService.Changed += OnThemeChanged;
+            ApplyPanelSurface();
+        };
+        Unloaded += (_, _) => ThemeService.Changed -= OnThemeChanged;
+    }
+
     public override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
@@ -118,6 +128,8 @@ public class ContentDialog : ContentControl
         Hook("PART_CloseButton", ContentDialogResult.Close);
         ApplyPanelSurface();
     }
+
+    private void OnThemeChanged(object? sender, ApplicationTheme theme) => ApplyPanelSurface();
 
     private void Hook(string name, ContentDialogResult result)
     {
@@ -146,17 +158,16 @@ public class ContentDialog : ContentControl
 
     private void ApplyPanelSurface()
     {
-        var tokens = ThemePalette.ForDialog(ThemeService.Current, UseWallpaperBackground);
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(tokens.CardBackground)!);
-        if (_panel is not null)
-        {
-            _panel.Background = brush;
-            _panel.Opacity = 1;
-            // 不用壁纸：浮层实心；用壁纸：允许半透明表面（刷色本身带 alpha）
-            ThemeAssist.SetIsFlyout(_panel, !tokens.SupportsWallpaper);
-        }
+        if (_panel is null)
+            return;
 
-        ThemeAssist.SetUseWallpaperBackground(this, UseWallpaperBackground);
+        // 禁止写入本地 SolidColorBrush（会锁死首次颜色，且与 ThemesDictionary 不同步时 Current 可能仍是 Light）
+        var useWallpaperSurface = UseWallpaperBackground && ThemeService.Current == ApplicationTheme.Wallpaper;
+        _panel.SetResourceReference(
+            Border.BackgroundProperty,
+            useWallpaperSurface ? "CardBackgroundBrush" : "PopupBackgroundBrush");
+        _panel.Opacity = 1;
+        ThemeAssist.SetIsFlyout(_panel, !useWallpaperSurface);
     }
 
     private void Complete(ContentDialogResult result)

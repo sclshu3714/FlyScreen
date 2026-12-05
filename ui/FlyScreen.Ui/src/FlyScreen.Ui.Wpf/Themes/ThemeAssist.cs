@@ -1,9 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media;
 using FlyScreen.Ui.Appearance;
-using FlyScreen.Ui.Theme;
 
 namespace FlyScreen.Ui.Themes;
 
@@ -117,27 +115,29 @@ public static class ThemeAssist
         }
     }
 
-    /// <summary>按是否使用壁纸为弹窗表面着色。</summary>
+    /// <summary>按是否使用壁纸为弹窗表面着色（资源引用，随主题切换更新）。</summary>
     public static void ApplyDialogSurface(DependencyObject target, bool useWallpaper)
     {
-        var tokens = ThemePalette.ForDialog(ThemeService.Current, useWallpaper);
-        var brush = BrushFrom(tokens.CardBackground);
+        var useWallpaperSurface = useWallpaper && ThemeService.Current == ApplicationTheme.Wallpaper;
+        var brushKey = useWallpaperSurface ? "CardBackgroundBrush" : "PopupBackgroundBrush";
 
-        if (target is Control control)
+        switch (target)
         {
-            control.Background = brush;
-            control.Opacity = 1;
-            if (!tokens.SupportsWallpaper)
-                control.ClearValue(UIElement.OpacityProperty);
+            case Control control:
+                control.SetResourceReference(Control.BackgroundProperty, brushKey);
+                control.Opacity = 1;
+                break;
+            case Border border:
+                border.SetResourceReference(Border.BackgroundProperty, brushKey);
+                border.Opacity = 1;
+                break;
+            case Panel panel:
+                panel.SetResourceReference(Panel.BackgroundProperty, brushKey);
+                panel.Opacity = 1;
+                break;
         }
-        else if (target is Border border)
-        {
-            border.Background = brush;
-            if (!tokens.SupportsWallpaper)
-                border.ClearValue(UIElement.OpacityProperty);
-        }
+
+        if (target is DependencyObject d)
+            SetIsFlyout(d, !useWallpaperSurface);
     }
-
-    private static SolidColorBrush BrushFrom(string hex) =>
-        new((Color)ColorConverter.ConvertFromString(hex)!);
 }

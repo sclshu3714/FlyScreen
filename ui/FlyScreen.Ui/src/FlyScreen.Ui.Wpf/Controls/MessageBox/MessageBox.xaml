@@ -22,7 +22,7 @@
                                  IsEnabled="{TemplateBinding IsCloseButtonEnabled}"
                                  Command="{x:Static controls:MessageBox.CloseCommand}"
                                  Margin="0,0,8,0"
-                                 Visibility="{Binding CloseButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.InverseInstance}}"/>
+                                 Visibility="{Binding CloseButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
                 <controls:Button Content="{TemplateBinding SecondaryButtonText}"
                                  Appearance="{TemplateBinding SecondaryButtonAppearance}"
                                  IsEnabled="{TemplateBinding IsSecondaryButtonEnabled}"

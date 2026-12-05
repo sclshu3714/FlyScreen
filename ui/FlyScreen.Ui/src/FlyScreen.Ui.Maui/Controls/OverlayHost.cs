@@ -180,10 +180,13 @@ public abstract class OverlayDialogBase : ContentView
 
     protected void ApplySurface(bool useWallpaper)
     {
-        var tokens = FlyScreen.Ui.Theme.ThemePalette.ForDialog(ThemeService.Current, useWallpaper);
-        Panel.BackgroundColor = Color.FromArgb(tokens.CardBackground);
+        var useWallpaperSurface = useWallpaper && ThemeService.Current == ApplicationTheme.Wallpaper;
+        Panel.BackgroundColor = useWallpaperSurface
+            ? ThemeColors.Get("CardBackground", ThemeColors.Get("PopupBackground", Colors.White))
+            : ThemeColors.Get("PopupBackground", ThemeColors.Get("CardBackground", Colors.White));
         Panel.Stroke = ThemeColors.Get("StrokePrimary", Colors.LightGray);
         MessageLabel.TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
+        TitleLabel.TextColor = ThemeColors.Get("TextPrimary", Colors.Black);
     }
 
     protected static void ApplyButton(Microsoft.Maui.Controls.Button button, string text, ControlAppearance appearance,

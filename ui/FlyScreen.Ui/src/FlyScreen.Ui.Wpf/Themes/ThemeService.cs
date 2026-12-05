@@ -17,6 +17,22 @@ public static class ThemeService
 
     public static event EventHandler<ApplicationTheme>? Changed;
 
+    /// <summary>
+    /// 仅同步 <see cref="Current"/>（如 ThemesDictionary 已通过 XAML 装入色板时），不重写资源。
+    /// </summary>
+    public static void SyncCurrent(ApplicationTheme theme)
+    {
+        if (Current == theme)
+            return;
+        Current = theme;
+        if (Application.Current?.Resources is { } appRes)
+        {
+            var tokens = ThemePalette.Get(theme);
+            appRes["Theme.SupportsWallpaper"] = tokens.SupportsWallpaper;
+            appRes["Theme.IsWallpaper"] = theme == ApplicationTheme.Wallpaper;
+        }
+    }
+
     public static void Apply(ApplicationTheme theme, FrameworkElement? root = null)
     {
         Current = theme;

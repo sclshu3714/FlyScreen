@@ -18,9 +18,15 @@ public sealed class ThemesDictionary : ResourceDictionary
         get => _theme;
         set
         {
-            if (_theme == value) return;
+            if (_theme == value)
+            {
+                ThemeService.SyncCurrent(value);
+                return;
+            }
+
             _theme = value;
             ApplyTheme(value);
+            ThemeService.SyncCurrent(value);
         }
     }
 
