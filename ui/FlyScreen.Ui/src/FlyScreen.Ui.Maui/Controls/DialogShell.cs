@@ -308,7 +308,7 @@ public class DialogShell : ContentView
         if (pageW < 2) pageW = EstimateDisplayWidth();
         if (pageH < 2) pageH = EstimateDisplayHeight();
 
-        var pad = DialogLayout.PagePadding(pageW, pageH);
+        var pad = MauiDialogLayout.PagePadding(pageW, pageH);
         _root.Padding = pad;
         var maxW = Math.Max(280, pageW - pad.HorizontalThickness);
         var maxH = Math.Max(240, pageH - pad.VerticalThickness);
@@ -316,7 +316,7 @@ public class DialogShell : ContentView
         switch (SizeMode)
         {
             case DialogSize.Wide:
-                ApplyFluidCard(DialogLayout.ContentMaxWidth(pageW), maxW, maxH);
+                ApplyFluidCard(MauiDialogLayout.ContentMaxWidth(pageW), maxW, maxH);
                 break;
             case DialogSize.Fixed:
                 ApplyFixedCard(maxW, maxH);
@@ -325,7 +325,7 @@ public class DialogShell : ContentView
                 ApplyFixedCard(maxW, maxH, fillHost: true);
                 break;
             default:
-                ApplyFluidCard(DialogLayout.FormCardMaxWidth(pageW), maxW, maxH);
+                ApplyFluidCard(MauiDialogLayout.FormCardMaxWidth(pageW), maxW, maxH);
                 break;
         }
     }
@@ -513,34 +513,6 @@ public class DialogShell : ContentView
         return 480;
     }
 
-    /// <summary>布局尺寸：窄屏/横屏紧凑边距；平板与桌面宽度档。</summary>
-    private static class DialogLayout
-    {
-        public const double CompactWidth = 600;
-        public const double PhoneWidth = 480;
-
-        public static bool IsCompact(double pageWidth)
-            => pageWidth > 1 && pageWidth < CompactWidth
-               || DeviceInfo.Idiom == DeviceIdiom.Phone;
-
-        public static bool IsPhoneIdiom()
-            => DeviceInfo.Idiom == DeviceIdiom.Phone;
-
-        public static double FormCardMaxWidth(double pageWidth)
-            => IsCompact(pageWidth) ? Math.Max(280, pageWidth - 32) : 440;
-
-        public static double ContentMaxWidth(double pageWidth)
-            => IsCompact(pageWidth) ? Math.Max(280, pageWidth - 24) : 720;
-
-        public static Thickness PagePadding(double pageWidth, double pageHeight)
-        {
-            if (pageWidth < 420 || pageHeight < 420)
-                return new Thickness(12);
-            if (IsCompact(pageWidth))
-                return new Thickness(16);
-            return new Thickness(24);
-        }
-    }
 }
 
 /// <summary>迁移别名类，便于将来替换旧 <c>MauiDialogShell</c> 引用。</summary>

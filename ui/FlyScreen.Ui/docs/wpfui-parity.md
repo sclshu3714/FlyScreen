@@ -19,7 +19,8 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| ThemesDictionary | ThemesDictionary | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 | Light/Dark/Wallpaper 色板；MAUI/Avalonia 经 ThemeService 写入资源 |
+| ThemesDictionary | ThemesDictionary | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Light/Dark/Wallpaper；含现网别名 Blue/CardBg/Warn/SuccessSoft/…；MAUI/Avalonia 经 ThemeService 写入 |
+| — | BusinessChrome / FlyTheme | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 现网 Style 键 PrimaryBtn/Card/SegBtn/NetIconOp/Dlg*；Avalonia Classes dlg*/netIconOp |
 | ApplicationTheme.Custom/Wallpaper | ApplicationTheme.Wallpaper | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 | WPF 壁纸窗体完整；MAUI/Avalonia 令牌含 Wallpaper |
 | ControlsDictionary | ControlsDictionary | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 | WPF Generic；Avalonia ControlsDictionary；MAUI 代码控件 |
 | ApplicationThemeManager | ThemeService | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Apply / Toggle；含 ListView* 语义刷别名 |
@@ -88,8 +89,10 @@
 | ProgressRing | ProgressRing | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | 不确定动画 + Progress 确定弧；MAUI 用 GraphicsView 绘制近似 |
 | ProgressBar | ProgressBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Value 确定进度 + IsIndeterminate |
 | — | LoadingOverlay | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 业务迁入；短弧旋转 + 遮罩 + Message |
-| ContentDialog | ContentDialog + ContentDialogHost / Service | 已对齐 | 已对齐 * | 已对齐 | 已对齐 | ShowAsync；Host 隔离浮层；Avalonia 无 Host 时挂 OverlayLayer，MAUI 挂当前页覆盖层 |
-| — | DialogShell（MAUI） | — | 已对齐 * | — | 已对齐 * | 对标 MauiDialogShell；Title/Body/Footer；PrepareOverlayPage |
+| — | PlaybackSlider | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | VideoWall Seek/Volume；PlaybackAccent / PlaybackTrackBg |
+| ContentDialog | ContentDialog + ContentDialogHost / Service | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ShowAsync；Host 隔离浮层；**Dlg\* 度量**：壳圆角 12 / 标题栏 36 / Footer 分区 / 钮高 34 |
+| — | DialogChrome（WPF Styles） | 已对齐 * | — | 已对齐 * | 已对齐 * | DlgCard/TitleBar/Footer/Btn；Avalonia 同名 Style；MAUI 用 DialogShell |
+| — | DialogShell（MAUI） | — | 已对齐 * | — | 已对齐 * | 对标 MauiDialogShell；Title/Body/Footer；PrepareOverlayPage；标题栏 36 / 壳圆角 12 |
 | MessageBox | MessageBox | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | ShowDialogAsync；扩展 Severity / ShowAsync；WPF 为 Window，Avalonia/MAUI 为 Overlay 覆盖层 |
 | Badge | Badge | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Appearance；扩展 CornerRadius |
 | InfoBadge | InfoBadge | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Severity + Value |
@@ -107,6 +110,7 @@
 | NavigationViewItem | NavigationViewItem | 已对齐 | 已对齐 | 已对齐 | 已对齐 | TargetPageType |
 | NavigationViewItemHeader | NavigationViewItemHeader | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | NavigationViewItemSeparator | NavigationViewItemSeparator | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
+| — | SideNav / SideNavItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 现网主壳侧栏；宽 168 / 行高 40 / 圆角 8；选中 AccentLight，不洗图标色 |
 | BreadcrumbBar | BreadcrumbBar | 已对齐 | 已对齐 | 已对齐 | 已对齐 | ItemClicked.Index + MaxDisplayedItems（斜杠分隔） |
 | CapsuleBreadcrumb / FlyBreadcrumbBar | CapsuleBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 胶囊芯片；激活 AccentLight/Accent；Chevron；内嵌关闭；主题悬停 |
 | PathBreadcrumb / FlyPathBreadcrumbBar | PathBreadcrumbBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 透明导航 + 单层地址栏描边；› 同级 / … 折叠；空白编辑无嵌套输入框；ControlFillHover |
@@ -126,6 +130,7 @@
 | TreeViewItem | TreeView / TreeViewItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 展开/缩进/选中/悬停/Small；三端 Gallery 同款 Demo |
 | TreeGrid / Header / Item | TreeGrid + TreeGridHeader + TreeGridItem | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 表头/行线；ListViewRowHover；主题 Changed 刷新 |
 | — | PaginationBar | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 独立控件，不挂接列表模板 |
+| — | PageIndicator | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Carousel / VideoWall 圆点 |
 | DynamicScrollBar / Viewer | DynamicScrollBar + DynamicScrollViewer | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | ScrollBarInteracted / IsScrolling；MAUI 滚动条以 Slider 近似 |
 | Virtualizing* | VirtualizingPanelHelpers | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | IsVirtualizing 附加属性；平台容器决定实际回收 |
 | VirtualizingWrapPanel | VirtualizingWrapPanel | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia WrapPanel / MAUI FlexLayout；虚拟化为平台近似 |
@@ -141,6 +146,12 @@
 | FontIcon | FontIcon | 已对齐 | 已对齐 | 已对齐 | 已对齐 | Glyph + Fluent/MDL2 字体 |
 | TextBlock (Typography) | TextBlock + FontTypography | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Caption…Display；代码映射字体尺寸/字重 |
 | NotifyIcon / Tray | NotifyIcon | 已对齐 | 已对齐 * | 已对齐 * | 已对齐 * | Avalonia 运行时接 TrayIcon；MAUI 为宿主接入占位（移动端无系统托盘） |
+| — | Carousel | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Installer 轮播 + VideoWall 箭头/圆点；AutoPlay / Hover 导航 |
+| — | EmptyState | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 标题/说明/图标/操作 |
+| — | ToolCard | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 主壳工具卡；配 ToolCardMore* Style |
+| — | ActionToast | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 可操作浮层（主/次/超时） |
+| — | MediaTransportChrome | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 播放器顶/底运输条壳 |
+| — | LoadingOverlay / PlaybackSlider / ButtonEdit / SegmentedControl | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 业务扩展 |
 
 ---
 
@@ -154,13 +165,14 @@
 - MAUI 单行输入垂直居中：`FlyInput.Configure` + Gallery `EntryVerticalCenter`（WinUI ContentElement / Placeholder）
 - AutoSuggestBox / CalendarDatePicker / TimePicker / MenuItem
 - Card / CardControl / CardAction / CardExpander / CardColor
-- InfoBar / Snackbar / ProgressRing / ProgressBar / ContentDialog（Host）
-- MessageBox / Badge / InfoBadge / Flyout / ThumbRate / RatingControl
-- NavigationView / BreadcrumbBar / CapsuleBreadcrumbBar / PathBreadcrumbBar / TabView
+- InfoBar / Snackbar / ProgressRing / ProgressBar / ContentDialog（Host / Dlg 度量）/ DialogChrome
+- MessageBox / Badge / InfoBadge / Flyout / ThumbRate / RatingControl / LoadingOverlay / PlaybackSlider
+- Carousel / PageIndicator / EmptyState / ToolCard / ActionToast / MediaTransportChrome
+- NavigationView / SideNav / BreadcrumbBar / CapsuleBreadcrumbBar / PathBreadcrumbBar / TabView
 - ListBox / ListView / GridView / DataGrid / TreeGrid / TreeView / VirtualizingWrapPanel
 - PaginationBar / DynamicScrollBar / DynamicScrollViewer
 - NotifyIcon
-- Avalonia / MAUI Gallery：与 WPF 同名同序 53 个 Demo（导航轨 + DemoLayout 预览/属性面板）
+- Avalonia / MAUI Gallery：与 WPF 同名同序 Demo（导航轨 + DemoLayout 预览/属性面板）
 
 ## 更新规则
 

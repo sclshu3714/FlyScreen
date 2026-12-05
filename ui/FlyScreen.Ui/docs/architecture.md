@@ -80,4 +80,5 @@ dotnet run --project samples/FlyScreen.Ui.Gallery.Maui -f net10.0-windows10.0.19
 
 ## 业务替换可行性
 
-目标：业务 App / Tools / Setup 全部改用本库，并 **删除** `src/Theme` 与 `src/Controls`；命名空间按本库理解。过渡期仍引用旧路径时的缺口与视觉约束见 [business-replacement-gaps.md](business-replacement-gaps.md)。
+目标：业务 App / Tools / Setup 全部改用本库，并 **删除** `src/Theme` 与 `src/Controls`；命名空间按本库理解。  
+**方案验证结论（视觉须与现网一致）**：可迁移 chrome（SideNav、Dlg、PlaybackSlider、Carousel/EmptyState/ToolCard/ActionToast/MediaTransportChrome、色键别名、PrimaryBtn/NavBtn/ToolCard* Style、Secure*/Fly* 别名、MauiDialogLayout、Icon 转换器等）**已迁入本库**；业务仍引用旧 `src/Theme`/`src/Controls`，切 ProjectReference 前须 Gallery/现网对照验收。台账见 [business-replacement-gaps.md](business-replacement-gaps.md)。

@@ -1,0 +1,76 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Desktop 主壳常用 Classes（自 MainWindow 内联抽离） -->
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Padding" Value="16"/>
+  </Style>
+  <Style Selector="Border.cardList">
+    <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource Blue}"/>
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinWidth" Value="88"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="Margin" Value="8,0,0,0"/>
+  </Style>
+  <Style Selector="Button.normal">
+    <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinWidth" Value="88"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="Margin" Value="8,0,0,0"/>
+  </Style>
+  <Style Selector="Button.softBlue">
+    <Setter Property="Background" Value="{DynamicResource BlueSoft}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Blue}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinWidth" Value="88"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="Margin" Value="8,0,0,0"/>
+  </Style>
+  <Style Selector="Button.softWarn">
+    <Setter Property="Background" Value="{DynamicResource WarnSoft}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Warn}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Warn}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinWidth" Value="88"/>
+    <Setter Property="Height" Value="34"/>
+    <Setter Property="Margin" Value="8,0,0,0"/>
+  </Style>
+  <Style Selector="Button.progTool">
+    <Setter Property="Background" Value="{DynamicResource BlueSoft}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Blue}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinWidth" Value="36"/>
+    <Setter Property="Margin" Value="0"/>
+    <Setter Property="Padding" Value="10,0"/>
+  </Style>
+
+  <Style Selector="RadioButton.seg">
+    <Setter Property="Width" Value="52"/>
+    <Setter Property="Height" Value="28"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+</Styles>

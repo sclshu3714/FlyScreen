@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Markup;
+using System.Windows.Media;
 using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Gallery.Controls;
 using FlyScreen.Ui.Gallery.Demo;
@@ -705,6 +706,227 @@ public sealed class SnackbarPage : DemoPageBase
     }
 }
 
+[DemoPage("PlaybackSlider", "反馈", 28)]
+public sealed class PlaybackSliderPage : DemoPageBase
+{
+    public PlaybackSliderPage()
+    {
+        var seek = new Fui.PlaybackSlider
+        {
+            Kind = Fui.PlaybackSliderKind.Seek,
+            Width = 320,
+            Value = 350
+        };
+        var volume = new Fui.PlaybackSlider
+        {
+            Kind = Fui.PlaybackSliderKind.Volume,
+            Value = 70,
+            Margin = new Thickness(24, 0, 0, 0)
+        };
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { seek, volume }
+        };
+        Content = DemoUi.Build(
+            row,
+            new StackPanel
+            {
+                Children =
+                {
+                    DemoUi.Hint("Seek：青绿色已播轨 + 白点阴影；IsMoveToPointEnabled=False。"),
+                    DemoUi.Hint("Volume：竖向渐变轨。对标 VideoWall Playback*。", 8)
+                }
+            },
+            () => """
+                  <ui:PlaybackSlider Kind="Seek" Maximum="1000" Value="350"/>
+                  <ui:PlaybackSlider Kind="Volume" Value="70"/>
+                  """,
+            () => """
+                  var seek = new PlaybackSlider { Kind = PlaybackSliderKind.Seek };
+                  """);
+    }
+}
+
+[DemoPage("Carousel", "反馈", 29)]
+public sealed class CarouselPage : DemoPageBase
+{
+    public CarouselPage()
+    {
+        var colors = new[] { "#0B3D3A", "#1D4ED8", "#7C3AED" };
+        var items = colors.Select(c => new Border
+        {
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(c)!),
+            Child = new Fui.TextBlock
+            {
+                Text = "Slide",
+                FontTypography = FontTypography.Subtitle,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        }).ToList();
+
+        var carousel = new Fui.Carousel
+        {
+            Width = 420,
+            Height = 200,
+            ItemsSource = items,
+            AutoPlay = true,
+            ShowNavigation = true,
+            NavigationMode = Fui.CarouselNavigationMode.Hover,
+            FallbackContent = new Fui.TextBlock { Text = "无图片时的 Fallback", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+        };
+
+        Content = DemoUi.Build(
+            carousel,
+            new StackPanel
+            {
+                Children =
+                {
+                    DemoUi.BoundCheckBox("AutoPlay", carousel, nameof(Fui.Carousel.AutoPlay)),
+                    DemoUi.BoundCheckBox("ShowNavigation", carousel, nameof(Fui.Carousel.ShowNavigation), new Thickness(0, 8, 0, 0)),
+                    DemoUi.Hint("对标 Installer 轮播 + VideoWall 箭头/圆点；Hover 显导航。", 8)
+                }
+            },
+            () => """
+                  <ui:Carousel AutoPlay="True" ShowNavigation="True" NavigationMode="Hover"/>
+                  """,
+            () => """
+                  var carousel = new Carousel { AutoPlay = true, ShowNavigation = true };
+                  """);
+    }
+}
+
+[DemoPage("EmptyState", "反馈", 31)]
+public sealed class EmptyStatePage : DemoPageBase
+{
+    public EmptyStatePage()
+    {
+        var empty = new Fui.EmptyState
+        {
+            Title = "暂无内容",
+            Description = "添加源或刷新列表后将显示在这里。",
+            Icon = new Fui.SymbolIcon(Symbol.List) { FontSize = 36, Foreground = (Brush)FindResource("Muted") },
+            Action = new Fui.Button { Content = "添加", Appearance = ControlAppearance.Primary, Height = 34, MinWidth = 88 }
+        };
+        Content = DemoUi.Build(
+            empty,
+            DemoUi.Hint("VideoWall / 列表空态共用。"),
+            () => """
+                  <ui:EmptyState Title="暂无内容" Description="…"/>
+                  """,
+            () => """
+                  var empty = new EmptyState { Title = "暂无内容" };
+                  """);
+    }
+}
+
+[DemoPage("ToolCard", "表面", 50)]
+public sealed class ToolCardPage : DemoPageBase
+{
+    public ToolCardPage()
+    {
+        var card = new Fui.ToolCard
+        {
+            Width = 280,
+            Title = "视频墙",
+            Subtitle = "已安装 · 运行中",
+            StatusBrush = (Brush)FindResource("ToolCardRunningBg"),
+            Icon = new Fui.SymbolIcon(Symbol.Play) { FontSize = 18 },
+            IsProgressVisible = true,
+            Progress = 42
+        };
+        Content = DemoUi.Build(
+            card,
+            DemoUi.Hint("主壳工具卡；色键 ToolCard* 已在主题。"),
+            () => """
+                  <ui:ToolCard Title="视频墙" Subtitle="运行中" Progress="42" IsProgressVisible="True"/>
+                  """,
+            () => """
+                  var card = new ToolCard { Title = "视频墙" };
+                  """);
+    }
+}
+
+[DemoPage("ActionToast", "反馈", 32)]
+public sealed class ActionToastPage : DemoPageBase
+{
+    public ActionToastPage()
+    {
+        var toast = new Fui.ActionToast
+        {
+            Title = "投影请求",
+            Message = "对端请求开启投屏功能。",
+            IsOpen = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0)
+        };
+        Content = DemoUi.Build(
+            toast,
+            new StackPanel
+            {
+                Children =
+                {
+                    DemoUi.BoundCheckBox("IsOpen", toast, nameof(Fui.ActionToast.IsOpen)),
+                    DemoUi.Hint("对标投影 FeatureToast：主/次按钮 + 可选超时。", 8)
+                }
+            },
+            () => """
+                  <ui:ActionToast Title="投影请求" Message="…" IsOpen="True"/>
+                  """,
+            () => """
+                  var toast = new ActionToast { Title = "投影请求", IsOpen = true };
+                  """);
+    }
+}
+
+[DemoPage("MediaTransportChrome", "反馈", 33)]
+public sealed class MediaTransportChromePage : DemoPageBase
+{
+    public MediaTransportChromePage()
+    {
+        var chrome = new Fui.MediaTransportChrome
+        {
+            Width = 420,
+            Height = 220,
+            TopBar = new Fui.TextBlock { Text = "示例视频.mp4", Foreground = Brushes.White, FontTypography = FontTypography.Caption },
+            BottomBar = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new Fui.Button { Content = "▶", Appearance = ControlAppearance.Transparent, Foreground = Brushes.White, Width = 36, Height = 32, Padding = new Thickness(0) },
+                    new Fui.PlaybackSlider { Width = 280, Height = 24, Margin = new Thickness(8, 0, 0, 0), Value = 35 }
+                }
+            },
+            Content = new Border { Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A")!) }
+        };
+
+        Content = DemoUi.Build(
+            chrome,
+            new StackPanel
+            {
+                Children =
+                {
+                    DemoUi.BoundCheckBox("IsChromeVisible", chrome, nameof(Fui.MediaTransportChrome.IsChromeVisible)),
+                    DemoUi.Hint("VideoWall 播放器顶/底运输条壳；内容区放画面。", 8)
+                }
+            },
+            () => """
+                  <ui:MediaTransportChrome>
+                    <ui:MediaTransportChrome.TopBar>…</ui:MediaTransportChrome.TopBar>
+                    <ui:MediaTransportChrome.BottomBar>…</ui:MediaTransportChrome.BottomBar>
+                  </ui:MediaTransportChrome>
+                  """,
+            () => """
+                  var chrome = new MediaTransportChrome { IsChromeVisible = true };
+                  """);
+    }
+}
+
 [DemoPage("ProgressRing", "反馈", 30)]
 public sealed class ProgressRingPage : DemoPageBase
 {
@@ -1142,6 +1364,70 @@ public sealed class PathBreadcrumbBarPage : DemoPageBase
                   var bar = new PathBreadcrumbBar();
                   bar.SetItems(items);
                   bar.SiblingProvider = id => siblings;
+                  """);
+    }
+}
+
+[DemoPage("SideNav", "导航", 15)]
+public sealed class SideNavPage : DemoPageBase
+{
+    public SideNavPage()
+    {
+        var nav = new Fui.SideNav { Height = 360 };
+        nav.Items.Add(new Fui.SideNavItem
+        {
+            Header = "基础",
+            Icon = new Fui.SymbolIcon(Symbol.Home)
+            {
+                FontSize = 18,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B")!)
+            }
+        });
+        nav.Items.Add(new Fui.SideNavItem
+        {
+            Header = "网络",
+            Icon = new Fui.SymbolIcon(Symbol.Network)
+            {
+                FontSize = 18,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2563EB")!)
+            }
+        });
+        nav.Items.Add(new Fui.SideNavItem
+        {
+            Header = "设置",
+            Icon = new Fui.SymbolIcon(Symbol.Settings)
+            {
+                FontSize = 18,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B")!)
+            }
+        });
+        nav.SelectedIndex = 0;
+        var hint = DemoUi.Hint("选中：AccentLight；图标自带颜色，不被项 Foreground 洗色。");
+        nav.SelectionChanged += (_, _) =>
+        {
+            if (nav.SelectedItem is Fui.SideNavItem item)
+                hint.Text = $"Selected: {item.Header}";
+        };
+
+        Content = DemoUi.Build(
+            nav,
+            new StackPanel
+            {
+                Children =
+                {
+                    hint,
+                    DemoUi.Hint("对标现网 NavBtn / SideNavBtn；宽 168、行高 40、圆角 8。", 8)
+                }
+            },
+            () => """
+                  <ui:SideNav>
+                    <ui:SideNavItem Header="基础" Icon="{ui:SymbolIcon Home}"/>
+                  </ui:SideNav>
+                  """,
+            () => """
+                  var nav = new SideNav();
+                  nav.Items.Add(new SideNavItem { Header = "基础" });
+                  nav.SelectedIndex = 0;
                   """);
     }
 }

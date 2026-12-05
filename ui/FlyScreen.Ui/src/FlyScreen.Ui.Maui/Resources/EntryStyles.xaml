@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+  <Style TargetType="Entry">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+    <Setter Property="PlaceholderColor" Value="{DynamicResource Placeholder}" />
+    <Setter Property="HeightRequest" Value="34" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VisualStateManager.VisualStateGroups">
+      <VisualStateGroupList>
+        <VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+              <Setter Property="Opacity" Value="1" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="PointerOver">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlHover}" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Focused">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Disabled">
+            <VisualState.Setters>
+              <Setter Property="Opacity" Value="0.45" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateGroupList>
+    </Setter>
+  </Style>
+  <Style TargetType="Editor">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+    <Setter Property="PlaceholderColor" Value="{DynamicResource Placeholder}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VisualStateManager.VisualStateGroups">
+      <VisualStateGroupList>
+        <VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+              <Setter Property="Opacity" Value="1" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Focused">
+            <VisualState.Setters>
+              <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Disabled">
+            <VisualState.Setters>
+              <Setter Property="Opacity" Value="0.45" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateGroupList>
+    </Setter>
+  </Style>
+  <Style x:Key="SideSearchEntry" TargetType="Entry">
+    <Setter Property="BackgroundColor" Value="Transparent" />
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="PlaceholderColor" Value="{DynamicResource Muted}" />
+    <Setter Property="HeightRequest" Value="36" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Margin" Value="0" />
+  </Style>
+  <Style TargetType="Picker">
+    <Setter Property="TextColor" Value="{DynamicResource Text}" />
+    <Setter Property="BackgroundColor" Value="{DynamicResource ControlBg}" />
+    <Setter Property="TitleColor" Value="{DynamicResource Text}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="HeightRequest" Value="34" />
+    <Setter Property="MinimumHeightRequest" Value="34" />
+    <Setter Property="VerticalOptions" Value="Center" />
+    <Setter Property="VisualStateManager.VisualStateGroups">
+      <VisualStateGroupList>
+        <VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal">
+            <VisualState.Setters>
+              <Setter Property="Opacity" Value="1" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState x:Name="Disabled">
+            <VisualState.Setters>
+              <Setter Property="Opacity" Value="0.45" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateGroupList>
+    </Setter>
+  </Style>
+</ResourceDictionary>

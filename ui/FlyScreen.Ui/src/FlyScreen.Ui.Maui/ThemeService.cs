@@ -13,7 +13,7 @@ public static class ThemeService
     public static event EventHandler<ApplicationTheme>? Changed;
 
     public static IReadOnlyDictionary<string, string> GetColorMap(ApplicationTheme? theme = null) =>
-        ThemePalette.ToColorMap(ThemePalette.Get(theme ?? Current));
+        ThemePalette.ToColorMap(theme ?? Current);
 
     /// <summary>弹层页写入实心 ForDialog 色板（<see cref="Controls.DialogShell.PrepareOverlayPage"/> 等）。</summary>
     public static void ApplyForDialogColors(Page page, ApplicationTheme? theme = null, bool useWallpaper = false)
@@ -84,5 +84,17 @@ public static class ThemeService
         Alias("TabViewIcon", "TextSecondary");
         Alias("TabViewHeaderForeground", "TextPrimary");
         Alias("TabViewCloseHover", "ControlFillPressed");
+
+        // 现网 Theme 兼容别名（Blue / CardBg / …）
+        foreach (var key in ThemePalette.LegacyColorKeys)
+        {
+            if (!map.TryGetValue(key, out var hex)) continue;
+            var color = Color.FromArgb(hex);
+            app.Resources[key] = color;
+            app.Resources[$"{key}Brush"] = color;
+        }
+
+        app.Resources["PlaybackAccent"] = Color.FromArgb("#00D4C8");
+        app.Resources["PlaybackTrackBg"] = Color.FromArgb("#66FFFFFF");
     }
 }

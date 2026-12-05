@@ -87,4 +87,37 @@
   <SolidColorBrush x:Key="TabViewIconBrush" Color="{StaticResource TextSecondaryColor}"/>
   <SolidColorBrush x:Key="TabViewHeaderForegroundBrush" Color="{StaticResource TextPrimaryColor}"/>
   <SolidColorBrush x:Key="TabViewCloseHoverBrush" Color="{StaticResource ControlFillPressedColor}"/>
+
+  <!-- 现网 Theme 兼容别名 -->
+  <SolidColorBrush x:Key="Blue" Color="{StaticResource AccentColor}"/>
+  <SolidColorBrush x:Key="BlueSoft" Color="{StaticResource AccentLightColor}"/>
+  <SolidColorBrush x:Key="BlueHover" Color="{StaticResource ControlFillPressedColor}"/>
+  <SolidColorBrush x:Key="BluePress" Color="{StaticResource AccentDarkColor}"/>
+  <SolidColorBrush x:Key="Text" Color="{StaticResource TextPrimaryColor}"/>
+  <SolidColorBrush x:Key="Muted" Color="{StaticResource TextSecondaryColor}"/>
+  <SolidColorBrush x:Key="Placeholder" Color="{StaticResource TextDisabledColor}"/>
+  <SolidColorBrush x:Key="WinBg" Color="{StaticResource BackgroundColor}"/>
+  <SolidColorBrush x:Key="CardBg" Color="{StaticResource CardBackgroundColor}"/>
+  <SolidColorBrush x:Key="PaneBg" Color="{StaticResource BackgroundAltColor}"/>
+  <SolidColorBrush x:Key="SubtleBg" Color="{StaticResource FillSecondaryColor}"/>
+  <SolidColorBrush x:Key="Line" Color="{StaticResource StrokeSecondaryColor}"/>
+  <SolidColorBrush x:Key="ControlBg" Color="{StaticResource ControlFillColor}"/>
+  <SolidColorBrush x:Key="ControlBorder" Color="{StaticResource ControlStrokeColor}"/>
+  <SolidColorBrush x:Key="ControlHover" Color="{StaticResource ControlFillHoverColor}"/>
+  <SolidColorBrush x:Key="Primary" Color="{StaticResource AccentColor}"/>
+  <SolidColorBrush x:Key="PopupBg" Color="{StaticResource PopupBackgroundColor}"/>
+  <SolidColorBrush x:Key="ListBg" Color="{StaticResource FillDisabledColor}"/>
+  <SolidColorBrush x:Key="MatrixBg" Color="{StaticResource FillDisabledColor}"/>
+
+  <SolidColorBrush x:Key="Success" Color="{StaticResource SuccessColor}"/>
+  <SolidColorBrush x:Key="SuccessSoft" Color="{StaticResource SuccessBackgroundColor}"/>
+  <SolidColorBrush x:Key="Warn" Color="{StaticResource CautionColor}"/>
+  <SolidColorBrush x:Key="WarnSoft" Color="{StaticResource CautionBackgroundColor}"/>
+
+  <SolidColorBrush x:Key="PlaybackAccent" Color="#00D4C8"/>
+  <SolidColorBrush x:Key="PlaybackTrackBg" Color="#66FFFFFF"/>
+  <SolidColorBrush x:Key="PlaybackVolumeGradient" Color="#00D4C8"/>
+  <SolidColorBrush x:Key="PlaybackAccentBrush" Color="#00D4C8"/>
+  <SolidColorBrush x:Key="PlaybackTrackBgBrush" Color="#66FFFFFF"/>
+  <SolidColorBrush x:Key="DangerHover" Color="#EF4444"/>
 </ResourceDictionary>

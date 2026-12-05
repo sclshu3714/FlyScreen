@@ -16,4 +16,13 @@
     <ProjectReference Include="..\FlyScreen.Ui\FlyScreen.Ui.csproj" />
     <ProjectReference Include="..\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\EntryStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.EntryStyles.xaml" />
+    <EmbeddedResource Include="Resources\ButtonStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ButtonStyles.xaml" />
+    <EmbeddedResource Include="Resources\ControlStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ControlStyles.xaml" />
+    <EmbeddedResource Include="Resources\ListStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ListStyles.xaml" />
+    <EmbeddedResource Include="Resources\ActionStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.ActionStyles.xaml" />
+    <EmbeddedResource Include="Resources\DialogStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.DialogStyles.xaml" />
+    <EmbeddedResource Include="Resources\StandardStyles.xaml" LogicalName="FlyScreen.Ui.Maui.Themes.StandardStyles.xaml" />
+  </ItemGroup>
 </Project>

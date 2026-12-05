@@ -2,6 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls"
                     xmlns:themes="clr-namespace:FlyScreen.Ui.Themes">
+  <!-- themes:ComboBoxWheelGuard used below -->
 
   <!-- 列表项 / 选中项共用；Icon 经 ItemIconConverter 抽取，枚举等无 Icon 类型不报绑定错 -->
   <DataTemplate x:Key="FlyComboBoxEntryTemplate">
@@ -137,6 +138,7 @@
     <Setter Property="MinHeight" Value="32"/>
     <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto"/>
     <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="themes:ComboBoxWheelGuard.SuppressSelection" Value="True"/>
     <Setter Property="ItemTemplate" Value="{x:Null}"/>
     <Setter Property="ItemTemplateSelector" Value="{x:Null}"/>
     <Setter Property="Template">

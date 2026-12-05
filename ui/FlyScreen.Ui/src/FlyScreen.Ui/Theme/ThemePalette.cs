@@ -210,12 +210,105 @@ public static class ThemePalette
             ["CautionBackground"] = t.CautionBackground,
             ["Danger"] = t.Danger,
             ["DangerBackground"] = t.DangerBackground,
+            ["DangerHover"] = t.Danger,
             ["Info"] = t.Info,
             ["InfoBackground"] = t.InfoBackground,
             ["ScrollThumb"] = t.ScrollThumb,
             ["ScrollThumbHover"] = t.ScrollThumbHover,
             ["PopupBackground"] = t.PopupBackground,
             ["White"] = "#FFFFFF",
-            ["Black"] = "#000000"
+            ["Black"] = "#000000",
+            // 播放器运输条（VideoWall / PlaybackSlider）
+            ["PlaybackAccent"] = "#00D4C8",
+            ["PlaybackTrackBg"] = "#66FFFFFF",
+            ["PlaybackVolumeGradient"] = "#00D4C8",
+
+            // 现网 Theme 兼容别名（业务 XAML 仍写 Blue/CardBg 等时可切库）
+            ["Blue"] = t.Accent,
+            ["BlueSoft"] = t.AccentLight,
+            ["BlueHover"] = t.ControlFillPressed,
+            ["BluePress"] = t.AccentDark,
+            ["Text"] = t.TextPrimary,
+            ["Muted"] = t.TextSecondary,
+            ["Placeholder"] = t.TextDisabled,
+            ["WinBg"] = t.Background,
+            ["CardBg"] = t.CardBackground,
+            ["PaneBg"] = t.BackgroundAlt,
+            ["SubtleBg"] = t.FillSecondary,
+            ["Line"] = t.StrokeSecondary,
+            ["ControlBg"] = t.ControlFill,
+            ["ControlBorder"] = t.ControlStroke,
+            ["ControlHover"] = t.ControlFillHover,
+            ["Primary"] = t.Accent,
+            ["PopupBg"] = t.PopupBackground,
+            ["ListBg"] = t.FillDisabled,
+            ["MatrixBg"] = t.FillDisabled,
+            ["SuccessSoft"] = t.SuccessBackground,
+            ["Warn"] = t.Caution,
+            ["WarnSoft"] = t.CautionBackground,
+            ["ScrollTrack"] = "#00000000",
+            ["ScrollThumbDrag"] = t.ScrollThumbHover
         };
+
+    /// <summary>工具卡 / 滚动条等主题相关扩展色（随 Light/Dark/Wallpaper）。</summary>
+    public static IReadOnlyDictionary<string, string> GetSurfaceExtraColors(ApplicationTheme theme) =>
+        theme switch
+        {
+            ApplicationTheme.Dark => new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["ToolCardNotInstalledBg"] = "#1E293B",
+                ["ToolCardInstalledBg"] = "#0F3D2E",
+                ["ToolCardRunningBg"] = "#1E3A5F",
+                ["ToolCardInstallingBg"] = "#243447",
+                ["ToolCardProgress"] = "#3B82F6",
+                ["ScrollTrack"] = "#00000000",
+                ["ScrollThumbDrag"] = "#CBD5E1"
+            },
+            ApplicationTheme.Wallpaper => new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["ToolCardNotInstalledBg"] = "#66F3F4F6",
+                ["ToolCardInstalledBg"] = "#66ECFDF5",
+                ["ToolCardRunningBg"] = "#66DBEAFE",
+                ["ToolCardInstallingBg"] = "#66EFF6FF",
+                ["ToolCardProgress"] = "#93C5FD",
+                ["ScrollTrack"] = "#00000000",
+                ["ScrollThumbDrag"] = "#CC64748B"
+            },
+            _ => new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["ToolCardNotInstalledBg"] = "#F3F4F6",
+                ["ToolCardInstalledBg"] = "#ECFDF5",
+                ["ToolCardRunningBg"] = "#DBEAFE",
+                ["ToolCardInstallingBg"] = "#EFF6FF",
+                ["ToolCardProgress"] = "#93C5FD",
+                ["ScrollTrack"] = "#00000000",
+                ["ScrollThumbDrag"] = "#64748B"
+            }
+        };
+
+    /// <summary>合并令牌色 + 表面扩展色（含 ToolCard*）。</summary>
+    public static IReadOnlyDictionary<string, string> ToColorMap(ApplicationTheme theme)
+    {
+        var map = new Dictionary<string, string>(ToColorMap(Get(theme)), StringComparer.Ordinal);
+        foreach (var (k, v) in GetSurfaceExtraColors(theme))
+            map[k] = v;
+        return map;
+    }
+
+    /// <summary>现网 Theme 色键列表（不含 Brush/Color 后缀），供各端写入同名资源。</summary>
+    public static readonly string[] LegacyColorKeys =
+    [
+        "Blue", "BlueSoft", "BlueHover", "BluePress",
+        "Text", "Muted", "Placeholder",
+        "WinBg", "CardBg", "PaneBg", "SubtleBg", "Line",
+        "ControlBg", "ControlBorder", "ControlHover",
+        "Primary", "PopupBg", "ListBg", "MatrixBg",
+        "Success", "SuccessSoft", "Warn", "WarnSoft",
+        "Danger", "DangerBackground", "DangerHover",
+        "White", "Black",
+        "ToolCardNotInstalledBg", "ToolCardInstalledBg", "ToolCardRunningBg",
+        "ToolCardInstallingBg", "ToolCardProgress",
+        "ScrollTrack", "ScrollThumb", "ScrollThumbHover", "ScrollThumbDrag",
+        "PlaybackAccent", "PlaybackTrackBg", "PlaybackVolumeGradient"
+    ];
 }

@@ -2,7 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Avalonia.Controls">
 
-  <!-- ContentDialog -->
+  <!-- Dlg Classes 见 BusinessDialogStyles.axaml；此处 ContentDialog 模板对齐同度量 -->
+  <!-- ContentDialog：对齐 Dlg*（壳圆角 12 / 标题栏 36 / 底栏分区） -->
   <ControlTheme x:Key="{x:Type controls:ContentDialog}" TargetType="controls:ContentDialog">
     <Setter Property="IsVisible" Value="False"/>
     <Setter Property="Focusable" Value="True"/>
@@ -16,47 +17,61 @@
           <Border Background="{TemplateBinding Background}"/>
           <Border Name="PART_DialogPanel"
                   Background="{DynamicResource PopupBackgroundBrush}"
-                  BorderBrush="{DynamicResource StrokePrimaryBrush}"
+                  BorderBrush="{DynamicResource StrokeSecondaryBrush}"
                   BorderThickness="1"
                   CornerRadius="12"
-                  Padding="24"
                   MinWidth="360"
                   MaxWidth="560"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"
-                  BoxShadow="0 8 32 0 #40000000">
+                  ClipToBounds="True">
             <DockPanel>
-              <StackPanel DockPanel.Dock="Bottom"
-                          Orientation="Horizontal"
-                          HorizontalAlignment="Right"
-                          Spacing="8"
-                          Margin="0,24,0,0">
-                <controls:Button Name="PART_CloseButton"
-                                 Appearance="Secondary"
-                                 MinWidth="96"
-                                 Content="{TemplateBinding CloseButtonText}"
-                                 IsVisible="{TemplateBinding CloseButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                <controls:Button Name="PART_SecondaryButton"
-                                 Appearance="Secondary"
-                                 MinWidth="96"
-                                 Content="{TemplateBinding SecondaryButtonText}"
-                                 IsVisible="{TemplateBinding SecondaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                <controls:Button Name="PART_PrimaryButton"
-                                 Appearance="Primary"
-                                 MinWidth="96"
-                                 Content="{TemplateBinding PrimaryButtonText}"
-                                 IsVisible="{TemplateBinding PrimaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-              </StackPanel>
-              <ContentPresenter DockPanel.Dock="Top"
-                                Content="{TemplateBinding Title}"
-                                FontSize="20"
-                                FontWeight="SemiBold"
-                                Margin="0,0,0,12"
-                                IsVisible="{TemplateBinding Title, Converter={x:Static ObjectConverters.IsNotNull}}"/>
-              <ContentPresenter Name="PART_ContentPresenter"
-                                Content="{TemplateBinding Content}"
-                                ContentTemplate="{TemplateBinding ContentTemplate}"
-                                TextWrapping="Wrap"/>
+              <Border DockPanel.Dock="Top"
+                      Height="36"
+                      Padding="12,0"
+                      BorderBrush="{DynamicResource StrokeSecondaryBrush}"
+                      BorderThickness="0,0,0,1"
+                      Background="{DynamicResource BackgroundBrush}"
+                      IsVisible="{TemplateBinding Title, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <ContentPresenter Content="{TemplateBinding Title}"
+                                  VerticalAlignment="Center"
+                                  FontSize="12"
+                                  FontWeight="SemiBold"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Border>
+              <Border DockPanel.Dock="Bottom"
+                      Padding="20,12,20,16"
+                      BorderBrush="{DynamicResource StrokeSecondaryBrush}"
+                      BorderThickness="0,1,0,0"
+                      Background="{DynamicResource BackgroundBrush}">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                  <controls:Button Name="PART_CloseButton"
+                                   Appearance="Secondary"
+                                   Height="34"
+                                   MinWidth="88"
+                                   Content="{TemplateBinding CloseButtonText}"
+                                   IsVisible="{TemplateBinding CloseButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                  <controls:Button Name="PART_SecondaryButton"
+                                   Appearance="Secondary"
+                                   Height="34"
+                                   MinWidth="88"
+                                   Content="{TemplateBinding SecondaryButtonText}"
+                                   IsVisible="{TemplateBinding SecondaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                  <controls:Button Name="PART_PrimaryButton"
+                                   Appearance="Primary"
+                                   Height="34"
+                                   MinWidth="100"
+                                   Content="{TemplateBinding PrimaryButtonText}"
+                                   IsVisible="{TemplateBinding PrimaryButtonText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                </StackPanel>
+              </Border>
+              <Border Padding="14,12">
+                <ContentPresenter Name="PART_ContentPresenter"
+                                  Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  TextWrapping="Wrap"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"/>
+              </Border>
             </DockPanel>
           </Border>
         </Panel>

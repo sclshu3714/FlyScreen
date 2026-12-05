@@ -36,12 +36,16 @@ public static class ThemeService
     public static void Apply(ApplicationTheme theme, FrameworkElement? root = null)
     {
         Current = theme;
+        WpfDialogTheme.ActiveTheme = theme;
         var tokens = ThemePalette.Get(theme);
-        var map = ThemePalette.ToColorMap(tokens);
+        var map = ThemePalette.ToColorMap(theme);
         var dictionaries = EnumerateThemeDictionaries(root);
 
         foreach (var dict in dictionaries)
+        {
             ApplyColors(dict, map);
+            ApplyLegacyAliases(dict, map);
+        }
 
         foreach (var dict in dictionaries.OfType<ThemesDictionary>())
             dict.Theme = theme;
@@ -51,6 +55,8 @@ public static class ThemeService
         {
             appRes["Theme.SupportsWallpaper"] = tokens.SupportsWallpaper;
             appRes["Theme.IsWallpaper"] = theme == ApplicationTheme.Wallpaper;
+            appRes[WpfDialogTheme.ThemeIdResourceKey] = theme.ToString();
+            IconResources.RegisterToApplication();
         }
 
         RefreshWindows();
@@ -106,7 +112,7 @@ public static class ThemeService
             }
             else
             {
-                var map = ThemePalette.ToColorMap(ThemePalette.Get(Current));
+                var map = ThemePalette.ToColorMap(Current);
                 window.Background = Current == ApplicationTheme.Wallpaper && WallpaperImage is not null
                     ? Brushes.Transparent
                     : BrushFrom(map["Background"]);
@@ -150,6 +156,21 @@ public static class ThemeService
                 else
                     dict[brushKey] = new SolidColorBrush(color);
             }
+        }
+    }
+
+    /// <summary>写入现网同名色键（Blue / CardBg / …），无 Brush 后缀。</summary>
+    private static void ApplyLegacyAliases(ResourceDictionary dict, IReadOnlyDictionary<string, string> map)
+    {
+        foreach (var key in ThemePalette.LegacyColorKeys)
+        {
+            if (!map.TryGetValue(key, out var hex))
+                continue;
+            var color = (Color)ColorConverter.ConvertFromString(hex)!;
+            if (dict.Contains(key) && dict[key] is SolidColorBrush { IsFrozen: false } mutable)
+                mutable.Color = color;
+            else
+                dict[key] = new SolidColorBrush(color);
         }
     }
 

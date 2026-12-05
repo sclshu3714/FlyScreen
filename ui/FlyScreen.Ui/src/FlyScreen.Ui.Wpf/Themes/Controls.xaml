@@ -7,6 +7,9 @@
   <ResourceDictionary.MergedDictionaries>
     <!-- 浮层实心样式（下拉/菜单/ToolTip） -->
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Themes/Popup.xaml"/>
+    <!-- 现网业务 Style 键（PrimaryBtn / Card / SegBtn / NetIconOpBtn…） -->
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Themes/BusinessChrome.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Themes/BusinessListStyles.xaml"/>
 
     <!-- Icons -->
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/SymbolIcon/SymbolIcon.xaml"/>
@@ -58,6 +61,7 @@
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/LoadingOverlay/LoadingOverlay.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/InfoBadge/InfoBadge.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/Arc/Arc.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/DialogChrome/DialogChrome.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ContentDialog/ContentDialog.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/MessageBox/MessageBox.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/Badge/Badge.xaml"/>
@@ -75,11 +79,20 @@
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/NavigationView/NavigationViewItem.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/NavigationView/NavigationViewItemHeader.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/NavigationView/NavigationViewItemSeparator.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/SideNav/SideNav.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/BreadcrumbBar/BreadcrumbBar.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/BreadcrumbBar/BreadcrumbBarItem.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/CapsuleBreadcrumbBar/CapsuleBreadcrumbBar.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/PathBreadcrumbBar/PathBreadcrumbBar.xaml"/>
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/TabView/TabView.xaml"/>
+
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/PlaybackSlider/PlaybackSlider.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/PageIndicator/PageIndicator.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/Carousel/Carousel.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/EmptyState/EmptyState.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ToolCard/ToolCard.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/ActionToast/ActionToast.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/MediaTransportChrome/MediaTransportChrome.xaml"/>
 
     <!-- Lists / Data（HandyControl 结构；PaginationBar 独立控件） -->
     <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Controls/PaginationBar/PaginationBar.xaml"/>

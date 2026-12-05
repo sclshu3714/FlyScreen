@@ -11,6 +11,7 @@ public sealed class ThemesDictionary : ResourceDictionary
     public ThemesDictionary()
     {
         ApplyTheme(_theme);
+        IconResources.RegisterTo(this);
     }
 
     public ApplicationTheme Theme

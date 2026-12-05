@@ -2,6 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls"
                     xmlns:themes="clr-namespace:FlyScreen.Ui.Themes">
+  <!-- 对齐现网 Dlg*：壳圆角 12、标题栏 36、底栏分区、内容卡内边距 -->
   <Style TargetType="{x:Type controls:ContentDialog}">
     <Setter Property="Visibility" Value="Collapsed"/>
     <Setter Property="Background" Value="#80000000"/>
@@ -12,37 +13,47 @@
         <ControlTemplate TargetType="{x:Type controls:ContentDialog}">
           <Grid Visibility="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:BooleanToVisibilityConverter.Instance}}">
             <Border Background="{TemplateBinding Background}"/>
-            <!-- PART_DialogPanel：默认实心 Popup；UseWallpaperBackground 时改挂 CardBackground -->
             <Border x:Name="PART_DialogPanel"
                     Background="{DynamicResource PopupBackgroundBrush}"
-                    CornerRadius="12" Padding="24"
+                    CornerRadius="12"
                     MinWidth="360" MaxWidth="560"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                    BorderBrush="{DynamicResource StrokePrimaryBrush}" BorderThickness="1"
+                    BorderBrush="{DynamicResource StrokeSecondaryBrush}" BorderThickness="1"
+                    ClipToBounds="True"
                     themes:ThemeAssist.IsFlyout="True"
                     TextElement.Foreground="{TemplateBinding Foreground}">
               <DockPanel>
-                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
-                  <controls:Button x:Name="PART_CloseButton" Content="{TemplateBinding CloseButtonText}" Appearance="Secondary" Margin="0,0,8,0"
-                                   Visibility="{Binding CloseButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
-                  <controls:Button x:Name="PART_SecondaryButton" Content="{TemplateBinding SecondaryButtonText}" Appearance="Secondary" Margin="0,0,8,0"
-                                   Visibility="{Binding SecondaryButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
-                  <controls:Button x:Name="PART_PrimaryButton" Content="{TemplateBinding PrimaryButtonText}" Appearance="Primary"
-                                   Visibility="{Binding PrimaryButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
-                </StackPanel>
-                <StackPanel>
-                  <ContentPresenter Content="{TemplateBinding Title}" Margin="0,0,0,12"
-                                    TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
-                    <ContentPresenter.Resources>
-                      <Style TargetType="TextBlock">
-                        <Setter Property="FontSize" Value="20"/>
-                        <Setter Property="FontWeight" Value="SemiBold"/>
-                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                      </Style>
-                    </ContentPresenter.Resources>
-                  </ContentPresenter>
+                <!-- DlgTitleBar：高 36 + 底部分隔线 -->
+                <Border DockPanel.Dock="Top"
+                        Style="{StaticResource DlgTitleBar}"
+                        Visibility="{Binding Title, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:NullToVisibilityConverter.Instance}}">
+                  <ContentPresenter Content="{TemplateBinding Title}"
+                                    VerticalAlignment="Center"
+                                    TextElement.FontSize="12"
+                                    TextElement.FontWeight="SemiBold"
+                                    TextElement.Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </Border>
+                <!-- DlgFooter -->
+                <Border DockPanel.Dock="Bottom" Style="{StaticResource DlgFooter}">
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <controls:Button x:Name="PART_CloseButton"
+                                     Style="{StaticResource DlgNormalBtn}"
+                                     Content="{TemplateBinding CloseButtonText}"
+                                     Visibility="{Binding CloseButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
+                    <controls:Button x:Name="PART_SecondaryButton"
+                                     Style="{StaticResource DlgNormalBtn}"
+                                     Content="{TemplateBinding SecondaryButtonText}"
+                                     Visibility="{Binding SecondaryButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
+                    <controls:Button x:Name="PART_PrimaryButton"
+                                     Style="{StaticResource DlgPrimaryBtn}"
+                                     Content="{TemplateBinding PrimaryButtonText}"
+                                     Visibility="{Binding PrimaryButtonText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static controls:StringNullOrEmptyToVisibilityConverter.Instance}}"/>
+                  </StackPanel>
+                </Border>
+                <!-- Body：DlgCard 内边距 -->
+                <Border Padding="14,12">
                   <ContentPresenter TextElement.Foreground="{DynamicResource TextPrimaryBrush}"/>
-                </StackPanel>
+                </Border>
               </DockPanel>
             </Border>
           </Grid>

@@ -1,5 +1,9 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- 现网业务 Classes：dlg* / netIconOp / card / primary… -->
+  <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
+  <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessActionStyles.axaml"/>
+  <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessShellStyles.axaml"/>
   <Styles.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
