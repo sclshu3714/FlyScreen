@@ -202,7 +202,10 @@ public class Button : global::Avalonia.Controls.Button, IAppearanceControl, IIco
                     Resource("CautionBrush", Brushes.Orange)),
             _ => (accent, Resource("TextOnAccentBrush", Brushes.White), accent)
         };
-        BorderThickness = Bracket == ButtonBracketKind.None ? new Thickness(1) : new Thickness(0);
+        // Transparent / 异形括号：无矩形边框（内嵌图标钮不应再套描边）
+        BorderThickness = Appearance == ControlAppearance.Transparent || Bracket != ButtonBracketKind.None
+            ? new Thickness(0)
+            : new Thickness(1);
     }
 
     private void RebuildContent()

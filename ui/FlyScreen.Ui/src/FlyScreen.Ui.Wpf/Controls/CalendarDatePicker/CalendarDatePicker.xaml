@@ -33,8 +33,9 @@
                                   VerticalContentAlignment="Center"/>
                 <controls:Button x:Name="PART_CalendarButton"
                                  Grid.Column="1"
-                                 MinWidth="36"
-                                 Padding="8,4"
+                                 MinWidth="28"
+                                 MinHeight="0"
+                                 Padding="4"
                                  Appearance="{x:Static appearance:ControlAppearance.Transparent}"
                                  ShowContent="False"
                                  Focusable="False">

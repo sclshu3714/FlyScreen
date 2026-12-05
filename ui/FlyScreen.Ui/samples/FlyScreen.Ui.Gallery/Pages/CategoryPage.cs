@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using FlyScreen.Ui.Gallery.Demo;
 using FlyScreen.Ui.Icons;
@@ -10,11 +11,18 @@ namespace FlyScreen.Ui.Gallery.Pages;
 
 public sealed class CategoryPage : Page
 {
+    private const double MinCardWidth = 200;
+    private const double CardGap = 12;
+    private const double CardHeight = 112;
+
+    private readonly UniformGrid _grid = new();
+    private readonly ScrollViewer _scroller;
+
     public CategoryPage(string category, IReadOnlyList<DemoPageInfo> pages, Action<DemoPageInfo> openDemo)
     {
         Background = Brushes.Transparent;
 
-        var root = new ScrollViewer
+        _scroller = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Padding = new Thickness(24, 8, 24, 24)
@@ -28,16 +36,15 @@ public sealed class CategoryPage : Page
             Margin = new Thickness(0, 0, 0, 16)
         });
 
-        var wrap = new WrapPanel();
         foreach (var info in pages.OrderBy(p => p.Order).ThenBy(p => p.Title))
         {
             var local = info;
             var btn = new Fui.Button
             {
                 Style = (Style)Application.Current.FindResource("GalleryCardButtonStyle"),
-                Width = 220,
-                Height = 112,
-                Margin = new Thickness(0, 0, 12, 12),
+                Height = CardHeight,
+                Margin = new Thickness(0, 0, CardGap, CardGap),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 Content = new StackPanel
                 {
                     Children =
@@ -63,12 +70,29 @@ public sealed class CategoryPage : Page
                 }
             };
             btn.Click += (_, _) => openDemo(local);
-            wrap.Children.Add(btn);
+            _grid.Children.Add(btn);
         }
 
-        panel.Children.Add(wrap);
-        root.Content = panel;
-        Content = root;
+        panel.Children.Add(_grid);
+        _scroller.Content = panel;
+        Content = _scroller;
+
+        _scroller.SizeChanged += (_, _) => UpdateColumns();
+        Loaded += (_, _) => UpdateColumns();
+    }
+
+    private void UpdateColumns()
+    {
+        var available = _scroller.ViewportWidth;
+        if (available <= 0)
+            available = _scroller.ActualWidth - _scroller.Padding.Left - _scroller.Padding.Right;
+        if (available <= 0)
+            return;
+
+        // 右间距计入列宽预算，使最后一列贴齐可视区
+        var cols = Math.Max(1, (int)((available + CardGap) / (MinCardWidth + CardGap)));
+        if (_grid.Columns != cols)
+            _grid.Columns = cols;
     }
 
     private static Symbol ResolveIcon(DemoPageInfo info)

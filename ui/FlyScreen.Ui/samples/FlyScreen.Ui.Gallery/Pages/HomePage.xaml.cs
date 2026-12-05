@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using FlyScreen.Ui.Gallery.Demo;
 using FlyScreen.Ui.Typography;
@@ -9,6 +10,9 @@ namespace FlyScreen.Ui.Gallery.Pages;
 
 public partial class HomePage : Page
 {
+    private const double MinCardWidth = 200;
+    private const double CardGap = 12;
+
     private readonly Action<DemoPageInfo> _openDemo;
     private readonly IReadOnlyList<DemoPageInfo> _pages;
     private DemoPageInfo? _featured;
@@ -32,6 +36,48 @@ public partial class HomePage : Page
 
         BuildPopular();
         BuildCategories();
+        Loaded += (_, _) =>
+        {
+            UpdateCardColumns(PopularList);
+            UpdateCardColumns(CategoryList);
+        };
+    }
+
+    private void OnCardHostSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is ItemsControl host)
+            UpdateCardColumns(host);
+    }
+
+    private static void UpdateCardColumns(ItemsControl host)
+    {
+        host.ApplyTemplate();
+        if (FindUniformGrid(host) is not { } grid)
+            return;
+
+        var available = host.ActualWidth;
+        if (available <= 0)
+            return;
+
+        var cols = Math.Max(1, (int)((available + CardGap) / (MinCardWidth + CardGap)));
+        if (grid.Columns != cols)
+            grid.Columns = cols;
+    }
+
+    private static UniformGrid? FindUniformGrid(DependencyObject root)
+    {
+        if (root is UniformGrid grid)
+            return grid;
+
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var found = FindUniformGrid(VisualTreeHelper.GetChild(root, i));
+            if (found is not null)
+                return found;
+        }
+
+        return null;
     }
 
     private void OnHeroAction(object sender, RoutedEventArgs e)
@@ -83,8 +129,9 @@ public partial class HomePage : Page
         var btn = new Fui.Button
         {
             Style = (Style)FindResource("GalleryCardButtonStyle"),
-            Margin = new Thickness(0, 0, 12, 12),
+            Margin = new Thickness(0, 0, CardGap, CardGap),
             MinHeight = 120,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Content = BuildCardContent(title, subtitle, accent)
         };
         btn.Click += (_, _) => onClick();

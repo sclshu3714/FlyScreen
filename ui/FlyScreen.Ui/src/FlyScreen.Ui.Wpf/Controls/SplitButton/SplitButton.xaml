@@ -102,6 +102,7 @@
               <Setter Property="Background" Value="Transparent"/>
               <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
               <Setter Property="BorderBrush" Value="Transparent"/>
+              <Setter Property="BorderThickness" Value="0"/>
               <Setter TargetName="SplitLine" Property="Fill" Value="{DynamicResource ControlStrokeBrush}"/>
               <Setter TargetName="SplitLine" Property="Opacity" Value="1"/>
             </Trigger>

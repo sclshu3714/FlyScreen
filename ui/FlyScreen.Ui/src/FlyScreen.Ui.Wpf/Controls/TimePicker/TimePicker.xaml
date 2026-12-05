@@ -35,8 +35,9 @@
                 </Grid>
                 <controls:Button x:Name="PART_Button"
                                  Grid.Column="1"
-                                 MinWidth="32"
-                                 Padding="6,4"
+                                 MinWidth="28"
+                                 MinHeight="0"
+                                 Padding="4"
                                  Appearance="{x:Static appearance:ControlAppearance.Transparent}"
                                  ShowContent="False"
                                  Focusable="False">

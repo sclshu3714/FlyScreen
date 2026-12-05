@@ -122,6 +122,7 @@ internal static class FlyVisuals
         button.BackgroundColor = bg;
         button.TextColor = fg;
         button.BorderColor = stroke;
+        button.BorderWidth = appearance == ControlAppearance.Transparent ? 0 : 1;
     }
 
     public static Symbol SeveritySymbol(InfoBarSeverity severity) => severity switch

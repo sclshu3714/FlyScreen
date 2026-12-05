@@ -52,7 +52,7 @@
 
       <!-- Most popular -->
       <ui:TextBlock Text="Most popular" FontTypography="Subtitle" Margin="0,0,0,16"/>
-      <ItemsControl x:Name="PopularList">
+      <ItemsControl x:Name="PopularList" SizeChanged="OnCardHostSizeChanged">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <UniformGrid Columns="4"/>
@@ -62,7 +62,7 @@
 
       <!-- Categories overview -->
       <ui:TextBlock Text="Categories" FontTypography="Subtitle" Margin="0,28,0,16"/>
-      <ItemsControl x:Name="CategoryList">
+      <ItemsControl x:Name="CategoryList" SizeChanged="OnCardHostSizeChanged">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <UniformGrid Columns="3"/>
