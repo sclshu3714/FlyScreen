@@ -60,7 +60,7 @@
 
 | 现网名称 | 库内是否存在 | 库内平替 | 是否需要迁移 | 库侧状态 |
 | --- | :---: | --- | :---: | --- |
-| PrimaryBtn | 否（Style） | Button Primary | 验收后切 | **已对齐度量** 高 34 / 圆角 8 / MinWidth 88 |
+| PrimaryBtn | 否（Style） | Button Primary | 验收后切 | 圆角 8；表单高/MinWidth 由宿主设置（勿全局强制） |
 | NormalBtn | 否（Style） | Button Secondary | 验收后切 | 同上 |
 | SoftBlueBtn | 否（Style） | SoftPrimary | 验收后切 | **已扩 Appearance** 三端 |
 | SoftWarnBtn | 否（Style） | SoftCaution | 验收后切 | **已扩 Appearance** 三端 |
@@ -80,7 +80,7 @@
 | 项 | 说明 |
 | --- | --- |
 | `ControlAppearance.SoftPrimary` / `SoftCaution` | 对标 SoftBlueBtn / SoftWarnBtn |
-| Button 默认度量 | Height/MinHeight 34、CornerRadius 8、MinWidth 88、FontSize 13 |
+| Button 默认度量 | CornerRadius 8；已撤销全局 MinWidth/Height（曾撑破 Gallery 标题栏与侧栏） |
 | `MetricTokens.ControlHeight` / Metrics.xaml | 32 → 34 |
 | PasswordBox | 对齐 SecurePasswordBox 视觉与 Tip/别名 API（WPF；其它端沿既有） |
 | ButtonEdit | 三端迁入 |

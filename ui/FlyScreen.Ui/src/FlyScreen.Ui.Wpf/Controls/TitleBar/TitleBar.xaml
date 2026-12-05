@@ -5,7 +5,8 @@
                     xmlns:icons="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons">
 
   <!-- 标题栏系统按钮：Bottom 贴顶接入主体；不描边，悬停按异形命中 -->
-  <Style x:Key="FlyTitleBarCaptionButtonStyle" TargetType="{x:Type controls:Button}">
+  <Style x:Key="FlyTitleBarCaptionButtonStyle" TargetType="{x:Type controls:Button}"
+         BasedOn="{StaticResource {x:Type controls:Button}}">
     <Setter Property="Appearance" Value="{x:Static appearance:ControlAppearance.Transparent}"/>
     <Setter Property="Bracket" Value="{x:Static appearance:ButtonBracketKind.Bottom}"/>
     <Setter Property="BracketRadius" Value="5"/>
@@ -15,6 +16,8 @@
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Padding" Value="0"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
     <Setter Property="Width" Value="46"/>
     <Setter Property="Height" Value="28"/>
     <Setter Property="VerticalAlignment" Value="Top"/>

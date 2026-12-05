@@ -45,7 +45,7 @@
 
 | WPF-UI 组件 | FlyScreen.Ui 对应 | WPF | MAUI | Avalonia | 状态 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Button | Button | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Appearance 含 SoftPrimary/SoftCaution；默认高 34 / 圆角 8（贴合现网）；Bracket 8 种 |
+| Button | Button | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | Appearance 含 SoftPrimary/SoftCaution；圆角 8；Bracket 8 种；**勿全局 MinWidth/Height**（壳层标题钮/侧栏） |
 | HyperlinkButton | HyperlinkButton | 已对齐 | 已对齐 | 已对齐 | 已对齐 | NavigateUri |
 | ToggleSwitch | ToggleSwitch | 已对齐 | 已对齐 | 已对齐 | 已对齐 | |
 | TextBox | TextBox | 已对齐 | 已对齐 | 已对齐 | 已对齐 | PlaceholderText |
