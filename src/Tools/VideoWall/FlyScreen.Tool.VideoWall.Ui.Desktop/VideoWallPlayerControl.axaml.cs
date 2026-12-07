@@ -56,6 +56,12 @@ public sealed partial class VideoWallPlayerControl : UserControl
     private bool _suppressSwitch;
     private long _cueLengthMs = -1;
     private VideoWallFrameSurface? _frameSurface;
+    /// <summary>自动播放下一集（内存偏好，与 EpisodeTitle 一致；Loop 亦无磁盘持久化）。</summary>
+    private bool _autoPlayNext;
+    private bool _autoPlayNearEnd;
+    private bool _autoPlayFired;
+    private int _autoPlayCountdownSec = -1;
+    private bool _userInitiatedStop;
 
     private enum FloatMode { None, Pip, Maximized, Fullscreen }
 
@@ -111,6 +117,9 @@ public sealed partial class VideoWallPlayerControl : UserControl
 
     public async Task PlayAsync(string sourceId, string title)
     {
+        CancelAutoPlayCountdown();
+        _autoPlayFired = false;
+        _userInitiatedStop = false;
         _pendingPlayId = sourceId;
         PlaybackTitle.Text = title;
         _cueLengthMs = -1;
@@ -147,6 +156,8 @@ public sealed partial class VideoWallPlayerControl : UserControl
 
     public async Task StopAsync()
     {
+        _userInitiatedStop = true;
+        CancelAutoPlayCountdown();
         _chromeHideTimer.Stop();
         _progressTimer.Stop();
         CloseMenuPopups();
@@ -216,6 +227,7 @@ public sealed partial class VideoWallPlayerControl : UserControl
         PlaybackSettingsTitle.Text = Loc.T("Tool.VideoWall.Settings");
         PlaybackLoopLabel.Text = Loc.T("Tool.VideoWall.Loop");
         PlaybackEpisodeTitleLabel.Text = Loc.T("Tool.VideoWall.EpisodeTitle");
+        PlaybackAutoPlayNextLabel.Text = Loc.T("Tool.VideoWall.AutoPlayNext");
         PlaybackAspectLabel.Text = Loc.T("Tool.VideoWall.Aspect");
         PlaybackAspectValue.Text = Loc.T("Tool.VideoWall.AspectFit");
         PlaybackDiagLabel.Text = Loc.T("Tool.VideoWall.Diagnostics");
@@ -234,6 +246,15 @@ public sealed partial class VideoWallPlayerControl : UserControl
             if (state is TilePlayState.Playing)
                 _hasPresentedFrame = true;
             UpdateLoadingFromState(state);
+            if (state is TilePlayState.Playing or TilePlayState.Paused or TilePlayState.Buffering)
+                _progressTimer.Start();
+            else if (state is TilePlayState.Stopped or TilePlayState.Failed or TilePlayState.Idle)
+                _progressTimer.Stop();
+
+            if (state is TilePlayState.Paused)
+                CancelAutoPlayCountdown();
+            else if (state is TilePlayState.Stopped)
+                TryAutoPlayNextOnEnded();
         });
 
     private void UpdateLoadingFromState(TilePlayState state)
@@ -307,6 +328,7 @@ public sealed partial class VideoWallPlayerControl : UserControl
 
     private IEnumerable<Popup> MenuPopups()
     {
+        yield return PlaybackSpeedPopup;
         yield return PlaybackQualityPopup;
         yield return PlaybackEpisodesPopup;
         yield return PlaybackSettingsPopup;
@@ -407,13 +429,18 @@ public sealed partial class VideoWallPlayerControl : UserControl
 
         PlaybackEpisodesPopup.IsOpen = false;
         if (src.Id == (_service.SinglePlayback.CurrentSourceId ?? _pendingPlayId)) return;
+        CancelAutoPlayCountdown();
         _ = PlayAsync(src.Id, src.Name);
     }
 
     private void PlaybackSettingsBtn_Click(object? sender, RoutedEventArgs e)
     {
         _suppressSwitch = true;
-        try { PlaybackLoopSwitch.IsChecked = _service?.SinglePlayback.Loop == true; }
+        try
+        {
+            PlaybackLoopSwitch.IsChecked = _service?.SinglePlayback.Loop == true;
+            PlaybackAutoPlayNextSwitch.IsChecked = _autoPlayNext;
+        }
         finally { _suppressSwitch = false; }
         RefreshDiagnosticsText();
         ToggleMenuPopup(PlaybackSettingsPopup);
@@ -430,6 +457,108 @@ public sealed partial class VideoWallPlayerControl : UserControl
     {
         PlaybackTitleDuration.IsVisible = PlaybackEpisodeTitleSwitch.IsChecked == true;
         BumpPlaybackChrome();
+    }
+
+    private void PlaybackAutoPlayNextSwitch_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_suppressSwitch) return;
+        _autoPlayNext = PlaybackAutoPlayNextSwitch.IsChecked == true;
+        if (!_autoPlayNext)
+            CancelAutoPlayCountdown();
+        BumpPlaybackChrome();
+    }
+
+    /// <summary>与 PopulateEpisodes 相同的同组列表，取当前项的下一集。</summary>
+    private VideoSourceDescriptor? FindNextEpisodeInGroup()
+    {
+        if (_service is null) return null;
+        var currentId = _service.SinglePlayback.CurrentSourceId ?? _pendingPlayId;
+        if (string.IsNullOrWhiteSpace(currentId)) return null;
+        var sources = _service.Catalog.Sources;
+        var current = sources.FirstOrDefault(s => s.Id == currentId);
+        var list = (!string.IsNullOrWhiteSpace(current?.GroupId)
+                ? sources.Where(s => string.Equals(s.GroupId, current!.GroupId, StringComparison.OrdinalIgnoreCase))
+                : sources)
+            .ToList();
+        var idx = list.FindIndex(s => s.Id == currentId);
+        if (idx < 0 || idx + 1 >= list.Count) return null;
+        return list[idx + 1];
+    }
+
+    private void CancelAutoPlayCountdown()
+    {
+        _autoPlayNearEnd = false;
+        _autoPlayCountdownSec = -1;
+        PlaybackAutoPlayCountdownHost.IsVisible = false;
+        PlaybackAutoPlayCountdownText.IsVisible = false;
+        PlaybackAutoPlayCountdownText.Text = "";
+    }
+
+    private void UpdateAutoPlayCountdown(long timeMs, long lengthMs, TilePlayState state)
+    {
+        if (!_autoPlayNext || state != TilePlayState.Playing || lengthMs <= 0)
+        {
+            if (_autoPlayCountdownSec >= 0 || _autoPlayNearEnd)
+                CancelAutoPlayCountdown();
+            return;
+        }
+
+        var remaining = lengthMs - timeMs;
+        if (remaining > 5_000)
+        {
+            if (_autoPlayCountdownSec >= 0 || _autoPlayNearEnd)
+                CancelAutoPlayCountdown();
+            return;
+        }
+
+        var next = FindNextEpisodeInGroup();
+        if (next is null)
+        {
+            CancelAutoPlayCountdown();
+            return;
+        }
+
+        _autoPlayNearEnd = true;
+        if (remaining <= 0 || _autoPlayFired)
+        {
+            TryPlayNextEpisode(next);
+            return;
+        }
+
+        var sec = Math.Max(1, (int)Math.Ceiling(remaining / 1000.0));
+        if (sec != _autoPlayCountdownSec)
+        {
+            _autoPlayCountdownSec = sec;
+            PlaybackAutoPlayCountdownText.Text = Loc.T("Tool.VideoWall.AutoPlayNextCountdown", sec);
+            PlaybackAutoPlayCountdownText.IsVisible = true;
+            PlaybackAutoPlayCountdownHost.IsVisible = false;
+        }
+    }
+
+    private void TryAutoPlayNextOnEnded()
+    {
+        if (_userInitiatedStop || !_autoPlayNext || _autoPlayFired || !_autoPlayNearEnd)
+        {
+            CancelAutoPlayCountdown();
+            return;
+        }
+
+        var next = FindNextEpisodeInGroup();
+        if (next is null)
+        {
+            CancelAutoPlayCountdown();
+            return;
+        }
+
+        TryPlayNextEpisode(next);
+    }
+
+    private void TryPlayNextEpisode(VideoSourceDescriptor next)
+    {
+        if (_autoPlayFired) return;
+        _autoPlayFired = true;
+        CancelAutoPlayCountdown();
+        _ = PlayAsync(next.Id, next.Name);
     }
 
     private void PlaybackDiagRow_PointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -661,11 +790,43 @@ public sealed partial class VideoWallPlayerControl : UserControl
 
     private void PlaybackSpeedBtn_Click(object? sender, RoutedEventArgs e)
     {
-        _speedIndex = (_speedIndex + 1) % SpeedSteps.Length;
-        var rate = SpeedSteps[_speedIndex];
-        _service?.SinglePlayback.SetRate(rate);
-        SyncSpeedButton();
-        BumpPlaybackChrome();
+        PopulateSpeedList();
+        ToggleMenuPopup(PlaybackSpeedPopup);
+    }
+
+    private void PopulateSpeedList()
+    {
+        PlaybackSpeedTitle.Text = Loc.T("Tool.VideoWall.Speed");
+        PlaybackSpeedList.Children.Clear();
+        for (var i = 0; i < SpeedSteps.Length; i++)
+        {
+            var idx = i;
+            var rate = SpeedSteps[i];
+            var label = Math.Abs(rate - 1f) < 0.01f ? "1.0x" : $"{rate:0.##}x";
+            var active = idx == _speedIndex;
+            var btn = new Button
+            {
+                Content = label,
+                Classes = { "chromeText" },
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                Foreground = active
+                    ? Avalonia.Media.Brush.Parse("#00D4C8")
+                    : Avalonia.Media.Brush.Parse("#E5E7EB"),
+                Background = active
+                    ? Avalonia.Media.Brush.Parse("#33FFFFFF")
+                    : Avalonia.Media.Brushes.Transparent
+            };
+            btn.Click += (_, _) =>
+            {
+                _speedIndex = idx;
+                _service?.SinglePlayback.SetRate(rate);
+                SyncSpeedButton();
+                PlaybackSpeedPopup.IsOpen = false;
+                BumpPlaybackChrome();
+            };
+            PlaybackSpeedList.Children.Add(btn);
+        }
     }
 
     private void PlaybackMute_Click(object? sender, RoutedEventArgs e)
@@ -1029,6 +1190,7 @@ public sealed partial class VideoWallPlayerControl : UserControl
             PlaybackSeekBar.Value = Math.Clamp(time * SeekBarMax / len, 0, SeekBarMax);
         if (len != _cueLengthMs)
             RefreshCueLayer();
+        UpdateAutoPlayCountdown(time, len, _service.SinglePlayback.State);
     }
 
     private void ResetSeekUi()

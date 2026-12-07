@@ -117,6 +117,18 @@
   <SolidColorBrush x:Key="Warn" Color="{StaticResource CautionColor}"/>
   <SolidColorBrush x:Key="WarnSoft" Color="{StaticResource CautionBackgroundColor}"/>
 
+  <SolidColorBrush x:Key="White" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Black" Color="#000000"/>
+  <SolidColorBrush x:Key="ToolCardNotInstalledBg" Color="#66F3F4F6"/>
+  <SolidColorBrush x:Key="ToolCardInstalledBg" Color="#66ECFDF5"/>
+  <SolidColorBrush x:Key="ToolCardRunningBg" Color="#66DBEAFE"/>
+  <SolidColorBrush x:Key="ToolCardInstallingBg" Color="#66EFF6FF"/>
+  <SolidColorBrush x:Key="ToolCardProgress" Color="#93C5FD"/>
+  <SolidColorBrush x:Key="ScrollTrack" Color="#00000000"/>
+  <SolidColorBrush x:Key="ScrollThumb" Color="{StaticResource ScrollThumbColor}"/>
+  <SolidColorBrush x:Key="ScrollThumbHover" Color="{StaticResource ScrollThumbHoverColor}"/>
+  <SolidColorBrush x:Key="ScrollThumbDrag" Color="#CC64748B"/>
+
   <SolidColorBrush x:Key="PlaybackAccent" Color="#00D4C8"/>
   <SolidColorBrush x:Key="PlaybackTrackBg" Color="#66FFFFFF"/>
   <SolidColorBrush x:Key="PlaybackVolumeGradient" Color="#00D4C8"/>

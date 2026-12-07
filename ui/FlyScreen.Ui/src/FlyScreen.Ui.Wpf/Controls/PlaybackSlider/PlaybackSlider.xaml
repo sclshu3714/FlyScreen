@@ -2,16 +2,17 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
 
+  <!-- 对标现网 PlaybackSliderTemplate：RepeatButton 勿绑 Decrease/IncreaseLarge -->
   <ControlTemplate x:Key="PlaybackSeekSliderTemplate" TargetType="{x:Type controls:PlaybackSlider}">
-    <Grid MinHeight="16" Background="Transparent">
+    <Grid MinHeight="16" Background="Transparent" VerticalAlignment="Center">
       <Border Height="2" CornerRadius="1" VerticalAlignment="Center"
-              Background="{DynamicResource PlaybackTrackBgBrush}"/>
+              Background="{DynamicResource PlaybackTrackBg}"/>
       <Track x:Name="PART_Track">
         <Track.DecreaseRepeatButton>
-          <RepeatButton Command="{x:Static Slider.DecreaseLarge}" IsTabStop="False" Focusable="False">
+          <RepeatButton IsTabStop="False" Focusable="False">
             <RepeatButton.Template>
               <ControlTemplate TargetType="RepeatButton">
-                <Border Height="2" CornerRadius="1" Background="{DynamicResource PlaybackAccentBrush}"
+                <Border Height="2" CornerRadius="1" Background="{DynamicResource PlaybackAccent}"
                         VerticalAlignment="Center"/>
               </ControlTemplate>
             </RepeatButton.Template>
@@ -31,7 +32,7 @@
           </Thumb>
         </Track.Thumb>
         <Track.IncreaseRepeatButton>
-          <RepeatButton Command="{x:Static Slider.IncreaseLarge}" IsTabStop="False" Focusable="False">
+          <RepeatButton IsTabStop="False" Focusable="False">
             <RepeatButton.Template>
               <ControlTemplate TargetType="RepeatButton">
                 <Border Height="2" Background="Transparent" VerticalAlignment="Center"/>
@@ -74,13 +75,7 @@
           </Thumb>
         </Track.Thumb>
         <Track.DecreaseRepeatButton>
-          <RepeatButton Command="{x:Static Slider.DecreaseLarge}" IsTabStop="False" Focusable="False">
-            <RepeatButton.Template>
-              <ControlTemplate TargetType="RepeatButton">
-                <Border Width="4" Background="Transparent" HorizontalAlignment="Center"/>
-              </ControlTemplate>
-            </RepeatButton.Template>
-          </RepeatButton>
+          <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Opacity="0" IsTabStop="False" Focusable="False"/>
         </Track.DecreaseRepeatButton>
       </Track>
     </Grid>

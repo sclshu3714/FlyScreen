@@ -83,7 +83,7 @@
 | --- | :---: | --- | :---: | :---: | --- |
 | Win/Desktop/Maui 主设置壳 | 组合 | FluentWindow + TitleBar + SideNav + Card + BusinessChrome | **条件是** | 否 | 切引用后主壳回归 |
 | 对话框族 | 是 | ContentDialog / DialogShell + Dlg* | **条件是** | 否 | |
-| VideoWall 播放器条 | 是 | PlaybackSlider + **MediaTransportChrome** | **条件是** | 否（已进库） | |
+| VideoWall 播放器条 | 是 | PlaybackSlider + **MediaTransportChrome** + **MediaDesktopFloatHost** | **条件是** | 否（已进库） | PiP/最大化/全屏桌面浮窗 |
 | Installer 轮播 / VideoWall 圆点箭头 | 是 | **Carousel** + **PageIndicator** | **条件是** | 否（已进库） | 切库后删 `CarouselView` 副本 |
 | 列表空态 | 是 | **EmptyState** | **条件是** | 否（已进库） | |
 | 主壳工具卡 | 是 | **ToolCard** + ToolCard* Style/色 | **条件是** | 否（已进库） | |

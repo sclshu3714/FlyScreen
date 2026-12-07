@@ -77,6 +77,14 @@ public sealed class VideoWallPlayerControl : ContentView
     private int _speedIndex = 1;
     private long _cueLengthMs = -1;
     private bool _showEpisodeTitle = true;
+    /// <summary>自动播放下一集（内存偏好，与 EpisodeTitle 一致；Loop 亦无磁盘持久化）。</summary>
+    private bool _autoPlayNext;
+    private bool _autoPlayNearEnd;
+    private bool _autoPlayFired;
+    private int _autoPlayCountdownSec = -1;
+    private bool _userInitiatedStop;
+    private readonly Border _autoPlayCountdownHost;
+    private readonly Label _autoPlayCountdownText;
     private FloatMode _floatMode;
     private VideoWallMauiFloatHost? _floatHost;
     private VideoWallMauiDesktopFloatWindow? _desktopFloat;
@@ -340,14 +348,7 @@ public sealed class VideoWallPlayerControl : ContentView
             BackgroundColor = Colors.Transparent
         };
         var speedTap = new TapGestureRecognizer();
-        speedTap.Tapped += (_, _) =>
-        {
-            _speedIndex = (_speedIndex + 1) % SpeedSteps.Length;
-            var rate = SpeedSteps[_speedIndex];
-            _service?.SinglePlayback.SetRate(rate);
-            SyncSpeedButton();
-            BumpPlaybackChrome();
-        };
+        speedTap.Tapped += (_, _) => ToggleMenu(MenuKind.Speed);
         _playbackSpeedBtn.GestureRecognizers.Add(speedTap);
         VideoWallMauiIcons.WireChromeHover(_playbackSpeedBtn);
 
@@ -490,10 +491,7 @@ public sealed class VideoWallPlayerControl : ContentView
         [
             new ChromeOverflowItem(_playbackSpeedBtn, () => _playbackSpeedBtn.Text ?? Loc.T("Tool.VideoWall.Speed"), () =>
             {
-                _speedIndex = (_speedIndex + 1) % SpeedSteps.Length;
-                _service?.SinglePlayback.SetRate(SpeedSteps[_speedIndex]);
-                SyncSpeedButton();
-                BumpPlaybackChrome();
+                ToggleMenu(MenuKind.Speed);
             }, 56),
             new ChromeOverflowItem(_qualityBtn, () => Loc.T("Tool.VideoWall.Quality"), () => ToggleMenu(MenuKind.Quality), 52),
             new ChromeOverflowItem(_episodesBtn, () => Loc.T("Tool.VideoWall.Episodes"), () => ToggleMenu(MenuKind.Episodes), 48),
@@ -560,6 +558,29 @@ public sealed class VideoWallPlayerControl : ContentView
             || DeviceInfo.Platform == DevicePlatform.Android)
             ApplyChromeOverflowAllToMore();
 
+        // 倒计时小字靠右，放在运输条进度条上方（不挡画面）
+        _autoPlayCountdownText = new Label
+        {
+            FontSize = 11,
+            TextColor = Color.FromArgb("#CCE5E7EB"),
+            HorizontalTextAlignment = TextAlignment.End,
+            HorizontalOptions = LayoutOptions.End,
+            VerticalOptions = LayoutOptions.Start,
+            IsVisible = false,
+            InputTransparent = true,
+            LineBreakMode = LineBreakMode.TailTruncation
+        };
+        _autoPlayCountdownHost = new Border
+        {
+            IsVisible = false,
+            InputTransparent = true,
+            BackgroundColor = Colors.Transparent,
+            Padding = 0,
+            StrokeThickness = 0,
+            HeightRequest = 0,
+            Content = null
+        };
+
         _playbackTransportBar = new Border
         {
             StrokeThickness = 0,
@@ -573,13 +594,15 @@ public sealed class VideoWallPlayerControl : ContentView
                 RowDefinitions =
                 [
                     new RowDefinition(GridLength.Auto),
+                    new RowDefinition(GridLength.Auto),
                     new RowDefinition(GridLength.Auto)
                 ],
-                RowSpacing = 8,
+                RowSpacing = 4,
                 Children =
                 {
-                    progressRow,
-                    _controlsRow.Also(v => Grid.SetRow(v, 1))
+                    _autoPlayCountdownText,
+                    progressRow.Also(v => Grid.SetRow(v, 1)),
+                    _controlsRow.Also(v => Grid.SetRow(v, 2))
                 }
             }
         };
@@ -674,6 +697,9 @@ public sealed class VideoWallPlayerControl : ContentView
 
     public async Task PlayAsync(string sourceId, string title)
     {
+        CancelAutoPlayCountdown();
+        _autoPlayFired = false;
+        _userInitiatedStop = false;
         _pendingPlayId = sourceId;
         _playbackTitle.Text = title;
         _cueLengthMs = -1;
@@ -689,6 +715,8 @@ public sealed class VideoWallPlayerControl : ContentView
 
     public async Task StopAsync()
     {
+        _userInitiatedStop = true;
+        CancelAutoPlayCountdown();
         _progressTimer?.Stop();
         _chromeHideTimer?.Stop();
         CloseMenu();
@@ -768,6 +796,11 @@ public sealed class VideoWallPlayerControl : ContentView
                 _progressTimer?.Start();
             else if (state is TilePlayState.Stopped or TilePlayState.Failed or TilePlayState.Idle)
                 _progressTimer?.Stop();
+
+            if (state is TilePlayState.Paused)
+                CancelAutoPlayCountdown();
+            else if (state is TilePlayState.Stopped)
+                TryAutoPlayNextOnEnded();
 
             if (state is TilePlayState.Failed or TilePlayState.Stalled)
             {
@@ -1088,6 +1121,7 @@ public sealed class VideoWallPlayerControl : ContentView
             RefreshCueLayer();
         if (!_volumeDragging)
             SyncVolumeUi();
+        UpdateAutoPlayCountdown(time, len, _service.SinglePlayback.State);
     }
 
     private void ResetSeekUi()
@@ -1100,6 +1134,99 @@ public sealed class VideoWallPlayerControl : ContentView
         _playbackTitleDuration.Text = "";
         _cueLengthMs = -1;
         _cueLayer.Children.Clear();
+    }
+
+    /// <summary>与 BuildEpisodesMenu 相同的同组列表，取当前项的下一集。</summary>
+    private VideoSourceDescriptor? FindNextEpisodeInGroup()
+    {
+        if (_service is null) return null;
+        var currentId = _service.SinglePlayback.CurrentSourceId ?? _pendingPlayId;
+        if (string.IsNullOrWhiteSpace(currentId)) return null;
+        var sources = _service.Catalog.Sources;
+        var current = sources.FirstOrDefault(s => s.Id == currentId);
+        var list = (!string.IsNullOrWhiteSpace(current?.GroupId)
+                ? sources.Where(s => string.Equals(s.GroupId, current!.GroupId, StringComparison.OrdinalIgnoreCase))
+                : sources)
+            .ToList();
+        var idx = list.FindIndex(s => s.Id == currentId);
+        if (idx < 0 || idx + 1 >= list.Count) return null;
+        return list[idx + 1];
+    }
+
+    private void CancelAutoPlayCountdown()
+    {
+        _autoPlayNearEnd = false;
+        _autoPlayCountdownSec = -1;
+        _autoPlayCountdownHost.IsVisible = false;
+        _autoPlayCountdownText.IsVisible = false;
+        _autoPlayCountdownText.Text = "";
+    }
+
+    private void UpdateAutoPlayCountdown(long timeMs, long lengthMs, TilePlayState state)
+    {
+        if (!_autoPlayNext || state != TilePlayState.Playing || lengthMs <= 0)
+        {
+            if (_autoPlayCountdownSec >= 0 || _autoPlayNearEnd)
+                CancelAutoPlayCountdown();
+            return;
+        }
+
+        var remaining = lengthMs - timeMs;
+        if (remaining > 5_000)
+        {
+            if (_autoPlayCountdownSec >= 0 || _autoPlayNearEnd)
+                CancelAutoPlayCountdown();
+            return;
+        }
+
+        var next = FindNextEpisodeInGroup();
+        if (next is null)
+        {
+            CancelAutoPlayCountdown();
+            return;
+        }
+
+        _autoPlayNearEnd = true;
+        if (remaining <= 0 || _autoPlayFired)
+        {
+            TryPlayNextEpisode(next);
+            return;
+        }
+
+        var sec = Math.Max(1, (int)Math.Ceiling(remaining / 1000.0));
+        if (sec != _autoPlayCountdownSec)
+        {
+            _autoPlayCountdownSec = sec;
+            _autoPlayCountdownText.Text = Loc.T("Tool.VideoWall.AutoPlayNextCountdown", sec);
+            _autoPlayCountdownText.IsVisible = true;
+            _autoPlayCountdownHost.IsVisible = false;
+        }
+    }
+
+    private void TryAutoPlayNextOnEnded()
+    {
+        if (_userInitiatedStop || !_autoPlayNext || _autoPlayFired || !_autoPlayNearEnd)
+        {
+            CancelAutoPlayCountdown();
+            return;
+        }
+
+        var next = FindNextEpisodeInGroup();
+        if (next is null)
+        {
+            CancelAutoPlayCountdown();
+            return;
+        }
+
+        TryPlayNextEpisode(next);
+    }
+
+    private void TryPlayNextEpisode(VideoSourceDescriptor next)
+    {
+        if (_autoPlayFired) return;
+        _autoPlayFired = true;
+        CancelAutoPlayCountdown();
+        _ = PlayAsync(next.Id, next.Name);
     }
 
     // ───────── 关键事件白点 ─────────
@@ -1192,7 +1319,7 @@ public sealed class VideoWallPlayerControl : ContentView
 
     // ───────── 清晰度 / 选集 / 设置 菜单 ─────────
 
-    private enum MenuKind { None, Quality, Episodes, Settings, More }
+    private enum MenuKind { None, Speed, Quality, Episodes, Settings, More }
 
     private sealed class ChromeOverflowItem(
         View view,
@@ -1363,6 +1490,7 @@ public sealed class VideoWallPlayerControl : ContentView
         // Episodes 内部已有 ScrollView，勿再套一层
         _menuHost.Content = kind switch
         {
+            MenuKind.Speed => WrapMenuScroll(BuildSpeedMenu()),
             MenuKind.Quality => WrapMenuScroll(BuildQualityMenu()),
             MenuKind.Episodes => BuildEpisodesMenu(),
             MenuKind.More => BuildMoreMenu(),
@@ -1456,6 +1584,31 @@ public sealed class VideoWallPlayerControl : ContentView
         };
     }
 
+    private View BuildSpeedMenu()
+    {
+        var stack = new VerticalStackLayout
+        {
+            Spacing = 2,
+            Children = { MenuTitle(Loc.T("Tool.VideoWall.Speed")) }
+        };
+        for (var i = 0; i < SpeedSteps.Length; i++)
+        {
+            var idx = i;
+            var rate = SpeedSteps[i];
+            var label = Math.Abs(rate - 1f) < 0.01f ? "1.0x" : $"{rate:0.##}x";
+            stack.Children.Add(MenuRow(label, () =>
+            {
+                _speedIndex = idx;
+                _service?.SinglePlayback.SetRate(rate);
+                SyncSpeedButton();
+                CloseMenu();
+                BumpPlaybackChrome();
+            }, selected: idx == _speedIndex));
+        }
+
+        return stack;
+    }
+
     private View BuildQualityMenu()
     {
         var stack = new VerticalStackLayout
@@ -1500,7 +1653,10 @@ public sealed class VideoWallPlayerControl : ContentView
                 {
                     CloseMenu();
                     if (captured.Id != currentId)
+                    {
+                        CancelAutoPlayCountdown();
                         _ = PlayAsync(captured.Id, captured.Name);
+                    }
                 }, selected: src.Id == currentId));
             }
         }
@@ -1547,6 +1703,12 @@ public sealed class VideoWallPlayerControl : ContentView
                 {
                     _showEpisodeTitle = on;
                     _playbackTitleDuration.IsVisible = on;
+                }),
+                SwitchRow(Loc.T("Tool.VideoWall.AutoPlayNext"), _autoPlayNext, on =>
+                {
+                    _autoPlayNext = on;
+                    if (!_autoPlayNext)
+                        CancelAutoPlayCountdown();
                 }),
                 new Grid
                 {

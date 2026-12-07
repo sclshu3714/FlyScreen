@@ -151,6 +151,7 @@
 | — | ToolCard | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 主壳工具卡；配 ToolCardMore* Style |
 | — | ActionToast | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 可操作浮层（主/次/超时） |
 | — | MediaTransportChrome | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 播放器顶/底运输条壳 |
+| — | MediaDesktopFloatHost | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 桌面 PiP/最大化/全屏浮窗（无 Owner、置顶） |
 | — | LoadingOverlay / PlaybackSlider / ButtonEdit / SegmentedControl | 已对齐 * | 已对齐 * | 已对齐 * | 已对齐 * | 业务扩展 |
 
 ---

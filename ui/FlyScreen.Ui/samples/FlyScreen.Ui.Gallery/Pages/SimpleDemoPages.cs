@@ -16,6 +16,23 @@ namespace FlyScreen.Ui.Gallery.Pages;
 
 internal static class DemoUi
 {
+    public static Brush ThemeBrush(string key, string fallbackHex)
+    {
+        if (Application.Current?.TryFindResource(key) is Brush brush)
+            return brush;
+        return new SolidColorBrush((Color)ColorConverter.ConvertFromString(fallbackHex)!);
+    }
+
+    public static Style? ThemeStyle(params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            if (Application.Current?.TryFindResource(key) is Style style)
+                return style;
+        }
+        return null;
+    }
+
     public static Fui.TextBlock Label(string text, double topMargin = 0) => new()
     {
         Text = text,
@@ -808,7 +825,7 @@ public sealed class EmptyStatePage : DemoPageBase
         {
             Title = "暂无内容",
             Description = "添加源或刷新列表后将显示在这里。",
-            Icon = new Fui.SymbolIcon(Symbol.List) { FontSize = 36, Foreground = (Brush)FindResource("Muted") },
+            Icon = new Fui.SymbolIcon(Symbol.List) { FontSize = 36, Foreground = DemoUi.ThemeBrush("Muted", "#64748B") },
             Action = new Fui.Button { Content = "添加", Appearance = ControlAppearance.Primary, Height = 34, MinWidth = 88 }
         };
         Content = DemoUi.Build(
@@ -833,7 +850,7 @@ public sealed class ToolCardPage : DemoPageBase
             Width = 280,
             Title = "视频墙",
             Subtitle = "已安装 · 运行中",
-            StatusBrush = (Brush)FindResource("ToolCardRunningBg"),
+            StatusBrush = DemoUi.ThemeBrush("ToolCardRunningBg", "#1E3A5F"),
             Icon = new Fui.SymbolIcon(Symbol.Play) { FontSize = 18 },
             IsProgressVisible = true,
             Progress = 42
@@ -879,50 +896,6 @@ public sealed class ActionToastPage : DemoPageBase
                   """,
             () => """
                   var toast = new ActionToast { Title = "投影请求", IsOpen = true };
-                  """);
-    }
-}
-
-[DemoPage("MediaTransportChrome", "反馈", 33)]
-public sealed class MediaTransportChromePage : DemoPageBase
-{
-    public MediaTransportChromePage()
-    {
-        var chrome = new Fui.MediaTransportChrome
-        {
-            Width = 420,
-            Height = 220,
-            TopBar = new Fui.TextBlock { Text = "示例视频.mp4", Foreground = Brushes.White, FontTypography = FontTypography.Caption },
-            BottomBar = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Children =
-                {
-                    new Fui.Button { Content = "▶", Appearance = ControlAppearance.Transparent, Foreground = Brushes.White, Width = 36, Height = 32, Padding = new Thickness(0) },
-                    new Fui.PlaybackSlider { Width = 280, Height = 24, Margin = new Thickness(8, 0, 0, 0), Value = 35 }
-                }
-            },
-            Content = new Border { Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A")!) }
-        };
-
-        Content = DemoUi.Build(
-            chrome,
-            new StackPanel
-            {
-                Children =
-                {
-                    DemoUi.BoundCheckBox("IsChromeVisible", chrome, nameof(Fui.MediaTransportChrome.IsChromeVisible)),
-                    DemoUi.Hint("VideoWall 播放器顶/底运输条壳；内容区放画面。", 8)
-                }
-            },
-            () => """
-                  <ui:MediaTransportChrome>
-                    <ui:MediaTransportChrome.TopBar>…</ui:MediaTransportChrome.TopBar>
-                    <ui:MediaTransportChrome.BottomBar>…</ui:MediaTransportChrome.BottomBar>
-                  </ui:MediaTransportChrome>
-                  """,
-            () => """
-                  var chrome = new MediaTransportChrome { IsChromeVisible = true };
                   """);
     }
 }
