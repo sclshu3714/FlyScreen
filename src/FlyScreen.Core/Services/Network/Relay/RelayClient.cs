@@ -105,7 +105,8 @@ public sealed class RelayClient : IAsyncDisposable
 
         if (fallbackPort > 0
             && !string.IsNullOrWhiteSpace(device?.RemoteAddress)
-            && TryParseEndpoint(device.RemoteAddress, fallbackPort, out var remoteIp, out _))
+            && TryParseEndpoint(device.RemoteAddress, fallbackPort, out var remoteIp, out _)
+            && !IsUnusableDisplayIp(remoteIp))
         {
             ranked.Add((RankKind("srflx", remoteIp), remoteIp, fallbackPort));
         }
@@ -368,6 +369,7 @@ public sealed class RelayClient : IAsyncDisposable
             await WaitRegisteredAsync(socket, ct).ConfigureAwait(false);
             _registered = true;
             _lastError = "";
+            // 候选仅在本次连接注册时上报（hello + 注册后一次），不按心跳周期性重报
             if (candidates.Count > 0)
             {
                 await SendAsync(socket, new RelayWireMessage
@@ -602,7 +604,8 @@ public sealed class RelayClient : IAsyncDisposable
             Name = d.Name,
             Online = d.Online,
             TcpPort = d.TcpPort,
-            RemoteAddress = d.RemoteAddress
+            RemoteAddress = d.RemoteAddress,
+            CandidateAddresses = ExtractDisplayCandidateAddresses(d.Candidates, d.TcpPort)
         };
     }
 
@@ -613,8 +616,50 @@ public sealed class RelayClient : IAsyncDisposable
         Online = d.Online,
         RttMs = d.RttMs,
         TcpPort = d.TcpPort,
-        RemoteAddress = d.RemoteAddress
+        RemoteAddress = d.RemoteAddress,
+        CandidateAddresses = d.CandidateAddresses is { Count: > 0 }
+            ? d.CandidateAddresses.ToList()
+            : []
     };
+
+    /// <summary>供设备管理展示：只要 host 类 IPv4 候选，去掉 relay / 环回 / Docker 网桥。</summary>
+    private static List<string> ExtractDisplayCandidateAddresses(
+        List<RelayAddressCandidate>? candidates,
+        int? tcpPort)
+    {
+        var port = tcpPort is > 0 and <= 65535 ? tcpPort.Value : 15155;
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in candidates ?? [])
+        {
+            if (string.Equals(c.Kind, "relay", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!TryParseEndpoint(c.Address, port, out var ip, out var p))
+                continue;
+            if (ip.AddressFamily != AddressFamily.InterNetwork)
+                continue;
+            if (IsUnusableDisplayIp(ip))
+                continue;
+            var text = $"{ip}:{p}";
+            if (!seen.Add(ip.ToString()))
+                continue;
+            list.Add(text);
+        }
+
+        return list;
+    }
+
+    private static bool IsUnusableDisplayIp(IPAddress ip)
+    {
+        if (IPAddress.IsLoopback(ip)) return true;
+        var b = ip.GetAddressBytes();
+        if (b.Length != 4) return true;
+        if (b[0] == 0 || b[0] >= 224) return true;
+        if (b[0] == 169 && b[1] == 254) return true;
+        // Docker 默认 bridge 网关/网段：信令容器里看到的 RemoteAddress 常落在此，不能当设备 IP
+        if (b[0] == 172 && b[1] == 17) return true;
+        return false;
+    }
 
     private async Task SendAsync(ClientWebSocket socket, RelayWireMessage msg, CancellationToken ct)
     {
@@ -1030,9 +1075,7 @@ public sealed class RelayClient : IAsyncDisposable
                     }
                     else if (addr.AddressFamily == AddressFamily.InterNetwork)
                     {
-                        var b = addr.GetAddressBytes();
-                        if (b[0] == 0 || b[0] >= 224) continue;
-                        if (b[0] == 169 && b[1] == 254) continue;
+                        if (IsUnusableDisplayIp(addr)) continue;
                     }
                     else continue;
 

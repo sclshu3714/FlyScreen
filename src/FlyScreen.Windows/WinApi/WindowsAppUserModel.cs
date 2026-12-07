@@ -56,7 +56,9 @@ public static class WindowsAppUserModel
         }
     }
 
-    public const string GuardAppId = "XuanNiao.FlyScreen.TopologyGuard";
+    public const string GuardAppId = "XuanNiao.FlyScreen.Guard";
+    /// <summary>旧 TopologyGuard AUMID；迁移期仍可识别。</summary>
+    public const string LegacyTopologyGuardAppId = "XuanNiao.FlyScreen.TopologyGuard";
     public const string GuardDisplayName = "玄鸟·守护";
 
     /// <summary>入口程序集是否为 MAUI 宿主（与 WPF <c>FlyScreen.exe</c> 区分）。</summary>

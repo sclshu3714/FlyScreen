@@ -11,6 +11,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Native;
 using FlyScreen.Services.Input;
@@ -31,6 +32,8 @@ public partial class ScreenExtendSinkWindow : Window
     private ScreenExtendService? _service;
     private bool _closingFromSession;
     private bool _userCloseRaised;
+    private bool _closeConfirmed;
+    private bool _closeConfirmBusy;
     private bool _captureBound;
     private bool _chromeFullscreen;
     /// <summary>工作区填充（等价最大化，不盖任务栏）；与 WindowState.Maximized 解耦。</summary>
@@ -79,7 +82,7 @@ public partial class ScreenExtendSinkWindow : Window
         _listAddablePeers = listAddablePeers;
         _startProjection = startProjection;
         InitializeComponent();
-        Closing += (_, _) => NotifyWindowClose();
+        Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
             if (_service != null)
@@ -433,10 +436,11 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void TabClose_Click(object sender, RoutedEventArgs e)
     {
-        var peer = (sender as FrameworkElement)?.Tag as string ?? _activePeer;
-        if (!string.IsNullOrWhiteSpace(peer))
-            RequestStopTab(peer);
         e.Handled = true;
+        var peer = (sender as FrameworkElement)?.Tag as string ?? _activePeer;
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!ConfirmCloseTab(peer)) return;
+        RequestStopTab(peer);
     }
 
     private void TabSmart_Click(object sender, RoutedEventArgs e)
@@ -773,9 +777,10 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void CloseCurrentTab_Click(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(_activePeer))
-            RequestStopTab(_activePeer);
         e.Handled = true;
+        if (string.IsNullOrWhiteSpace(_activePeer)) return;
+        if (!ConfirmCloseTab(_activePeer)) return;
+        RequestStopTab(_activePeer);
     }
 
     private void NextTab_Click(object sender, RoutedEventArgs e) => SelectNextTab();
@@ -787,9 +792,57 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void WindowClose_Click(object sender, RoutedEventArgs e)
     {
-        NotifyWindowClose();
-        Close();
+        e.Handled = true;
+        TryConfirmAndCloseWindow();
     }
+
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_closingFromSession || _closeConfirmed)
+        {
+            NotifyWindowClose();
+            return;
+        }
+
+        e.Cancel = true;
+        TryConfirmAndCloseWindow();
+    }
+
+    private void TryConfirmAndCloseWindow()
+    {
+        if (_closingFromSession || _closeConfirmed || _closeConfirmBusy) return;
+        _closeConfirmBusy = true;
+        try
+        {
+            if (!ConfirmCloseWindow()) return;
+            _closeConfirmed = true;
+            NotifyWindowClose();
+            Close();
+        }
+        finally
+        {
+            _closeConfirmBusy = false;
+        }
+    }
+
+    private bool ConfirmCloseTab(string peer)
+    {
+        var name = peer.Trim();
+        return global::FlyScreen.ConfirmDialog.Show(
+            this,
+            Loc.T("Proj.ConfirmCloseTabTitle"),
+            Loc.T("Proj.ConfirmCloseTab", name),
+            Loc.T("Proj.ConfirmClose"),
+            secondaryText: null) == UiConfirmChoice.Primary;
+    }
+
+    private bool ConfirmCloseWindow()
+        => global::FlyScreen.ConfirmDialog.Show(
+            this,
+            Loc.T("Proj.ConfirmCloseWindowTitle"),
+            Loc.T("Proj.ConfirmCloseWindow"),
+            Loc.T("Proj.ConfirmClose"),
+            secondaryText: null) == UiConfirmChoice.Primary;
 
     private void NotifyWindowClose()
     {
@@ -990,7 +1043,6 @@ public partial class ScreenExtendSinkWindow : Window
             return;
         }
 
-        if (e.Key == Key.Escape) return;
         if (_service?.CanSendReverseInput != true) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
@@ -1002,7 +1054,6 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void OnPreviewKeyUp(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) return;
         if (_service?.CanSendReverseInput != true) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
@@ -1748,20 +1799,6 @@ public partial class ScreenExtendSinkWindow : Window
             Canvas.SetBottom(bar, 0);
             canvas.Children.Add(bar);
         }
-    }
-
-    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape) return;
-        e.Handled = true;
-        if (_chromeFullscreen)
-        {
-            ExitTrueFullscreen();
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(_activePeer))
-            RequestStopTab(_activePeer);
     }
 
     private static SolidColorBrush Brush(string hex)

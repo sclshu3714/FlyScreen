@@ -181,19 +181,20 @@ public sealed class FlyScreenDiscoveryBridge : BackgroundService
         {
             if (!TrySplitHostPort(c.Address, out var host, out var port)) continue;
             if (string.IsNullOrWhiteSpace(host)) continue;
-            if (IsLoopbackOrLinkLocal(host)) continue;
+            if (IsUnusableAnnounceHost(host)) continue;
             return (host, port > 0 ? port : tcp);
         }
 
+        // RemoteAddress 是 WS 源地址；Docker 下常为 172.17.0.1，不能当设备宣告地址
         if (!string.IsNullOrWhiteSpace(d.RemoteAddress)
             && TrySplitHostPort(d.RemoteAddress!, out var remoteHost, out _)
             && !string.IsNullOrWhiteSpace(remoteHost)
-            && !IsLoopbackOrLinkLocal(remoteHost))
+            && !IsUnusableAnnounceHost(remoteHost))
         {
             return (remoteHost, tcp);
         }
 
-        if (!string.IsNullOrWhiteSpace(fallbackHost) && !IsLoopbackOrLinkLocal(fallbackHost))
+        if (!string.IsNullOrWhiteSpace(fallbackHost) && !IsUnusableAnnounceHost(fallbackHost))
             return (fallbackHost, tcp);
 
         return ("", tcp);
@@ -277,17 +278,20 @@ public sealed class FlyScreenDiscoveryBridge : BackgroundService
         return null;
     }
 
-    private static bool IsLoopbackOrLinkLocal(string host)
+    private static bool IsUnusableAnnounceHost(string host)
     {
-        if (!IPAddress.TryParse(host, out var ip)) return false;
+        if (!IPAddress.TryParse(host, out var ip)) return true;
         if (IPAddress.IsLoopback(ip)) return true;
         if (ip.AddressFamily == AddressFamily.InterNetwork)
         {
             var b = ip.GetAddressBytes();
-            return b[0] == 169 && b[1] == 254;
+            if (b[0] == 169 && b[1] == 254) return true;
+            // Docker 默认 bridge
+            if (b[0] == 172 && b[1] == 17) return true;
+            return false;
         }
         if (ip.AddressFamily == AddressFamily.InterNetworkV6)
             return ip.IsIPv6LinkLocal;
-        return false;
+        return true;
     }
 }

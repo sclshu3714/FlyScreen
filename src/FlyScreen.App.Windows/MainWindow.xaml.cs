@@ -639,14 +639,9 @@ public partial class MainWindow : Window
             s.Save();
         }
 
-        // 以服务实况勾选；偏好为开但尚未装上时仍显示开，避免把默认开写回为关
-        var lockHelper = FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning();
-        LockInputHelperCheck.IsChecked = lockHelper || s.LockScreenInputHelper;
-        if (lockHelper && !s.LockScreenInputHelper)
-        {
-            s.LockScreenInputHelper = true;
-            s.Save();
-        }
+        // 勾选表示「控制增强能力」偏好，与守护服务是否常驻无关
+        LockInputHelperCheck.IsChecked = s.LockScreenInputHelper
+            || FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
         TcpPortBox.Text = s.TcpPort.ToString();
         UdpPortBox.Text = s.UdpPort.ToString();
         if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
@@ -1126,18 +1121,22 @@ public partial class MainWindow : Window
         var ok = await Task.Run(() => FlyScreen.LockInput.LockScreenInputHost.Apply(wantEnabled))
             .ConfigureAwait(true);
         var s = _host.Settings;
-        var actual = wantEnabled
-            && FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning();
+        var actual = wantEnabled && ok && FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
         if (!wantEnabled)
             actual = false;
 
-        if (s.LockScreenInputHelper != actual)
+        if (s.LockScreenInputHelper != wantEnabled && (ok || !wantEnabled))
         {
-            s.LockScreenInputHelper = actual;
+            s.LockScreenInputHelper = wantEnabled && actual;
+            s.Save();
+        }
+        else if (!wantEnabled && s.LockScreenInputHelper)
+        {
+            s.LockScreenInputHelper = false;
             s.Save();
         }
 
-        LockInputHelperCheck.IsChecked = actual;
+        LockInputHelperCheck.IsChecked = s.LockScreenInputHelper;
         try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
 
         if (!wantEnabled)
@@ -1654,6 +1653,7 @@ public partial class MainWindow : Window
 
     private async void ExitApp()
     {
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
         DisposeTray();
         // DisposeAsync 内会 StopProjection 并等待 /internal，避免扩展拓扑残留
         try { await _host.DisposeAsync(); }
@@ -1664,6 +1664,7 @@ public partial class MainWindow : Window
     /// <summary>自动更新：释放托盘后退出，供外部脚本覆盖单文件 exe 并重启。</summary>
     public void ExitForUpdate()
     {
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
         try { DisposeTray(); } catch { /* ignore */ }
         // 同步等拓扑收拢，避免更新重启后仍卡在扩展屏
         try { _host.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { /* ignore */ }
@@ -2025,8 +2026,29 @@ public partial class MainWindow : Window
     private void EndpointKind_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: ConnectionEndpoint ep }) return;
+        var leavingRelay = ep.Kind == ConnectionEndpoint.KindRelay;
         ep.ToggleKind();
+        if (leavingRelay)
+            DropRelayRegistration(ep);
         PersistEndpoints();
+        if (leavingRelay)
+            RefreshDiscovery();
+    }
+
+    private void RelayNode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
+        ep.ActAsRelayNode = box.IsChecked == true;
+        try { _host.Settings.Save(); } catch { /* ignore */ }
+    }
+
+    /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
+    private void DropRelayRegistration(ConnectionEndpoint ep)
+    {
+        ep.ClearVerification();
+        ep.LastError = "";
+        ep.State = ConnectionEndpoint.StateDisconnected;
+        _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
     }
 
     private async void TestEndpoint_Click(object sender, RoutedEventArgs e)
@@ -2109,6 +2131,7 @@ public partial class MainWindow : Window
                 || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
             _host.Settings.Save();
         }
+        DropRelayRegistration(ep);
         _endpoints.Remove(ep);
         PersistEndpoints();
         EndpointList.ItemsSource = null;
@@ -2325,6 +2348,11 @@ public partial class MainWindow : Window
         }
 
         var menu = new System.Windows.Controls.ContextMenu();
+        if (TryFindResource("ToolCardContextMenu") is Style menuStyle)
+            menu.Style = menuStyle;
+        if (TryFindResource("ToolCardMenuItem") is Style itemStyle)
+            menu.ItemContainerStyle = itemStyle;
+
         foreach (var peer in unused)
         {
             var item = new System.Windows.Controls.MenuItem
@@ -2339,8 +2367,14 @@ public partial class MainWindow : Window
             menu.Items.Add(item);
         }
 
-        menu.PlacementTarget = sender as UIElement;
-        menu.Placement = PlacementMode.Bottom;
+        if (sender is FrameworkElement placementTarget)
+        {
+            menu.PlacementTarget = placementTarget;
+            menu.Placement = PlacementMode.Bottom;
+            menu.VerticalOffset = 2;
+            placementTarget.ContextMenu = menu;
+        }
+
         menu.IsOpen = true;
     }
 

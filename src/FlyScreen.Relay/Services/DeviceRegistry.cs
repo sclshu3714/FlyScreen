@@ -184,12 +184,13 @@ public sealed class DeviceRegistry
 
     public void UpdateCandidates(DeviceConnection conn, List<AddressCandidate>? candidates)
     {
+        // null=忽略；空列表=清空（网卡全部失效时去掉历史 IP）
         if (candidates is null) return;
         conn.Candidates = candidates;
         conn.LastSeen = DateTimeOffset.UtcNow;
         try { _store.UpsertDevice(conn); }
         catch (Exception ex) { _log.LogDebug(ex, "更新设备候选失败 {DeviceId}", conn.DeviceId); }
-        // 候选更新很频繁，不唤醒 SSE（1s 兜底即可），避免组包/库锁挤占边缘 WebSocket
+        // 候选变更靠 SSE 1s 兜底刷新管理页，避免热路径狂唤
     }
 
     public bool TryGetByDeviceId(string deviceId, out DeviceConnection? conn)

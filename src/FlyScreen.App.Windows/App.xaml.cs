@@ -63,6 +63,7 @@ public partial class App : System.Windows.Application
         // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
+            // 注意：此处不 DisarmAppWatch——崩溃路径也可能进 ProcessExit，误 Disarm 会禁止异常拉起
             try { FlyScreen.ScreenExtend.DisplayTopologyGuard.TryCollapseOnProcessExitBestEffort(); }
             catch { /* ignore */ }
         };

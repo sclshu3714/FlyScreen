@@ -3461,8 +3461,29 @@ public partial class MainWindow : Window
         if (sender is not Control c) return;
         var ep = c.Tag as ConnectionEndpoint ?? c.DataContext as ConnectionEndpoint;
         if (ep == null) return;
+        var leavingRelay = ep.Kind == ConnectionEndpoint.KindRelay;
         ep.ToggleKind();
+        if (leavingRelay)
+            DropRelayRegistration(ep);
         PersistEndpoints();
+        if (leavingRelay)
+            RefreshDiscovery();
+    }
+
+    private void RelayNode_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
+        ep.ActAsRelayNode = box.IsChecked == true;
+        try { _host.Settings.Save(); } catch { /* ignore */ }
+    }
+
+    /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
+    private void DropRelayRegistration(ConnectionEndpoint ep)
+    {
+        ep.ClearVerification();
+        ep.LastError = "";
+        ep.State = ConnectionEndpoint.StateDisconnected;
+        _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
     }
 
     private async void TestEndpoint_Click(object? sender, RoutedEventArgs e)
@@ -3545,6 +3566,7 @@ public partial class MainWindow : Window
                 || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
             _host.Settings.Save();
         }
+        DropRelayRegistration(ep);
         _endpoints.Remove(ep);
         PersistEndpoints();
         EndpointList.ItemsSource = null;

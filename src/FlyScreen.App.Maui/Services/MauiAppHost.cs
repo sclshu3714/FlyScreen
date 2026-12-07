@@ -1253,6 +1253,9 @@ public sealed class MauiAppHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+#if WINDOWS
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+#endif
         try { ProgramService.Instance.Runner.StopAllForShutdown(); }
         catch { /* ignore */ }
         try { await StopProjectionAsync().ConfigureAwait(false); }

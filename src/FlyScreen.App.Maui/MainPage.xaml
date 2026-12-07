@@ -387,7 +387,7 @@
                                 <Border Grid.Row="1" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
                                         StrokeThickness="1" StrokeShape="RoundRectangle 8">
                                     <Grid RowDefinitions="Auto,Auto,*">
-                                        <Grid ColumnDefinitions="100,*,96" Padding="12,8">
+                                        <Grid x:Name="ConnListHeaderGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8" Padding="12,8">
                                             <Label x:Name="ConnColType" Text="类型" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold"
                                                    HorizontalTextAlignment="Center" HorizontalOptions="Fill" />
                                             <Label x:Name="ConnColAddr" Grid.Column="1" Text="地址" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold" />
@@ -397,9 +397,9 @@
                                         <BoxView Grid.Row="1" HeightRequest="1" Color="{DynamicResource Line}" />
                                         <ScrollView Grid.Row="2">
                                             <VerticalStackLayout Spacing="0">
-                                                <Border BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
+                                                <Border x:Name="NicRowBorder" BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
                                                         StrokeThickness="1" Padding="12,10">
-                                                    <Grid ColumnDefinitions="100,*,96" ColumnSpacing="8">
+                                                    <Grid x:Name="NicRowGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8">
                                                         <Label x:Name="NicTitleText" Text="本机网卡" FontAttributes="Bold" VerticalOptions="Center"
                                                                HorizontalTextAlignment="Center" HorizontalOptions="Center" />
                                                         <Picker x:Name="NicPicker" Grid.Column="1" HeightRequest="36"
@@ -414,19 +414,23 @@
                                                     <BindableLayout.ItemTemplate>
                                                         <DataTemplate>
                                                             <Border BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
-                                                                    StrokeThickness="1" Padding="12,10">
-                                                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="100,*,96" ColumnSpacing="8" RowSpacing="4">
+                                                                    StrokeThickness="1" Padding="12,10"
+                                                                    ClassId="ConnEndpointRow">
+                                                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="100,*,96" ColumnSpacing="8" RowSpacing="4"
+                                                                      ClassId="ConnEndpointGrid">
                                                                     <Button Text="{Binding KindLabel}" HeightRequest="34" Padding="10,0"
                                                                             FontAttributes="Bold" HorizontalOptions="Center"
+                                                                            ClassId="ConnKindBtn"
                                                                             Clicked="EndpointKind_Clicked"
                                                                             CommandParameter="{Binding}"
                                                                             BackgroundColor="{DynamicResource BlueSoft}"
                                                                             TextColor="{DynamicResource Text}" />
                                                                     <Entry Grid.Column="1" Text="{Binding Address}" HeightRequest="34"
                                                                            Placeholder="{Binding AddressPlaceholder}" />
-                                                                    <Grid Grid.Column="2" ColumnDefinitions="*,6,*">
-                                                                        <Grid>
+                                                                    <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid">
+                                                                        <Grid ClassId="ConnOpCell">
                                                                             <Button Style="{StaticResource NetIconOpBtn}" Text=" "
+                                                                                    ClassId="ConnOpBtn"
                                                                                     CommandParameter="{Binding}" Clicked="TestEndpoint_Clicked" />
                                                                             <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                                   InputTransparent="True"
@@ -434,8 +438,9 @@
                                                                                   HorizontalOptions="Center" VerticalOptions="Center"
                                                                                   Data="{x:Static mauiIcons:MauiIcon.Bolt}" />
                                                                         </Grid>
-                                                                        <Grid Grid.Column="2">
+                                                                        <Grid Grid.Column="2" ClassId="ConnOpCell">
                                                                             <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
+                                                                                    ClassId="ConnOpBtn"
                                                                                     CommandParameter="{Binding}" Clicked="DeleteEndpoint_Clicked" />
                                                                             <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                                   InputTransparent="True"
@@ -444,8 +449,24 @@
                                                                                   Data="{x:Static mauiIcons:MauiIcon.Minus}" />
                                                                         </Grid>
                                                                     </Grid>
-                                                                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding StatusText}"
-                                                                           FontSize="11" TextColor="{DynamicResource Muted}" />
+                                                                    <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                                                                          ClassId="ConnStatusRow">
+                                                                        <Label Text="{Binding StatusText}" FontSize="11"
+                                                                               TextColor="{DynamicResource Muted}" VerticalOptions="Center"
+                                                                               HorizontalOptions="Start" LineBreakMode="WordWrap" />
+                                                                        <HorizontalStackLayout Grid.Column="1" Spacing="4"
+                                                                                               ClassId="ConnRelayNodeHost"
+                                                                                               IsVisible="{Binding ShowRelayNodeOption}"
+                                                                                               VerticalOptions="Center"
+                                                                                               HorizontalOptions="End">
+                                                                            <CheckBox IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
+                                                                                      CheckedChanged="RelayNode_CheckedChanged"
+                                                                                      VerticalOptions="Center" />
+                                                                            <Label Text="{Binding RelayNodeLabel}" FontSize="12"
+                                                                                   TextColor="{DynamicResource Text}" VerticalOptions="Center"
+                                                                                   LineBreakMode="NoWrap" />
+                                                                        </HorizontalStackLayout>
+                                                                    </Grid>
                                                                 </Grid>
                                                             </Border>
                                                         </DataTemplate>

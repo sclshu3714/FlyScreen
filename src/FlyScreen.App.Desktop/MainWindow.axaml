@@ -901,8 +901,18 @@
                                         </Viewbox>
                                       </Button>
                                     </Grid>
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" FontSize="11"
-                                               Foreground="{DynamicResource Muted}" Text="{Binding StatusText}"/>
+                                    <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" LastChildFill="True">
+                                      <CheckBox DockPanel.Dock="Right"
+                                                Content="{Binding RelayNodeLabel}"
+                                                ToolTip.Tip="{Binding RelayNodeTip}"
+                                                IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
+                                                IsCheckedChanged="RelayNode_Changed"
+                                                IsVisible="{Binding ShowRelayNodeOption}"
+                                                VerticalAlignment="Center" FontSize="12"
+                                                Foreground="{DynamicResource Text}"/>
+                                      <TextBlock FontSize="11" VerticalAlignment="Center"
+                                                 Foreground="{DynamicResource Muted}" Text="{Binding StatusText}"/>
+                                    </DockPanel>
                                   </Grid>
                                 </Border>
                               </DataTemplate>

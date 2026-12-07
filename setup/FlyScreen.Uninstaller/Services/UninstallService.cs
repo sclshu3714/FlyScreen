@@ -32,9 +32,9 @@ public sealed class UninstallService
             return;
         }
 
-        Report(progress, 40, "检查控制增强服务助手…");
-        TryRemoveLockInputHelperService(progress);
-        Report(progress, 42, "控制增强服务助手已处理");
+        Report(progress, 40, "检查玄鸟·守护服务…");
+        TryRemoveGuardServices(progress);
+        Report(progress, 42, "玄鸟·守护服务已处理");
 
         Report(progress, 44, "移除快捷方式…");
         RemoveShortcuts(ctx.ProductName);
@@ -155,6 +155,9 @@ public sealed class UninstallService
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "FlyScreen",
+            "FlyScreen.Guard",
+            "FlyScreen.TopologyGuard",
+            "FlyScreen.LockInputHelper",
             Path.GetFileNameWithoutExtension(ctx.ExeName)
         };
         names.RemoveWhere(string.IsNullOrWhiteSpace);
@@ -182,6 +185,19 @@ public sealed class UninstallService
                 catch { try { p.Dispose(); } catch { /* ignore */ } }
             }
         }
+
+        // 卸载前禁止守护拉起主程序
+        try
+        {
+            var disarm = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "FlyScreen", "guard", "appwatch.arm");
+            if (File.Exists(disarm)) File.Delete(disarm);
+            using var ev = new EventWaitHandle(true, EventResetMode.ManualReset,
+                @"Local\FlyScreen.Guard.DisarmRelaunch");
+            ev.Set();
+        }
+        catch { /* ignore */ }
 
         if (procs.Count == 0) return;
         Report(progress, 4, "正在退出运行中的程序…");
@@ -332,33 +348,29 @@ public sealed class UninstallService
         catch { /* ignore */ }
     }
 
-    /// <summary>
-    /// 仅当控制增强服务助手已安装时停止并删除；未启动/未安装则跳过。
-    /// </summary>
-    private static void TryRemoveLockInputHelperService(IProgress<ProgressReport>? progress)
+    /// <summary>停止并删除玄鸟·守护（新服务名）及旧控制增强服务名。</summary>
+    private static void TryRemoveGuardServices(IProgress<ProgressReport>? progress)
     {
-        const string serviceName = "FlyScreenLockInputHelper";
-        try
+        foreach (var serviceName in new[] { "FlyScreenGuard", "FlyScreenLockInputHelper" })
         {
-            using var key = Registry.LocalMachine.OpenSubKey(
-                @"SYSTEM\CurrentControlSet\Services\" + serviceName);
-            if (key == null)
+            try
             {
-                Report(progress, 14, "未安装控制增强服务助手，跳过");
-                return;
+                using var key = Registry.LocalMachine.OpenSubKey(
+                    @"SYSTEM\CurrentControlSet\Services\" + serviceName);
+                if (key == null)
+                    continue;
             }
-        }
-        catch
-        {
-            return;
-        }
+            catch
+            {
+                continue;
+            }
 
-        Report(progress, 13.5, "正在停止控制增强服务助手…");
-        RunSc($"stop {serviceName}");
-        // 等待短暂退出
-        try { Thread.Sleep(800); } catch { /* ignore */ }
-        Report(progress, 14.5, "正在卸载控制增强服务助手…");
-        RunSc($"delete {serviceName}");
+            Report(progress, 13.5, $"正在停止服务 {serviceName}…");
+            RunSc($"stop {serviceName}");
+            try { Thread.Sleep(800); } catch { /* ignore */ }
+            Report(progress, 14.5, $"正在卸载服务 {serviceName}…");
+            RunSc($"delete {serviceName}");
+        }
     }
 
     private static void RunSc(string arguments)

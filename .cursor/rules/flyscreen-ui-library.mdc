@@ -34,8 +34,24 @@ alwaysApply: true
 - 交互控件放在 `FlyScreen.Ui.Controls`，用 `DefaultStyleKey` + 主题资源刷，禁止依赖系统默认外观凑合。
 - 缺控件时先在库内补齐，再给 Gallery / 业务使用；禁止 Gallery 长期依赖原生 WPF 控件顶替。
 
+## 禁止堆叠凑控件（一体壳层）
+
+复合输入/选择类控件必须是**单一视觉壳**（一层描边 + 一层底），禁止把带自身边框/背景的现成控件（TextBox、Entry、Button、List、Picker 等）直接横竖堆在一起冒充成品。
+
+| 要求 | 做法 |
+| --- | --- |
+| 外壳唯一 | 外层 Border/模板负责圆角、描边、聚焦色、底色 |
+| 内嵌无铬 | 内嵌输入用无边框模板 / 透明 Entry（对标 WPF `CreateBorderlessTextTemplate`、Avalonia bare `ControlTheme`、Maui `FlyInput`） |
+| 动作内嵌 | 尾部按钮是壳内命中区（文字/图标），不是再套一颗带边框的 Button |
+| 浮层另开 | 建议列表、日历等用 Popup/Flyout，禁止在控件下方再堆一块 List 当下拉 |
+
+反例：`Border` 里再塞默认铬的 `TextBox`+`Button`；AutoSuggest 用下方 `CollectionView` 代替 Flyout；日期控件上下堆 DatePicker+标签。
+
+ButtonEdit 仿 DevExpress 能力（不引入 DX）：`Buttons` 可 `AddButton`/`RemoveButton`、`ButtonEditItem.Click` 可 XAML 绑定、`Command`、`ButtonsSource`+`ButtonTemplate`（WPF）、`NullValueButtonPlacement`、`AllowDefaultButton`、`IsTextEditable`、`NullText`；一体壳 + 无铬内嵌输入（禁止 Entry/TextBox 与按钮并排堆叠）。
+
 ## 反例
 
 - 在 `Controls.xaml` 内联写 Button 模板。
 - 只改 WPF 主题色，浮层仍用系统白底导致深色下白字不可读。
 - 业务/Gallery 直接 `new System.Windows.Controls.ComboBox` 而库内无对等控件。
+- 用堆叠原生控件拼出 ButtonEdit / AutoSuggestBox / 日期时间壳，内外双重描边。

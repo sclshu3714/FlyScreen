@@ -20,6 +20,7 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     private int _state;
     private int _kind = KindRemote;
     private string _lastError = "";
+    private bool _actAsRelayNode;
     private List<RelayDiscoveredDevice> _discoveredDevices = [];
 
     /// <summary>稳定 Id（本机生成，不参与跨机协议）。</summary>
@@ -39,6 +40,7 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
             OnPropertyChanged(nameof(KindLabel));
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(HasInventoryDevices));
+            OnPropertyChanged(nameof(ShowRelayNodeOption));
         }
     }
 
@@ -91,8 +93,34 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     public int State
     {
         get => _state;
-        set { if (_state == value) return; _state = value; OnPropertyChanged(); OnPropertyChanged(nameof(StatusText)); }
+        set
+        {
+            if (_state == value) return;
+            _state = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(ShowRelayNodeOption));
+        }
     }
+
+    /// <summary>本机作为中继节点。服务已注册或远程已测通时可勾选，断线后保留意向。</summary>
+    public bool ActAsRelayNode
+    {
+        get => _actAsRelayNode;
+        set { if (_actAsRelayNode == value) return; _actAsRelayNode = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>服务已注册，或远程已测通时显示「作为中继节点」。</summary>
+    [JsonIgnore]
+    public bool ShowRelayNodeOption =>
+        State == StateConnected
+        && (Kind == KindRelay || Kind == KindRemote);
+
+    [JsonIgnore]
+    public string RelayNodeLabel => Loc.T("Net.RelayNode");
+
+    [JsonIgnore]
+    public string RelayNodeTip => Loc.T("Net.RelayNodeTip");
 
     [JsonIgnore]
     public string KindLabel => Kind == KindRelay ? Loc.T("Net.Kind.Service") : Loc.T("Net.Kind.Remote");
@@ -161,6 +189,8 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
         OnPropertyChanged(nameof(AddressPlaceholder));
         OnPropertyChanged(nameof(KindToggleTip));
         OnPropertyChanged(nameof(AddressTip));
+        OnPropertyChanged(nameof(RelayNodeLabel));
+        OnPropertyChanged(nameof(RelayNodeTip));
     }
 
     private string FormatRelayConnectedStatus()

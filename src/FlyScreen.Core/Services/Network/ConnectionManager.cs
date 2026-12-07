@@ -176,6 +176,10 @@ public sealed class ConnectionManager : IAsyncDisposable
         return result;
     }
 
+    /// <summary>放弃该连接配置上的信令注册。服务端随 WebSocket 断开把本机标为离线。</summary>
+    public Task ReleaseRelayEndpointAsync(string endpointId)
+        => RelayHub.ReleaseAsync(endpointId);
+
     private string AdvertisedLocalIp
         => _bindIp == "0.0.0.0" || string.IsNullOrWhiteSpace(_bindIp) ? _announceIp : _bindIp;
 

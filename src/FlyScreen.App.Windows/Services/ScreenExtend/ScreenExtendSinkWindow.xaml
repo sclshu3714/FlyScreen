@@ -11,8 +11,7 @@
         ShowInTaskbar="True"
         Focusable="True"
         MinWidth="640"
-        MinHeight="400"
-        KeyDown="Window_KeyDown">
+        MinHeight="400">
   <!-- CaptionHeight=标题栏高度：系统拖窗，避免自写 DragMove 闪烁；按钮须 IsHitTestVisibleInChrome -->
   <!-- 工作区最大化时 ResizeBorder 在代码里改为 0，避免露边 -->
   <shell:WindowChrome.WindowChrome>

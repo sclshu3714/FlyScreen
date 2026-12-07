@@ -7,15 +7,16 @@ using FlyScreen.Services.ScreenExtend;
 namespace FlyScreen.ScreenExtend;
 
 /// <summary>
-/// 扩展拓扑收拢监视：宿主程序集内嵌的 <c>FlyScreen.TopologyGuard.exe</c>
-/// （显示名「玄鸟·守护」）解压到 AppData 后以独立进程名监视父进程。
-/// 发布仍是单文件；不以 Content 塞进单文件包（嵌套 exe 会导致 apphost 0xc0000005）。
+/// 扩展拓扑收拢监视：宿主内嵌的 <c>FlyScreen.Guard.bin</c>（玄鸟·守护）
+/// 解压到 AppData 后以 <c>--topology &lt;pid&gt;</c> 独立进程监视父进程。
 /// </summary>
 public static class DisplayTopologyWatchdog
 {
-    public const string GuardExeName = "FlyScreen.TopologyGuard.exe";
-    public const string GuardBinName = "FlyScreen.TopologyGuard.bin";
-    public const string GuardResourceName = "FlyScreen.TopologyGuard.exe";
+    public const string GuardExeName = "FlyScreen.Guard.exe";
+    public const string GuardBinName = "FlyScreen.Guard.bin";
+    public const string GuardResourceName = "FlyScreen.Guard.exe";
+    public const string LegacyGuardExeName = "FlyScreen.TopologyGuard.exe";
+    public const string LegacyGuardBinName = "FlyScreen.TopologyGuard.bin";
 
     private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(2);
 
@@ -142,6 +143,22 @@ public static class DisplayTopologyWatchdog
     {
         try
         {
+            // 安装目录旁路
+            try
+            {
+                var beside = Path.Combine(AppContext.BaseDirectory, GuardExeName);
+                if (File.Exists(beside))
+                    return beside;
+                var procDir = Path.GetDirectoryName(Environment.ProcessPath);
+                if (!string.IsNullOrEmpty(procDir))
+                {
+                    var alt = Path.Combine(procDir, GuardExeName);
+                    if (File.Exists(alt))
+                        return alt;
+                }
+            }
+            catch { /* fall through */ }
+
             var dir = Path.Combine(FlyScreenDataPaths.Root, "guard");
             Directory.CreateDirectory(dir);
             var dest = Path.Combine(dir, GuardExeName);
@@ -200,8 +217,11 @@ public static class DisplayTopologyWatchdog
 
                 foreach (var name in asm.GetManifestResourceNames())
                 {
-                    if (name.Equals(GuardResourceName, StringComparison.OrdinalIgnoreCase) ||
-                        name.EndsWith("." + GuardResourceName, StringComparison.OrdinalIgnoreCase))
+                    if (name.Equals(GuardResourceName, StringComparison.OrdinalIgnoreCase)
+                        || name.EndsWith("." + GuardResourceName, StringComparison.OrdinalIgnoreCase)
+                        || name.EndsWith(GuardBinName, StringComparison.OrdinalIgnoreCase)
+                        || name.EndsWith(LegacyGuardBinName, StringComparison.OrdinalIgnoreCase)
+                        || name.EndsWith(LegacyGuardExeName, StringComparison.OrdinalIgnoreCase))
                     {
                         var s = asm.GetManifestResourceStream(name);
                         if (s != null)
@@ -215,7 +235,13 @@ public static class DisplayTopologyWatchdog
             }
         }
 
-        foreach (var name in new[] { GuardBinName, GuardExeName })
+        foreach (var name in new[]
+                 {
+                     GuardBinName, GuardExeName,
+                     LegacyGuardBinName, LegacyGuardExeName,
+                     LockInput.LockScreenInputProtocol.LegacyBinName,
+                     LockInput.LockScreenInputProtocol.LegacyExeName
+                 })
         {
             try
             {
@@ -257,10 +283,13 @@ public static class DisplayTopologyWatchdog
         try
         {
             var quotedExe = exe.Contains(' ') ? $"\"{exe}\"" : exe;
+            var topoArgs = exe.EndsWith("TopologyGuard.exe", StringComparison.OrdinalIgnoreCase)
+                ? parentPidArg
+                : $"--topology {parentPidArg}";
             using var launcher = Process.Start(new ProcessStartInfo
             {
                 FileName = "cmd.exe",
-                Arguments = $"/c start \"FlyScreen.TopologyGuard\" /B {quotedExe} {parentPidArg}",
+                Arguments = $"/c start \"FlyScreen.Guard\" /B {quotedExe} {topoArgs}",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden
@@ -275,10 +304,13 @@ public static class DisplayTopologyWatchdog
 
         try
         {
+            var topoArgs = exe.EndsWith("TopologyGuard.exe", StringComparison.OrdinalIgnoreCase)
+                ? parentPidArg
+                : $"--topology {parentPidArg}";
             _child = Process.Start(new ProcessStartInfo
             {
                 FileName = exe,
-                Arguments = parentPidArg,
+                Arguments = topoArgs,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden

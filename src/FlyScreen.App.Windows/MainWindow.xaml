@@ -867,8 +867,7 @@
                                   CornerRadius="8" Background="{DynamicResource CardBg}"
                                   HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                   SnapsToDevicePixels="True" UseLayoutRounding="True"
-                                  MouseLeftButtonDown="SlotCard_MouseLeftButtonDown"
-                                  ToolTip="单击选中；双击移除对端电脑">
+                                  MouseLeftButtonDown="SlotCard_MouseLeftButtonDown">
                                                         <Border.Style>
                                                             <Style TargetType="Border">
                                                                 <Setter Property="BorderBrush" Value="#D1D5DB"/>
@@ -1246,9 +1245,19 @@
                                               Data="{StaticResource GeoMinus}"/>
                                     </Button>
                                                                 </Grid>
-                                                                <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" FontSize="11"
-                                                                           Foreground="{DynamicResource Muted}"
-                                                                           Text="{Binding StatusText}"/>
+                                                                <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" LastChildFill="True">
+                                                                    <CheckBox DockPanel.Dock="Right"
+                                                                              Content="{Binding RelayNodeLabel}"
+                                                                              ToolTip="{Binding RelayNodeTip}"
+                                                                              IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
+                                                                              Checked="RelayNode_Changed" Unchecked="RelayNode_Changed"
+                                                                              Visibility="{Binding ShowRelayNodeOption, Converter={StaticResource BoolToVis}}"
+                                                                              VerticalAlignment="Center" FontSize="12"
+                                                                              Foreground="{DynamicResource Text}"/>
+                                                                    <TextBlock FontSize="11" VerticalAlignment="Center"
+                                                                               Foreground="{DynamicResource Muted}"
+                                                                               Text="{Binding StatusText}"/>
+                                                                </DockPanel>
                                                             </Grid>
                                                         </Border>
                                                     </DataTemplate>

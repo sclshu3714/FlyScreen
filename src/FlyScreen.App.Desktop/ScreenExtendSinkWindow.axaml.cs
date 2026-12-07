@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
@@ -32,6 +33,8 @@ public partial class ScreenExtendSinkWindow : Window
     private ScreenExtendService? _session;
     private bool _closingFromSession;
     private bool _userCloseRaised;
+    private bool _closeConfirmed;
+    private bool _closeConfirmBusy;
     private bool _captureBound;
     private bool _chromeFullscreen;
     private bool _workAreaFilled;
@@ -90,7 +93,7 @@ public partial class ScreenExtendSinkWindow : Window
             TryAttachCapture();
         };
         Deactivated += (_, _) => DetachCapture();
-        Closing += (_, _) => NotifyWindowClose();
+        Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
             if (_session != null)
@@ -355,12 +358,13 @@ public partial class ScreenExtendSinkWindow : Window
         e.Handled = true;
     }
 
-    private void TabClose_Click(object? sender, RoutedEventArgs e)
+    private async void TabClose_Click(object? sender, RoutedEventArgs e)
     {
-        var peer = (sender as Control)?.Tag as string ?? _activePeer;
-        if (!string.IsNullOrWhiteSpace(peer))
-            RequestStopTab(peer);
         e.Handled = true;
+        var peer = (sender as Control)?.Tag as string ?? _activePeer;
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!await ConfirmCloseTabAsync(peer).ConfigureAwait(true)) return;
+        RequestStopTab(peer);
     }
 
     private async void TabSmart_Click(object? sender, RoutedEventArgs e)
@@ -605,11 +609,12 @@ public partial class ScreenExtendSinkWindow : Window
         }
     }
 
-    private void CloseCurrentTab_Click(object? sender, RoutedEventArgs e)
+    private async void CloseCurrentTab_Click(object? sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(_activePeer))
-            RequestStopTab(_activePeer);
         e.Handled = true;
+        if (string.IsNullOrWhiteSpace(_activePeer)) return;
+        if (!await ConfirmCloseTabAsync(_activePeer).ConfigureAwait(true)) return;
+        RequestStopTab(_activePeer);
     }
 
     private void NextTab_Click(object? sender, RoutedEventArgs e) => SelectNextTab();
@@ -621,8 +626,59 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void WindowClose_Click(object? sender, RoutedEventArgs e)
     {
-        NotifyWindowClose();
-        Close();
+        e.Handled = true;
+        _ = TryConfirmAndCloseWindowAsync();
+    }
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closingFromSession || _closeConfirmed)
+        {
+            NotifyWindowClose();
+            return;
+        }
+
+        e.Cancel = true;
+        _ = TryConfirmAndCloseWindowAsync();
+    }
+
+    private async Task TryConfirmAndCloseWindowAsync()
+    {
+        if (_closingFromSession || _closeConfirmed || _closeConfirmBusy) return;
+        _closeConfirmBusy = true;
+        try
+        {
+            if (!await ConfirmCloseWindowAsync().ConfigureAwait(true)) return;
+            _closeConfirmed = true;
+            NotifyWindowClose();
+            Close();
+        }
+        finally
+        {
+            _closeConfirmBusy = false;
+        }
+    }
+
+    private async Task<bool> ConfirmCloseTabAsync(string peer)
+    {
+        var choice = await ConfirmDialog.ShowAsync(
+            this,
+            Loc.T("Proj.ConfirmCloseTabTitle"),
+            Loc.T("Proj.ConfirmCloseTab", peer.Trim()),
+            Loc.T("Proj.ConfirmClose"),
+            secondaryText: null).ConfigureAwait(true);
+        return choice == UiConfirmChoice.Primary;
+    }
+
+    private async Task<bool> ConfirmCloseWindowAsync()
+    {
+        var choice = await ConfirmDialog.ShowAsync(
+            this,
+            Loc.T("Proj.ConfirmCloseWindowTitle"),
+            Loc.T("Proj.ConfirmCloseWindow"),
+            Loc.T("Proj.ConfirmClose"),
+            secondaryText: null).ConfigureAwait(true);
+        return choice == UiConfirmChoice.Primary;
     }
 
     private void NotifyWindowClose()
@@ -808,20 +864,6 @@ public partial class ScreenExtendSinkWindow : Window
             return;
         }
 
-        if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            if (_chromeFullscreen)
-            {
-                SetChromeFullscreen(false);
-                return;
-            }
-
-            if (!string.IsNullOrWhiteSpace(_activePeer))
-                RequestStopTab(_activePeer);
-            return;
-        }
-
         if (_session?.CanSendReverseInput != true) return;
         var vk = ToWindowsVk(e.Key);
         if (vk == 0) return;
@@ -832,7 +874,6 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) return;
         if (_session?.CanSendReverseInput != true) return;
         var vk = ToWindowsVk(e.Key);
         if (vk == 0) return;

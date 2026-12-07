@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using FlyScreen.Setup.Common;
 using Microsoft.Win32;
 
@@ -128,9 +129,12 @@ public sealed class InstallService
             WriteInstallMarker(installDir);
             WriteUninstallInfo(manifest, installDir, exePath);
 
+            Report(progress, 96, "安装玄鸟·守护服务…");
+            InstallGuardService(installDir, progress);
+
             if (!string.IsNullOrWhiteSpace(backupDir) && Directory.Exists(backupDir))
             {
-                Report(progress, 97, "清理旧版本文件…");
+                Report(progress, 98, "清理旧版本文件…");
                 DeleteDirectoryBestEffort(backupDir);
             }
 
@@ -513,6 +517,105 @@ public sealed class InstallService
         {
             /* ignore */
         }
+    }
+
+    /// <summary>强制安装「玄鸟·守护」服务（LocalSystem，auto）。失败记进度但不回滚主安装。</summary>
+    private static void InstallGuardService(string installDir, IProgress<ProgressReport>? progress)
+    {
+        const string serviceName = "FlyScreenGuard";
+        const string legacyName = "FlyScreenLockInputHelper";
+        try
+        {
+            // 清理旧服务名
+            RunSc($"stop {legacyName}");
+            RunSc($"delete {legacyName}");
+
+            var guardExe = FindGuardExe(installDir);
+            if (string.IsNullOrWhiteSpace(guardExe) || !File.Exists(guardExe))
+            {
+                Report(progress, 96.5, "未找到玄鸟·守护组件，将在首次启动时补装");
+                return;
+            }
+
+            // 固化到 AppData，避免安装目录被占用时无法更新
+            var appDataGuard = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "FlyScreen", "guard");
+            Directory.CreateDirectory(appDataGuard);
+            var dest = Path.Combine(appDataGuard, "FlyScreen.Guard.exe");
+            try { File.Copy(guardExe, dest, overwrite: true); }
+            catch
+            {
+                dest = guardExe; // 回退直接用安装目录
+            }
+
+            RunSc($"stop {serviceName}");
+            RunSc($"delete {serviceName}");
+            Thread.Sleep(400);
+
+            var hasSpace = dest.IndexOfAny([' ', '\t']) >= 0;
+            var binInner = hasSpace ? $"\\\"{dest}\\\" --service" : $"{dest} --service";
+            var create =
+                $"create {serviceName} binPath= \"{binInner}\" start= auto obj= LocalSystem " +
+                "DisplayName= \"玄鸟·守护\"";
+            RunSc(create);
+            RunSc($"description {serviceName} \"玄鸟·守护：锁屏/UAC 控制增强、扩展拓扑收拢、主程序异常退出拉起\"");
+            RunSc($"start {serviceName}");
+            Report(progress, 97, "玄鸟·守护服务已安装");
+        }
+        catch (Exception ex)
+        {
+            Report(progress, 96.5, "玄鸟·守护服务安装失败：" + ex.Message);
+        }
+    }
+
+    private static string? FindGuardExe(string installDir)
+    {
+        foreach (var name in new[] { "FlyScreen.Guard.exe", "FlyScreen.Guard.bin", "FlyScreen.LockInputHelper.bin" })
+        {
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(installDir, name, SearchOption.AllDirectories))
+                {
+                    if (name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var exe = Path.Combine(Path.GetDirectoryName(path)!, "FlyScreen.Guard.exe");
+                        try
+                        {
+                            File.Copy(path, exe, overwrite: true);
+                            return exe;
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+                    }
+
+                    return path;
+                }
+            }
+            catch { /* next */ }
+        }
+
+        return null;
+    }
+
+    private static void RunSc(string arguments)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "sc.exe",
+                Arguments = arguments,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            p?.WaitForExit(15_000);
+        }
+        catch { /* ignore */ }
     }
 
     private static bool IsFlyScreenRelatedShortcut(string lnkPath, string productName, string installedExe)

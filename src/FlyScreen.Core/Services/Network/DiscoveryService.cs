@@ -22,6 +22,16 @@ public sealed class DiscoveredPeer
     /// 与 <see cref="Models.DeviceInventoryItem"/> 的 Kind 对齐。
     /// </summary>
     public int Origin { get; set; } = DiscoveryOrigin.Lan;
+
+    /// <summary>
+    /// 与主地址不同的另一条仍存活路径（如物理网与蒲公英并存）。
+    /// 设备管理应拆成两行，而不是来回改写主地址。
+    /// </summary>
+    public string AlternateIp { get; set; } = "";
+    public string AlternateObservedIp { get; set; } = "";
+    public int AlternateTcpPort { get; set; }
+    public int AlternateOrigin { get; set; } = DiscoveryOrigin.Lan;
+    public DateTime AlternateLastSeenUtc { get; set; }
 }
 
 /// <summary>发现来源（写入 DiscoveredPeer.Origin）。</summary>
@@ -52,6 +62,7 @@ public static class DiscoveryOrigin
     /// <summary>
     /// 合并来源：
     /// 远程探测可纠正误标的局域网；已是远程则不被普通局域网包降级；
+    /// 服务与远程叠在一起时保留服务（跨网猜测也会标成远程）；
     /// 局域网仍优先于中转（同机双路径时避免被中继标成服务）。
     /// </summary>
     public static int Prefer(int existing, int incoming)
@@ -59,12 +70,15 @@ public static class DiscoveryOrigin
         if (existing is not (Lan or Remote or Service)) existing = Lan;
         if (incoming is not (Lan or Remote or Service)) incoming = Lan;
 
+        // 服务宣告与远程探测叠在一起时保留服务。跨网地址猜测也会标成远程，不能把服务设备盖掉。
+        // 真正的「远程」由连接配置行匹配决定，不靠来源合并。
+        if ((existing == Service && incoming == Remote) || (existing == Remote && incoming == Service))
+            return Service;
+
         // 远程配置探测 ↔ 误标 Lan：以远程为准
         if (existing == Remote || incoming == Remote)
         {
             if (existing == Lan || incoming == Lan)
-                return Remote;
-            if (existing == Service || incoming == Service)
                 return Remote;
             return Remote;
         }
@@ -679,13 +693,46 @@ public sealed class DiscoveryService : IAsyncDisposable
         lock (_gate)
         {
             var now = DateTime.UtcNow;
-            var stale = _peers
-                .Where(kv =>
+            var stale = new List<string>();
+            foreach (var kv in _peers)
+            {
+                var p = kv.Value;
+                if (p.StickyUntilUtc > now) continue;
+
+                var primaryAlive = (now - p.LastSeenUtc).TotalSeconds <= 8;
+                var alternateAlive = !string.IsNullOrWhiteSpace(p.AlternateIp)
+                                     && (now - p.AlternateLastSeenUtc).TotalSeconds <= 8;
+                if (!alternateAlive && !string.IsNullOrWhiteSpace(p.AlternateIp))
                 {
-                    if (kv.Value.StickyUntilUtc > now) return false;
-                    return (now - kv.Value.LastSeenUtc).TotalSeconds > 8;
-                })
-                .Select(kv => kv.Key).ToList();
+                    p.AlternateIp = "";
+                    p.AlternateObservedIp = "";
+                    p.AlternateTcpPort = 0;
+                    p.AlternateOrigin = DiscoveryOrigin.Lan;
+                    p.AlternateLastSeenUtc = default;
+                    removed = true;
+                }
+
+                if (!primaryAlive && alternateAlive)
+                {
+                    // 主路径过期、副路径仍在：提升副路径，避免整行消失后再以另一 IP 闪回
+                    p.Ip = p.AlternateIp;
+                    p.ObservedIp = p.AlternateObservedIp;
+                    p.TcpPort = p.AlternateTcpPort > 0 ? p.AlternateTcpPort : p.TcpPort;
+                    p.Origin = p.AlternateOrigin;
+                    p.LastSeenUtc = p.AlternateLastSeenUtc;
+                    p.AlternateIp = "";
+                    p.AlternateObservedIp = "";
+                    p.AlternateTcpPort = 0;
+                    p.AlternateOrigin = DiscoveryOrigin.Lan;
+                    p.AlternateLastSeenUtc = default;
+                    removed = true;
+                    continue;
+                }
+
+                if (!primaryAlive && !alternateAlive)
+                    stale.Add(kv.Key);
+            }
+
             foreach (var k in stale)
             {
                 _peers.Remove(k);
@@ -724,10 +771,24 @@ public sealed class DiscoveryService : IAsyncDisposable
                 return false;
             }
 
-            var port = p.TcpPort > 0 ? p.TcpPort : fallbackTcpPort;
-            targets = OrderConnectIps(p.Ip, p.ObservedIp)
-                .Select(ip => (ip, port))
-                .ToList();
+            var list = new List<(string Ip, int Port)>();
+            void AddPath(string? ip, string? observed, int tcpPort)
+            {
+                var port = tcpPort > 0 ? tcpPort : fallbackTcpPort;
+                foreach (var candidate in OrderConnectIps(ip, observed))
+                {
+                    if (list.Exists(t => string.Equals(t.Ip, candidate, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    list.Add((candidate, port));
+                }
+            }
+
+            AddPath(p.Ip, p.ObservedIp, p.TcpPort);
+            if (!string.IsNullOrWhiteSpace(p.AlternateIp)
+                && (DateTime.UtcNow - p.AlternateLastSeenUtc).TotalSeconds <= 8)
+                AddPath(p.AlternateIp, p.AlternateObservedIp, p.AlternateTcpPort);
+
+            targets = list;
             return targets.Count > 0;
         }
     }
@@ -762,46 +823,131 @@ public sealed class DiscoveryService : IAsyncDisposable
         {
             var now = DateTime.UtcNow;
             var stickyUntil = stickySeconds > 0 ? now.AddSeconds(stickySeconds) : DateTime.MinValue;
+            var normOrigin = origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Service
+                ? origin
+                : DiscoveryOrigin.Lan;
+            var nextPort = tcpPort > 0 ? tcpPort : AnnounceTcpPort;
+            var nextObserved = IsUsableLanIpv4(observedIp) ? observedIp! : "";
+
             if (!_peers.TryGetValue(machineName, out var existing))
             {
                 _peers[machineName] = new DiscoveredPeer
                 {
                     MachineName = machineName,
                     Ip = ip,
-                    ObservedIp = IsUsableLanIpv4(observedIp) ? observedIp! : "",
-                    TcpPort = tcpPort <= 0 ? AnnounceTcpPort : tcpPort,
+                    ObservedIp = nextObserved,
+                    TcpPort = nextPort,
                     LastSeenUtc = now,
                     StickyUntilUtc = stickyUntil,
-                    Origin = origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Service
-                        ? origin
-                        : DiscoveryOrigin.Lan
+                    Origin = normOrigin
                 };
                 changed = true;
             }
             else
             {
-                var nextPort = tcpPort > 0 ? tcpPort : existing.TcpPort;
-                var nextObserved = IsUsableLanIpv4(observedIp) ? observedIp! : existing.ObservedIp;
-                var nextOrigin = DiscoveryOrigin.Prefer(existing.Origin, origin);
-                changed = !string.Equals(existing.Ip, ip, StringComparison.OrdinalIgnoreCase)
-                          || existing.TcpPort != nextPort
-                          || !string.Equals(existing.ObservedIp, nextObserved, StringComparison.OrdinalIgnoreCase)
-                          || existing.Origin != nextOrigin;
-
-                existing.Ip = ip;
-                existing.LastSeenUtc = now;
-                if (tcpPort > 0)
-                    existing.TcpPort = tcpPort;
-                if (IsUsableLanIpv4(observedIp))
-                    existing.ObservedIp = observedIp!;
                 if (stickyUntil > existing.StickyUntilUtc)
                     existing.StickyUntilUtc = stickyUntil;
-                existing.Origin = nextOrigin;
+
+                if (PeerPathMatches(existing.Ip, existing.ObservedIp, ip, nextObserved))
+                {
+                    var port = tcpPort > 0 ? tcpPort : existing.TcpPort;
+                    var observed = nextObserved.Length > 0 ? nextObserved : existing.ObservedIp;
+                    var nextOrigin = DiscoveryOrigin.Prefer(existing.Origin, normOrigin);
+                    changed = existing.TcpPort != port
+                              || !string.Equals(existing.ObservedIp, observed, StringComparison.OrdinalIgnoreCase)
+                              || existing.Origin != nextOrigin;
+                    existing.LastSeenUtc = now;
+                    existing.TcpPort = port;
+                    existing.ObservedIp = observed;
+                    existing.Origin = nextOrigin;
+                }
+                else if (PeerPathMatches(existing.AlternateIp, existing.AlternateObservedIp, ip, nextObserved))
+                {
+                    var port = tcpPort > 0 ? tcpPort : (existing.AlternateTcpPort > 0 ? existing.AlternateTcpPort : existing.TcpPort);
+                    var observed = nextObserved.Length > 0 ? nextObserved : existing.AlternateObservedIp;
+                    var nextOrigin = DiscoveryOrigin.Prefer(existing.AlternateOrigin, normOrigin);
+                    changed = existing.AlternateTcpPort != port
+                              || !string.Equals(existing.AlternateObservedIp, observed, StringComparison.OrdinalIgnoreCase)
+                              || existing.AlternateOrigin != nextOrigin;
+                    existing.AlternateLastSeenUtc = now;
+                    existing.AlternateTcpPort = port;
+                    existing.AlternateObservedIp = observed;
+                    existing.AlternateOrigin = nextOrigin;
+                    // 副路径刚见到：提升为主路径，旧主路径降为副路径（连接优先最新）
+                    SwapPeerPaths(existing);
+                    changed = true;
+                }
+                else if (string.IsNullOrWhiteSpace(existing.AlternateIp)
+                         || (now - existing.AlternateLastSeenUtc).TotalSeconds > 8)
+                {
+                    // 主路径仍新鲜时保留为副路径，避免双通路来回覆盖成单 IP 闪烁
+                    if (!string.IsNullOrWhiteSpace(existing.Ip)
+                        && (now - existing.LastSeenUtc).TotalSeconds <= 8)
+                    {
+                        existing.AlternateIp = existing.Ip;
+                        existing.AlternateObservedIp = existing.ObservedIp;
+                        existing.AlternateTcpPort = existing.TcpPort;
+                        existing.AlternateOrigin = existing.Origin;
+                        existing.AlternateLastSeenUtc = existing.LastSeenUtc;
+                    }
+
+                    existing.Ip = ip;
+                    existing.ObservedIp = nextObserved;
+                    existing.TcpPort = nextPort;
+                    existing.Origin = DiscoveryOrigin.Prefer(existing.Origin, normOrigin);
+                    existing.LastSeenUtc = now;
+                    changed = true;
+                }
+                else
+                {
+                    // 已有两条路径：用新观测替换较旧的那条
+                    if (existing.LastSeenUtc >= existing.AlternateLastSeenUtc)
+                    {
+                        existing.AlternateIp = ip;
+                        existing.AlternateObservedIp = nextObserved;
+                        existing.AlternateTcpPort = nextPort;
+                        existing.AlternateOrigin = normOrigin;
+                        existing.AlternateLastSeenUtc = now;
+                    }
+                    else
+                    {
+                        existing.Ip = ip;
+                        existing.ObservedIp = nextObserved;
+                        existing.TcpPort = nextPort;
+                        existing.Origin = DiscoveryOrigin.Prefer(existing.Origin, normOrigin);
+                        existing.LastSeenUtc = now;
+                    }
+
+                    changed = true;
+                }
             }
         }
 
         if (changed)
             RaisePeersUpdated();
+    }
+
+    private static bool PeerPathMatches(string? ip, string? observed, string incomingIp, string incomingObserved)
+    {
+        if (string.Equals(ip, incomingIp, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrWhiteSpace(incomingObserved)
+            && string.Equals(ip, incomingObserved, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrWhiteSpace(observed)
+            && (string.Equals(observed, incomingIp, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(observed, incomingObserved, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return false;
+    }
+
+    private static void SwapPeerPaths(DiscoveredPeer peer)
+    {
+        (peer.Ip, peer.AlternateIp) = (peer.AlternateIp, peer.Ip);
+        (peer.ObservedIp, peer.AlternateObservedIp) = (peer.AlternateObservedIp, peer.ObservedIp);
+        (peer.TcpPort, peer.AlternateTcpPort) = (peer.AlternateTcpPort, peer.TcpPort);
+        (peer.Origin, peer.AlternateOrigin) = (peer.AlternateOrigin, peer.Origin);
+        (peer.LastSeenUtc, peer.AlternateLastSeenUtc) = (peer.AlternateLastSeenUtc, peer.LastSeenUtc);
     }
 
     private void RaisePeersUpdated()

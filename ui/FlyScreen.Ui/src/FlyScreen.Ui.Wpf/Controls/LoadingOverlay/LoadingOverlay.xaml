@@ -1,6 +1,0 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:controls="clr-namespace:FlyScreen.Ui.Controls">
-  <!-- LoadingOverlay 为代码构建控件，无需模板；占位挂接 DefaultStyleKey 可省略。 -->
-  <Style TargetType="{x:Type controls:LoadingOverlay}"/>
-</ResourceDictionary>

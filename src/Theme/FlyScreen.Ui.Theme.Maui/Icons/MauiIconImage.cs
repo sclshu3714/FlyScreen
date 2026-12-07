@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using FlyScreen.Ui.Theme.Icons;
 using SkiaSharp;
 
@@ -12,6 +13,7 @@ public static class MauiIconImage
 {
     private const float ViewBox = 24f;
     private static readonly ConcurrentDictionary<string, byte[]> PngCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, ImageSource> SourceCache = new(StringComparer.Ordinal);
 
     public static readonly BindableProperty IconDisplaySizeProperty =
         BindableProperty.CreateAttached(
@@ -40,7 +42,9 @@ public static class MauiIconImage
         var px = Math.Max(24, (int)Math.Ceiling(size * Math.Max(2.0, density)));
         var key = $"{iconCode}\0{ToArgb(fill):X8}\0{px}";
         var png = PngCache.GetOrAdd(key, _ => RenderPng(iconCode, fill, px));
-        return ImageSource.FromStream(() => new MemoryStream(png));
+        // 必须复用同一个 ImageSource。每次 new FromStream 都会取消上一轮加载，
+        // WinUI 把 TaskCanceledException 记成 “Unable to load image stream”。
+        return SourceCache.GetOrAdd(key, _ => CreateSource(png));
     }
 
     public static void ApplyToButton(
@@ -51,14 +55,62 @@ public static class MauiIconImage
         string? label = null,
         double spacing = 3)
     {
-        button.Text = label ?? string.Empty;
+        var text = label ?? string.Empty;
+        if (!string.Equals(button.Text, text, StringComparison.Ordinal))
+            button.Text = text;
         fill = NormalizeFill(button, fill);
         SetIconDisplaySize(button, iconSize);
-        button.ImageSource = Create(iconCode, fill, iconSize);
-        button.ContentLayout = new Button.ButtonContentLayout(
+        var layout = new Button.ButtonContentLayout(
             Button.ButtonContentLayout.ImagePosition.Left, spacing);
-        try { button.Handler?.UpdateValue(nameof(Button.ImageSource)); }
-        catch { /* ignore */ }
+        // 布局先于图片：后改 ContentLayout 会拆掉正在加载的 Image，同样触发取消。
+        if (button.ContentLayout.Position != layout.Position
+            || Math.Abs(button.ContentLayout.Spacing - layout.Spacing) > 0.01)
+            button.ContentLayout = layout;
+        var source = Create(iconCode, fill, iconSize);
+        if (!ReferenceEquals(button.ImageSource, source))
+            button.ImageSource = source;
+    }
+
+    /// <summary>
+    /// Windows 走文件源。StreamImageSource 在按钮尚未挂上视觉树、或同一帧被再次赋值时会被取消，
+    /// 框架会把这次取消打成加载失败。文件源由 BitmapImage 同步挂上，没有这条取消路径。
+    /// </summary>
+    private static ImageSource CreateSource(byte[] png)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "FlyScreen",
+                    "icon-cache");
+                Directory.CreateDirectory(dir);
+                var path = Path.Combine(dir, Convert.ToHexString(SHA256.HashData(png)) + ".png");
+                if (!File.Exists(path))
+                {
+                    var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    File.WriteAllBytes(tmp, png);
+                    try
+                    {
+                        File.Move(tmp, path, overwrite: true);
+                    }
+                    catch
+                    {
+                        try { File.Delete(tmp); } catch { /* ignore */ }
+                        if (!File.Exists(path)) throw;
+                    }
+                }
+
+                return ImageSource.FromFile(path);
+            }
+            catch
+            {
+                /* 落到内存流 */
+            }
+        }
+
+        return ImageSource.FromStream(() => new MemoryStream(png));
     }
 
     /// <summary>避免 TextColor 未解析成黑/透明时烤出看不见的图标。</summary>

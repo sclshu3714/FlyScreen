@@ -701,6 +701,8 @@ public sealed class MauiScreenExtendSinkWindow
     private readonly Microsoft.UI.Xaml.Controls.Button _fsGripBtn;
     private bool _closingFromSession;
     private bool _userCloseRaised;
+    private bool _closeConfirmed;
+    private bool _closeConfirmBusy;
     private int _showCursorHideDepth;
     private ScreenExtendService? _session;
     private bool _captureBound;
@@ -1005,10 +1007,16 @@ public sealed class MauiScreenExtendSinkWindow
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
             var id = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(id);
-            appWindow.Closing += (_, args) =>
+            appWindow.Closing += (s, args) =>
             {
-                if (_closingFromSession) return;
-                NotifyWindowClose();
+                if (_closingFromSession || _closeConfirmed)
+                {
+                    NotifyWindowClose();
+                    return;
+                }
+
+                args.Cancel = true;
+                _ = TryConfirmAndCloseWindowAsync();
             };
             // SetTitleBar 双击会走系统 Maximize（盖任务栏）→ 纠偏为工作区填充
             appWindow.Changed += AppWindow_Changed;
@@ -1213,7 +1221,7 @@ public sealed class MauiScreenExtendSinkWindow
         };
         var smartBtn = ChromeGlyphBtn("智能", 28, () => ShowSmartMenu(peer));
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(smartBtn, "画面与功能");
-        var closeBtn = WinUiThemeIcon.CreateChromeButton(IconCodes.Close, 18, () => RequestStopTab(peer));
+        var closeBtn = WinUiThemeIcon.CreateChromeButton(IconCodes.Close, 18, () => _ = ConfirmAndStopTabAsync(peer));
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(closeBtn, "结束投影");
 
         var tabBody = new Microsoft.UI.Xaml.Controls.StackPanel
@@ -1652,14 +1660,75 @@ public sealed class MauiScreenExtendSinkWindow
 
     private void CloseCurrentTab()
     {
-        if (!string.IsNullOrWhiteSpace(_activePeer))
-            RequestStopTab(_activePeer);
+        if (string.IsNullOrWhiteSpace(_activePeer)) return;
+        _ = ConfirmAndStopTabAsync(_activePeer);
     }
 
-    private void CloseWindow()
+    private void CloseWindow() => _ = TryConfirmAndCloseWindowAsync();
+
+    private async Task ConfirmAndStopTabAsync(string peer)
     {
-        NotifyWindowClose();
-        try { _window.Close(); } catch { /* ignore */ }
+        if (!await ConfirmCloseTabAsync(peer).ConfigureAwait(true)) return;
+        RequestStopTab(peer);
+    }
+
+    private async Task TryConfirmAndCloseWindowAsync()
+    {
+        if (_closingFromSession || _closeConfirmed || _closeConfirmBusy) return;
+        _closeConfirmBusy = true;
+        try
+        {
+            if (!await ConfirmCloseWindowAsync().ConfigureAwait(true)) return;
+            _closeConfirmed = true;
+            NotifyWindowClose();
+            try { _window.Close(); } catch { /* ignore */ }
+        }
+        finally
+        {
+            _closeConfirmBusy = false;
+        }
+    }
+
+    private async Task<bool> ConfirmCloseTabAsync(string peer)
+    {
+        try
+        {
+            var dlg = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                Title = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseTabTitle"),
+                Content = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseTab", peer.Trim()),
+                PrimaryButtonText = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmClose"),
+                CloseButtonText = FlyScreen.Helpers.Localization.Loc.T("Dlg.Cancel"),
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                XamlRoot = _window.Content?.XamlRoot
+            };
+            return await dlg.ShowAsync() == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> ConfirmCloseWindowAsync()
+    {
+        try
+        {
+            var dlg = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                Title = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseWindowTitle"),
+                Content = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseWindow"),
+                PrimaryButtonText = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmClose"),
+                CloseButtonText = FlyScreen.Helpers.Localization.Loc.T("Dlg.Cancel"),
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                XamlRoot = _window.Content?.XamlRoot
+            };
+            return await dlg.ShowAsync() == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void ShowAddTabMenu()
@@ -2215,21 +2284,6 @@ public sealed class MauiScreenExtendSinkWindow
             return;
         }
 
-        if (e.Key == global::Windows.System.VirtualKey.Escape)
-        {
-            e.Handled = true;
-            if (_chromeFullscreen)
-            {
-                _chromeFullscreen = false;
-                ApplyChromeFullscreen();
-                return;
-            }
-
-            if (!string.IsNullOrWhiteSpace(_activePeer))
-                RequestStopTab(_activePeer);
-            return;
-        }
-
         if (_session?.CanSendReverseInput != true) return;
         var vk = (ushort)e.Key;
         if (vk == 0) return;
@@ -2240,7 +2294,6 @@ public sealed class MauiScreenExtendSinkWindow
 
     private void Root_KeyUp(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == global::Windows.System.VirtualKey.Escape) return;
         if (_session?.CanSendReverseInput != true) return;
         var vk = (ushort)e.Key;
         if (vk == 0) return;

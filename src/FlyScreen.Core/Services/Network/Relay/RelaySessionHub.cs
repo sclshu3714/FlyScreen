@@ -150,6 +150,26 @@ public sealed class RelaySessionHub
         }
     }
 
+    /// <summary>
+    /// 断开这一条服务注册并移出长连接表。信令服务在 WebSocket 断开后把设备标为离线。
+    /// 已从字典移除后再等待关闭，避免关闭期间用户重新测试时拆掉新会话。
+    /// </summary>
+    public async Task ReleaseAsync(string endpointId)
+    {
+        if (string.IsNullOrWhiteSpace(endpointId)) return;
+
+        RelayClient? client;
+        lock (_gate)
+        {
+            if (!_clients.Remove(endpointId, out client))
+                return;
+        }
+
+        client.DevicesChanged -= OnClientDevicesChanged;
+        try { await client.DisposeAsync().ConfigureAwait(false); }
+        catch { /* ignore */ }
+    }
+
     private RelayClient GetOrCreateClient(string endpointId)
     {
         lock (_gate)
@@ -172,7 +192,11 @@ public sealed class RelaySessionHub
 
         var ep = settings.ConnectionEndpoints?.FirstOrDefault(e =>
             string.Equals(e.Id, endpointId, StringComparison.Ordinal));
-        if (ep == null) return;
+        if (ep == null || ep.Kind != ConnectionEndpoint.KindRelay) return;
+        lock (_gate)
+        {
+            if (!_clients.ContainsKey(endpointId)) return;
+        }
 
         ep.DiscoveredDevices = devices.ToList();
         if (rttMs is int ms) ep.LastRttMs = ms;

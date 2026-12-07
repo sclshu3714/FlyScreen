@@ -23,7 +23,7 @@ public static class MauiProgram
         CrashGuard.Install("Maui");
 #endif
 
-        // Windows 拓扑监视：独立 FlyScreen.TopologyGuard.exe（见 DisplayTopologyWatchdog）
+        // Windows：统一玄鸟·守护 FlyScreen.Guard（拓扑 / 锁屏增强 / 异常拉起）
 
         // 须在任何 ProgramCatalog / 脚本编译之前：Android 无磁盘 DLL
         MauiScriptReferenceBootstrap.TryRegister();
@@ -192,6 +192,7 @@ public static class MauiProgram
         // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
+            // 不在此 Disarm：崩溃退出也可能进入，误 Disarm 会禁止异常拉起
             try { FlyScreen.ScreenExtend.DisplayTopologyGuard.TryCollapseOnProcessExitBestEffort(); }
             catch { /* ignore */ }
         };
