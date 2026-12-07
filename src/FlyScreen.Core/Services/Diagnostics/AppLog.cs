@@ -128,7 +128,10 @@ public static class AppLog
         Add(AppLogLevel.Error, msg, programId, programName);
     }
 
-    /// <summary>把资源键式异常文案（如 Android 上 IO_FileNotFound_FileName）补成可读说明。</summary>
+    /// <summary>
+    /// 异常详情：含类型、消息、栈与内部异常（落盘行内换行会被压成空格）。
+    /// Android 上晦涩的 IO_FileNotFound 等资源键会补成可读说明。
+    /// </summary>
     private static string FormatExceptionDetail(Exception ex)
     {
         if (ex is FileNotFoundException fnf)
@@ -139,11 +142,18 @@ public static class AppLog
                     || fnf.Message.Contains("IO_FileNotFound", StringComparison.Ordinal)
                     || fnf.Message.StartsWith("IO_", StringComparison.Ordinal)))
             {
-                return $"找不到文件或程序集「{name}」";
+                var head = $"找不到文件或程序集「{name}」";
+                var stack = fnf.StackTrace;
+                return string.IsNullOrWhiteSpace(stack) ? head : head + Environment.NewLine + stack;
             }
         }
 
-        return string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+        var text = ex.ToString();
+        if (string.IsNullOrWhiteSpace(text))
+            return string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+        // 防止单条日志过大拖垮落盘/UI
+        const int max = 12_000;
+        return text.Length <= max ? text : text[..max] + "…";
     }
 
     /// <summary>把状态栏文案按关键词归成信息 / 警告 / 错误。</summary>

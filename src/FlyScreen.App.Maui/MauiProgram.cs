@@ -1,5 +1,6 @@
 using FlyScreen.Helpers;
 using FlyScreen.AppMaui.Services;
+using FlyScreen.Services;
 using FlyScreen.Services.Programs;
 using Microsoft.Extensions.Logging;
 
@@ -9,6 +10,19 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
+        // 全局崩溃护栏：尽早挂上（各平台共用）
+#if ANDROID
+        CrashGuard.Install("MauiAndroid");
+#elif WINDOWS
+        CrashGuard.Install("MauiWin");
+#elif IOS
+        CrashGuard.Install("MauiIos");
+#elif MACCATALYST
+        CrashGuard.Install("MauiMacCatalyst");
+#else
+        CrashGuard.Install("Maui");
+#endif
+
         // Windows 拓扑监视：独立 FlyScreen.TopologyGuard.exe（见 DisplayTopologyWatchdog）
 
         // 须在任何 ProgramCatalog / 脚本编译之前：Android 无磁盘 DLL

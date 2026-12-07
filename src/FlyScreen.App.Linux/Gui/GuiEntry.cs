@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Threading;
 using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.Helpers;
+using FlyScreen.Services;
 
 namespace FlyScreen.LinuxApp.Gui;
 
@@ -9,6 +10,8 @@ internal static class GuiEntry
 {
     public static int Run(string[] args)
     {
+        CrashGuard.Install("LinuxAvalonia");
+
         UiMarshal.Configure(a => a());
 
         if (!DesktopSingleInstance.TryEnter())

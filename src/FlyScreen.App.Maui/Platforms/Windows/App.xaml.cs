@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FlyScreen.Helpers;
+using FlyScreen.Services;
 using Microsoft.UI.Xaml;
 
 namespace FlyScreen.AppMaui.WinUI;
@@ -11,6 +12,8 @@ public partial class App : MauiWinUIApplication
 
     public App()
     {
+        CrashGuard.Install("MauiWin");
+
         // 须在首次检查更新前：Win10 用 WinHTTP/WinINet，避免 Sockets DNS「不知道这样的主机」
         FlyScreen.Update.WindowsUpdateHttpBootstrap.Ensure();
 
@@ -47,6 +50,12 @@ public partial class App : MauiWinUIApplication
         catch { /* ignore */ }
 
         InitializeComponent();
+
+        UnhandledException += (_, args) =>
+        {
+            CrashGuard.ReportUi(args.Exception, "WinUI.UnhandledException");
+            args.Handled = true; // 不退出主程序
+        };
 
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {

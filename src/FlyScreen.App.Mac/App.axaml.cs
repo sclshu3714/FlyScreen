@@ -6,6 +6,7 @@ using FlyScreen.DesktopUi;
 using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.Helpers;
 using FlyScreen.Mac;
+using FlyScreen.Services;
 using FlyScreen.Ui.Avalonia;
 
 namespace FlyScreen.MacApp;
@@ -23,6 +24,12 @@ public partial class App : Application
                 if (Dispatcher.UIThread.CheckAccess()) a();
                 else Dispatcher.UIThread.Invoke(a);
             });
+
+        Dispatcher.UIThread.UnhandledException += (_, args) =>
+        {
+            CrashGuard.ReportUi(args.Exception, "Avalonia.DispatcherUnhandledException");
+            args.Handled = true;
+        };
 
         AvaloniaIcon.RegisterToApplication();
         var host = MacAppHost.EnsureCreated();

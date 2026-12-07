@@ -784,7 +784,9 @@ public sealed class MauiScreenExtendSinkWindow
             Padding = new Microsoft.UI.Xaml.Thickness(0),
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
-            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom,
+            IsTabStop = false,
+            AllowFocusOnInteraction = false
         };
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_addTabBtn, "添加投影");
         _addTabBtn.Click += (_, _) => ShowAddTabMenu();
@@ -959,6 +961,9 @@ public sealed class MauiScreenExtendSinkWindow
         Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_fsToolbarLayer, 100);
         _shell.Children.Add(_fsToolbarLayer);
         _shell.IsTabStop = true;
+        _shell.AllowFocusOnInteraction = true;
+        _contentHost.IsTabStop = true;
+        _contentHost.AllowFocusOnInteraction = true;
         _shell.KeyDown += Root_KeyDown;
         _shell.KeyUp += Root_KeyUp;
         _cursorIdle.ShowLocalCursorChanged += ApplyLocalCursor;
@@ -977,7 +982,7 @@ public sealed class MauiScreenExtendSinkWindow
                 != Microsoft.UI.Xaml.WindowActivationState.Deactivated;
             if (_windowActive)
             {
-                try { _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); } catch { /* ignore */ }
+                FocusPlaybackSurface();
                 EnsureDragBlockSubclass();
                 TryAttachCapture();
             }
@@ -1110,7 +1115,9 @@ public sealed class MauiScreenExtendSinkWindow
             BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
             Foreground = HexBrush("#D1D5DB"),
             FontSize = 12,
-            Padding = new Microsoft.UI.Xaml.Thickness(0)
+            Padding = new Microsoft.UI.Xaml.Thickness(0),
+            IsTabStop = false,
+            AllowFocusOnInteraction = false
         };
         btn.Click += (_, _) => click();
         return btn;
@@ -1126,7 +1133,9 @@ public sealed class MauiScreenExtendSinkWindow
             Height = 28,
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
-            Padding = new Microsoft.UI.Xaml.Thickness(0)
+            Padding = new Microsoft.UI.Xaml.Thickness(0),
+            IsTabStop = false,
+            AllowFocusOnInteraction = false
         };
         btn.Click += (_, _) => click();
         return btn;
@@ -1727,6 +1736,7 @@ public sealed class MauiScreenExtendSinkWindow
             {
                 _chromeFullscreen = false;
                 ApplyChromeFullscreen();
+                FocusPlaybackSurface();
                 return;
             }
 
@@ -1766,6 +1776,7 @@ public sealed class MauiScreenExtendSinkWindow
             }
 
             RefreshMaxIcon(appWindow, area);
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
     }
@@ -2022,6 +2033,8 @@ public sealed class MauiScreenExtendSinkWindow
                 Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_fullscreenBtn, "全屏");
                 RefreshMaxIcon(appWindow, area);
             }
+
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
     }
@@ -2255,6 +2268,22 @@ public sealed class MauiScreenExtendSinkWindow
         }
     }
 
+    /// <summary>
+    /// 把键盘焦点钉到画面壳层，避免启动/最大化后空格、回车点开 Tab「智能」菜单而非回控。
+    /// </summary>
+    private void FocusPlaybackSurface()
+    {
+        try
+        {
+            if (!_contentHost.Focus(Microsoft.UI.Xaml.FocusState.Programmatic))
+                _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        }
+        catch
+        {
+            try { _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); } catch { /* ignore */ }
+        }
+    }
+
     public void ShowFullscreen()
     {
         // 默认：贴工作区（不盖任务栏）+ 标题栏；不用 Maximize
@@ -2265,7 +2294,7 @@ public sealed class MauiScreenExtendSinkWindow
         _fsToolbarLayer.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
         _shell.RowDefinitions[0].Height = new Microsoft.UI.Xaml.GridLength(36);
         _window.Activate();
-        try { _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); } catch { /* ignore */ }
+        FocusPlaybackSurface();
         try
         {
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
@@ -2277,11 +2306,13 @@ public sealed class MauiScreenExtendSinkWindow
             FillWorkArea(appWindow, area);
             RefreshMaxIcon(appWindow, area);
             appWindow.Show();
+            FocusPlaybackSurface();
         }
         catch
         {
             _window.Activate();
             RefreshMaxIcon();
+            FocusPlaybackSurface();
         }
 
         _windowActive = true;

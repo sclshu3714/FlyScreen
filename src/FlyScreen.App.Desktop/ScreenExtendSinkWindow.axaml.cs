@@ -86,7 +86,7 @@ public partial class ScreenExtendSinkWindow : Window
         KeyUp += OnKeyUp;
         Activated += (_, _) =>
         {
-            Focus();
+            FocusPlaybackSurface();
             TryAttachCapture();
         };
         Deactivated += (_, _) => DetachCapture();
@@ -163,7 +163,8 @@ public partial class ScreenExtendSinkWindow : Window
             Foreground = Brush.Parse("#9CA3AF"),
             Tag = peer,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 2, 0)
+            Margin = new Thickness(0, 0, 2, 0),
+            Focusable = false
         };
         ToolTip.SetTip(smartBtn, "画面与功能");
         smartBtn.Click += TabSmart_Click;
@@ -178,7 +179,8 @@ public partial class ScreenExtendSinkWindow : Window
             Cursor = new Cursor(StandardCursorType.Hand),
             Content = AvaloniaIcon.Create(IconCodes.Close, Brush.Parse("#9CA3AF"), 11),
             Tag = peer,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Focusable = false
         };
         ToolTip.SetTip(closeBtn, "结束投影");
         closeBtn.Click += TabClose_Click;
@@ -962,8 +964,24 @@ public partial class ScreenExtendSinkWindow : Window
         Show();
         FillWorkArea(saveNormalBounds: true);
         Activate();
-        Focus();
+        FocusPlaybackSurface();
         TryAttachCapture();
+    }
+
+    /// <summary>
+    /// 把键盘焦点钉到画面区，避免启动/最大化后空格、回车点开 Tab「智能」菜单而非回控。
+    /// </summary>
+    private void FocusPlaybackSurface()
+    {
+        try
+        {
+            ContentHost.Focusable = true;
+            ContentHost.Focus();
+        }
+        catch
+        {
+            try { Focus(); } catch { /* ignore */ }
+        }
     }
 
     private void SetChromeFullscreen(bool on)
@@ -1000,6 +1018,7 @@ public partial class ScreenExtendSinkWindow : Window
         }
 
         Activate();
+        FocusPlaybackSurface();
     }
 
     private void ApplyChromeVisibility()
@@ -1059,6 +1078,7 @@ public partial class ScreenExtendSinkWindow : Window
             _normalPosition = savedPos;
             RefreshMaxIcon();
             Activate();
+            FocusPlaybackSurface();
             // 退出全屏后平台可能再改尺寸，空闲时再贴一次
             Dispatcher.UIThread.Post(() =>
             {
@@ -1066,6 +1086,7 @@ public partial class ScreenExtendSinkWindow : Window
                 ApplyWorkAreaBounds();
                 _normalBoundsDip = savedBounds.Width > 80 ? savedBounds : _normalBoundsDip;
                 _normalPosition = savedPos;
+                FocusPlaybackSurface();
             }, DispatcherPriority.Background);
         }
         catch { /* ignore */ }
@@ -1096,6 +1117,7 @@ public partial class ScreenExtendSinkWindow : Window
             _normalPosition = Position;
             RefreshMaxIcon();
             Activate();
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
     }
@@ -1258,6 +1280,7 @@ public partial class ScreenExtendSinkWindow : Window
         if (_chromeFullscreen)
         {
             SetChromeFullscreen(false);
+            FocusPlaybackSurface();
             return;
         }
 
@@ -1265,6 +1288,7 @@ public partial class ScreenExtendSinkWindow : Window
             RestoreNormalBounds(_normalBoundsDip, _normalPosition);
         else
             FillWorkArea(saveNormalBounds: true);
+        FocusPlaybackSurface();
     }
 
     public static Bitmap? DecodeJpeg(byte[] jpeg)

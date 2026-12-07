@@ -11,6 +11,9 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 全局崩溃护栏：尽早挂上，UI/任务未处理异常落盘且尽量不退出
+        CrashGuard.Install("WinWpf");
+
         // 须在首次检查更新前：Win10 用 WinHTTP/WinINet，避免 Sockets DNS「不知道这样的主机」
         FlyScreen.Update.WindowsUpdateHttpBootstrap.Ensure();
 
@@ -74,9 +77,15 @@ public partial class App : System.Windows.Application
 
         DispatcherUnhandledException += (_, args) =>
         {
-            AppLog.Error("未处理错误: " + args.Exception);
-            System.Windows.MessageBox.Show("未处理错误: " + args.Exception.Message, "玄鸟");
-            args.Handled = true;
+            CrashGuard.ReportUi(args.Exception, "DispatcherUnhandledException");
+            try
+            {
+                System.Windows.MessageBox.Show(
+                    "发生错误，已写入日志，程序将继续运行。\n" + args.Exception.Message,
+                    "玄鸟");
+            }
+            catch { /* ignore */ }
+            args.Handled = true; // 不退出主程序
         };
 
         _singleInstance!.StartListening(() =>

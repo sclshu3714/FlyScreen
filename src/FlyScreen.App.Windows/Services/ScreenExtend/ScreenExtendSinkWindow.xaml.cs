@@ -95,7 +95,7 @@ public partial class ScreenExtendSinkWindow : Window
         };
         Activated += (_, _) =>
         {
-            Focus();
+            FocusPlaybackSurface();
             TryAttachCapture();
         };
         Deactivated += (_, _) => DetachCapture();
@@ -225,7 +225,9 @@ public partial class ScreenExtendSinkWindow : Window
             ToolTip = "画面与功能",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 2, 0),
-            Tag = peer
+            Tag = peer,
+            Focusable = false,
+            IsTabStop = false
         };
         smartBtn.Click += TabSmart_Click;
         smartBtn.Template = CreateTabTextButtonTemplate("智能", 11);
@@ -241,7 +243,9 @@ public partial class ScreenExtendSinkWindow : Window
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = "结束投影",
             VerticalAlignment = VerticalAlignment.Center,
-            Tag = peer
+            Tag = peer,
+            Focusable = false,
+            IsTabStop = false
         };
         closeBtn.Click += TabClose_Click;
         closeBtn.Template = CreateTabTextButtonTemplate("×", 13);
@@ -1034,6 +1038,25 @@ public partial class ScreenExtendSinkWindow : Window
             Show();
         FillWorkArea(saveNormalBounds: true);
         TryAttachCapture();
+        FocusPlaybackSurface();
+    }
+
+    /// <summary>
+    /// 把键盘焦点钉到画面区，避免启动/最大化后空格、回车点开 Tab「智能」菜单而非回控。
+    /// </summary>
+    private void FocusPlaybackSurface()
+    {
+        try
+        {
+            ContentHost.Focusable = true;
+            Keyboard.Focus(ContentHost);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsActive) return;
+                Keyboard.Focus(ContentHost);
+            }, DispatcherPriority.Input);
+        }
+        catch { /* ignore */ }
     }
 
     private void ApplyChromeVisibility()
@@ -1241,7 +1264,7 @@ public partial class ScreenExtendSinkWindow : Window
             }, DispatcherPriority.Loaded);
             RefreshMaxIcon();
             Activate();
-            Focus();
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
     }
@@ -1421,6 +1444,7 @@ public partial class ScreenExtendSinkWindow : Window
             SyncResizeBorder();
             RefreshMaxIcon();
             Activate();
+            FocusPlaybackSurface();
 
             // 布局/Chrome 稳定后再贴一次，杜绝退出全屏后高度漂回显示器全高
             var workCopy = work;
@@ -1434,6 +1458,7 @@ public partial class ScreenExtendSinkWindow : Window
                     PlaceWindowPhysical(workCopy, keepTopmost: true);
                     _normalBoundsDip = savedCopy;
                     SyncResizeBorder();
+                    FocusPlaybackSurface();
                 }
                 finally { _suppressBoundsSync = false; }
             }, DispatcherPriority.ApplicationIdle);
@@ -1476,6 +1501,7 @@ public partial class ScreenExtendSinkWindow : Window
             SyncResizeBorder();
             RefreshMaxIcon();
             Activate();
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
         finally { _suppressBoundsSync = false; }
@@ -1514,6 +1540,7 @@ public partial class ScreenExtendSinkWindow : Window
         if (_chromeFullscreen)
         {
             ExitTrueFullscreen();
+            FocusPlaybackSurface();
             return;
         }
 
@@ -1521,6 +1548,7 @@ public partial class ScreenExtendSinkWindow : Window
             RestoreNormalBounds(_normalBoundsDip);
         else
             FillWorkArea(saveNormalBounds: true);
+        FocusPlaybackSurface();
     }
 
     private void RefreshMaxIcon()
