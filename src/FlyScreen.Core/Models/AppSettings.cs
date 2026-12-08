@@ -28,7 +28,7 @@ public sealed class AppSettings
     public bool DrawMouseCursor { get; set; } = true;
     public bool SameSubnetOnly { get; set; }
     /// <summary>
-    /// 阻止屏保/空闲熄屏：有存活对端时对本机施加空闲抑制（BehaviorSync 同步到集群）。
+    /// 未锁屏且有存活对端时，额外阻止屏保/息屏。有存活对端时无论本项是否开启都会阻止空闲睡眠/休眠。
     /// </summary>
     public bool BlockScreenSaver { get; set; } = true;
     public bool MoveMouseRelatively { get; set; }

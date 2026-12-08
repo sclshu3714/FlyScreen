@@ -95,6 +95,8 @@ internal sealed class MacDesktopShellHost : IDesktopShellHost
 
     public void UnlockLocalScreen(string password) => MacScreenUnlock.TryUnlock(password);
 
+    public bool IsLocalScreenLocked => MacLockScreenSession.IsLocked;
+
     public void ShutdownLocalScreen() => MacScreenShutdown.TryShutdown();
 
     public bool IsLockInputHelperRunning => MacLockScreenInputHost.IsRunning;

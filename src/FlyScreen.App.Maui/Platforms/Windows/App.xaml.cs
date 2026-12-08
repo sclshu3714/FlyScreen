@@ -12,6 +12,7 @@ public partial class App : MauiWinUIApplication
 
     public App()
     {
+        _current = this;
         CrashGuard.Install("MauiWin");
 
         // 须在首次检查更新前：Win10 用 WinHTTP/WinINet，避免 Sockets DNS「不知道这样的主机」
@@ -94,6 +95,36 @@ public partial class App : MauiWinUIApplication
             /* ignore */
         }
     }
+
+    /// <summary>提权重启前释放单实例互斥，避免新进程被当成二次启动。</summary>
+    internal static void ReleaseSingleInstanceForRelaunch()
+    {
+        try { _current?._singleInstance?.Dispose(); }
+        catch { /* ignore */ }
+        if (_current != null)
+            _current._singleInstance = null;
+    }
+
+    /// <summary>UAC 取消后尽量重新占用单实例互斥。</summary>
+    internal static bool TryReacquireSingleInstance()
+    {
+        if (_current == null) return false;
+        if (_current._singleInstance != null) return true;
+        if (!SingleInstanceHelper.TryStartPrimary(out _current._singleInstance))
+            return false;
+        _current._singleInstance.StartListening(() =>
+        {
+            try
+            {
+                Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(
+                    global::FlyScreen.AppMaui.Platforms.Windows.MauiAutostartUi.ActivateMainWindow);
+            }
+            catch { /* ignore */ }
+        });
+        return true;
+    }
+
+    private static App? _current;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int MessageBoxW(nint hWnd, string text, string caption, uint type);

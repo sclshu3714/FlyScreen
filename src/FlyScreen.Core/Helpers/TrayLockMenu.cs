@@ -6,14 +6,17 @@ using FlyScreen.Services.Network;
 namespace FlyScreen.Helpers;
 
 /// <summary>
-/// 托盘「锁屏」子菜单：布局内电脑（排除手机/平板）+ 全部锁屏 / 全部解锁 / 全部关机。
+/// 托盘「锁屏 / 解锁 / 关机」：布局内已连通电脑（排除手机/平板与未连通对端）+ 全部。
 /// </summary>
 public static class TrayLockMenu
 {
     private static readonly SemaphoreSlim UnlockAllGate = new(1, 1);
 
     public static string LockLabel => Loc.T("Tray.Lock");
-    public static string AllLabel => Loc.T("Tray.LockAll");
+    public static string UnlockLabel => Loc.T("Tray.Unlock");
+    public static string ShutdownLabel => Loc.T("Tray.Shutdown");
+    /// <summary>各动作子菜单末项，表示对当前名单全部执行。</summary>
+    public static string AllLabel => Loc.T("Tray.All");
     public static string TurnOffDisplayLabel => Loc.T("Tray.LockTurnOffDisplay");
     public static string UnlockAllLabel => Loc.T("Tray.UnlockAll");
     public static string ShutdownAllLabel => Loc.T("Tray.ShutdownAll");
@@ -48,7 +51,7 @@ public static class TrayLockMenu
         try { settings.Save(); } catch { /* ignore */ }
     }
 
-    /// <summary>布局槽位中可锁屏的电脑（空槽 / 手机 / 平板跳过）。</summary>
+    /// <summary>布局槽位中可操作的电脑：空槽 / 手机 / 平板 / 控制面未连通的对端跳过。本机始终保留。</summary>
     public static IReadOnlyList<(string MachineName, string Label, bool IsLocal)> BuildItems(
         AppSettings settings,
         ConnectionManager? connections = null)
@@ -61,6 +64,8 @@ public static class TrayLockMenu
             if (string.IsNullOrWhiteSpace(name)) continue;
             if (!IsLockableComputer(name, connections)) continue;
             var local = IsLocalMachine(name);
+            if (!local && (connections == null || !connections.IsPeerReachable(name)))
+                continue;
             var label = local ? name + Loc.T("Tray.LocalSuffix") : name;
             items.Add((name, label, local));
         }
@@ -107,9 +112,10 @@ public static class TrayLockMenu
     }
 
     /// <summary>
-    /// 准备全部解锁：仅<strong>对端电脑</strong>（跳过本机）。
-    /// <paramref name="items"/> = 待发解锁的对端（已知锁屏或状态未知；已解锁跳过）；
-    /// <paramref name="missing"/> = 布局内对端尚无本机密码记录（含已解锁），用于弹出维护表。
+    /// 准备解锁。
+    /// <paramref name="onlyMachineName"/> 为空时覆盖名单内全部电脑；否则只处理这一台。
+    /// 对端：已知锁屏或状态未知才发送；全部解锁时，已解锁但对端仍缺密码也会列入维护表。
+    /// 本机：仅当 <paramref name="isLocalLocked"/> 为真时参与。
     /// </summary>
     public static void PrepareUnlockAll(
         AppSettings settings,
@@ -117,25 +123,43 @@ public static class TrayLockMenu
         MachineUnlockCredentialStore store,
         out IReadOnlyList<(string MachineName, string Label, bool IsLocal)> items,
         out Dictionary<string, string> passwords,
-        out IReadOnlyList<(string MachineName, string Label)> missing)
+        out IReadOnlyList<(string MachineName, string Label)> missing,
+        string? onlyMachineName = null,
+        Func<bool>? isLocalLocked = null)
     {
-        var remotes = BuildItems(settings, connections)
-            .Where(x => !x.IsLocal)
-            .ToList();
-        items = remotes
-            .Where(x => NeedsUnlock(connections, x.MachineName))
-            .ToList();
+        var candidates = BuildItems(settings, connections);
+        if (!string.IsNullOrWhiteSpace(onlyMachineName))
+        {
+            var only = onlyMachineName.Trim();
+            candidates = candidates
+                .Where(x => x.MachineName.Equals(only, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        var single = !string.IsNullOrWhiteSpace(onlyMachineName);
+        var targets = new List<(string, string, bool)>();
         passwords = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var miss = new List<(string, string)>();
-        foreach (var (name, label, _) in remotes)
+        foreach (var (name, label, isLocal) in candidates)
         {
+            var need = isLocal
+                ? isLocalLocked?.Invoke() == true
+                : NeedsUnlock(connections, name);
+            // 全部解锁：对端即使已解锁也收集缺密码，便于首次录入。单台只处理确实要解的。
+            var collectPassword = need || (!isLocal && !single);
+            if (!need && !collectPassword) continue;
+
             var saved = store.Get(name);
             if (!string.IsNullOrEmpty(saved))
                 passwords[name] = saved!;
             else
                 miss.Add((name, label));
+
+            if (need)
+                targets.Add((name, label, isLocal));
         }
 
+        items = targets;
         missing = miss;
     }
 
@@ -155,17 +179,26 @@ public static class TrayLockMenu
         try { store.Save(); } catch { /* ignore */ }
     }
 
-    /// <summary>仅对端发 <see cref="MessageType.UnlockScreen"/>（本机不参与全部解锁）。</summary>
+    /// <summary>对端发 <see cref="MessageType.UnlockScreen"/>；本机走 <paramref name="unlockLocal"/>。</summary>
     public static void ExecuteUnlock(
         IReadOnlyList<(string MachineName, string Label, bool IsLocal)> items,
         IReadOnlyDictionary<string, string> passwords,
-        ConnectionManager connections)
+        ConnectionManager connections,
+        Action<string>? unlockLocal = null)
     {
         foreach (var (name, _, isLocal) in items)
         {
-            if (isLocal) continue;
             if (!passwords.TryGetValue(name, out var password) || string.IsNullOrEmpty(password))
                 continue;
+            if (isLocal)
+            {
+                var pwd = password;
+                _ = Task.Run(() =>
+                {
+                    try { unlockLocal?.Invoke(pwd); } catch { /* ignore */ }
+                });
+                continue;
+            }
 
             var payload = MessageCodec.JsonBytes(new UnlockScreenPayload { Password = password });
             _ = connections.SendToAsync(name, MessageType.UnlockScreen, payload);
@@ -175,12 +208,19 @@ public static class TrayLockMenu
     /// <summary>等待对端处理解锁后，仍报告锁屏的机器（密码错误或未完成）。</summary>
     public static IReadOnlyList<(string MachineName, string Label)> CollectStillLocked(
         IReadOnlyList<(string MachineName, string Label, bool IsLocal)> items,
-        ConnectionManager connections)
+        ConnectionManager connections,
+        Func<bool>? isLocalLocked = null)
     {
         var failed = new List<(string, string)>();
         foreach (var (name, label, isLocal) in items)
         {
-            if (isLocal) continue;
+            if (isLocal)
+            {
+                if (isLocalLocked?.Invoke() == true)
+                    failed.Add((name, label));
+                continue;
+            }
+
             if (connections.GetPeerScreenLocked(name) == true)
                 failed.Add((name, label));
         }
@@ -212,17 +252,21 @@ public static class TrayLockMenu
     public static int UnlockPollIntervalMs { get; set; } = 400;
 
     /// <summary>
-    /// 同步全部解锁（适合 WPF ShowDialog）。本机不参与；已解锁对端不发解锁。
-    /// 布局对端缺密码时仍弹维护表（即使当前无需解锁），便于安装后首次录入。
+    /// 同步解锁。<paramref name="onlyMachineName"/> 为空则全部；已解锁对端不发解锁。
+    /// 全部解锁时，布局对端缺密码仍弹维护表（即使当前无需解锁），便于安装后首次录入。
     /// 不在此方法内等待重试；请用异步路径 <see cref="UnlockAllWithRetryAsync"/>。
     /// </summary>
     public static void UnlockAll(
         AppSettings settings,
         ConnectionManager connections,
         MachineUnlockCredentialStore store,
-        Func<IReadOnlyList<(string MachineName, string Label)>, IReadOnlyDictionary<string, string>?> promptMissingPasswords)
+        Func<IReadOnlyList<(string MachineName, string Label)>, IReadOnlyDictionary<string, string>?> promptMissingPasswords,
+        string? onlyMachineName = null,
+        Func<bool>? isLocalLocked = null,
+        Action<string>? unlockLocal = null)
     {
-        PrepareUnlockAll(settings, connections, store, out var items, out var passwords, out var missing);
+        PrepareUnlockAll(settings, connections, store, out var items, out var passwords, out var missing,
+            onlyMachineName, isLocalLocked);
         if (items.Count == 0 && missing.Count == 0) return;
 
         if (missing.Count > 0)
@@ -233,18 +277,22 @@ public static class TrayLockMenu
         }
 
         if (items.Count == 0) return;
-        ExecuteUnlock(items, passwords, connections);
+        ExecuteUnlock(items, passwords, connections, unlockLocal);
     }
 
     /// <summary>
-    /// 全部解锁：缺密码先维护；发送后轮询等待，仍锁屏则清错密并再弹维护表重试一次。
+    /// 解锁一台或全部：缺密码先维护；发送后轮询等待，仍锁屏则清错密并再弹维护表重试一次。
+    /// <paramref name="onlyMachineName"/> 为空表示全部。
     /// </summary>
     public static async Task UnlockAllWithRetryAsync(
         AppSettings settings,
         ConnectionManager connections,
         MachineUnlockCredentialStore store,
         Func<IReadOnlyList<(string MachineName, string Label)>, Task<IReadOnlyDictionary<string, string>?>> promptMissingPasswords,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? onlyMachineName = null,
+        Func<bool>? isLocalLocked = null,
+        Action<string>? unlockLocal = null)
     {
         // 托盘连点会并行进此方法 → 多弹窗 + 重复注入密码（对端表现为密码错误）
         if (!await UnlockAllGate.WaitAsync(0, ct).ConfigureAwait(true))
@@ -252,7 +300,8 @@ public static class TrayLockMenu
 
         try
         {
-            PrepareUnlockAll(settings, connections, store, out var items, out var passwords, out var missing);
+            PrepareUnlockAll(settings, connections, store, out var items, out var passwords, out var missing,
+                onlyMachineName, isLocalLocked);
             if (items.Count == 0 && missing.Count == 0) return;
 
             if (missing.Count > 0)
@@ -268,9 +317,9 @@ public static class TrayLockMenu
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
-                ExecuteUnlock(pending, passwords, connections);
+                ExecuteUnlock(pending, passwords, connections, unlockLocal);
 
-                var still = await WaitStillLockedAsync(pending, connections, UnlockSettleDelayMs, ct)
+                var still = await WaitStillLockedAsync(pending, connections, UnlockSettleDelayMs, ct, isLocalLocked)
                     .ConfigureAwait(true);
                 if (still.Count == 0) return;
                 if (attempt >= 1) return;
@@ -297,15 +346,16 @@ public static class TrayLockMenu
         IReadOnlyList<(string MachineName, string Label, bool IsLocal)> pending,
         ConnectionManager connections,
         int timeoutMs,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<bool>? isLocalLocked)
     {
         var until = Environment.TickCount64 + Math.Max(1000, timeoutMs);
         var poll = Math.Clamp(UnlockPollIntervalMs, 100, 2000);
-        IReadOnlyList<(string MachineName, string Label)> still = CollectStillLocked(pending, connections);
+        IReadOnlyList<(string MachineName, string Label)> still = CollectStillLocked(pending, connections, isLocalLocked);
         while (Environment.TickCount64 < until)
         {
             ct.ThrowIfCancellationRequested();
-            still = CollectStillLocked(pending, connections);
+            still = CollectStillLocked(pending, connections, isLocalLocked);
             if (still.Count == 0)
                 return still;
             var remain = (int)Math.Min(poll, until - Environment.TickCount64);
@@ -313,7 +363,23 @@ public static class TrayLockMenu
             await Task.Delay(remain, ct).ConfigureAwait(true);
         }
 
-        return CollectStillLocked(pending, connections);
+        return CollectStillLocked(pending, connections, isLocalLocked);
+    }
+
+    /// <summary>关闭指定机器：本机直接关，对端发 <see cref="MessageType.ShutdownComputer"/>。</summary>
+    public static void ShutdownMachine(
+        ConnectionManager connections,
+        string machineName,
+        Action shutdownLocal)
+    {
+        if (string.IsNullOrWhiteSpace(machineName)) return;
+        if (IsLocalMachine(machineName))
+        {
+            try { shutdownLocal(); } catch { /* ignore */ }
+            return;
+        }
+
+        _ = connections.SendToAsync(machineName.Trim(), MessageType.ShutdownComputer);
     }
 
     /// <summary>布局内全部可关机电脑（本机 + 已连接对端）。</summary>

@@ -783,35 +783,25 @@ public partial class MainWindow : Window
         toolsRoot.Menu = toolsSub;
         menu.Add(toolsRoot);
 
-        var lockRoot = new NativeMenuItem(TrayLockMenu.LockLabel);
-        var lockSub = new NativeMenu();
-        foreach (var item in TrayLockMenu.BuildItems(_host.Settings, _host.Connections))
-        {
-            var machine = item.MachineName;
-            lockSub.Add(TrayItem(item.Label,
-                () => TrayLockMachine(machine)));
-        }
-
-        if (lockSub.Items.Count > 0)
-            lockSub.Add(new NativeMenuItemSeparator());
-        lockSub.Add(TrayItem(TrayLockMenu.AllLabel, TrayLockAll));
-        // 息屏 UI 暂隐藏（TurnOffDisplayUiEnabled）；恢复时在此加可勾选项
-        if (TrayLockMenu.TurnOffDisplayUiEnabled)
-        {
-            var turnOffItem = new NativeMenuItem(TrayLockMenu.TurnOffDisplayLabel)
-            {
-                ToggleType = NativeMenuItemToggleType.CheckBox,
-                IsChecked = TrayLockMenu.GetTurnOffDisplay(_host.Settings)
-            };
-            turnOffItem.Click += (_, _) =>
-                TrayLockMenu.SetTurnOffDisplay(_host.Settings, turnOffItem.IsChecked == true);
-            lockSub.Add(turnOffItem);
-        }
-
-        lockSub.Add(TrayItem(TrayLockMenu.UnlockAllLabel, TrayUnlockAll));
-        lockSub.Add(TrayItem(TrayLockMenu.ShutdownAllLabel, TrayShutdownAll));
-        lockRoot.Menu = lockSub;
-        menu.Add(lockRoot);
+        var peers = TrayLockMenu.BuildItems(_host.Settings, _host.Connections);
+        menu.Add(BuildPeerActionMenu(
+            TrayLockMenu.LockLabel,
+            peers,
+            machine => TrayLockMachine(machine),
+            TrayLockAll,
+            includeTurnOff: true));
+        menu.Add(BuildPeerActionMenu(
+            TrayLockMenu.UnlockLabel,
+            peers,
+            machine => TrayUnlockMachine(machine),
+            TrayUnlockAll,
+            includeTurnOff: false));
+        menu.Add(BuildPeerActionMenu(
+            TrayLockMenu.ShutdownLabel,
+            peers,
+            machine => TrayShutdownMachine(machine),
+            TrayShutdownAll,
+            includeTurnOff: false));
 
         menu.Add(new NativeMenuItemSeparator());
         menu.Add(TrayItem(Loc.T("Tray.About"), () =>
@@ -822,6 +812,40 @@ public partial class MainWindow : Window
         menu.Add(TrayItem(Loc.T("Tray.Exit"),
             () => Exit_Click(null, new RoutedEventArgs())));
         return menu;
+    }
+
+    private NativeMenuItem BuildPeerActionMenu(
+        string title,
+        IReadOnlyList<(string MachineName, string Label, bool IsLocal)> peers,
+        Action<string> onMachine,
+        Action onAll,
+        bool includeTurnOff)
+    {
+        var root = new NativeMenuItem(title);
+        var sub = new NativeMenu();
+        foreach (var item in peers)
+        {
+            var machine = item.MachineName;
+            sub.Add(TrayItem(item.Label, () => onMachine(machine)));
+        }
+
+        if (sub.Items.Count > 0)
+            sub.Add(new NativeMenuItemSeparator());
+        sub.Add(TrayItem(TrayLockMenu.AllLabel, onAll));
+        if (includeTurnOff && TrayLockMenu.TurnOffDisplayUiEnabled)
+        {
+            var turnOffItem = new NativeMenuItem(TrayLockMenu.TurnOffDisplayLabel)
+            {
+                ToggleType = NativeMenuItemToggleType.CheckBox,
+                IsChecked = TrayLockMenu.GetTurnOffDisplay(_host.Settings)
+            };
+            turnOffItem.Click += (_, _) =>
+                TrayLockMenu.SetTurnOffDisplay(_host.Settings, turnOffItem.IsChecked == true);
+            sub.Add(turnOffItem);
+        }
+
+        root.Menu = sub;
+        return root;
     }
 
     private void TrayLockMachine(string machineName)
@@ -838,9 +862,11 @@ public partial class MainWindow : Window
             turnOff => _host.LockLocalScreen(turnOff),
             TrayLockMenu.GetTurnOffDisplay(_host.Settings));
 
-    private void TrayUnlockAll() => _ = TrayUnlockAllAsync();
+    private void TrayUnlockMachine(string machineName) => _ = TrayUnlockAsync(machineName);
 
-    private async Task TrayUnlockAllAsync()
+    private void TrayUnlockAll() => _ = TrayUnlockAsync(null);
+
+    private async Task TrayUnlockAsync(string? onlyMachineName)
     {
         try
         {
@@ -848,13 +874,19 @@ public partial class MainWindow : Window
                 _host.Settings,
                 _host.Connections,
                 MachineUnlockCredentialStore.Shared,
-                missing => UnlockPasswordsWindow.PromptAsync(owner: null, missing)).ConfigureAwait(true);
+                missing => UnlockPasswordsWindow.PromptAsync(owner: null, missing),
+                onlyMachineName: onlyMachineName,
+                isLocalLocked: () => _host.IsLocalScreenLocked,
+                unlockLocal: password => _host.UnlockLocalScreen(password)).ConfigureAwait(true);
         }
         catch
         {
             // ignore
         }
     }
+
+    private void TrayShutdownMachine(string machineName)
+        => TrayLockMenu.ShutdownMachine(_host.Connections, machineName, () => _host.ShutdownLocalScreen());
 
     private void TrayShutdownAll()
         => TrayLockMenu.ShutdownAll(_host.Settings, _host.Connections, () => _host.ShutdownLocalScreen());
@@ -992,13 +1024,8 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        var lockRunning = _host.IsLockInputHelperRunning;
-        LockInputHelperCheck.IsChecked = lockRunning || s.LockScreenInputHelper;
-        if (lockRunning && !s.LockScreenInputHelper)
-        {
-            s.LockScreenInputHelper = true;
-            s.Save();
-        }
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsVisible = _host.SupportsGuardReset;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
 
         // 以实际自启状态为准，禁止 settings OR 强制写回
@@ -1206,7 +1233,11 @@ public partial class MainWindow : Window
         SetOpt(MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
         SetOpt(BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
         SetOpt(EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
-        SetOpt(LockInputHelperCheck, "Opt.LockInputHelper", _host.LockInputHelperTipKey);
+        if (HelpResetServiceBtn != null)
+        {
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
+            ToolTip.SetTip(HelpResetServiceBtn, Loc.T("Help.ResetService.Tip"));
+        }
         EdgeCrossTitleText.Text = Loc.T("Opt.EdgeCrossMode");
         EdgeCrossBarrierRadio.Content = Loc.T("Opt.EdgeCross.BarrierFree");
         EdgeCrossDoubleRadio.Content = Loc.T("Opt.EdgeCross.DoubleTap");
@@ -1328,9 +1359,6 @@ public partial class MainWindow : Window
         s.MoveMouseRelatively = MoveRelCheck.IsChecked == true;
         s.BlockMouseAtCorners = BlockCornerCheck.IsChecked == true;
         s.EasyMouse = EasyMouseCheck.IsChecked == true;
-        var wantLockInput = LockInputHelperCheck.IsChecked == true;
-        s.LockScreenInputHelper = wantLockInput;
-        _pendingLockInput = wantLockInput;
         _host.RefreshScreenSaverBlock();
         s.EdgeCrossMode = ReadEdgeCrossModeUi();
 
@@ -1384,8 +1412,6 @@ public partial class MainWindow : Window
         s.Save();
     }
 
-    private bool? _pendingLockInput;
-
     private async void Apply_Click(object? sender, RoutedEventArgs e)
     {
         var s = _host.Settings;
@@ -1395,22 +1421,14 @@ public partial class MainWindow : Window
         var prevIp = s.PreferredLocalIp ?? "";
         var prevKey = s.SecurityKey ?? "";
 
-        _pendingLockInput = null;
         ApplySettingsFromUi();
         await _host.BroadcastLayoutSyncAsync();
         await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
         SyncSlotLocalFlags();
 
-        string? lockFail = null;
-        if (_pendingLockInput is { } wantLock)
-            lockFail = await ApplyLockInputHelperAsync(wantLock).ConfigureAwait(true);
-
-        // 先 Apply 锁屏助手实际状态，再同步到布局对端
         await _host.BroadcastBehaviorSyncAsync();
 
-        StatusText.Text = !string.IsNullOrEmpty(lockFail)
-            ? lockFail
-            : Loc.T("Sys.Applied");
+        StatusText.Text = Loc.T("Sys.Applied");
     }
 
     private void ApplyBehaviorFromSettings()
@@ -1427,31 +1445,7 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        LockInputHelperCheck.IsChecked = _host.IsLockInputHelperRunning || s.LockScreenInputHelper;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
-    }
-
-    /// <returns>失败时的状态文案；成功返回 null。</returns>
-    private async Task<string?> ApplyLockInputHelperAsync(bool wantEnabled)
-    {
-        var ok = await Task.Run(() => _host.ApplyLockInputHelper(wantEnabled)).ConfigureAwait(true);
-        var s = _host.Settings;
-        var actual = wantEnabled && _host.IsLockInputHelperRunning;
-        if (!wantEnabled)
-            actual = false;
-
-        if (s.LockScreenInputHelper != actual)
-        {
-            s.LockScreenInputHelper = actual;
-            s.Save();
-        }
-
-        LockInputHelperCheck.IsChecked = actual;
-        try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
-
-        if (!wantEnabled || (ok && actual))
-            return null;
-        return Loc.T(_host.LockInputHelperFailKey);
     }
 
     private void Hide_Click(object? sender, RoutedEventArgs e)
@@ -2785,6 +2779,8 @@ public partial class MainWindow : Window
     {
         HelpUpdateBtn.Content = _helpUpdateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
         HelpDiagBtn.Content = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
         HelpUpdateBtn.Classes.Set("primary", _helpUpdateReady);
         HelpUpdateBtn.Classes.Set("softBlue", !_helpUpdateReady);
         HelpDiagBtn.Classes.Set("primary", _helpFixReady);
@@ -2977,9 +2973,52 @@ public partial class MainWindow : Window
         HelpDocBtn.IsEnabled = !busy;
         HelpUpdateBtn.IsEnabled = !busy;
         HelpDiagBtn.IsEnabled = !busy;
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsEnabled = !busy;
         Cursor = busy
             ? new Cursor(StandardCursorType.Wait)
             : Cursor.Default;
+    }
+
+    private async void HelpResetService_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!_host.SupportsGuardReset) return;
+        SetHelpBusy(true);
+        try
+        {
+            StatusText.Text = Loc.T("Help.ResetService.Working");
+            ShowHelpLog(Loc.T("Help.ResetService.Working"));
+            var ok = await Task.Run(() => _host.ResetGuardService()).ConfigureAwait(true);
+            var s = _host.Settings;
+            var actual = ok && _host.IsLockInputHelperRunning;
+            if (s.LockScreenInputHelper != actual)
+            {
+                s.LockScreenInputHelper = actual;
+                s.Save();
+            }
+
+            try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
+            await _host.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
+
+            if (actual)
+            {
+                var msg = Loc.T("Help.ResetService.Ok");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Info(msg);
+            }
+            else
+            {
+                var msg = Loc.T("Help.ResetService.Fail");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Warn(msg);
+            }
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
     }
 
     private void ShowHelpDocument()

@@ -737,7 +737,6 @@
                   <CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"/>
                   <CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"/>
                   <CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"/>
-                  <CheckBox x:Name="LockInputHelperCheck" Content="控制增强服务助手"/>
                 </StackPanel>
                 <StackPanel x:Name="EdgeCrossColumn" Grid.Column="2" Margin="8,0,0,0" Spacing="2">
                   <TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -1368,7 +1367,8 @@
                 <WrapPanel>
                   <Button x:Name="HelpDocBtn" Classes="normal" Content="帮助文本" Click="HelpDoc_Click" Margin="0,0,8,0"/>
                   <Button x:Name="HelpUpdateBtn" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click" Margin="0,0,8,0"/>
-                  <Button x:Name="HelpDiagBtn" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click" Margin="0"/>
+                  <Button x:Name="HelpDiagBtn" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click" Margin="0,0,8,0"/>
+                  <Button x:Name="HelpResetServiceBtn" Classes="softWarn" Content="重置服务" Click="HelpResetService_Click" Margin="0"/>
                 </WrapPanel>
                 <ProgressBar x:Name="HelpUpdateProgressBar" Height="10" Minimum="0" Maximum="100"
                              IsVisible="False" Foreground="{DynamicResource Blue}"/>

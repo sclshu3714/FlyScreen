@@ -450,6 +450,11 @@ public partial class MainWindow : Window
 
         if (_host.Settings.CheckUpdatesOnStartup)
             _ = CheckUpdatesOnStartupQuietAsync();
+
+        // 非管理员点「重置服务」后提权重启：自动继续重置
+        if (WindowsElevation.HasArg(WindowsElevation.ResetGuardArg)
+            && FlyScreen.LockInput.LockScreenInputServiceControl.IsProcessElevated())
+            _ = RunHelpResetServiceAsync(promptElevate: false);
     }
 
     private async Task CheckUpdatesOnStartupQuietAsync()
@@ -511,13 +516,29 @@ public partial class MainWindow : Window
                     ToolIconImageFactory.TryGet(x.IconKey));
             })
             .ToList();
-        var lockMachines = TrayLockMenu.BuildItems(s, _host.Connections)
+        var peers = TrayLockMenu.BuildItems(s, _host.Connections);
+        var lockMachines = peers
             .Select(x =>
             {
                 var name = x.MachineName;
                 return (x.Label, (Action)(() =>
                     TrayLockMenu.LockMachine(_host.Connections, name, WindowsScreenLock.TryLock,
                         TrayLockMenu.GetTurnOffDisplay(s))));
+            })
+            .ToList();
+        var unlockMachines = peers
+            .Select(x =>
+            {
+                var name = x.MachineName;
+                return (x.Label, (Action)(() => TrayUnlockMachine(name)));
+            })
+            .ToList();
+        var shutdownMachines = peers
+            .Select(x =>
+            {
+                var name = x.MachineName;
+                return (x.Label, (Action)(() =>
+                    TrayLockMenu.ShutdownMachine(_host.Connections, name, WindowsScreenShutdown.TryShutdown)));
             })
             .ToList();
         TrayContextMenuWindow.ShowNearCursor(
@@ -538,20 +559,24 @@ public partial class MainWindow : Window
             lockMachines: lockMachines,
             onLockAll: () => TrayLockMenu.LockAll(s, _host.Connections, WindowsScreenLock.TryLock,
                 TrayLockMenu.GetTurnOffDisplay(s)),
+            unlockMachines: unlockMachines,
             onUnlockAll: TrayUnlockAll,
+            shutdownMachines: shutdownMachines,
             onShutdownAll: TrayShutdownAll,
             lockTurnOffDisplay: TrayLockMenu.GetTurnOffDisplay(s),
             onLockTurnOffDisplayChanged: v => TrayLockMenu.SetTurnOffDisplay(s, v));
     }
 
-    private void TrayUnlockAll()
+    private void TrayUnlockAll() => TrayUnlockMachine(null);
+
+    private void TrayUnlockMachine(string? machineName)
     {
         // 托盘菜单刚 Close：下一帧再跑，避免与托盘 Deactivated 抢焦点
-        Dispatcher.BeginInvoke(new Action(() => _ = TrayUnlockAllAsync()),
+        Dispatcher.BeginInvoke(new Action(() => _ = TrayUnlockAsync(machineName)),
             System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
-    private async Task TrayUnlockAllAsync()
+    private async Task TrayUnlockAsync(string? onlyMachineName)
     {
         try
         {
@@ -559,7 +584,10 @@ public partial class MainWindow : Window
                 _host.Settings,
                 _host.Connections,
                 MachineUnlockCredentialStore.Shared,
-                missing => Task.FromResult(UnlockPasswordsDialog.Prompt(missing))).ConfigureAwait(true);
+                missing => Task.FromResult(UnlockPasswordsDialog.Prompt(missing)),
+                onlyMachineName: onlyMachineName,
+                isLocalLocked: () => FlyScreen.LockInput.LockScreenSession.IsLocked,
+                unlockLocal: WindowsScreenUnlock.TryUnlock).ConfigureAwait(true);
         }
         catch
         {
@@ -639,9 +667,6 @@ public partial class MainWindow : Window
             s.Save();
         }
 
-        // 勾选表示「控制增强能力」偏好，与守护服务是否常驻无关
-        LockInputHelperCheck.IsChecked = s.LockScreenInputHelper
-            || FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
         TcpPortBox.Text = s.TcpPort.ToString();
         UdpPortBox.Text = s.UdpPort.ToString();
         if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
@@ -1033,8 +1058,6 @@ public partial class MainWindow : Window
         s.MoveMouseRelatively = MoveRelCheck.IsChecked == true;
         s.BlockMouseAtCorners = BlockCornerCheck.IsChecked == true;
         s.EasyMouse = EasyMouseCheck.IsChecked == true;
-        var wantLockInput = LockInputHelperCheck.IsChecked == true;
-        s.LockScreenInputHelper = wantLockInput;
         s.EdgeCrossMode = ReadEdgeCrossModeUi();
         // 先落地穿边/键鼠，再处理后台自启（schtasks 不可挡 UI）
         _host.Input.EasyMouseEnabled = s.EasyMouse;
@@ -1085,13 +1108,11 @@ public partial class MainWindow : Window
         s.EnsureLocalMachineSlot();
         s.Save();
 
-        // 开机自启 / 锁屏助手由 Apply_Click 等待完成，避免「应用成功」盖住失败提示、勾选被静默打回
+        // 开机自启由 Apply_Click 等待完成，避免「应用成功」盖住失败提示、勾选被静默打回
         _pendingAutoStart = wantAutoStart;
-        _pendingLockInput = wantLockInput;
     }
 
     private bool? _pendingAutoStart;
-    private bool? _pendingLockInput;
 
     private async Task ApplyAutoStartAsync(bool wantAutoStart)
     {
@@ -1113,42 +1134,6 @@ public partial class MainWindow : Window
         }
         else if (wantAutoStart)
             StatusText.Text = "已启用开机自启（登录后约 15 秒以管理员启动）";
-    }
-
-    /// <returns>失败时的状态文案；成功返回 null。</returns>
-    private async Task<string?> ApplyLockInputHelperAsync(bool wantEnabled)
-    {
-        var ok = await Task.Run(() => FlyScreen.LockInput.LockScreenInputHost.Apply(wantEnabled))
-            .ConfigureAwait(true);
-        var s = _host.Settings;
-        var actual = wantEnabled && ok && FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
-        if (!wantEnabled)
-            actual = false;
-
-        if (s.LockScreenInputHelper != wantEnabled && (ok || !wantEnabled))
-        {
-            s.LockScreenInputHelper = wantEnabled && actual;
-            s.Save();
-        }
-        else if (!wantEnabled && s.LockScreenInputHelper)
-        {
-            s.LockScreenInputHelper = false;
-            s.Save();
-        }
-
-        LockInputHelperCheck.IsChecked = s.LockScreenInputHelper;
-        try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
-
-        if (!wantEnabled)
-            return null;
-
-        if (ok && actual)
-            return null;
-
-        var detail = FlyScreen.LockInput.LockScreenInputServiceControl.LastError;
-        return string.IsNullOrWhiteSpace(detail)
-            ? Loc.T("Status.LockInputHelper.Fail")
-            : $"{Loc.T("Status.LockInputHelper.Fail")}：{detail}";
     }
 
     private void ApplyLocalizedUi()
@@ -1319,7 +1304,11 @@ public partial class MainWindow : Window
         SetOpt(MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
         SetOpt(BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
         SetOpt(EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
-        SetOpt(LockInputHelperCheck, "Opt.LockInputHelper", "Tip.LockInputHelper");
+        if (HelpResetServiceBtn != null)
+        {
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
+            HelpResetServiceBtn.ToolTip = Loc.T("Help.ResetService.Tip");
+        }
 
         EdgeCrossTitleText.Text = Loc.T("Opt.EdgeCrossMode");
         EdgeCrossBarrierRadio.Content = Loc.T("Opt.EdgeCross.BarrierFree");
@@ -1465,25 +1454,18 @@ public partial class MainWindow : Window
         var prevKey = s.SecurityKey ?? "";
 
         _pendingAutoStart = null;
-        _pendingLockInput = null;
         ApplySettingsFromUi();
         await _host.BroadcastLayoutSyncAsync();
         // 默认保持连接；仅端口/网卡/密钥变化才整网重启
         await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
         SyncSlotLocalFlags();
 
-        // 先落地锁屏助手实际状态，再 BehaviorSync，避免对端收到意图值而本机随后改回
-        string? lockFail = null;
-        if (_pendingLockInput is { } wantLock)
-            lockFail = await ApplyLockInputHelperAsync(wantLock).ConfigureAwait(true);
         if (_pendingAutoStart is { } wantAuto)
             await ApplyAutoStartAsync(wantAuto).ConfigureAwait(true);
 
         await _host.BroadcastBehaviorSyncAsync();
 
-        StatusText.Text = !string.IsNullOrEmpty(lockFail)
-            ? lockFail
-            : Loc.T("Sys.Applied");
+        StatusText.Text = Loc.T("Sys.Applied");
     }
 
     private void OnLayoutSyncedFromPeer(string from)
@@ -1541,10 +1523,6 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        // 服务已开或偏好仍为开时勾选（对端 BehaviorSync 后可能异步 Apply）
-        LockInputHelperCheck.IsChecked =
-            FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning()
-            || s.LockScreenInputHelper;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
         _host.Input.EasyMouseEnabled = s.EasyMouse;
         _host.Input.RefreshEdgeCrossFromSettings();
@@ -3531,6 +3509,8 @@ public partial class MainWindow : Window
     {
         HelpUpdateBtn.Content = _helpUpdateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
         HelpDiagBtn.Content = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
         HelpUpdateBtn.Style = (Style)FindResource(_helpUpdateReady ? "PrimaryBtn" : "SoftBlueBtn");
         HelpDiagBtn.Style = (Style)FindResource(_helpFixReady ? "PrimaryBtn" : "SoftWarnBtn");
     }
@@ -3689,7 +3669,84 @@ public partial class MainWindow : Window
         HelpDocBtn.IsEnabled = !busy;
         HelpUpdateBtn.IsEnabled = !busy;
         HelpDiagBtn.IsEnabled = !busy;
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsEnabled = !busy;
         Cursor = busy ? System.Windows.Input.Cursors.Wait : System.Windows.Input.Cursors.Arrow;
+    }
+
+    private async void HelpResetService_Click(object sender, RoutedEventArgs e)
+        => await RunHelpResetServiceAsync(promptElevate: true).ConfigureAwait(true);
+
+    /// <param name="promptElevate">未提权时是否询问并以管理员重启。</param>
+    private async Task RunHelpResetServiceAsync(bool promptElevate)
+    {
+        if (!FlyScreen.LockInput.LockScreenInputServiceControl.IsProcessElevated())
+        {
+            if (!promptElevate) return;
+            var go = MessageBox.Show(
+                this,
+                Loc.T("Help.ResetService.NeedAdmin"),
+                Loc.T("Help.ResetService.NeedAdminTitle"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) == MessageBoxResult.Yes;
+            if (!go) return;
+
+            try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+            App.ReleaseSingleInstanceForRelaunch();
+            if (!WindowsElevation.TryStartElevatedSelf(WindowsElevation.ResetGuardArg))
+            {
+                App.TryReacquireSingleInstance();
+                var msg = Loc.T("Help.ResetService.ElevateCancelled");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                return;
+            }
+
+            // 管理员实例已拉起：尽快退出本进程
+            ExitForUpdate();
+            return;
+        }
+
+        SetHelpBusy(true);
+        try
+        {
+            StatusText.Text = Loc.T("Help.ResetService.Working");
+            ShowHelpLog(Loc.T("Help.ResetService.Working"));
+            var ok = await Task.Run(FlyScreen.LockInput.LockScreenInputHost.ResetGuardService)
+                .ConfigureAwait(true);
+            var s = _host.Settings;
+            var actual = ok && FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
+            if (s.LockScreenInputHelper != actual)
+            {
+                s.LockScreenInputHelper = actual;
+                s.Save();
+            }
+
+            try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
+            await _host.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
+
+            if (actual)
+            {
+                var msg = Loc.T("Help.ResetService.Ok");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Info(msg);
+            }
+            else
+            {
+                var detail = FlyScreen.LockInput.LockScreenInputServiceControl.LastError;
+                var msg = string.IsNullOrWhiteSpace(detail)
+                    ? Loc.T("Help.ResetService.Fail")
+                    : $"{Loc.T("Help.ResetService.Fail")}：{detail}";
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Warn(msg);
+            }
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
     }
 
     private void ShowHelpUpdateProgress(double percent, bool indeterminate)

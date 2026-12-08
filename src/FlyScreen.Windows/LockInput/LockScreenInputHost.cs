@@ -57,6 +57,10 @@ public static class LockScreenInputHost
         return wantEnabled ? LockScreenInputBridge.HelperEnabled : true;
     }
 
+    /// <summary>帮助「重置服务」：重新部署并启动玄鸟·守护，同时打开锁屏/UAC 控制增强能力。</summary>
+    public static bool ResetGuardService()
+        => Apply(wantEnabled: true);
+
     /// <summary>正常退出 / 更新前调用，禁止守护拉起主程序。</summary>
     public static void DisarmAppWatch()
         => GuardRuntimeState.DisarmAppWatch();

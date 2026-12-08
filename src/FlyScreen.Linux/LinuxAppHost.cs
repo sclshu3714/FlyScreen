@@ -151,7 +151,8 @@ public sealed class LinuxAppHost : IAsyncDisposable
             Injector.EnsureCursorVisible();
             LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName);
         };
-        ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, LinuxIdleInhibit.SetActive);
+        ScreenSaverBlock = new ScreenSaverBlockService(
+            Settings, Connections, LinuxIdleInhibit.SetMode, () => LinuxLockScreenSession.IsLocked);
         BehaviorSync = new BehaviorSyncHelper(Settings, Connections);
         BehaviorSync.StatusMessage += PublishStatus;
         BehaviorSync.BehaviorSyncedFromPeer += peer =>
@@ -501,7 +502,10 @@ public sealed class LinuxAppHost : IAsyncDisposable
     }
 
     private void OnLocalScreenLockChanged(bool locked)
-        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+    {
+        ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
+    }
 
     private static bool TryInjectViaLockHelper(MouseMovePayload p)
     {

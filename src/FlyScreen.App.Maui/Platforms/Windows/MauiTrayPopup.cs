@@ -89,7 +89,9 @@ internal sealed class MauiTrayPopup : IDisposable
         IReadOnlyList<(string Label, Action Action, byte[]? IconPng)>? toolShortcuts,
         IReadOnlyList<(string Label, Action Action)>? lockMachines,
         Action onLockAll,
+        IReadOnlyList<(string Label, Action Action)>? unlockMachines,
         Action onUnlockAll,
+        IReadOnlyList<(string Label, Action Action)>? shutdownMachines,
         Action onShutdownAll,
         bool lockTurnOffDisplay,
         Action<bool> onLockTurnOffDisplayChanged)
@@ -149,42 +151,12 @@ internal sealed class MauiTrayPopup : IDisposable
 
         _submenus[toolsClickIndex] = new SubmenuSpec { Items = toolItems };
 
-        var lockClickIndex = CountClickable();
-        _rows.Add(new TrayRow
-        {
-            Label = TrayLockMenu.LockLabel,
-            IsSubmenu = true,
-            IconCode = TrayMenuIcons.Lock
-        });
-        var lockItems = new List<MauiTraySubItem>();
-        if (lockMachines != null)
-        {
-            foreach (var (label, action) in lockMachines)
-                lockItems.Add(MauiTraySubItem.Click(label, action, iconCode: TrayMenuIcons.Computer));
-        }
-
-        if (TrayLockMenu.TurnOffDisplayUiEnabled)
-        {
-            lockItems.Add(MauiTraySubItem.ClickWithTrailingCheck(
-                TrayLockMenu.AllLabel,
-                onLockAll,
-                TrayLockMenu.TurnOffDisplayLabel,
-                lockTurnOffDisplay,
-                onLockTurnOffDisplayChanged,
-                iconCode: TrayMenuIcons.LockAll));
-        }
-        else
-        {
-            lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.AllLabel, onLockAll, iconCode: TrayMenuIcons.LockAll));
-        }
-
-        lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.UnlockAllLabel, onUnlockAll, iconCode: TrayMenuIcons.UnlockAll));
-        lockItems.Add(MauiTraySubItem.Click(TrayLockMenu.ShutdownAllLabel, onShutdownAll, iconCode: TrayMenuIcons.ShutdownAll));
-        _submenus[lockClickIndex] = new SubmenuSpec
-        {
-            Items = lockItems,
-            SepBeforeTrailing = lockItems.Count > 3 ? 3 : 0
-        };
+        AddPeerSubmenu(TrayLockMenu.LockLabel, TrayMenuIcons.Lock, lockMachines, onLockAll, TrayMenuIcons.LockAll,
+            lockTurnOffDisplay, onLockTurnOffDisplayChanged);
+        AddPeerSubmenu(TrayLockMenu.UnlockLabel, TrayMenuIcons.UnlockAll, unlockMachines, onUnlockAll,
+            TrayMenuIcons.UnlockAll, false, _ => { });
+        AddPeerSubmenu(TrayLockMenu.ShutdownLabel, TrayMenuIcons.ShutdownAll, shutdownMachines, onShutdownAll,
+            TrayMenuIcons.ShutdownAll, false, _ => { });
 
         _sepAfterClickIndex.Add(CountClickable() - 1);
         AddClick(Loc.T("Tray.About"), onAbout, TrayMenuIcons.About);
@@ -192,6 +164,51 @@ internal sealed class MauiTrayPopup : IDisposable
 
         _itemRects = new Rectangle[CountClickable()];
         MeasureAndBuildHwnd();
+    }
+
+    private void AddPeerSubmenu(
+        string title,
+        string titleIcon,
+        IReadOnlyList<(string Label, Action Action)>? machines,
+        Action onAll,
+        string allIcon,
+        bool turnOffDisplay,
+        Action<bool> onTurnOffChanged)
+    {
+        var clickIndex = CountClickable();
+        _rows.Add(new TrayRow
+        {
+            Label = title,
+            IsSubmenu = true,
+            IconCode = titleIcon
+        });
+        var items = new List<MauiTraySubItem>();
+        if (machines != null)
+        {
+            foreach (var (label, action) in machines)
+                items.Add(MauiTraySubItem.Click(label, action, iconCode: TrayMenuIcons.Computer));
+        }
+
+        if (title == TrayLockMenu.LockLabel && TrayLockMenu.TurnOffDisplayUiEnabled)
+        {
+            items.Add(MauiTraySubItem.ClickWithTrailingCheck(
+                TrayLockMenu.AllLabel,
+                onAll,
+                TrayLockMenu.TurnOffDisplayLabel,
+                turnOffDisplay,
+                onTurnOffChanged,
+                iconCode: allIcon));
+        }
+        else
+        {
+            items.Add(MauiTraySubItem.Click(TrayLockMenu.AllLabel, onAll, iconCode: allIcon));
+        }
+
+        _submenus[clickIndex] = new SubmenuSpec
+        {
+            Items = items,
+            SepBeforeTrailing = machines is { Count: > 0 } ? 1 : 0
+        };
     }
 
     private int CountClickable()
@@ -215,7 +232,9 @@ internal sealed class MauiTrayPopup : IDisposable
         IReadOnlyList<(string Label, Action Action, byte[]? IconPng)>? toolShortcuts = null,
         IReadOnlyList<(string Label, Action Action)>? lockMachines = null,
         Action? onLockAll = null,
+        IReadOnlyList<(string Label, Action Action)>? unlockMachines = null,
         Action? onUnlockAll = null,
+        IReadOnlyList<(string Label, Action Action)>? shutdownMachines = null,
         Action? onShutdownAll = null,
         bool lockTurnOffDisplay = false,
         Action<bool>? onLockTurnOffDisplayChanged = null)
@@ -229,7 +248,9 @@ internal sealed class MauiTrayPopup : IDisposable
             toolShortcuts,
             lockMachines,
             onLockAll ?? (() => { }),
+            unlockMachines,
             onUnlockAll ?? (() => { }),
+            shutdownMachines,
             onShutdownAll ?? (() => { }),
             lockTurnOffDisplay,
             onLockTurnOffDisplayChanged ?? (_ => { }));

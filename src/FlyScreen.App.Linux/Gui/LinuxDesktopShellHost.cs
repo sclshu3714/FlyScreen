@@ -90,6 +90,8 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
 
     public void UnlockLocalScreen(string password) => LinuxScreenUnlock.TryUnlock(password);
 
+    public bool IsLocalScreenLocked => LinuxLockScreenSession.IsLocked;
+
     public void ShutdownLocalScreen() => LinuxScreenShutdown.TryShutdown();
 
     public bool IsLockInputHelperRunning => LinuxLockScreenInputHost.IsRunning;

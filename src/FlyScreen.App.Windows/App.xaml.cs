@@ -174,4 +174,33 @@ public partial class App : System.Windows.Application
         _singleInstance = null;
         base.OnExit(e);
     }
+
+    /// <summary>提权重启前释放单实例互斥，避免新进程被当成二次启动。</summary>
+    internal static void ReleaseSingleInstanceForRelaunch()
+    {
+        if (Current is not App app) return;
+        try { app._singleInstance?.Dispose(); }
+        catch { /* ignore */ }
+        app._singleInstance = null;
+    }
+
+    /// <summary>UAC 取消后尽量重新占用单实例互斥。</summary>
+    internal static bool TryReacquireSingleInstance()
+    {
+        if (Current is not App app) return false;
+        if (app._singleInstance != null) return true;
+        if (!SingleInstanceHelper.TryStartPrimary(out app._singleInstance))
+            return false;
+        app._singleInstance.StartListening(() =>
+        {
+            app.Dispatcher.BeginInvoke(() =>
+            {
+                if (app.MainWindow is MainWindow mw)
+                    mw.BringToFront();
+                else if (app.Windows.OfType<MainWindow>().FirstOrDefault() is { } existing)
+                    existing.BringToFront();
+            });
+        });
+        return true;
+    }
 }

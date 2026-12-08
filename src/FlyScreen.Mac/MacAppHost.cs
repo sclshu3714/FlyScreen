@@ -161,7 +161,8 @@ public sealed class MacAppHost : IAsyncDisposable
         {
             LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName);
         };
-        ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, MacIdleInhibit.SetActive);
+        ScreenSaverBlock = new ScreenSaverBlockService(
+            Settings, Connections, MacIdleInhibit.SetMode, () => MacLockScreenSession.IsLocked);
         BehaviorSync = new BehaviorSyncHelper(Settings, Connections);
         BehaviorSync.StatusMessage += PublishStatus;
         BehaviorSync.BehaviorSyncedFromPeer += peer =>
@@ -522,7 +523,10 @@ public sealed class MacAppHost : IAsyncDisposable
     }
 
     private void OnLocalScreenLockChanged(bool locked)
-        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+    {
+        ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
+    }
 
     private static bool TryInjectViaLockHelper(MouseMovePayload p)
     {

@@ -37,8 +37,11 @@ public interface IDesktopShellHost
     /// <summary>本机锁屏（托盘主菜单「锁屏」/ 对端 LockScreen）。</summary>
     void LockLocalScreen(bool turnOffDisplay = false) { }
 
-    /// <summary>本机解锁（托盘「全部解锁」/ 对端 UnlockScreen）。本机不参与全部解锁时可空实现。</summary>
+    /// <summary>本机解锁（托盘解锁 / 对端 UnlockScreen）。</summary>
     void UnlockLocalScreen(string password) { }
+
+    /// <summary>本机会话是否已锁屏。托盘解锁与空闲抑制用。</summary>
+    bool IsLocalScreenLocked => false;
 
     /// <summary>本机关机（托盘「全部关机」/ 对端 ShutdownComputer）。</summary>
     void ShutdownLocalScreen() { }
@@ -48,6 +51,12 @@ public interface IDesktopShellHost
 
     /// <summary>应用控制增强服务助手开关。返回是否与期望一致。</summary>
     bool ApplyLockInputHelper(bool wantEnabled) => !wantEnabled;
+
+    /// <summary>帮助「重置服务」：重新启用/修复控制增强（Win 为重装玄鸟·守护）。</summary>
+    bool ResetGuardService() => ApplyLockInputHelper(true);
+
+    /// <summary>是否在帮助页显示「重置服务」（桌面端均支持）。</summary>
+    bool SupportsGuardReset => true;
 
     /// <summary>锁屏助手说明文案键（Tip.*）。</summary>
     string LockInputHelperTipKey => "Tip.LockInputHelper";

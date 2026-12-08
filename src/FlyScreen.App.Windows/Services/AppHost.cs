@@ -126,7 +126,8 @@ public sealed class AppHost : IAsyncDisposable
         // 勿永久关掉 EasyMouseEnabled（否则会话异常结束时穿边会一直失效）
         Input.TryHandleLocalFilePasteHotkey = () => Clipboard.TryHandlePasteHotkey();
         Input.PrefetchRemoteFilesForLikelyPaste = () => Clipboard.PrefetchForLikelyPaste();
-        ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, WindowsIdleInhibit.SetActive);
+        ScreenSaverBlock = new ScreenSaverBlockService(
+            Settings, Connections, WindowsIdleInhibit.SetMode, () => LockScreenSession.IsLocked);
         _behaviorSync = new BehaviorSyncHelper(Settings, Connections);
         _behaviorSync.StatusMessage += PublishStatus;
         _behaviorSync.BehaviorSyncedFromPeer += from =>
@@ -847,7 +848,10 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     private void OnLocalScreenLockChanged(bool locked)
-        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+    {
+        ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
+    }
 
     /// <summary>
     /// EdgeMouse 依赖 SwitchFocus；手机 AbsPointer 可能未发 SwitchFocus，

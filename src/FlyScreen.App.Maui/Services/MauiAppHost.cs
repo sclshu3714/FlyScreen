@@ -166,7 +166,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         };
 #if WINDOWS
         ScreenSaverBlock = new ScreenSaverBlockService(
-            Settings, Connections, FlyScreen.Helpers.WindowsIdleInhibit.SetActive);
+            Settings, Connections, FlyScreen.Helpers.WindowsIdleInhibit.SetMode,
+            () => FlyScreen.LockInput.LockScreenSession.IsLocked);
 #else
         ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, static _ => { });
 #endif
@@ -1196,7 +1197,10 @@ public sealed class MauiAppHost : IAsyncDisposable
 
 #if WINDOWS
     private void OnLocalScreenLockChanged(bool locked)
-        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+    {
+        ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
+    }
 #endif
 
     /// <summary>

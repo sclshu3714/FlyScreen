@@ -50,7 +50,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private bool _helpFixReady;
     private bool _compactLayout;
     private bool _navOpen;
-    private const double CompactWidthBreakpoint = 720;
+    private MauiUiMetrics _ui = MauiUiProfile.Desktop();
+    private const double CompactWidthBreakpoint = MauiUiProfile.CompactWidthBreakpoint;
     private string? _logProgramId;
     private string? _logProgramName;
     private int _logPageFromLatest;
@@ -615,6 +616,13 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         if (_host.Settings.CheckUpdatesOnStartup)
             _ = CheckUpdatesOnStartupQuietAsync();
+
+#if WINDOWS
+        // 非管理员点「重置服务」后提权重启：自动继续重置
+        if (WindowsElevation.HasArg(WindowsElevation.ResetGuardArg)
+            && FlyScreen.LockInput.LockScreenInputServiceControl.IsProcessElevated())
+            _ = RunHelpResetServiceAsync(promptElevate: false);
+#endif
     }
 
     private async Task CheckUpdatesOnStartupQuietAsync()
@@ -736,9 +744,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
             // ignore
         }
 
-        // 手机 / 窄屏用抽屉；平板横屏与桌面用固定侧栏
-        var compact = width < CompactWidthBreakpoint
-                      || DeviceInfo.Idiom == DeviceIdiom.Phone;
+        var metrics = MauiUiProfile.Resolve(width, Height);
+        _ui = metrics;
+        var compact = metrics.CompactNav;
         _compactLayout = compact;
 
         PhoneTopBar.IsVisible = compact;
@@ -753,42 +761,169 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         // 宽屏：主区左侧让出固定侧栏；窄屏主区全宽
         MainPane.Margin = compact ? new Thickness(0) : new Thickness(168, 0, 0, 0);
-        MainPane.Padding = compact ? new Thickness(12) : new Thickness(16);
+        MainPane.Padding = new Thickness(metrics.PagePad);
 
+        ApplyUiChrome(metrics);
+        ApplyPageHints(metrics);
         ApplyLayoutActionsPlacement(compact);
         ApplyOptionsPlacement(compact);
         EnsureOptionsScrollPolicy();
-        ApplyProgToolbarLabels(iconOnly: compact || width < 560);
-        ApplyLogToolbarLabels(iconOnly: compact || width < 720);
-        ApplyXferToolbarLabels(iconOnly: compact || width < 640);
+        ApplyProgToolbarLabels(iconOnly: compact || width < 560 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
+        ApplyLogToolbarLabels(iconOnly: compact || width < 720 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
+        ApplyXferToolbarLabels(iconOnly: compact || width < 640 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
         ApplyProgListColumns();
         ApplyXferListColumns();
         ApplyConnConfigListColumns();
+        ApplyDeviceListColumns();
         if (PageTools.IsVisible)
             RefreshToolsPage();
     }
 
-    /// <summary>
-    /// 仅手机：收窄连接配置「类型 / 操作」列，小按钮正方形，刷新钮与两枚小钮外缘对齐；桌面/平板不改。
-    /// </summary>
+    /// <summary>顶栏 / 底栏 / 卡片边距 / 标题字号：按档位收紧，Desktop 保持原值。</summary>
+    private void ApplyUiChrome(MauiUiMetrics m)
+    {
+        if (PhoneTopBar != null)
+        {
+            PhoneTopBar.HeightRequest = m.TopBarH;
+            PhoneTopBar.Padding = m.Kind == MauiUiProfileKind.PhoneLandscape
+                ? new Thickness(2, 0, 6, 0)
+                : new Thickness(4, 0, 8, 0);
+        }
+
+        if (MenuBtn != null)
+        {
+            MenuBtn.WidthRequest = m.TopBarBtn;
+            MenuBtn.MinimumWidthRequest = m.TopBarBtn;
+            MenuBtn.HeightRequest = m.TopBarBtn;
+        }
+
+        if (PhoneMsgBtn != null)
+        {
+            PhoneMsgBtn.WidthRequest = m.TopBarBtn;
+            PhoneMsgBtn.MinimumWidthRequest = m.TopBarBtn;
+            PhoneMsgBtn.HeightRequest = m.TopBarBtn;
+        }
+
+        if (PhoneMsgBtn?.Parent is Grid msgHost)
+        {
+            msgHost.WidthRequest = m.TopBarBtn;
+            msgHost.HeightRequest = m.TopBarBtn;
+        }
+
+        if (PhoneProjectBtn != null)
+            PhoneProjectBtn.HeightRequest = Math.Max(28, m.TopBarBtn - 4);
+
+        if (PhoneTitleLabel != null)
+            PhoneTitleLabel.FontSize = m.Kind == MauiUiProfileKind.PhoneLandscape ? 14 : 16;
+
+        if (FooterBar != null)
+            FooterBar.Margin = new Thickness(0, m.FooterMarginTop, 0, 0);
+
+        foreach (var btn in new[] { ApplyBtn, ExitBtn, TrayBtn })
+        {
+            if (btn == null) continue;
+            btn.HeightRequest = m.FooterBtnH;
+            btn.MinimumWidthRequest = m.FooterMinW;
+            btn.Padding = m.Kind == MauiUiProfileKind.PhoneLandscape
+                ? new Thickness(12, 0)
+                : new Thickness(16, 0);
+        }
+
+        ApplyCardPad(PageBasic, m.CardPad);
+        ApplyCardPad(PageSecurity, m.CardPad);
+        ApplyCardPad(PanelConnConfig, m.CardPad);
+        ApplyCardPad(PanelDeviceMgmt, m.CardPad);
+        ApplyCardPad(PageTransfer, m.CardPad);
+        ApplyCardPad(PagePrograms, m.CardPad);
+        ApplyCardPad(PageTools, m.CardPad);
+        ApplyCardPad(PageAbout, m.CardPad);
+        ApplyCardPad(PageHelp, m.CardPad);
+
+        SetTitleFont(LayoutTitleText, m.TitleFont);
+        SetTitleFont(SecurityTitleText, m.TitleFont);
+        SetTitleFont(ConnConfigTitleText, m.TitleFont);
+        SetTitleFont(DiscoveryTitleText, m.TitleFont);
+        SetTitleFont(XferTitleText, m.TitleFont);
+        SetTitleFont(ProgTitleText, m.TitleFont);
+        SetTitleFont(ToolsTitleText, m.TitleFont);
+
+        if (ToolsShortcutHost != null)
+        {
+            // 矮屏压缩快捷栏占位，把高度让给工具列表
+            ToolsShortcutHost.MinimumHeightRequest = m.Kind == MauiUiProfileKind.PhoneLandscape ? 40 : 72;
+            ToolsShortcutHost.Margin = m.Kind == MauiUiProfileKind.PhoneLandscape
+                ? new Thickness(0, 0, 0, 4)
+                : new Thickness(0, 0, 0, 12);
+        }
+
+        if (RefreshDiscoveryBtn != null)
+        {
+            RefreshDiscoveryBtn.HeightRequest = m.ConnBtn;
+            RefreshDiscoveryBtn.WidthRequest = m.ConnBtn;
+        }
+    }
+
+    private static void ApplyCardPad(VisualElement? host, double pad)
+    {
+        if (host == null) return;
+        if (host is Border b)
+        {
+            b.Padding = pad;
+            return;
+        }
+
+        if (host is not IVisualTreeElement vte) return;
+        foreach (var child in vte.GetVisualChildren())
+        {
+            if (child is Border { StrokeThickness: >= 1 } border && border.Padding.Left >= 8)
+            {
+                border.Padding = new Thickness(pad);
+                return;
+            }
+        }
+    }
+
+    private static void SetTitleFont(Label? label, double size)
+    {
+        if (label != null)
+            label.FontSize = size;
+    }
+
+    private void ApplyPageHints(MauiUiMetrics m)
+    {
+        var show = m.ShowPageHints;
+        SetHint(LayoutHintText, show, m.HintFont);
+        SetHint(SecurityHintText, show, m.HintFont);
+        SetHint(SecuritySyncHintText, show && m.Kind != MauiUiProfileKind.PhoneLandscape, m.HintFont);
+        SetHint(ConnConfigHintText, show, m.HintFont);
+        SetHint(DiscoveryHintText, show, m.HintFont);
+        SetHint(XferHintText, show, m.HintFont);
+        SetHint(ProgHintText, show, m.HintFont);
+        SetHint(ToolsHintText, show, m.HintFont);
+        SetHint(LogHintText, show, m.HintFont);
+    }
+
+    private static void SetHint(Label? label, bool show, double font)
+    {
+        if (label == null) return;
+        label.IsVisible = show;
+        label.FontSize = font;
+    }
+
+    /// <summary>连接配置列宽按 UiProfile（含平板 compact），不再仅限 Phone Idiom。</summary>
     private void ApplyConnConfigListColumns()
     {
         if (ConnListHeaderGrid == null || NicRowGrid == null || RefreshNicsBtn == null)
             return;
 
-        var phone = DeviceInfo.Idiom == DeviceIdiom.Phone;
-        // 类型刚好放下「本机网卡」四字；操作=方钮 34 + 间距 4 + 方钮 34
-        const double phoneType = 56;
-        const double phoneOp = 72;
-        const double phoneBtn = 34;
-        const double phoneGap = 4;
-        const double deskType = 100;
-        const double deskOp = 96;
-
-        var typeW = phone ? phoneType : deskType;
-        var opW = phone ? phoneOp : deskOp;
-        var spacing = phone ? 4.0 : 8.0;
-        var pad = phone ? new Thickness(8, 8) : new Thickness(12, 10);
+        var m = _ui;
+        var dense = m.Kind != MauiUiProfileKind.Desktop;
+        var typeW = m.ConnTypeCol;
+        var opW = m.ConnOpCol;
+        var spacing = m.ConnSpacing;
+        var pad = m.ConnPad;
+        var btn = m.ConnBtn;
+        var gap = m.ConnGap;
         var cols = new ColumnDefinitionCollection
         {
             new(new GridLength(typeW)),
@@ -798,7 +933,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         ConnListHeaderGrid.ColumnDefinitions = cols;
         ConnListHeaderGrid.ColumnSpacing = spacing;
-        ConnListHeaderGrid.Padding = phone ? new Thickness(8, 8) : new Thickness(12, 8);
+        ConnListHeaderGrid.Padding = dense ? new Thickness(8, 6) : new Thickness(12, 8);
 
         NicRowGrid.ColumnDefinitions = new ColumnDefinitionCollection
         {
@@ -810,21 +945,28 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (NicRowBorder != null)
             NicRowBorder.Padding = pad;
 
-        NicTitleText.FontSize = phone ? 12 : 14;
-        NicTitleText.HorizontalOptions = phone ? LayoutOptions.Fill : LayoutOptions.Center;
+        NicTitleText.FontSize = dense ? 12 : 14;
+        NicTitleText.HorizontalOptions = dense ? LayoutOptions.Fill : LayoutOptions.Center;
 
         RefreshNicsBtn.WidthRequest = opW;
-        RefreshNicsBtn.MinimumWidthRequest = phone ? opW : 28;
-        RefreshNicsBtn.HeightRequest = phone ? phoneBtn : 28;
+        RefreshNicsBtn.MinimumWidthRequest = dense ? opW : 28;
+        RefreshNicsBtn.HeightRequest = dense ? btn : 28;
+
+        if (AddEndpointBtn != null)
+        {
+            AddEndpointBtn.WidthRequest = dense ? Math.Max(32, btn + 4) : 96;
+            AddEndpointBtn.HeightRequest = dense ? btn : 28;
+            AddEndpointBtn.MinimumWidthRequest = dense ? btn : 28;
+        }
 
         if (EndpointList == null) return;
         foreach (var child in EndpointList.Children)
-            ApplyConnEndpointRowLayout(child, phone, typeW, opW, spacing, pad, phoneBtn, phoneGap);
+            ApplyConnEndpointRowLayout(child, dense, typeW, opW, spacing, pad, btn, gap);
     }
 
     private static void ApplyConnEndpointRowLayout(
         IView child,
-        bool phone,
+        bool dense,
         double typeW,
         double opW,
         double spacing,
@@ -848,14 +990,14 @@ public partial class MainPage : ContentPage, IWallpaperHost
         {
             if (el is Button kindBtn && kindBtn.ClassId == "ConnKindBtn")
             {
-                kindBtn.Padding = phone ? new Thickness(2, 0) : new Thickness(10, 0);
-                kindBtn.FontSize = phone ? 12 : 14;
-                kindBtn.HorizontalOptions = phone ? LayoutOptions.Fill : LayoutOptions.Center;
+                kindBtn.Padding = dense ? new Thickness(2, 0) : new Thickness(10, 0);
+                kindBtn.FontSize = dense ? 12 : 14;
+                kindBtn.HorizontalOptions = dense ? LayoutOptions.Fill : LayoutOptions.Center;
             }
             else if (el is Grid statusRow && statusRow.ClassId == "ConnStatusRow")
             {
-                // 手机：状态与「作为中继节点」占满整行左右展开；桌面仍贴在地址列下
-                if (phone)
+                // 窄档：状态与「作为中继节点」占满整行；桌面仍贴在地址列下
+                if (dense)
                 {
                     Grid.SetColumn(statusRow, 0);
                     Grid.SetColumnSpan(statusRow, 3);
@@ -868,7 +1010,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             }
             else if (el is Grid opGrid && opGrid.ClassId == "ConnOpGrid")
             {
-                if (phone)
+                if (dense)
                 {
                     opGrid.ColumnDefinitions = new ColumnDefinitionCollection
                     {
@@ -891,7 +1033,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 {
                     if (cell is not Grid cellGrid || cellGrid.ClassId != "ConnOpCell")
                         continue;
-                    if (phone)
+                    if (dense)
                     {
                         cellGrid.WidthRequest = phoneBtn;
                         cellGrid.HeightRequest = phoneBtn;
@@ -906,7 +1048,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
                     {
                         if (inner is not Button opBtn || opBtn.ClassId != "ConnOpBtn")
                             continue;
-                        if (phone)
+                        if (dense)
                         {
                             opBtn.WidthRequest = phoneBtn;
                             opBtn.HeightRequest = phoneBtn;
@@ -922,6 +1064,79 @@ public partial class MainPage : ContentPage, IWallpaperHost
                 }
             }
         }
+    }
+
+    /// <summary>设备管理表：按档隐藏次要列、收窄操作列。</summary>
+    private void ApplyDeviceListColumns()
+    {
+        if (DevListHeaderGrid == null) return;
+        var m = _ui;
+        var cols = BuildDeviceColumns(m);
+        var pad = m.Kind == MauiUiProfileKind.Desktop
+            ? new Thickness(12, 8)
+            : new Thickness(8, 6);
+
+        DevListHeaderGrid.ColumnDefinitions = cols;
+        DevListHeaderGrid.Padding = pad;
+        if (DevColKind != null) DevColKind.IsVisible = !m.DevHideKind;
+        if (DevColAddr != null) DevColAddr.IsVisible = !m.DevHideAddr;
+        if (DevColStatus != null) DevColStatus.IsVisible = !m.DevHideStatus;
+        if (DevColOp != null) DevColOp.IsVisible = true;
+
+        if (DeviceInventoryList == null) return;
+        foreach (var child in DeviceInventoryList.Children)
+            ApplyDeviceRowColumns(child, cols, pad, m);
+    }
+
+    private static ColumnDefinitionCollection BuildDeviceColumns(MauiUiMetrics m)
+    {
+        if (m.Kind == MauiUiProfileKind.Desktop)
+        {
+            return
+            [
+                new(new GridLength(1.4, GridUnitType.Star)),
+                new(new GridLength(70)),
+                new(new GridLength(1.2, GridUnitType.Star)),
+                new(new GridLength(1.6, GridUnitType.Star)),
+                new(new GridLength(96))
+            ];
+        }
+
+        // 名称* / 类型 / 地址 / 状态 / 操作；隐藏列宽为 0
+        var kind = m.DevHideKind ? 0d : 56d;
+        var addr = m.DevHideAddr ? 0d : 72d;
+        var status = m.DevHideStatus ? 0d : 64d;
+        return
+        [
+            new(GridLength.Star),
+            new(new GridLength(kind)),
+            new(new GridLength(addr)),
+            new(new GridLength(status)),
+            new(new GridLength(m.DevOpCol))
+        ];
+    }
+
+    private static void ApplyDeviceRowColumns(IView child, ColumnDefinitionCollection cols, Thickness pad, MauiUiMetrics m)
+    {
+        if (child is not VerticalStackLayout stack) return;
+        foreach (var part in stack.Children)
+        {
+            if (part is not Grid row) continue;
+            row.ColumnDefinitions = CloneColumns(cols);
+            row.Padding = pad.Left == 12 ? new Thickness(12, 10) : new Thickness(pad.Left, 6);
+            if (row.Children.Count < 5) continue;
+            if (row.Children[1] is VisualElement kind) kind.IsVisible = !m.DevHideKind;
+            if (row.Children[2] is VisualElement addr) addr.IsVisible = !m.DevHideAddr;
+            if (row.Children[3] is VisualElement status) status.IsVisible = !m.DevHideStatus;
+        }
+    }
+
+    private static ColumnDefinitionCollection CloneColumns(ColumnDefinitionCollection src)
+    {
+        var copy = new ColumnDefinitionCollection();
+        foreach (var c in src)
+            copy.Add(new ColumnDefinition(c.Width));
+        return copy;
     }
 
     // 方向 / 文件名 / 状态 / 操作必显；窄屏先藏大小，再藏对端；状态与操作固定窄宽
@@ -943,6 +1158,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         if (XferToolBarHost == null || Width <= 1) return;
         var forceIcon = _compactLayout || Width < 640
+                        || _ui.Kind == MauiUiProfileKind.PhoneLandscape
                         || (XferToolBarHost.Width > 1 && XferToolBarHost.Width < 420);
         ApplyXferToolbarLabels(forceIcon);
     }
@@ -966,15 +1182,15 @@ public partial class MainPage : ContentPage, IWallpaperHost
             MauiAppIcons.SetIconButton(ClearTransfersBtn, IconCodes.Close, Loc.T("Xfer.ClearDone"));
         }
 
-        var minW = iconOnly ? 34.0 : 0.0;
-        var maxW = iconOnly ? 34.0 : 160.0;
         var pad = iconOnly ? new Thickness(0) : new Thickness(10, 0);
+        var btnH = _ui.IconToolBtn;
         foreach (var b in new[] { DirectTransferBtn, OpenInboxBtn, ReceiveClipboardBtn, ClearTransfersBtn })
         {
             b.Padding = pad;
-            b.MinimumWidthRequest = iconOnly ? minW : 36;
-            b.MaximumWidthRequest = maxW;
-            b.WidthRequest = iconOnly ? 34 : -1;
+            b.HeightRequest = btnH;
+            b.MinimumWidthRequest = iconOnly ? btnH : 36;
+            b.MaximumWidthRequest = iconOnly ? btnH : 160;
+            b.WidthRequest = iconOnly ? btnH : -1;
         }
 
         if (XferToolSep != null)
@@ -1512,14 +1728,32 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         Grid.SetRow(LayoutActions, 2);
         Grid.SetRow(MatrixBorder, 3);
-        LayoutActions.Margin = new Thickness(0, 0, 0, 10);
+        var shortH = _ui.Kind == MauiUiProfileKind.PhoneLandscape;
+        LayoutActions.Margin = new Thickness(0, 0, 0, shortH ? 4 : 10);
         LayoutActions.HorizontalOptions = LayoutOptions.Fill;
         LayoutActions.ClearValue(WidthRequestProperty);
 
-        // 窄宽或横屏矮屏：隐藏提示文字、按钮只留符号
-        var narrow = compact || Width < 520 || (Height > 0 && Height < 420);
-        LayoutDragTipText.IsVisible = !narrow;
+        // 窄宽或矮屏：隐藏提示文字、按钮只留符号
+        var narrow = compact || Width < 520 || shortH || (Height > 0 && Height < 420);
+        LayoutDragTipText.IsVisible = !narrow && _ui.ShowPageHints;
         ApplyLayoutToolbarLabels(iconOnly: narrow);
+
+        var btnH = _ui.IconToolBtn;
+        foreach (var b in new[] { AddMachineBtn, RemoveMachineBtn, ReconnectBtn, TouchpadBtn })
+        {
+            if (b == null) continue;
+            b.HeightRequest = btnH;
+            if (narrow)
+            {
+                b.WidthRequest = btnH;
+                b.MinimumWidthRequest = btnH;
+            }
+            else
+            {
+                b.ClearValue(VisualElement.WidthRequestProperty);
+                b.MinimumWidthRequest = 36;
+            }
+        }
     }
 
     private void ApplyLayoutToolbarLabels(bool iconOnly)
@@ -1569,10 +1803,22 @@ public partial class MainPage : ContentPage, IWallpaperHost
             MauiAppIcons.SetIconButton(ProgStopBtn, IconCodes.Stop, Loc.T("Prog.Stop"));
         }
         var pad = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
-        ProgAddBtn.Padding = pad;
-        ProgDeleteBtn.Padding = pad;
-        ProgStartBtn.Padding = pad;
-        ProgStopBtn.Padding = pad;
+        var btnH = _ui.IconToolBtn;
+        foreach (var b in new[] { ProgAddBtn, ProgDeleteBtn, ProgStartBtn, ProgStopBtn })
+        {
+            b.Padding = pad;
+            b.HeightRequest = btnH;
+            if (iconOnly)
+            {
+                b.WidthRequest = btnH;
+                b.MinimumWidthRequest = btnH;
+            }
+            else
+            {
+                b.ClearValue(VisualElement.WidthRequestProperty);
+                b.MinimumWidthRequest = 36;
+            }
+        }
     }
 
     private void MenuBtn_Clicked(object? sender, EventArgs e)
@@ -1641,12 +1887,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
         DrawCursorCheck.IsChecked = s.DrawMouseCursor;
         EasyMouseCheck.IsChecked = s.EasyMouse;
 #if WINDOWS
-        LockInputHelperRow.IsVisible = true;
-        // 勾选表示控制增强能力偏好，与守护服务常驻无关
-        LockInputHelperCheck.IsChecked = s.LockScreenInputHelper
-            || FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
-#else
-        LockInputHelperRow.IsVisible = false;
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsVisible = true;
 #endif
         SyncNotifyInjectCheck();
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
@@ -1730,7 +1972,11 @@ public partial class MainPage : ContentPage, IWallpaperHost
         RelativeMouseLabel.Text = Loc.T("Opt.MoveRel");
         BlockCornersLabel.Text = Loc.T("Opt.BlockCorner");
         EasyMouseLabel.Text = Loc.T("Opt.EasyMouse");
-        LockInputHelperLabel.Text = Loc.T("Opt.LockInputHelper");
+        if (HelpResetServiceBtn != null)
+        {
+            HelpResetServiceBtn.Text = Loc.T("Help.ResetService");
+            ToolTipProperties.SetText(HelpResetServiceBtn, Loc.T("Help.ResetService.Tip"));
+        }
         NotifyInjectLabel.Text = Loc.T("Opt.NotifyInject");
         NotifyInjectTipLabel.Text = Loc.T("Opt.NotifyInjectTip");
         A11yInjectLabel.Text = Loc.T("Opt.A11yInject");
@@ -3174,7 +3420,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         var ws = ToolService.Instance.Workspace;
         var hasTabs = ws.HasOpenTabs;
-        ToolsHintText.IsVisible = !hasTabs || ws.IsShowingCatalog;
+        ToolsHintText.IsVisible = _ui.ShowPageHints && (!hasTabs || ws.IsShowingCatalog);
         ToolsTitleText.IsVisible = !hasTabs;
 
         if (!_toolsBreadcrumbWired)
@@ -3347,13 +3593,13 @@ public partial class MainPage : ContentPage, IWallpaperHost
     /// <summary>手机竖屏 1 列；电脑宽度够时至少 2 列；更宽/横屏继续加列。</summary>
     private int ResolveToolColumns(double hostWidth)
     {
-        var phonePortrait = DeviceInfo.Idiom == DeviceIdiom.Phone
-            && DeviceDisplay.MainDisplayInfo.Orientation == DisplayOrientation.Portrait;
-        if (phonePortrait)
+        if (_ui.Kind == MauiUiProfileKind.PhonePortrait)
             return 1;
+        if (_ui.Kind == MauiUiProfileKind.PhoneLandscape)
+            return hostWidth >= 520 ? 2 : 1;
 
         if (hostWidth < 40)
-            return DeviceInfo.Idiom == DeviceIdiom.Phone ? 1 : 2;
+            return _ui.CompactNav ? 1 : 2;
 
         var byWidth = Math.Max(1, (int)Math.Floor(hostWidth / ToolCardMinSlot));
         // 电脑 / 平板 / 横屏：≥400 时默认至少两列
@@ -4693,16 +4939,18 @@ public partial class MainPage : ContentPage, IWallpaperHost
             MauiAppIcons.SetIconButton(LogCopyBtn, IconCodes.Copy, Loc.T("Log.Copy"));
             MauiAppIcons.SetIconButton(LogClearBtn, IconCodes.Close, Loc.T("Log.Clear"));
         }
-        // 覆盖 NormalBtn 默认 MinimumWidthRequest=88，窄屏图标钮约 30px
-        var minW = iconOnly ? 30.0 : 0.0;
-        var maxW = iconOnly ? 30.0 : 120.0;
+        // 覆盖 NormalBtn 默认 MinimumWidthRequest=88；高度跟 UiProfile
+        var btnH = Math.Min(30, _ui.IconToolBtn);
+        var minW = iconOnly ? btnH : 0.0;
+        var maxW = iconOnly ? btnH : 120.0;
         var pad = iconOnly ? new Thickness(0) : new Thickness(8, 0);
         foreach (var b in new[] { LogPrevBtn, LogNextBtn, LogLatestBtn, LogDateBtn, LogDownloadBtn, LogCopyBtn, LogClearBtn })
         {
             b.Padding = pad;
+            b.HeightRequest = btnH;
             b.MinimumWidthRequest = minW;
             b.MaximumWidthRequest = maxW;
-            b.WidthRequest = iconOnly ? 30 : -1;
+            b.WidthRequest = iconOnly ? btnH : -1;
         }
         var hostW = LogToolBarHost?.Width ?? 0;
         LogLevelFilter.WidthRequest = iconOnly
@@ -4722,6 +4970,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (LogToolBarHost == null || Width <= 1) return;
         // 整行工具栏（标题已分行）：约 5×30+筛选 仍放不下时再压图标
         var forceIcon = _compactLayout || Width < 720
+                        || _ui.Kind == MauiUiProfileKind.PhoneLandscape
                         || (LogToolBarHost.Width > 1 && LogToolBarHost.Width < 360);
         ApplyLogToolbarLabels(forceIcon);
     }
@@ -5280,10 +5529,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
         var layoutMerge = !removedAny && newSet.Count >= prevSet.Count;
 
         var wantAutoStart = AutoStartCheck.IsChecked == true;
-#if WINDOWS
-        // 必须在 LoadUi 之前读取：LoadUi 会按「服务是否在跑」清掉勾选并写回设置
-        var wantLockInput = LockInputHelperCheck.IsChecked == true;
-#endif
         _host.ApplyFromUi(
             KeyEntry.Password ?? "",
             newSlots,
@@ -5311,9 +5556,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
             lang,
             ReadEdgeCrossModeUi());
 
-#if WINDOWS
-        _host.Settings.LockScreenInputHelper = wantLockInput;
-#endif
         Loc.SetCulture(lang);
         UiWallpaperStore.ApplyThemePolicy(
             _host.Settings,
@@ -5349,36 +5591,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
         else
             StatusLabel.Text = Loc.T("Sys.Applied");
 
-#if WINDOWS
-        // 先落地锁屏助手实际状态，再 BehaviorSync，避免对端与本机不一致
-        LockInputHelperCheck.IsChecked = wantLockInput;
-        _host.Settings.LockScreenInputHelper = wantLockInput;
-        _host.Settings.Save();
-        var lockOk = await Task.Run(() => FlyScreen.LockInput.LockScreenInputHost.Apply(wantLockInput))
-            .ConfigureAwait(true);
-        var lockActual = wantLockInput && lockOk && FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
-        _host.Settings.LockScreenInputHelper = lockActual;
-        _host.Settings.Save();
-        LockInputHelperCheck.IsChecked = lockActual;
-
-        if (wantLockInput && (!lockOk || !lockActual))
-        {
-            var detail = FlyScreen.LockInput.LockScreenInputServiceControl.LastError;
-            var msg = string.IsNullOrWhiteSpace(detail)
-                ? Loc.T("Status.LockInputHelper.Fail")
-                : $"{Loc.T("Status.LockInputHelper.Fail")}：{detail}";
-            StatusLabel.Text = msg;
-            AppLog.Warn(msg);
-        }
-        else if (wantLockInput)
-        {
-            StatusLabel.Text = Loc.T("Status.LockInputHelper.On");
-            AppLog.Info(Loc.T("Status.LockInputHelper.On"));
-        }
-        else
-            AppLog.Info(Loc.T("Status.LockInputHelper.Off"));
-        try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
-#endif
         await _host.BroadcastBehaviorSyncAsync();
     }
 
@@ -5477,7 +5689,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
     /// </summary>
     private void EnsureOptionsScrollPolicy()
     {
-#if WINDOWS
         if (PageOptions == null) return;
         if (!_optionsScrollHooked)
         {
@@ -5486,27 +5697,36 @@ public partial class MainPage : ContentPage, IWallpaperHost
             PageOptions.HandlerChanged += (_, _) => Dispatcher.Dispatch(UpdateOptionsScrollPolicy);
             if (OptionsContentRoot != null)
                 OptionsContentRoot.SizeChanged += (_, _) => UpdateOptionsScrollPolicy();
-            // 默认先关滚动，布局后再按需打开
+            // 默认先关滚动，布局后再按需打开（矮屏/手机始终允许滚）
             PageOptions.Orientation = ScrollOrientation.Neither;
         }
 
         UpdateOptionsScrollPolicy();
-#endif
     }
 
     private void UpdateOptionsScrollPolicy()
     {
-#if WINDOWS
         if (PageOptions == null) return;
         var viewport = PageOptions.Height;
         // ScrollView 给子级无限高，* 行撑不开；用视口高度作最小高，功能卡才能填满
-        if (OptionsContentRoot != null && viewport > 1)
+        if (OptionsContentRoot != null && viewport > 1
+            && _ui.Kind == MauiUiProfileKind.Desktop)
             OptionsContentRoot.MinimumHeightRequest = viewport;
+        else if (OptionsContentRoot != null)
+            OptionsContentRoot.ClearValue(VisualElement.MinimumHeightRequestProperty);
+
         var contentH = OptionsContentRoot?.Height ?? 0;
+        var forceScroll = _ui.Kind is MauiUiProfileKind.PhoneLandscape or MauiUiProfileKind.PhonePortrait
+                          || _ui.Kind == MauiUiProfileKind.Tablet;
         var needScroll = PageOptions.IsVisible
                          && viewport > 1
-                         && contentH > viewport + 2;
+                         && (forceScroll || contentH > viewport + 2);
+        // 手机/平板：高级页始终可竖滚，避免矮屏裁切
+        if (forceScroll && PageOptions.IsVisible)
+            needScroll = true;
+
         PageOptions.Orientation = needScroll ? ScrollOrientation.Vertical : ScrollOrientation.Neither;
+#if WINDOWS
         if (PageOptions.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.ScrollViewer sv)
         {
             sv.VerticalScrollMode = needScroll
@@ -5762,6 +5982,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
         DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
         if (!ReferenceEquals(BindableLayout.GetItemsSource(DeviceInventoryList), _deviceInventory))
             BindableLayout.SetItemsSource(DeviceInventoryList, _deviceInventory);
+        // BindableLayout 重建行后按当前档位收窄列
+        Dispatcher.Dispatch(ApplyDeviceListColumns);
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -6736,6 +6958,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         HelpUpdateBtn.Text = _helpUpdateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
         HelpDiagBtn.Text = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.Text = Loc.T("Help.ResetService");
         HelpUpdateBtn.Style = (Style)Application.Current!.Resources[
             _helpUpdateReady ? "PrimaryBtn" : "SoftBlueBtn"];
         HelpDiagBtn.Style = (Style)Application.Current!.Resources[
@@ -6759,6 +6983,86 @@ public partial class MainPage : ContentPage, IWallpaperHost
         else
             await CheckHelpDiagAsync();
     }
+
+    private async void HelpResetService_Clicked(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        await RunHelpResetServiceAsync(promptElevate: true).ConfigureAwait(true);
+#else
+        await DisplayAlertAsync(Loc.T("Help.Title"), Loc.T("Help.ResetService.Fail"), "OK");
+#endif
+    }
+
+#if WINDOWS
+    private async Task RunHelpResetServiceAsync(bool promptElevate)
+    {
+        if (!FlyScreen.LockInput.LockScreenInputServiceControl.IsProcessElevated())
+        {
+            if (!promptElevate) return;
+            var go = await DisplayAlertAsync(
+                Loc.T("Help.ResetService.NeedAdminTitle"),
+                Loc.T("Help.ResetService.NeedAdmin"),
+                "确定",
+                "取消").ConfigureAwait(true);
+            if (!go) return;
+
+            try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+            FlyScreen.AppMaui.WinUI.App.ReleaseSingleInstanceForRelaunch();
+            if (!WindowsElevation.TryStartElevatedSelf(WindowsElevation.ResetGuardArg))
+            {
+                FlyScreen.AppMaui.WinUI.App.TryReacquireSingleInstance();
+                var msg = Loc.T("Help.ResetService.ElevateCancelled");
+                StatusLabel.Text = msg;
+                ShowHelpLog(msg);
+                return;
+            }
+
+            RequestAppExit();
+            return;
+        }
+
+        SetHelpBusy(true);
+        try
+        {
+            StatusLabel.Text = Loc.T("Help.ResetService.Working");
+            ShowHelpLog(Loc.T("Help.ResetService.Working"));
+            var ok = await Task.Run(FlyScreen.LockInput.LockScreenInputHost.ResetGuardService)
+                .ConfigureAwait(true);
+            var s = _host.Settings;
+            var actual = ok && FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
+            if (s.LockScreenInputHelper != actual)
+            {
+                s.LockScreenInputHelper = actual;
+                s.Save();
+            }
+
+            try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
+            await _host.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
+
+            if (actual)
+            {
+                var msg = Loc.T("Help.ResetService.Ok");
+                StatusLabel.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Info(msg);
+            }
+            else
+            {
+                var detail = FlyScreen.LockInput.LockScreenInputServiceControl.LastError;
+                var msg = string.IsNullOrWhiteSpace(detail)
+                    ? Loc.T("Help.ResetService.Fail")
+                    : $"{Loc.T("Help.ResetService.Fail")}：{detail}";
+                StatusLabel.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Warn(msg);
+            }
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+#endif
 
     private async Task CheckHelpUpdateAsync()
     {
@@ -6902,6 +7206,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
         HelpDocBtn.IsEnabled = !busy;
         HelpUpdateBtn.IsEnabled = !busy;
         HelpDiagBtn.IsEnabled = !busy;
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsEnabled = !busy;
     }
 
     private void ShowHelpDocument()

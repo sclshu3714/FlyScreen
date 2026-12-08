@@ -78,7 +78,7 @@ public static class MauiProgram
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("FlyIconSize", (handler, view) =>
         {
             if (view is not Button button) return;
-            Platforms.Android.MauiButtonIconSize.Apply(button, handler.PlatformView);
+            Platforms.Android.MauiButtonIconSize.Hook(button, handler.PlatformView);
         });
 
         // StyleClass=Mono → 系统等宽；勿用 FontFamily=Consolas（Win 未打包会炸 FontManager）

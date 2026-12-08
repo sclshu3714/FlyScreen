@@ -40,23 +40,30 @@ public sealed class TrayContextMenuWindow : Window
     private readonly IReadOnlyList<(string Label, Action Action, ImageSource? Icon)> _toolShortcuts;
     private readonly IReadOnlyList<(string Label, Action Action)> _lockMachines;
     private readonly Action _onLockAll;
+    private readonly IReadOnlyList<(string Label, Action Action)> _unlockMachines;
     private readonly Action _onUnlockAll;
+    private readonly IReadOnlyList<(string Label, Action Action)> _shutdownMachines;
     private readonly Action _onShutdownAll;
     private readonly bool _lockTurnOffDisplay;
     private readonly Action<bool> _onLockTurnOffDisplayChanged;
     private Popup? _switchPopup;
     private Popup? _toolsPopup;
-    private Popup? _lockPopup;
     private DispatcherTimer? _switchCloseTimer;
     private DispatcherTimer? _toolsCloseTimer;
-    private DispatcherTimer? _lockCloseTimer;
     private Border? _switchParentRow;
     private Border? _switchParentAccent;
     private Border? _toolsParentRow;
     private Border? _toolsParentAccent;
-    private Border? _lockParentRow;
-    private Border? _lockParentAccent;
+    private readonly List<SideFlyout> _peerFlyouts = [];
     private bool _closing;
+
+    private sealed class SideFlyout
+    {
+        public Popup? Popup;
+        public DispatcherTimer? Timer;
+        public Border? Row;
+        public Border? Accent;
+    }
 
     public TrayContextMenuWindow(
         Action onOpen,
@@ -71,7 +78,9 @@ public sealed class TrayContextMenuWindow : Window
         IReadOnlyList<(string Label, Action Action, ImageSource? Icon)>? toolShortcuts = null,
         IReadOnlyList<(string Label, Action Action)>? lockMachines = null,
         Action? onLockAll = null,
+        IReadOnlyList<(string Label, Action Action)>? unlockMachines = null,
         Action? onUnlockAll = null,
+        IReadOnlyList<(string Label, Action Action)>? shutdownMachines = null,
         Action? onShutdownAll = null,
         bool lockTurnOffDisplay = false,
         Action<bool>? onLockTurnOffDisplayChanged = null)
@@ -88,7 +97,9 @@ public sealed class TrayContextMenuWindow : Window
         _toolShortcuts = toolShortcuts ?? Array.Empty<(string, Action, ImageSource?)>();
         _lockMachines = lockMachines ?? Array.Empty<(string, Action)>();
         _onLockAll = onLockAll ?? (() => { });
+        _unlockMachines = unlockMachines ?? Array.Empty<(string, Action)>();
         _onUnlockAll = onUnlockAll ?? (() => { });
+        _shutdownMachines = shutdownMachines ?? Array.Empty<(string, Action)>();
         _onShutdownAll = onShutdownAll ?? (() => { });
         _lockTurnOffDisplay = lockTurnOffDisplay;
         _onLockTurnOffDisplayChanged = onLockTurnOffDisplayChanged ?? (_ => { });
@@ -129,7 +140,9 @@ public sealed class TrayContextMenuWindow : Window
         IReadOnlyList<(string Label, Action Action, ImageSource? Icon)>? toolShortcuts = null,
         IReadOnlyList<(string Label, Action Action)>? lockMachines = null,
         Action? onLockAll = null,
+        IReadOnlyList<(string Label, Action Action)>? unlockMachines = null,
         Action? onUnlockAll = null,
+        IReadOnlyList<(string Label, Action Action)>? shutdownMachines = null,
         Action? onShutdownAll = null,
         bool lockTurnOffDisplay = false,
         Action<bool>? onLockTurnOffDisplayChanged = null)
@@ -139,7 +152,7 @@ public sealed class TrayContextMenuWindow : Window
         var w = new TrayContextMenuWindow(
             onOpen, onReconnect, onProject, projectPhase, onAbout, onExit,
             switchMachines, disableLabel, onToggleDisable, toolShortcuts,
-            lockMachines, onLockAll, onUnlockAll, onShutdownAll,
+            lockMachines, onLockAll, unlockMachines, onUnlockAll, shutdownMachines, onShutdownAll,
             lockTurnOffDisplay, onLockTurnOffDisplayChanged);
         _open = w;
         // 先在光标处就位再显示。直接 Show 会先画在 (0,0)，再跳到鼠标，看起来从左上角闪过来。
@@ -190,7 +203,15 @@ public sealed class TrayContextMenuWindow : Window
         stack.Children.Add(BuildSeparator());
         stack.Children.Add(BuildSwitchFlyoutItem());
         stack.Children.Add(BuildToolsFlyoutItem());
-        stack.Children.Add(BuildLockFlyoutItem());
+        stack.Children.Add(BuildPeerFlyout(
+            TrayLockMenu.LockLabel, TrayMenuIcons.Lock, _lockMachines, TrayMenuIcons.LockAll, _onLockAll,
+            withTurnOff: true));
+        stack.Children.Add(BuildPeerFlyout(
+            TrayLockMenu.UnlockLabel, TrayMenuIcons.UnlockAll, _unlockMachines, TrayMenuIcons.UnlockAll, _onUnlockAll,
+            withTurnOff: false));
+        stack.Children.Add(BuildPeerFlyout(
+            TrayLockMenu.ShutdownLabel, TrayMenuIcons.ShutdownAll, _shutdownMachines, TrayMenuIcons.ShutdownAll, _onShutdownAll,
+            withTurnOff: false));
         stack.Children.Add(BuildSeparator());
         stack.Children.Add(BuildItem(Loc.T("Tray.About"), _onAbout, TrayMenuIcons.About));
         stack.Children.Add(BuildItem(Loc.T("Tray.Exit"), _onExit, TrayMenuIcons.Exit));
@@ -304,7 +325,7 @@ public sealed class TrayContextMenuWindow : Window
         void OpenSwitch()
         {
             CloseToolsFlyout();
-            CloseLockFlyout();
+            ClosePeerFlyouts();
             CancelSwitchClose();
             if (_switchPopup != null)
                 _switchPopup.IsOpen = true;
@@ -433,7 +454,7 @@ public sealed class TrayContextMenuWindow : Window
         void OpenTools()
         {
             CloseSwitchFlyout();
-            CloseLockFlyout();
+            ClosePeerFlyouts();
             CancelToolsClose();
             if (_toolsPopup != null)
                 _toolsPopup.IsOpen = true;
@@ -477,8 +498,17 @@ public sealed class TrayContextMenuWindow : Window
         };
     }
 
-    private FrameworkElement BuildLockFlyoutItem()
+    private FrameworkElement BuildPeerFlyout(
+        string title,
+        string titleIcon,
+        IReadOnlyList<(string Label, Action Action)> machines,
+        string allIcon,
+        Action onAll,
+        bool withTurnOff)
     {
+        var slot = new SideFlyout();
+        _peerFlyouts.Add(slot);
+
         var hoverBg = new SolidColorBrush(WpfColor.FromRgb(0xE8, 0xF2, 0xFF));
         var hoverBorder = new SolidColorBrush(WpfColor.FromRgb(0xA9, 0xC3, 0xDE));
         var accentBrush = new SolidColorBrush(WpfColor.FromRgb(0x25, 0x63, 0xEB));
@@ -493,10 +523,10 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(-8, 0, 0, 0)
         };
-        var icon = CreateTrayIcon(TrayMenuIcons.Lock, TrayItemIconBrush);
+        var icon = CreateTrayIcon(titleIcon, TrayItemIconBrush);
         var text = new TextBlock
         {
-            Text = TrayLockMenu.LockLabel,
+            Text = title,
             FontSize = 13,
             FontFamily = new WpfFontFamily("Microsoft YaHei UI, Segoe UI"),
             Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
@@ -536,22 +566,17 @@ public sealed class TrayContextMenuWindow : Window
             SnapsToDevicePixels = true
         };
 
-        var lockStack = new StackPanel { Margin = new Thickness(4, 6, 4, 6) };
-        foreach (var (label, action) in _lockMachines)
-            lockStack.Children.Add(BuildSubItem(label, action, forTools: true, iconCode: TrayMenuIcons.Computer));
-        if (_lockMachines.Count > 0)
-            lockStack.Children.Add(BuildSeparator());
-        if (TrayLockMenu.TurnOffDisplayUiEnabled)
-            lockStack.Children.Add(BuildLockAllWithTurnOffRow());
+        var subStack = new StackPanel { Margin = new Thickness(4, 6, 4, 6) };
+        foreach (var (label, action) in machines)
+            subStack.Children.Add(BuildSubItem(label, action, forTools: true, iconCode: TrayMenuIcons.Computer));
+        if (machines.Count > 0)
+            subStack.Children.Add(BuildSeparator());
+        if (withTurnOff && TrayLockMenu.TurnOffDisplayUiEnabled)
+            subStack.Children.Add(BuildLockAllWithTurnOffRow());
         else
-            lockStack.Children.Add(BuildSubItem(TrayLockMenu.AllLabel, _onLockAll, forTools: true,
-                iconCode: TrayMenuIcons.LockAll));
-        lockStack.Children.Add(BuildSubItem(TrayLockMenu.UnlockAllLabel, _onUnlockAll, forTools: true,
-            iconCode: TrayMenuIcons.UnlockAll));
-        lockStack.Children.Add(BuildSubItem(TrayLockMenu.ShutdownAllLabel, _onShutdownAll, forTools: true,
-            iconCode: TrayMenuIcons.ShutdownAll));
+            subStack.Children.Add(BuildSubItem(TrayLockMenu.AllLabel, onAll, forTools: true, iconCode: allIcon));
 
-        var lockCard = new Border
+        var card = new Border
         {
             Margin = new Thickness(4),
             Background = new SolidColorBrush(WpfColor.FromRgb(0xFB, 0xFD, 0xFF)),
@@ -559,7 +584,7 @@ public sealed class TrayContextMenuWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             MinWidth = 168,
-            Child = lockStack,
+            Child = subStack,
             SnapsToDevicePixels = true,
             Effect = new DropShadowEffect
             {
@@ -572,7 +597,7 @@ public sealed class TrayContextMenuWindow : Window
             }
         };
 
-        _lockPopup = new Popup
+        slot.Popup = new Popup
         {
             PlacementTarget = row,
             Placement = PlacementMode.Right,
@@ -581,34 +606,83 @@ public sealed class TrayContextMenuWindow : Window
             AllowsTransparency = true,
             StaysOpen = true,
             Focusable = false,
-            Child = lockCard
+            Child = card
         };
+        slot.Row = row;
+        slot.Accent = accent;
 
-        _lockParentRow = row;
-        _lockParentAccent = accent;
+        void OnCloseTick(object? sender, EventArgs e) => ClosePeerFlyout(slot);
 
-        void OpenLock()
+        void CancelClose()
+        {
+            if (slot.Timer == null) return;
+            slot.Timer.Stop();
+        }
+
+        void ScheduleClose()
+        {
+            slot.Timer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+            slot.Timer.Tick -= OnCloseTick;
+            slot.Timer.Tick += OnCloseTick;
+            slot.Timer.Stop();
+            slot.Timer.Start();
+        }
+
+        void Open()
         {
             CloseSwitchFlyout();
             CloseToolsFlyout();
-            CancelLockClose();
-            if (_lockPopup != null)
-                _lockPopup.IsOpen = true;
+            ClosePeerFlyouts(slot);
+            CancelClose();
+            if (slot.Popup != null)
+                slot.Popup.IsOpen = true;
             row.Background = hoverBg;
             row.BorderBrush = hoverBorder;
             accent.Background = accentBrush;
         }
 
-        row.MouseEnter += (_, _) => OpenLock();
-        row.MouseLeave += (_, _) => ScheduleLockClose();
-        lockCard.MouseEnter += (_, _) => CancelLockClose();
-        lockCard.MouseLeave += (_, _) => ScheduleLockClose();
+        row.MouseEnter += (_, _) => Open();
+        row.MouseLeave += (_, _) => ScheduleClose();
+        card.MouseEnter += (_, _) => CancelClose();
+        card.MouseLeave += (_, _) => ScheduleClose();
         row.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
-            OpenLock();
+            Open();
         };
         return row;
+    }
+
+    private void CancelPeerCloses()
+    {
+        foreach (var slot in _peerFlyouts)
+        {
+            try { slot.Timer?.Stop(); } catch { /* ignore */ }
+        }
+    }
+
+    private void ClosePeerFlyouts(SideFlyout? except = null)
+    {
+        foreach (var slot in _peerFlyouts)
+        {
+            if (ReferenceEquals(slot, except)) continue;
+            ClosePeerFlyout(slot);
+        }
+    }
+
+    private void ClosePeerFlyout(SideFlyout slot)
+    {
+        try { slot.Timer?.Stop(); } catch { /* ignore */ }
+        if (slot.Popup != null)
+            slot.Popup.IsOpen = false;
+        if (slot.Row != null)
+        {
+            slot.Row.Background = WpfBrushes.Transparent;
+            slot.Row.BorderBrush = WpfBrushes.Transparent;
+        }
+
+        if (slot.Accent != null)
+            slot.Accent.Background = WpfBrushes.Transparent;
     }
 
     private void CancelSwitchClose()
@@ -677,40 +751,7 @@ public sealed class TrayContextMenuWindow : Window
             _toolsParentAccent.Background = WpfBrushes.Transparent;
     }
 
-    private void CancelLockClose()
-    {
-        if (_lockCloseTimer == null) return;
-        _lockCloseTimer.Stop();
-    }
-
-    private void ScheduleLockClose()
-    {
-        _lockCloseTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
-        _lockCloseTimer.Tick -= LockCloseTick;
-        _lockCloseTimer.Tick += LockCloseTick;
-        _lockCloseTimer.Stop();
-        _lockCloseTimer.Start();
-    }
-
-    private void LockCloseTick(object? sender, EventArgs e)
-        => CloseLockFlyout();
-
-    private void CloseLockFlyout()
-    {
-        CancelLockClose();
-        if (_lockPopup != null)
-            _lockPopup.IsOpen = false;
-        if (_lockParentRow != null)
-        {
-            _lockParentRow.Background = WpfBrushes.Transparent;
-            _lockParentRow.BorderBrush = WpfBrushes.Transparent;
-        }
-
-        if (_lockParentAccent != null)
-            _lockParentAccent.Background = WpfBrushes.Transparent;
-    }
-
-    /// <summary>「全部锁屏」行内嵌「息屏」复选框；不因息屏加宽子菜单 MinWidth。</summary>
+    /// <summary>「全部」行内嵌「息屏」复选框；不因息屏加宽子菜单 MinWidth。</summary>
     private FrameworkElement BuildLockAllWithTurnOffRow()
     {
         var hoverBg = new SolidColorBrush(WpfColor.FromRgb(0xE8, 0xF2, 0xFF));
@@ -813,7 +854,7 @@ public sealed class TrayContextMenuWindow : Window
         row.MouseEnter += (_, _) =>
         {
             CancelToolsClose();
-            CancelLockClose();
+            CancelPeerCloses();
             row.Background = hoverBg;
             row.BorderBrush = hoverBorder;
             accent.Background = accentBrush;
@@ -823,7 +864,6 @@ public sealed class TrayContextMenuWindow : Window
             row.Background = WpfBrushes.Transparent;
             row.BorderBrush = WpfBrushes.Transparent;
             accent.Background = WpfBrushes.Transparent;
-            ScheduleLockClose();
         };
         row.MouseLeftButtonUp += (_, e) =>
         {
@@ -936,7 +976,7 @@ public sealed class TrayContextMenuWindow : Window
             if (forTools)
             {
                 CancelToolsClose();
-                CancelLockClose();
+                CancelPeerCloses();
             }
             else CancelSwitchClose();
             row.Background = hoverBg;
@@ -1133,17 +1173,11 @@ public sealed class TrayContextMenuWindow : Window
         _closing = true;
         CancelSwitchClose();
         CancelToolsClose();
-        CancelLockClose();
+        try { ClosePeerFlyouts(); } catch { /* ignore */ }
         try
         {
             if (_switchPopup != null)
                 _switchPopup.IsOpen = false;
-        }
-        catch { /* ignore */ }
-        try
-        {
-            if (_lockPopup != null)
-                _lockPopup.IsOpen = false;
         }
         catch { /* ignore */ }
         try

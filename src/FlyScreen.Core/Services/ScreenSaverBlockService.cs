@@ -4,49 +4,72 @@ using FlyScreen.Services.Network;
 namespace FlyScreen.Services;
 
 /// <summary>
-/// 阻止屏保/空闲锁屏：设置开启且存在存活对端时，对本机施加平台空闲抑制。
-/// BehaviorSync 会把开关同步到集群，各端各自抑制，避免切回时已黑屏/锁屏。
+/// 有存活对端时阻止本机空闲睡眠/休眠，保证锁屏后仍可远程解锁。
+/// 「阻止屏保」开启且本机未锁屏时，额外阻止息屏；已锁屏则允许显示器熄灭。
 /// </summary>
 public sealed class ScreenSaverBlockService : IDisposable
 {
     private readonly AppSettings _settings;
     private readonly ConnectionManager _connections;
-    private readonly Action<bool> _setInhibited;
+    private readonly Action<IdleInhibitMode> _setMode;
+    private readonly Func<bool>? _isLocallyLocked;
     private readonly object _gate = new();
-    private bool _active;
+    private IdleInhibitMode _mode;
     private bool _disposed;
 
     public ScreenSaverBlockService(
         AppSettings settings,
         ConnectionManager connections,
-        Action<bool> setInhibited)
+        Action<IdleInhibitMode> setMode,
+        Func<bool>? isLocallyLocked = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _connections = connections ?? throw new ArgumentNullException(nameof(connections));
-        _setInhibited = setInhibited ?? throw new ArgumentNullException(nameof(setInhibited));
+        _setMode = setMode ?? throw new ArgumentNullException(nameof(setMode));
+        _isLocallyLocked = isLocallyLocked;
         _connections.PeerLinkChanged += OnPeerLinkChanged;
     }
 
     public bool IsActive
     {
-        get { lock (_gate) return _active; }
+        get { lock (_gate) return _mode != IdleInhibitMode.Off; }
+    }
+
+    public IdleInhibitMode Mode
+    {
+        get { lock (_gate) return _mode; }
     }
 
     public void Refresh()
     {
         if (_disposed) return;
-        var want = _settings.BlockScreenSaver && HasLivePeer();
+        var want = ComputeMode();
         bool changed;
         lock (_gate)
         {
             if (_disposed) return;
-            changed = want != _active;
-            _active = want;
+            changed = want != _mode;
+            _mode = want;
         }
 
         if (!changed) return;
-        try { _setInhibited(want); }
+        try { _setMode(want); }
         catch { /* ignore platform failures */ }
+    }
+
+    private IdleInhibitMode ComputeMode()
+    {
+        if (!HasLivePeer()) return IdleInhibitMode.Off;
+        // 已锁屏允许息屏；未锁屏且开启「阻止屏保」时继续阻止息屏。
+        if (_settings.BlockScreenSaver && !IsLocallyLocked())
+            return IdleInhibitMode.SystemAndDisplay;
+        return IdleInhibitMode.SystemOnly;
+    }
+
+    private bool IsLocallyLocked()
+    {
+        try { return _isLocallyLocked?.Invoke() == true; }
+        catch { return false; }
     }
 
     private bool HasLivePeer()
@@ -76,10 +99,10 @@ public sealed class ScreenSaverBlockService : IDisposable
         try { _connections.PeerLinkChanged -= OnPeerLinkChanged; } catch { /* ignore */ }
         lock (_gate)
         {
-            if (!_active) return;
-            _active = false;
+            if (_mode == IdleInhibitMode.Off) return;
+            _mode = IdleInhibitMode.Off;
         }
 
-        try { _setInhibited(false); } catch { /* ignore */ }
+        try { _setMode(IdleInhibitMode.Off); } catch { /* ignore */ }
     }
 }
