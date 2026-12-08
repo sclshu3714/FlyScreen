@@ -17,7 +17,8 @@ internal sealed class MauiTraySubPopup : IDisposable
 {
     private const string WndClassName = "FlyScreenMauiTraySwitchSub";
     private const int CardMargin = 10;
-    private const int CardMinWidth = 168;
+    private const int CardMinWidth = 132;
+    private const int CardMaxWidth = 132;
     private const int ItemHeight = 36;
     private const int ItemHPad = 14;
     private const int ItemMargin = 4;
@@ -57,10 +58,14 @@ internal sealed class MauiTraySubPopup : IDisposable
     private int _height;
     private int _cardW;
     private int _cardH;
+    private int _cardWCap = CardMaxWidth;
     private MauiTraySubPopup? _nestedPopup;
+    /// <summary>true=向右级联，false=向左；与父级一致，避免三级翻到二级上。</summary>
+    private bool _openRight = true;
 
     public bool IsVisible => _hwnd != IntPtr.Zero;
     public IntPtr Hwnd => _hwnd;
+    public bool OpenRight => _openRight;
 
     /// <summary>指针是否在本级或嵌套子菜单上（供主菜单 dismiss 判定）。</summary>
     public bool ContainsPointer()
@@ -99,10 +104,19 @@ internal sealed class MauiTraySubPopup : IDisposable
         IReadOnlyList<MauiTraySubItem> items,
         Action onItemInvoked,
         Action? onDismissRequested = null,
-        int sepBeforeTrailing = 1)
+        int sepBeforeTrailing = 1,
+        bool? forceOpenRight = null,
+        int? parentLeft = null,
+        int? matchParentCardW = null)
     {
         var popup = new MauiTraySubPopup(items, onItemInvoked, onDismissRequested, sepBeforeTrailing);
-        popup.ShowAt(screenX, screenY);
+        if (matchParentCardW is > 0)
+        {
+            popup._cardWCap = matchParentCardW.Value;
+            popup.Measure();
+        }
+
+        popup.ShowAt(screenX, screenY, forceOpenRight, parentLeft);
         return popup;
     }
 
@@ -121,21 +135,8 @@ internal sealed class MauiTraySubPopup : IDisposable
 
     private void Measure()
     {
-        using var font = new Font("Microsoft YaHei UI", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
-        var iconSlot = _showIcons ? IconSize + IconGap : 0;
-        var textW = CardMinWidth - PanelPadX * 2 - ItemMargin * 2 - ItemHPad * 2 - iconSlot;
-        using (var tmp = new Bitmap(8, 8))
-        using (var g = Graphics.FromImage(tmp))
-        {
-            foreach (var item in _items)
-            {
-                textW = Math.Max(textW, (int)Math.Ceiling(g.MeasureString(item.Label, font).Width));
-                if (item.IsSubmenu)
-                    textW = Math.Max(textW, (int)Math.Ceiling(g.MeasureString(item.Label, font).Width) + 18);
-            }
-        }
-
-        _cardW = Math.Max(CardMinWidth, textW + iconSlot + PanelPadX * 2 + ItemMargin * 2 + ItemHPad * 2);
+        // 与一二级同宽；长主机名靠绘制时缩小字体，不再撑开卡片
+        _cardW = Math.Clamp(_cardWCap, CardMinWidth, CardMaxWidth);
         var sepBlock = _sepBeforeTrailing > 0 ? 1 + 6 * 2 : 0;
         _cardH = PanelPadY * 2
                  + _items.Count * (ItemHeight + ItemMargin * 2)
@@ -158,7 +159,11 @@ internal sealed class MauiTraySubPopup : IDisposable
         }
     }
 
-    private void ShowAt(int screenX, int screenY)
+    private void ShowAt(
+        int screenX,
+        int screenY,
+        bool? forceOpenRight = null,
+        int? parentLeft = null)
     {
         EnsureWndClass();
         _proc = WndProcImpl;
@@ -167,10 +172,39 @@ internal sealed class MauiTraySubPopup : IDisposable
         var widthPx = Math.Max(1, (int)Math.Ceiling(_width * scale));
         var heightPx = Math.Max(1, (int)Math.Ceiling(_height * scale));
         var wa = GetWorkAreaNear(screenX, screenY);
-        var left = screenX;
+
+        // screenX：向右展开锚点（父项右缘）；向左时用 parentLeft（父卡片左缘，非窗体外缘）
+        bool preferRight;
+        if (forceOpenRight is bool forced)
+            preferRight = forced;
+        else
+        {
+            var need = widthPx * 2 + 8;
+            var spaceRight = wa.Right - screenX;
+            var anchorLeft = parentLeft ?? screenX;
+            var spaceLeft = anchorLeft - wa.Left;
+            preferRight = spaceRight >= need || (spaceRight >= widthPx + 4 && spaceRight >= spaceLeft);
+        }
+
+        _openRight = preferRight;
+        // 抵消 CardMargin 阴影边，让卡片贴卡片（避免二三级空隙过大）
+        var marginPx = (int)Math.Round(CardMargin * scale);
+        int left;
+        if (preferRight)
+        {
+            left = screenX - marginPx;
+            if (left + widthPx > wa.Right - 4)
+                left = Math.Max(screenX - marginPx, wa.Right - widthPx - 4);
+        }
+        else
+        {
+            var edge = parentLeft ?? screenX;
+            left = edge - widthPx + marginPx;
+            if (left < wa.Left + 4)
+                left = Math.Min(edge - widthPx + marginPx, wa.Left + 4);
+        }
+
         var top = screenY;
-        if (left + widthPx > wa.Right - 4)
-            left = Math.Max(wa.Left + 4, screenX - widthPx - 8);
         if (top + heightPx > wa.Bottom - 4)
             top = Math.Max(wa.Top + 4, wa.Bottom - heightPx - 4);
 
@@ -284,7 +318,32 @@ internal sealed class MauiTraySubPopup : IDisposable
                     : item.HasTrailingCheck ? TrailingCheckReserve : 0;
                 var textRect = new RectangleF(x, rect.Y,
                     Math.Max(8, rect.Right - ItemHPad - x - rightReserve), rect.Height);
-                g.DrawString(item.Label, font, item.IsPlaceholder ? mutedBrush : textBrush, textRect, sf);
+                // 长主机名：先缩小字体，仍超宽则换行（行高固定时靠 Ellipsis 近似）
+                var labelFont = font;
+                Font? slim = null;
+                try
+                {
+                    var need = g.MeasureString(item.Label, font).Width;
+                    if (need > textRect.Width && textRect.Width > 8)
+                    {
+                        slim = new Font(font.FontFamily, 11f, FontStyle.Regular, GraphicsUnit.Pixel);
+                        labelFont = slim;
+                    }
+
+                    var drawSf = need > textRect.Width * 1.2f
+                        ? new StringFormat
+                        {
+                            Alignment = StringAlignment.Near,
+                            LineAlignment = StringAlignment.Center,
+                            Trimming = StringTrimming.EllipsisCharacter
+                        }
+                        : sf;
+                    g.DrawString(item.Label, labelFont, item.IsPlaceholder ? mutedBrush : textBrush, textRect, drawSf);
+                }
+                finally
+                {
+                    slim?.Dispose();
+                }
                 if (item.IsSubmenu)
                 {
                     var chevronRect = new RectangleF(rect.Right - ItemHPad - 14, rect.Y + (rect.Height - 14) / 2f, 14, 14);
@@ -496,17 +555,23 @@ internal sealed class MauiTraySubPopup : IDisposable
 
         GetWindowRect(_hwnd, out var wnd);
         var item = _itemRects[index];
-        var anchorX = wnd.Left + (int)Math.Round((item.Right + 2) * scale);
+        var cardLeft = wnd.Left + (int)Math.Round(CardMargin * scale);
+        var cardRight = wnd.Left + (int)Math.Round((_width - CardMargin) * scale);
         var anchorY = wnd.Top + (int)Math.Round((item.Top - PanelPadY) * scale);
         CloseNested();
         _activeNestedIndex = index;
+        // 与本级同侧级联；parentLeft 用卡片左缘，match 本级卡片宽
+        var screenX = _openRight ? cardRight : cardLeft;
         _nestedPopup = Show(
-            anchorX,
+            screenX,
             anchorY,
             nested,
             onItemInvoked: _onItemInvoked,
             onDismissRequested: _onDismissRequested,
-            sepBeforeTrailing: nested.Count > 1 ? 1 : 0);
+            sepBeforeTrailing: nested.Count > 1 ? 1 : 0,
+            forceOpenRight: _openRight,
+            parentLeft: cardLeft,
+            matchParentCardW: _cardW);
     }
 
     private void CloseNested()

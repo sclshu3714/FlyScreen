@@ -60,12 +60,19 @@ public static class MauiIconImage
             button.Text = text;
         fill = NormalizeFill(button, fill);
         SetIconDisplaySize(button, iconSize);
+        var iconOnly = string.IsNullOrWhiteSpace(text);
+        // 纯图标勿留 Spacing / 左右 Padding：否则 SoftBlueBtn 的 14/88 会把图标永久挤左
+        var gap = iconOnly ? 0 : spacing;
         var layout = new Button.ButtonContentLayout(
-            Button.ButtonContentLayout.ImagePosition.Left, spacing);
+            Button.ButtonContentLayout.ImagePosition.Left, gap);
         // 布局先于图片：后改 ContentLayout 会拆掉正在加载的 Image，同样触发取消。
         if (button.ContentLayout.Position != layout.Position
             || Math.Abs(button.ContentLayout.Spacing - layout.Spacing) > 0.01)
             button.ContentLayout = layout;
+        if (iconOnly
+            && (button.Padding.Left != 0 || button.Padding.Top != 0
+                || button.Padding.Right != 0 || button.Padding.Bottom != 0))
+            button.Padding = new Thickness(0);
         var source = Create(iconCode, fill, iconSize);
         if (!ReferenceEquals(button.ImageSource, source))
             button.ImageSource = source;

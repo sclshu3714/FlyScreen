@@ -828,21 +828,40 @@ public partial class ScreenExtendSinkWindow : Window
     private bool ConfirmCloseTab(string peer)
     {
         var name = peer.Trim();
-        return global::FlyScreen.ConfirmDialog.Show(
-            this,
-            Loc.T("Proj.ConfirmCloseTabTitle"),
-            Loc.T("Proj.ConfirmCloseTab", name),
-            Loc.T("Proj.ConfirmClose"),
-            secondaryText: null) == UiConfirmChoice.Primary;
+        return WithDialogAbovePlayer(() =>
+            global::FlyScreen.ConfirmDialog.Show(
+                this,
+                Loc.T("Proj.ConfirmCloseTabTitle"),
+                Loc.T("Proj.ConfirmCloseTab", name),
+                Loc.T("Proj.ConfirmClose"),
+                secondaryText: null) == UiConfirmChoice.Primary);
     }
 
     private bool ConfirmCloseWindow()
-        => global::FlyScreen.ConfirmDialog.Show(
-            this,
-            Loc.T("Proj.ConfirmCloseWindowTitle"),
-            Loc.T("Proj.ConfirmCloseWindow"),
-            Loc.T("Proj.ConfirmClose"),
-            secondaryText: null) == UiConfirmChoice.Primary;
+        => WithDialogAbovePlayer(() =>
+            global::FlyScreen.ConfirmDialog.Show(
+                this,
+                Loc.T("Proj.ConfirmCloseWindowTitle"),
+                Loc.T("Proj.ConfirmCloseWindow"),
+                Loc.T("Proj.ConfirmClose"),
+                secondaryText: null) == UiConfirmChoice.Primary);
+
+    /// <summary>确认框期间临时取消播放器 Topmost，避免对话框被挡且 Alt-Tab 抢回。</summary>
+    private bool WithDialogAbovePlayer(Func<bool> show)
+    {
+        var wasTop = Topmost;
+        try
+        {
+            if (wasTop)
+                Topmost = false;
+            return show();
+        }
+        finally
+        {
+            if (wasTop && IsVisible && !_closeConfirmed)
+                Topmost = true;
+        }
+    }
 
     private void NotifyWindowClose()
     {

@@ -83,7 +83,9 @@ public sealed class RelaySessionHub
         _settings = settings;
         SetHubCancellation(ct);
 
-        foreach (var ep in settings.ConnectionEndpoints ?? [])
+        // 快照：Ensure/UI 可能并发改 ConnectionEndpoints，直接 foreach 会抛 Collection was modified
+        var endpoints = (settings.ConnectionEndpoints ?? []).ToList();
+        foreach (var ep in endpoints)
         {
             if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
@@ -123,9 +125,10 @@ public sealed class RelaySessionHub
             catch { /* ignore */ }
         }
 
+        var endpoints = (settings.ConnectionEndpoints ?? []).ToList();
         lock (_gate)
         {
-            foreach (var ep in settings.ConnectionEndpoints ?? [])
+            foreach (var ep in endpoints)
             {
                 if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
                 if (!_clients.TryGetValue(ep.Id, out var c)) continue;
@@ -198,25 +201,42 @@ public sealed class RelaySessionHub
             if (!_clients.ContainsKey(endpointId)) return;
         }
 
-        ep.DiscoveredDevices = devices.ToList();
+        ep.DiscoveredDevices = ApplyDeviceFilter(devices);
         if (rttMs is int ms) ep.LastRttMs = ms;
         ep.State = ConnectionEndpoint.StateConnected;
         ep.LastError = "";
     }
 
-    private static void ApplyToEndpoint(ConnectionEndpoint ep, RelayConnectResult result)
+    /// <summary>按本机路径身份剔除已具备 PhysicalLan 的名字（由 ConnectionManager 注入）。</summary>
+    public Func<IReadOnlyList<RelayDiscoveredDevice>, List<RelayDiscoveredDevice>>? FilterDiscoveredDevices { get; set; }
+
+    private List<RelayDiscoveredDevice> ApplyDeviceFilter(IReadOnlyList<RelayDiscoveredDevice> devices)
+    {
+        try
+        {
+            if (FilterDiscoveredDevices != null)
+                return FilterDiscoveredDevices(devices);
+        }
+        catch { /* ignore */ }
+
+        return devices.ToList();
+    }
+
+    private void ApplyToEndpoint(ConnectionEndpoint ep, RelayConnectResult result)
     {
         if (result.Ok)
         {
             ep.LastError = "";
             ep.LastRttMs = result.RttMs;
             ep.VerifiedPeerName = "";
-            ep.DiscoveredDevices = result.Devices.ToList();
+            ep.DiscoveredDevices = ApplyDeviceFilter(result.Devices);
+            ep.RegisteredViaRelayNode = false;
             ep.State = ConnectionEndpoint.StateConnected;
         }
         else
         {
             ep.LastError = result.Message;
+            ep.RegisteredViaRelayNode = false;
             ep.State = ConnectionEndpoint.StateError;
         }
     }

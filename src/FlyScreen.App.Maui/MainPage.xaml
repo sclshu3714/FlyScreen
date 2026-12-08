@@ -7,6 +7,7 @@
              xmlns:ui="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
              xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
              xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Theme.Maui.Icons;assembly=FlyScreen.Ui.Theme.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Theme.Icons;assembly=FlyScreen.Ui.Theme"
              x:Class="FlyScreen.AppMaui.MainPage"
              Title="玄鸟"
              Shell.NavBarIsVisible="False"
@@ -16,6 +17,7 @@
     <ContentPage.Resources>
         <helpers:HexToColorConverter x:Key="HexToColor"/>
         <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry"/>
+        <converters:IconCodeToImageSourceConverter x:Key="IconCodeToImageSource"/>
     </ContentPage.Resources>
 
     <Grid>
@@ -424,24 +426,18 @@
                                                                            Placeholder="{Binding AddressPlaceholder}" />
                                                                     <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid">
                                                                         <Grid ClassId="ConnOpCell">
-                                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=" "
+                                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=""
                                                                                     ClassId="ConnOpBtn"
+                                                                                    mauiIcons:MauiIconImage.IconDisplaySize="16"
+                                                                                    ImageSource="{Binding Source={x:Static iconCodes:IconCodes.Bolt}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Blue}"
                                                                                     CommandParameter="{Binding}" Clicked="TestEndpoint_Clicked" />
-                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
-                                                                                  InputTransparent="True"
-                                                                                  Fill="{DynamicResource Blue}"
-                                                                                  HorizontalOptions="Center" VerticalOptions="Center"
-                                                                                  Data="{x:Static mauiIcons:MauiIcon.Bolt}" />
                                                                         </Grid>
                                                                         <Grid Grid.Column="2" ClassId="ConnOpCell">
-                                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
+                                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=""
                                                                                     ClassId="ConnOpBtn"
+                                                                                    mauiIcons:MauiIconImage.IconDisplaySize="16"
+                                                                                    ImageSource="{Binding Source={x:Static iconCodes:IconCodes.Minus}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Warn}"
                                                                                     CommandParameter="{Binding}" Clicked="DeleteEndpoint_Clicked" />
-                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
-                                                                                  InputTransparent="True"
-                                                                                  Fill="{DynamicResource Warn}"
-                                                                                  HorizontalOptions="Center" VerticalOptions="Center"
-                                                                                  Data="{x:Static mauiIcons:MauiIcon.Minus}" />
                                                                         </Grid>
                                                                     </Grid>
                                                                     <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"
@@ -543,30 +539,46 @@
                                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
                                                                 <Label Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
                                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                                                <Grid Grid.Column="4" ColumnDefinitions="*,6,*" VerticalOptions="Center">
-                                                                    <Grid IsVisible="{Binding PrimaryActionVisible}">
-                                                                        <Grid.Triggers>
-                                                                            <DataTrigger TargetType="Grid" Binding="{Binding PrimaryActionStretch}" Value="True">
+                                                                <Grid Grid.Column="4" ColumnDefinitions="*,6,*"
+                                                                      VerticalOptions="Center" MinimumHeightRequest="36">
+                                                                    <Border IsVisible="{Binding PrimaryActionVisible}"
+                                                                            BackgroundColor="{DynamicResource BlueSoft}"
+                                                                            Stroke="{DynamicResource Blue}" StrokeThickness="1"
+                                                                            StrokeShape="RoundRectangle 6"
+                                                                            HeightRequest="32" MinimumWidthRequest="32"
+                                                                            Padding="0" HorizontalOptions="Fill">
+                                                                        <Border.Triggers>
+                                                                            <DataTrigger TargetType="Border" Binding="{Binding PrimaryActionStretch}" Value="True">
                                                                                 <Setter Property="Grid.ColumnSpan" Value="3" />
                                                                             </DataTrigger>
-                                                                        </Grid.Triggers>
-                                                                        <Button Style="{StaticResource NetIconOpBtn}" Text=" "
-                                                                                CommandParameter="{Binding}" Clicked="DevicePrimaryAction_Clicked" />
+                                                                        </Border.Triggers>
+                                                                        <Border.GestureRecognizers>
+                                                                            <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                                                  Tapped="DevicePrimaryAction_Tapped" />
+                                                                        </Border.GestureRecognizers>
                                                                         <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                               InputTransparent="True"
                                                                               Fill="{DynamicResource Blue}"
                                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                                               Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
-                                                                    </Grid>
-                                                                    <Grid Grid.Column="2" IsVisible="{Binding SecondaryActionVisible}">
-                                                                        <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
-                                                                                CommandParameter="{Binding}" Clicked="DeviceSecondaryAction_Clicked" />
+                                                                    </Border>
+                                                                    <Border Grid.Column="2"
+                                                                            IsVisible="{Binding SecondaryActionVisible}"
+                                                                            BackgroundColor="{DynamicResource WarnSoft}"
+                                                                            Stroke="{DynamicResource Warn}" StrokeThickness="1"
+                                                                            StrokeShape="RoundRectangle 6"
+                                                                            HeightRequest="32" MinimumWidthRequest="32"
+                                                                            Padding="0" HorizontalOptions="Fill">
+                                                                        <Border.GestureRecognizers>
+                                                                            <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                                                  Tapped="DeviceSecondaryAction_Tapped" />
+                                                                        </Border.GestureRecognizers>
                                                                         <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                               InputTransparent="True"
                                                                               Fill="{DynamicResource Warn}"
                                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                                               Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
-                                                                    </Grid>
+                                                                    </Border>
                                                                 </Grid>
                                                             </Grid>
                                                             <Border HeightRequest="1" StrokeThickness="0"

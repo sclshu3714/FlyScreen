@@ -128,7 +128,12 @@ public enum MessageType : byte
     /// <summary>通用工具信令（JSON 信封，见 docs/tools.md §8）。</summary>
     ToolSignal = 100,
     /// <summary>通用工具媒体/二进制（Bulk；信封头 + 载荷）。</summary>
-    ToolData = 101
+    ToolData = 101,
+
+    /// <summary>请布局内中继节点代本机向信令服务注册（旧端忽略）。</summary>
+    RelayNodeRegisterRequest = 102,
+    /// <summary>中继节点代注册结果（设备列表 + RTT）。</summary>
+    RelayNodeRegisterReply = 103
 }
 
 public readonly struct NetMessage
@@ -209,6 +214,41 @@ public sealed class HandshakePayload
     /// 旧端忽略；缺省 null 表示未宣告。
     /// </summary>
     public string[]? ReachablePeers { get; set; }
+
+    /// <summary>
+    /// 本机已勾选「作为中继节点」且对应服务仍已注册。旧端忽略。
+    /// </summary>
+    public bool IsRelayNode { get; set; }
+
+    /// <summary>
+    /// 本机作为中继节点所对应的信令服务地址（与连接配置服务行一致）。旧端忽略。
+    /// </summary>
+    public string? RelayServiceAddress { get; set; }
+
+    /// <summary>本机物理/无线广播域世代 Id；旧端忽略。</summary>
+    public List<string>? LanEpochIds { get; set; }
+}
+
+/// <summary>经中继节点代注册信令：请求方 → 中继节点。</summary>
+public sealed class RelayNodeRegisterRequestPayload
+{
+    public string EndpointId { get; set; } = "";
+    public string ServiceAddress { get; set; } = "";
+    public string DeviceId { get; set; } = "";
+    public string MachineName { get; set; } = "";
+    public string RoomKey { get; set; } = "";
+    public int TcpPort { get; set; }
+    public List<FlyScreen.Services.Network.Relay.RelayAddressCandidate>? Candidates { get; set; }
+}
+
+/// <summary>经中继节点代注册信令：中继节点 → 请求方。</summary>
+public sealed class RelayNodeRegisterReplyPayload
+{
+    public string EndpointId { get; set; } = "";
+    public bool Ok { get; set; }
+    public string Message { get; set; } = "";
+    public int? RttMs { get; set; }
+    public List<FlyScreen.Services.Network.Relay.RelayDeviceDto>? Devices { get; set; }
 }
 
 /// <summary>能力位常量，见 docs/device-matrix.md。</summary>

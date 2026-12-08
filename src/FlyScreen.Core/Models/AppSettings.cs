@@ -9,6 +9,10 @@ public sealed class AppSettings
     public string SecurityKey { get; set; } = GenerateKey();
     /// <summary>中转边缘 WebSocket 注册用的稳定设备 Id（首次连接时生成并持久化）。</summary>
     public string RelayDeviceId { get; set; } = "";
+    /// <summary>
+    /// 本机物理/无线网卡 Id → 广播域世代 LanEpochId（随机 GUID，经 UDP 宣告；勿用网段数字）。
+    /// </summary>
+    public Dictionary<string, string> LanEpochByNicId { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> MachineSlots { get; set; } = ["", "", "", ""];
     public bool TwoRow { get; set; }
     /// <summary>最近一次布局修订（UTC 毫秒），用于跨机同步去重。</summary>
@@ -171,6 +175,7 @@ public sealed class AppSettings
         RemoteBindings ??= [];
         ActiveRemoteByLocalDevice ??= new Dictionary<string, string>();
         MachineSlots ??= ["", "", "", ""];
+        LanEpochByNicId ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
     public void Save()

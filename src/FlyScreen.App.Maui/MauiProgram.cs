@@ -75,11 +75,25 @@ public static class MauiProgram
         Microsoft.Maui.Handlers.EditorHandler.Mapper.AppendToMapping("FlyScreenScrollBar", (handler, _) =>
             Platforms.Android.MauiAndroidScrollChrome.Apply(handler.PlatformView));
 
+        // 纯图标居中：必须挂在 ContentLayout/Padding/Text/Source 末尾。
+        // 仅自定义 FlyIconSize 不够——图片加载完 MAUI 会再 MapContentLayout 冲掉 Gravity.Center。
+        void MapFlyIconChrome(IElementHandler handler, IElement view)
+        {
+            if (view is not Button button) return;
+            if (handler.PlatformView is not Android.Views.View native) return;
+            Platforms.Android.MauiButtonIconSize.AfterMapper(button, native);
+        }
+
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("FlyIconSize", (handler, view) =>
         {
             if (view is not Button button) return;
-            Platforms.Android.MauiButtonIconSize.Hook(button, handler.PlatformView);
+            if (handler.PlatformView is not Android.Views.View native) return;
+            Platforms.Android.MauiButtonIconSize.Hook(button, native);
         });
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.ContentLayout), MapFlyIconChrome);
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.Padding), MapFlyIconChrome);
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.Text), MapFlyIconChrome);
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.ImageSource), MapFlyIconChrome);
 
         // StyleClass=Mono → 系统等宽；勿用 FontFamily=Consolas（Win 未打包会炸 FontManager）
         Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenMono", (handler, view) =>

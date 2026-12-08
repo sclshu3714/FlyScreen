@@ -48,14 +48,22 @@ public sealed class TrayContextMenuWindow : Window
     private readonly Action<bool> _onLockTurnOffDisplayChanged;
     private Popup? _switchPopup;
     private Popup? _toolsPopup;
+    private Popup? _powerPopup;
     private DispatcherTimer? _switchCloseTimer;
     private DispatcherTimer? _toolsCloseTimer;
+    private DispatcherTimer? _powerCloseTimer;
     private Border? _switchParentRow;
     private Border? _switchParentAccent;
     private Border? _toolsParentRow;
     private Border? _toolsParentAccent;
+    private Border? _powerParentRow;
+    private Border? _powerParentAccent;
     private readonly List<SideFlyout> _peerFlyouts = [];
     private bool _closing;
+    /// <summary>二级起统一向左或向右级联，避免三级盖住二级。</summary>
+    private bool _flyoutOpenRight = true;
+    /// <summary>级联卡片统一宽度（三级与一二级对齐，避免长主机名撑宽后贴边拉开间距）。</summary>
+    private const double TrayFlyoutCardWidth = 132;
 
     private sealed class SideFlyout
     {
@@ -63,6 +71,15 @@ public sealed class TrayContextMenuWindow : Window
         public DispatcherTimer? Timer;
         public Border? Row;
         public Border? Accent;
+        public FrameworkElement? Content;
+    }
+
+    private enum FlyoutPlaceMode
+    {
+        /// <summary>按剩余空间决定方向，并记入 <see cref="_flyoutOpenRight"/>。</summary>
+        Decide,
+        /// <summary>沿用当前级联方向（三级菜单）。</summary>
+        Inherit
     }
 
     public TrayContextMenuWindow(
@@ -183,7 +200,8 @@ public sealed class TrayContextMenuWindow : Window
             BorderBrush = new SolidColorBrush(WpfColor.FromRgb(0xC9, 0xD7, 0xE8)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            MinWidth = 188,
+            MinWidth = TrayFlyoutCardWidth,
+            MaxWidth = TrayFlyoutCardWidth + 40,
             SnapsToDevicePixels = true,
             Effect = new DropShadowEffect
             {
@@ -201,22 +219,139 @@ public sealed class TrayContextMenuWindow : Window
         stack.Children.Add(BuildItem(Loc.T("Tray.Reconnect"), _onReconnect, TrayMenuIcons.Reconnect));
         stack.Children.Add(BuildProjectItem());
         stack.Children.Add(BuildSeparator());
-        stack.Children.Add(BuildSwitchFlyoutItem());
         stack.Children.Add(BuildToolsFlyoutItem());
-        stack.Children.Add(BuildPeerFlyout(
-            TrayLockMenu.LockLabel, TrayMenuIcons.Lock, _lockMachines, TrayMenuIcons.LockAll, _onLockAll,
-            withTurnOff: true));
-        stack.Children.Add(BuildPeerFlyout(
-            TrayLockMenu.UnlockLabel, TrayMenuIcons.UnlockAll, _unlockMachines, TrayMenuIcons.UnlockAll, _onUnlockAll,
-            withTurnOff: false));
-        stack.Children.Add(BuildPeerFlyout(
-            TrayLockMenu.ShutdownLabel, TrayMenuIcons.ShutdownAll, _shutdownMachines, TrayMenuIcons.ShutdownAll, _onShutdownAll,
-            withTurnOff: false));
+        stack.Children.Add(BuildPowerFlyoutItem());
         stack.Children.Add(BuildSeparator());
         stack.Children.Add(BuildItem(Loc.T("Tray.About"), _onAbout, TrayMenuIcons.About));
         stack.Children.Add(BuildItem(Loc.T("Tray.Exit"), _onExit, TrayMenuIcons.Exit));
         card.Child = stack;
         return card;
+    }
+
+    private FrameworkElement BuildPowerFlyoutItem()
+    {
+        var hoverBg = new SolidColorBrush(WpfColor.FromRgb(0xE8, 0xF2, 0xFF));
+        var hoverBorder = new SolidColorBrush(WpfColor.FromRgb(0xA9, 0xC3, 0xDE));
+        var accentBrush = new SolidColorBrush(WpfColor.FromRgb(0x25, 0x63, 0xEB));
+
+        var accent = new Border
+        {
+            Width = 3,
+            Height = 20,
+            CornerRadius = new CornerRadius(1.5),
+            Background = WpfBrushes.Transparent,
+            HorizontalAlignment = WpfHAlign.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(-8, 0, 0, 0)
+        };
+        var icon = CreateTrayIcon(TrayMenuIcons.Power, TrayItemIconBrush);
+        var text = new TextBlock
+        {
+            Text = Loc.T("Tray.Power"),
+            FontSize = 13,
+            FontFamily = new WpfFontFamily("Microsoft YaHei UI, Segoe UI"),
+            Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = WpfHAlign.Left
+        };
+        var chevron = CreateTrayChevron();
+        var labelRow = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        labelRow.Children.Add(icon);
+        labelRow.Children.Add(text);
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(labelRow, 0);
+        Grid.SetColumn(chevron, 1);
+        content.Children.Add(labelRow);
+        content.Children.Add(chevron);
+
+        var inner = new Grid();
+        inner.Children.Add(accent);
+        inner.Children.Add(content);
+
+        var row = new Border
+        {
+            Background = WpfBrushes.Transparent,
+            BorderBrush = WpfBrushes.Transparent,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 0, 14, 0),
+            Height = 36,
+            Margin = new Thickness(4, 1, 4, 1),
+            Cursor = WpfCursors.Hand,
+            Child = inner,
+            SnapsToDevicePixels = true
+        };
+
+        var subStack = new StackPanel { Margin = new Thickness(4, 6, 4, 6) };
+        subStack.Children.Add(BuildSwitchFlyoutItem());
+        subStack.Children.Add(BuildPeerFlyout(
+            TrayLockMenu.LockLabel, TrayMenuIcons.Lock, _lockMachines, TrayMenuIcons.LockAll, _onLockAll,
+            withTurnOff: true));
+        subStack.Children.Add(BuildPeerFlyout(
+            TrayLockMenu.UnlockLabel, TrayMenuIcons.UnlockAll, _unlockMachines, TrayMenuIcons.UnlockAll, _onUnlockAll,
+            withTurnOff: false));
+        subStack.Children.Add(BuildPeerFlyout(
+            TrayLockMenu.ShutdownLabel, TrayMenuIcons.ShutdownAll, _shutdownMachines, TrayMenuIcons.ShutdownAll, _onShutdownAll,
+            withTurnOff: false));
+
+        var subCard = new Border
+        {
+            Margin = new Thickness(4),
+            Background = new SolidColorBrush(WpfColor.FromRgb(0xFB, 0xFD, 0xFF)),
+            BorderBrush = new SolidColorBrush(WpfColor.FromRgb(0xC9, 0xD7, 0xE8)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Width = TrayFlyoutCardWidth,
+            MinWidth = TrayFlyoutCardWidth,
+            MaxWidth = TrayFlyoutCardWidth,
+            Child = subStack,
+            SnapsToDevicePixels = true,
+            Effect = new DropShadowEffect
+            {
+                BlurRadius = 18,
+                ShadowDepth = 2,
+                Direction = 270,
+                Opacity = 0.24,
+                Color = WpfColor.FromRgb(0x14, 0x23, 0x3A),
+                RenderingBias = RenderingBias.Quality
+            }
+        };
+
+        _powerPopup = CreateSidePopup(subCard);
+
+        _powerParentRow = row;
+        _powerParentAccent = accent;
+
+        void OpenPower()
+        {
+            CloseToolsFlyout();
+            CancelPowerClose();
+            if (_powerPopup != null)
+            {
+                PlaceSidePopup(_powerPopup, row, subCard, FlyoutPlaceMode.Decide);
+                _powerPopup.IsOpen = true;
+            }
+            row.Background = hoverBg;
+            row.BorderBrush = hoverBorder;
+            accent.Background = accentBrush;
+        }
+
+        row.MouseEnter += (_, _) => OpenPower();
+        row.MouseLeave += (_, _) => SchedulePowerClose();
+        subCard.MouseEnter += (_, _) => CancelPowerClose();
+        subCard.MouseLeave += (_, _) => SchedulePowerClose();
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            OpenPower();
+        };
+        return row;
     }
 
     private FrameworkElement BuildSwitchFlyoutItem()
@@ -293,7 +428,9 @@ public sealed class TrayContextMenuWindow : Window
             BorderBrush = new SolidColorBrush(WpfColor.FromRgb(0xC9, 0xD7, 0xE8)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            MinWidth = 168,
+            Width = TrayFlyoutCardWidth,
+            MinWidth = TrayFlyoutCardWidth,
+            MaxWidth = TrayFlyoutCardWidth,
             Child = subStack,
             SnapsToDevicePixels = true,
             Effect = new DropShadowEffect
@@ -307,17 +444,7 @@ public sealed class TrayContextMenuWindow : Window
             }
         };
 
-        _switchPopup = new Popup
-        {
-            PlacementTarget = row,
-            Placement = PlacementMode.Right,
-            HorizontalOffset = 2,
-            VerticalOffset = -10,
-            AllowsTransparency = true,
-            StaysOpen = true,
-            Focusable = false,
-            Child = subCard
-        };
+        _switchPopup = CreateSidePopup(subCard);
 
         _switchParentRow = row;
         _switchParentAccent = accent;
@@ -326,9 +453,13 @@ public sealed class TrayContextMenuWindow : Window
         {
             CloseToolsFlyout();
             ClosePeerFlyouts();
+            CancelPowerClose();
             CancelSwitchClose();
             if (_switchPopup != null)
+            {
+                PlaceSidePopup(_switchPopup, row, subCard, FlyoutPlaceMode.Inherit);
                 _switchPopup.IsOpen = true;
+            }
             row.Background = hoverBg;
             row.BorderBrush = hoverBorder;
             accent.Background = accentBrush;
@@ -336,7 +467,11 @@ public sealed class TrayContextMenuWindow : Window
 
         row.MouseEnter += (_, _) => OpenSwitch();
         row.MouseLeave += (_, _) => ScheduleSwitchClose();
-        subCard.MouseEnter += (_, _) => CancelSwitchClose();
+        subCard.MouseEnter += (_, _) =>
+        {
+            CancelSwitchClose();
+            CancelPowerClose();
+        };
         subCard.MouseLeave += (_, _) => ScheduleSwitchClose();
         row.MouseLeftButtonUp += (_, e) =>
         {
@@ -422,7 +557,9 @@ public sealed class TrayContextMenuWindow : Window
             BorderBrush = new SolidColorBrush(WpfColor.FromRgb(0xC9, 0xD7, 0xE8)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            MinWidth = 168,
+            Width = TrayFlyoutCardWidth,
+            MinWidth = TrayFlyoutCardWidth,
+            MaxWidth = TrayFlyoutCardWidth,
             Child = subStack,
             SnapsToDevicePixels = true,
             Effect = new DropShadowEffect
@@ -436,28 +573,20 @@ public sealed class TrayContextMenuWindow : Window
             }
         };
 
-        _toolsPopup = new Popup
-        {
-            PlacementTarget = row,
-            Placement = PlacementMode.Right,
-            HorizontalOffset = 2,
-            VerticalOffset = -10,
-            AllowsTransparency = true,
-            StaysOpen = true,
-            Focusable = false,
-            Child = subCard
-        };
+        _toolsPopup = CreateSidePopup(subCard);
 
         _toolsParentRow = row;
         _toolsParentAccent = accent;
 
         void OpenTools()
         {
-            CloseSwitchFlyout();
-            ClosePeerFlyouts();
+            ClosePowerFlyout();
             CancelToolsClose();
             if (_toolsPopup != null)
+            {
+                PlaceSidePopup(_toolsPopup, row, subCard, FlyoutPlaceMode.Decide);
                 _toolsPopup.IsOpen = true;
+            }
             row.Background = hoverBg;
             row.BorderBrush = hoverBorder;
             accent.Background = accentBrush;
@@ -583,7 +712,9 @@ public sealed class TrayContextMenuWindow : Window
             BorderBrush = new SolidColorBrush(WpfColor.FromRgb(0xC9, 0xD7, 0xE8)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            MinWidth = 168,
+            Width = TrayFlyoutCardWidth,
+            MinWidth = TrayFlyoutCardWidth,
+            MaxWidth = TrayFlyoutCardWidth,
             Child = subStack,
             SnapsToDevicePixels = true,
             Effect = new DropShadowEffect
@@ -597,17 +728,8 @@ public sealed class TrayContextMenuWindow : Window
             }
         };
 
-        slot.Popup = new Popup
-        {
-            PlacementTarget = row,
-            Placement = PlacementMode.Right,
-            HorizontalOffset = 2,
-            VerticalOffset = -10,
-            AllowsTransparency = true,
-            StaysOpen = true,
-            Focusable = false,
-            Child = card
-        };
+        slot.Popup = CreateSidePopup(card);
+        slot.Content = card;
         slot.Row = row;
         slot.Accent = accent;
 
@@ -633,9 +755,13 @@ public sealed class TrayContextMenuWindow : Window
             CloseSwitchFlyout();
             CloseToolsFlyout();
             ClosePeerFlyouts(slot);
+            CancelPowerClose();
             CancelClose();
             if (slot.Popup != null)
+            {
+                PlaceSidePopup(slot.Popup, row, slot.Content ?? card, FlyoutPlaceMode.Inherit);
                 slot.Popup.IsOpen = true;
+            }
             row.Background = hoverBg;
             row.BorderBrush = hoverBorder;
             accent.Background = accentBrush;
@@ -643,7 +769,11 @@ public sealed class TrayContextMenuWindow : Window
 
         row.MouseEnter += (_, _) => Open();
         row.MouseLeave += (_, _) => ScheduleClose();
-        card.MouseEnter += (_, _) => CancelClose();
+        card.MouseEnter += (_, _) =>
+        {
+            CancelClose();
+            CancelPowerClose();
+        };
         card.MouseLeave += (_, _) => ScheduleClose();
         row.MouseLeftButtonUp += (_, e) =>
         {
@@ -751,6 +881,50 @@ public sealed class TrayContextMenuWindow : Window
             _toolsParentAccent.Background = WpfBrushes.Transparent;
     }
 
+    private void CancelPowerClose()
+    {
+        if (_powerCloseTimer == null) return;
+        _powerCloseTimer.Stop();
+    }
+
+    private void SchedulePowerClose()
+    {
+        _powerCloseTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        _powerCloseTimer.Tick -= PowerCloseTick;
+        _powerCloseTimer.Tick += PowerCloseTick;
+        _powerCloseTimer.Stop();
+        _powerCloseTimer.Start();
+    }
+
+    private void PowerCloseTick(object? sender, EventArgs e)
+    {
+        // 三级（切换/锁/解/关机）仍开着时，保留电源二级
+        if (_switchPopup?.IsOpen == true) return;
+        foreach (var slot in _peerFlyouts)
+        {
+            if (slot.Popup?.IsOpen == true) return;
+        }
+
+        ClosePowerFlyout();
+    }
+
+    private void ClosePowerFlyout()
+    {
+        CancelPowerClose();
+        CloseSwitchFlyout();
+        ClosePeerFlyouts();
+        if (_powerPopup != null)
+            _powerPopup.IsOpen = false;
+        if (_powerParentRow != null)
+        {
+            _powerParentRow.Background = WpfBrushes.Transparent;
+            _powerParentRow.BorderBrush = WpfBrushes.Transparent;
+        }
+
+        if (_powerParentAccent != null)
+            _powerParentAccent.Background = WpfBrushes.Transparent;
+    }
+
     /// <summary>「全部」行内嵌「息屏」复选框；不因息屏加宽子菜单 MinWidth。</summary>
     private FrameworkElement BuildLockAllWithTurnOffRow()
     {
@@ -854,6 +1028,7 @@ public sealed class TrayContextMenuWindow : Window
         row.MouseEnter += (_, _) =>
         {
             CancelToolsClose();
+            CancelPowerClose();
             CancelPeerCloses();
             row.Background = hoverBg;
             row.BorderBrush = hoverBorder;
@@ -906,13 +1081,19 @@ public sealed class TrayContextMenuWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(-8, 0, 0, 0)
         };
+        // 图标约 16+8，左右 Padding 约 28 → 行内文字可用宽
+        var labelMaxW = TrayFlyoutCardWidth - 28 - ((forTools || icon != null || !string.IsNullOrEmpty(iconCode)) ? 24 : 0);
         var text = new TextBlock
         {
             Text = label,
-            FontSize = 13,
+            FontSize = label.Length > 16 ? 11 : 13,
             FontFamily = new WpfFontFamily("Microsoft YaHei UI, Segoe UI"),
             Foreground = new SolidColorBrush(WpfColor.FromRgb(0x11, 0x18, 0x27)),
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = Math.Max(48, labelMaxW),
+            ToolTip = label.Length > 12 ? label : null
         };
 
         FrameworkElement content = text;
@@ -965,7 +1146,7 @@ public sealed class TrayContextMenuWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(14, 0, 14, 0),
-            Height = 36,
+            MinHeight = 36,
             Margin = new Thickness(4, 1, 4, 1),
             Cursor = WpfCursors.Hand,
             Child = inner,
@@ -976,9 +1157,15 @@ public sealed class TrayContextMenuWindow : Window
             if (forTools)
             {
                 CancelToolsClose();
+                CancelPowerClose();
                 CancelPeerCloses();
             }
-            else CancelSwitchClose();
+            else
+            {
+                CancelSwitchClose();
+                CancelPowerClose();
+            }
+
             row.Background = hoverBg;
             row.BorderBrush = hoverBorder;
             accent.Background = accentBrush;
@@ -1167,12 +1354,107 @@ public sealed class TrayContextMenuWindow : Window
         return row;
     }
 
+    private static Popup CreateSidePopup(FrameworkElement child) => new()
+    {
+        AllowsTransparency = true,
+        StaysOpen = true,
+        Focusable = false,
+        Child = child
+    };
+
+    /// <summary>
+    /// 用屏幕坐标放置侧浮层。嵌套 Popup 的 Placement=Right 会相对错误目标，导致三级盖住二级。
+    /// Decide：按空间选左/右；Inherit：与二级同侧级联。
+    /// </summary>
+    private void PlaceSidePopup(
+        Popup popup,
+        FrameworkElement anchor,
+        FrameworkElement content,
+        FlyoutPlaceMode mode)
+    {
+        // 卡片 Margin=4 会在 Popup 内各占一侧；偏移用 -6 抵消，避免二三级视觉空隙过大
+        const double cardGap = -6;
+
+        if (content is FrameworkElement fe)
+        {
+            fe.Width = TrayFlyoutCardWidth;
+            fe.MaxWidth = TrayFlyoutCardWidth;
+            fe.MinWidth = TrayFlyoutCardWidth;
+        }
+
+        content.Measure(new System.Windows.Size(TrayFlyoutCardWidth, double.PositiveInfinity));
+        var popupW = TrayFlyoutCardWidth;
+        var popupH = content.DesiredSize.Height;
+        if (popupH < 1) popupH = content.ActualHeight;
+        if (popupH < 1) popupH = 80;
+
+        double dpiX = 1, dpiY = 1;
+        var src = PresentationSource.FromVisual(anchor) ?? PresentationSource.FromVisual(this);
+        if (src?.CompositionTarget != null)
+        {
+            dpiX = src.CompositionTarget.TransformToDevice.M11;
+            dpiY = src.CompositionTarget.TransformToDevice.M22;
+        }
+
+        System.Windows.Point screenTl;
+        System.Windows.Point screenTr;
+        try
+        {
+            var aw = anchor.ActualWidth > 1 ? anchor.ActualWidth : anchor.DesiredSize.Width;
+            if (aw < 1) aw = TrayFlyoutCardWidth;
+            screenTl = anchor.PointToScreen(new System.Windows.Point(0, 0));
+            screenTr = anchor.PointToScreen(new System.Windows.Point(aw, 0));
+        }
+        catch
+        {
+            popup.PlacementTarget = anchor;
+            popup.Placement = PlacementMode.Right;
+            popup.HorizontalOffset = cardGap;
+            popup.VerticalOffset = -10;
+            return;
+        }
+
+        var dipLeft = screenTl.X / dpiX;
+        var dipRight = screenTr.X / dpiX;
+        var dipTop = screenTl.Y / dpiY;
+        var work = SystemParameters.WorkArea;
+
+        if (mode == FlyoutPlaceMode.Decide)
+        {
+            // 优先向右；右侧连三级都放不下时才向左
+            var need = popupW * 2 + 8;
+            var spaceRight = work.Right - dipRight;
+            var spaceLeft = dipLeft - work.Left;
+            _flyoutOpenRight = spaceRight >= need || (spaceRight >= popupW + 4 && spaceRight >= spaceLeft);
+        }
+
+        double x = _flyoutOpenRight ? dipRight + cardGap : dipLeft - popupW - cardGap;
+        var y = dipTop - 10;
+
+        if (y + popupH > work.Bottom - 4)
+            y = Math.Max(work.Top + 4, work.Bottom - popupH - 4);
+        if (y < work.Top + 4)
+            y = work.Top + 4;
+
+        // 同侧贴紧父项：禁止整窗拽到屏幕另一侧拉开大间距
+        if (_flyoutOpenRight)
+            x = Math.Min(x, Math.Max(dipRight + cardGap, work.Right - popupW - 4));
+        else
+            x = Math.Max(x, Math.Min(dipLeft - popupW - cardGap, work.Left + 4));
+
+        popup.PlacementTarget = null;
+        popup.Placement = PlacementMode.Absolute;
+        popup.HorizontalOffset = x;
+        popup.VerticalOffset = y;
+    }
+
     private void CloseMenu()
     {
         if (_closing) return;
         _closing = true;
         CancelSwitchClose();
         CancelToolsClose();
+        CancelPowerClose();
         try { ClosePeerFlyouts(); } catch { /* ignore */ }
         try
         {
@@ -1184,6 +1466,12 @@ public sealed class TrayContextMenuWindow : Window
         {
             if (_toolsPopup != null)
                 _toolsPopup.IsOpen = false;
+        }
+        catch { /* ignore */ }
+        try
+        {
+            if (_powerPopup != null)
+                _powerPopup.IsOpen = false;
         }
         catch { /* ignore */ }
 

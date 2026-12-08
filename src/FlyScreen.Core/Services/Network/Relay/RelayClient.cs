@@ -541,13 +541,11 @@ public sealed class RelayClient : IAsyncDisposable
     private void ApplyDeviceList(List<RelayDeviceDto>? dtos, string localDeviceId)
     {
         if (dtos == null) return;
-        var filtered = dtos
-            .Where(d => !string.IsNullOrWhiteSpace(d.Name))
-            .Where(d => !string.Equals(d.Id, localDeviceId, StringComparison.OrdinalIgnoreCase))
-            .ToList();
         lock (_stateGate)
         {
-            _devices = filtered
+            _devices = dtos
+                .Where(d => !string.IsNullOrWhiteSpace(d.Name))
+                .Where(d => !string.Equals(d.Id, localDeviceId, StringComparison.OrdinalIgnoreCase))
                 .Select(MapDevice)
                 .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -622,8 +620,19 @@ public sealed class RelayClient : IAsyncDisposable
             : []
     };
 
+    /// <summary>DTO → 设备管理缓存项（不含本机侧候选字典副作用）。</summary>
+    public static RelayDiscoveredDevice ToDiscoveredDevice(RelayDeviceDto d) => new()
+    {
+        Id = d.Id,
+        Name = d.Name,
+        Online = d.Online,
+        TcpPort = d.TcpPort,
+        RemoteAddress = d.RemoteAddress,
+        CandidateAddresses = ExtractDisplayCandidateAddresses(d.Candidates, d.TcpPort)
+    };
+
     /// <summary>供设备管理展示：只要 host 类 IPv4 候选，去掉 relay / 环回 / Docker 网桥。</summary>
-    private static List<string> ExtractDisplayCandidateAddresses(
+    public static List<string> ExtractDisplayCandidateAddresses(
         List<RelayAddressCandidate>? candidates,
         int? tcpPort)
     {
@@ -1050,7 +1059,8 @@ public sealed class RelayClient : IAsyncDisposable
         return false;
     }
 
-    private static List<RelayAddressCandidate> CollectLocalCandidates(int tcpPort)
+    /// <summary>枚举本机可用于 hello 的网卡候选（供本机注册与中继代注册共用）。</summary>
+    public static List<RelayAddressCandidate> CollectLocalCandidates(int tcpPort)
     {
         var list = new List<RelayAddressCandidate>();
         if (tcpPort is <= 0 or > 65535) return list;

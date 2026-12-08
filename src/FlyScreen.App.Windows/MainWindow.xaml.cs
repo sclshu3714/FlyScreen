@@ -1811,7 +1811,8 @@ public partial class MainWindow : Window
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
             CollectDeviceProjectingPeers(),
-            _host.Connections.LocalAnnounceIp);
+            _host.Connections.LocalAnnounceIp,
+            _host.Connections.BuildPeerPathContext());
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
             : DevFilterService?.IsChecked == true ? DeviceInventoryItem.KindService
@@ -2018,6 +2019,7 @@ public partial class MainWindow : Window
         if (sender is not System.Windows.Controls.CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
         ep.ActAsRelayNode = box.IsChecked == true;
         try { _host.Settings.Save(); } catch { /* ignore */ }
+        _host.Connections.NotifyRelayNodeOptionChanged(ep);
     }
 
     /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>

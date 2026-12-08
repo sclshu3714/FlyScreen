@@ -747,22 +747,6 @@ public partial class MainWindow : Window
         menu.Add(TrayItem(ProjectionUi.FormatLine(projectChrome), () => _ = OpenProjectionFromUiAsync()));
         menu.Add(new NativeMenuItemSeparator());
 
-        var switchRoot = new NativeMenuItem(Loc.T("Tray.Switch"));
-        var switchSub = new NativeMenu();
-        foreach (var item in TraySwitchMenu.BuildItems(_host.Settings))
-        {
-            var machine = item.MachineName;
-            switchSub.Add(TrayItem(item.Label,
-                () => TraySwitchToMachine(machine)));
-        }
-
-        if (switchSub.Items.Count > 0)
-            switchSub.Add(new NativeMenuItemSeparator());
-        var disabled = _host.Settings.SwitchHotkeyMode == 2;
-        switchSub.Add(TrayItem(TraySwitchMenu.DisableLabel(disabled), ToggleTraySwitchHotkeyDisable));
-        switchRoot.Menu = switchSub;
-        menu.Add(switchRoot);
-
         var toolsRoot = new NativeMenuItem(Loc.T("Tray.Tools"));
         var toolsSub = new NativeMenu();
         var shortcuts = TrayToolsMenu.BuildItems();
@@ -783,25 +767,45 @@ public partial class MainWindow : Window
         toolsRoot.Menu = toolsSub;
         menu.Add(toolsRoot);
 
+        var switchRoot = new NativeMenuItem(Loc.T("Tray.Switch"));
+        var switchSub = new NativeMenu();
+        foreach (var item in TraySwitchMenu.BuildItems(_host.Settings))
+        {
+            var machine = item.MachineName;
+            switchSub.Add(TrayItem(item.Label,
+                () => TraySwitchToMachine(machine)));
+        }
+
+        if (switchSub.Items.Count > 0)
+            switchSub.Add(new NativeMenuItemSeparator());
+        var disabled = _host.Settings.SwitchHotkeyMode == 2;
+        switchSub.Add(TrayItem(TraySwitchMenu.DisableLabel(disabled), ToggleTraySwitchHotkeyDisable));
+        switchRoot.Menu = switchSub;
+
         var peers = TrayLockMenu.BuildItems(_host.Settings, _host.Connections);
-        menu.Add(BuildPeerActionMenu(
+        var powerRoot = new NativeMenuItem(Loc.T("Tray.Power"));
+        var powerSub = new NativeMenu();
+        powerSub.Add(switchRoot);
+        powerSub.Add(BuildPeerActionMenu(
             TrayLockMenu.LockLabel,
             peers,
             machine => TrayLockMachine(machine),
             TrayLockAll,
             includeTurnOff: true));
-        menu.Add(BuildPeerActionMenu(
+        powerSub.Add(BuildPeerActionMenu(
             TrayLockMenu.UnlockLabel,
             peers,
             machine => TrayUnlockMachine(machine),
             TrayUnlockAll,
             includeTurnOff: false));
-        menu.Add(BuildPeerActionMenu(
+        powerSub.Add(BuildPeerActionMenu(
             TrayLockMenu.ShutdownLabel,
             peers,
             machine => TrayShutdownMachine(machine),
             TrayShutdownAll,
             includeTurnOff: false));
+        powerRoot.Menu = powerSub;
+        menu.Add(powerRoot);
 
         menu.Add(new NativeMenuItemSeparator());
         menu.Add(TrayItem(Loc.T("Tray.About"), () =>
@@ -3325,7 +3329,8 @@ public partial class MainWindow : Window
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
             CollectDeviceProjectingPeers(),
-            _host.Connections.LocalAnnounceIp);
+            _host.Connections.LocalAnnounceIp,
+            _host.Connections.BuildPeerPathContext());
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
             : DevFilterService?.IsChecked == true ? DeviceInventoryItem.KindService
@@ -3514,6 +3519,7 @@ public partial class MainWindow : Window
         if (sender is not CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
         ep.ActAsRelayNode = box.IsChecked == true;
         try { _host.Settings.Save(); } catch { /* ignore */ }
+        _host.Connections.NotifyRelayNodeOptionChanged(ep);
     }
 
     /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>

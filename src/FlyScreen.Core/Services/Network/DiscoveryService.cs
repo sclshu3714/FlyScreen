@@ -32,6 +32,9 @@ public sealed class DiscoveredPeer
     public int AlternateTcpPort { get; set; }
     public int AlternateOrigin { get; set; } = DiscoveryOrigin.Lan;
     public DateTime AlternateLastSeenUtc { get; set; }
+
+    /// <summary>对端在 UDP 宣告中携带的广播域世代 Id（旧端为空）。</summary>
+    public List<string> LanEpochIds { get; set; } = [];
 }
 
 /// <summary>发现来源（写入 DiscoveredPeer.Origin）。</summary>
@@ -111,11 +114,17 @@ public sealed class DiscoveryService : IAsyncDisposable
     /// <summary>探测目标 host/IP → 发现来源（远程/服务）。</summary>
     private Dictionary<string, int> _probeHostOrigins = new(StringComparer.OrdinalIgnoreCase);
     private int _probeHostTick;
+    private AppSettings? _settings;
+    /// <summary>本机在广播域内听过的对端 LanEpoch（epoch → 最后听到 UTC）。</summary>
+    private readonly Dictionary<string, DateTime> _heardLanEpochs = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan HeardEpochTtl = TimeSpan.FromMinutes(10);
 
     public string LocalMachine => LocalPeerIdentity.MachineName;
     public string BoundIp { get; private set; } = "";
     public int UdpPort { get; private set; }
     public int AnnounceTcpPort { get; set; } = 15155;
+
+    public void AttachSettings(AppSettings? settings) => _settings = settings;
 
     public event Action<IReadOnlyList<DiscoveredPeer>>? PeersUpdated;
 
@@ -184,6 +193,8 @@ public sealed class DiscoveryService : IAsyncDisposable
         {
             // ignore
         }
+
+        EnsureLocalLanEpochs();
 
         _udp = udp;
 
@@ -272,14 +283,119 @@ public sealed class DiscoveryService : IAsyncDisposable
     }
 
     private byte[] BuildAnnouncePayload(string announceIp)
-        => JsonSerializer.SerializeToUtf8Bytes(new DiscoveryPacket
+    {
+        var epochs = GetLocalPhysicalLanEpochIds();
+        return JsonSerializer.SerializeToUtf8Bytes(new DiscoveryPacket
         {
             MachineName = LocalMachine,
             TcpPort = AnnounceTcpPort,
             Ip = string.IsNullOrWhiteSpace(announceIp) || announceIp == "0.0.0.0"
                 ? BoundIp
-                : announceIp
+                : announceIp,
+            LanEpochIds = epochs.Count > 0 ? epochs : null
         });
+    }
+
+    /// <summary>本机物理/无线口当前宣告的 LanEpoch 列表。</summary>
+    public List<string> GetLocalPhysicalLanEpochIds()
+    {
+        EnsureLocalLanEpochs();
+        var settings = _settings;
+        if (settings?.LanEpochByNicId == null || settings.LanEpochByNicId.Count == 0)
+            return [];
+
+        var usable = NicService.ListUsableIpv4Nics();
+        var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var nic in usable)
+        {
+            if (string.IsNullOrWhiteSpace(nic.Id)) continue;
+            if (!settings.LanEpochByNicId.TryGetValue(nic.Id, out var epoch)
+                || string.IsNullOrWhiteSpace(epoch))
+                continue;
+            if (!seen.Add(epoch)) continue;
+            ids.Add(epoch.Trim());
+        }
+
+        return ids;
+    }
+
+    /// <summary>本机曾在 UDP 广播域听到的 epoch（未过期）。</summary>
+    public HashSet<string> GetLocallyHeardEpochs()
+    {
+        PruneHeardEpochs();
+        lock (_gate)
+            return new HashSet<string>(_heardLanEpochs.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>为每块可用物理/无线网卡确保持久化 LanEpochId。</summary>
+    public void EnsureLocalLanEpochs()
+    {
+        var settings = _settings;
+        if (settings == null) return;
+        settings.EnsureCollections();
+        var changed = false;
+        foreach (var nic in NicService.ListUsableIpv4Nics())
+        {
+            if (string.IsNullOrWhiteSpace(nic.Id)) continue;
+            if (settings.LanEpochByNicId.TryGetValue(nic.Id, out var existing)
+                && !string.IsNullOrWhiteSpace(existing)
+                && Guid.TryParse(existing, out _))
+                continue;
+            settings.LanEpochByNicId[nic.Id] = Guid.NewGuid().ToString("N");
+            changed = true;
+        }
+
+        if (changed)
+        {
+            try { settings.Save(); }
+            catch { /* ignore */ }
+        }
+    }
+
+    /// <summary>记录在本机广播域听到的 epoch（UDP / 握手均可）。</summary>
+    public void AbsorbLanEpochs(IEnumerable<string>? epochs) => RememberHeardEpochs(epochs);
+
+    /// <summary>把对端宣告的 LanEpoch 合并进已有发现条目（不改 IP）。</summary>
+    public void MergePeerLanEpochs(string machineName, IEnumerable<string>? epochs)
+    {
+        machineName = (machineName ?? "").Trim();
+        if (machineName.Length == 0) return;
+        var list = NormalizeEpochList(epochs);
+        if (list.Count == 0) return;
+        lock (_gate)
+        {
+            if (!_peers.TryGetValue(machineName, out var existing))
+                return;
+            if (MergePeerEpochs(existing, list))
+                RaisePeersUpdated();
+        }
+    }
+
+    private void RememberHeardEpochs(IEnumerable<string>? epochs)
+    {
+        if (epochs == null) return;
+        var now = DateTime.UtcNow;
+        lock (_gate)
+        {
+            foreach (var raw in epochs)
+            {
+                var e = (raw ?? "").Trim();
+                if (e.Length == 0) continue;
+                _heardLanEpochs[e] = now;
+            }
+        }
+    }
+
+    private void PruneHeardEpochs()
+    {
+        var cutoff = DateTime.UtcNow - HeardEpochTtl;
+        lock (_gate)
+        {
+            foreach (var key in _heardLanEpochs.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList())
+                _heardLanEpochs.Remove(key);
+        }
+    }
 
     private Task AnnounceFromAllNicsAsync(CancellationToken ct)
         => AnnounceFromNicsAsync(NicService.ListAnnounceIpv4Nics(includeOverlay: true), ct);
@@ -512,8 +628,16 @@ public sealed class DiscoveryService : IAsyncDisposable
                 return;
 
             var origin = ResolvePacketOrigin(pkt.Origin, senderIp);
+            RememberHeardEpochs(pkt.LanEpochIds);
             // 仅 IP/端口/来源等实质变化时通知，避免心跳刷 LastSeen 导致设备列表整表重绑闪烁
-            UpsertPeer(pkt.MachineName, ip, pkt.TcpPort <= 0 ? 15155 : pkt.TcpPort, observedIp, origin, stickySeconds: 0);
+            UpsertPeer(
+                pkt.MachineName,
+                ip,
+                pkt.TcpPort <= 0 ? 15155 : pkt.TcpPort,
+                observedIp,
+                origin,
+                stickySeconds: 0,
+                lanEpochIds: pkt.LanEpochIds);
         }
         catch
         {
@@ -798,7 +922,7 @@ public sealed class DiscoveryService : IAsyncDisposable
     /// 各平台通用，不依赖特定虚拟化环境。
     /// </summary>
     public void RememberPeer(string machineName, string ip, int tcpPort = 0, string? observedIp = null,
-        int stickySeconds = 0, int origin = DiscoveryOrigin.Lan)
+        int stickySeconds = 0, int origin = DiscoveryOrigin.Lan, IEnumerable<string>? lanEpochIds = null)
     {
         if (string.IsNullOrWhiteSpace(machineName) || string.IsNullOrWhiteSpace(ip))
             return;
@@ -807,7 +931,7 @@ public sealed class DiscoveryService : IAsyncDisposable
         if (!IsUsableLanIpv4(ip))
             ip = observedIp!;
 
-        UpsertPeer(machineName, ip, tcpPort, observedIp, origin, stickySeconds);
+        UpsertPeer(machineName, ip, tcpPort, observedIp, origin, stickySeconds, lanEpochIds);
     }
 
     private void UpsertPeer(
@@ -816,7 +940,8 @@ public sealed class DiscoveryService : IAsyncDisposable
         int tcpPort,
         string? observedIp,
         int origin,
-        int stickySeconds)
+        int stickySeconds,
+        IEnumerable<string>? lanEpochIds = null)
     {
         var changed = false;
         lock (_gate)
@@ -828,6 +953,7 @@ public sealed class DiscoveryService : IAsyncDisposable
                 : DiscoveryOrigin.Lan;
             var nextPort = tcpPort > 0 ? tcpPort : AnnounceTcpPort;
             var nextObserved = IsUsableLanIpv4(observedIp) ? observedIp! : "";
+            var epochList = NormalizeEpochList(lanEpochIds);
 
             if (!_peers.TryGetValue(machineName, out var existing))
             {
@@ -839,7 +965,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                     TcpPort = nextPort,
                     LastSeenUtc = now,
                     StickyUntilUtc = stickyUntil,
-                    Origin = normOrigin
+                    Origin = normOrigin,
+                    LanEpochIds = epochList
                 };
                 changed = true;
             }
@@ -848,12 +975,16 @@ public sealed class DiscoveryService : IAsyncDisposable
                 if (stickyUntil > existing.StickyUntilUtc)
                     existing.StickyUntilUtc = stickyUntil;
 
+                if (MergePeerEpochs(existing, epochList))
+                    changed = true;
+
                 if (PeerPathMatches(existing.Ip, existing.ObservedIp, ip, nextObserved))
                 {
                     var port = tcpPort > 0 ? tcpPort : existing.TcpPort;
                     var observed = nextObserved.Length > 0 ? nextObserved : existing.ObservedIp;
                     var nextOrigin = DiscoveryOrigin.Prefer(existing.Origin, normOrigin);
-                    changed = existing.TcpPort != port
+                    changed = changed
+                              || existing.TcpPort != port
                               || !string.Equals(existing.ObservedIp, observed, StringComparison.OrdinalIgnoreCase)
                               || existing.Origin != nextOrigin;
                     existing.LastSeenUtc = now;
@@ -866,7 +997,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                     var port = tcpPort > 0 ? tcpPort : (existing.AlternateTcpPort > 0 ? existing.AlternateTcpPort : existing.TcpPort);
                     var observed = nextObserved.Length > 0 ? nextObserved : existing.AlternateObservedIp;
                     var nextOrigin = DiscoveryOrigin.Prefer(existing.AlternateOrigin, normOrigin);
-                    changed = existing.AlternateTcpPort != port
+                    changed = changed
+                              || existing.AlternateTcpPort != port
                               || !string.Equals(existing.AlternateObservedIp, observed, StringComparison.OrdinalIgnoreCase)
                               || existing.AlternateOrigin != nextOrigin;
                     existing.AlternateLastSeenUtc = now;
@@ -925,6 +1057,37 @@ public sealed class DiscoveryService : IAsyncDisposable
 
         if (changed)
             RaisePeersUpdated();
+    }
+
+    private static List<string> NormalizeEpochList(IEnumerable<string>? epochs)
+    {
+        if (epochs == null) return [];
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in epochs)
+        {
+            var e = (raw ?? "").Trim();
+            if (e.Length == 0 || !seen.Add(e)) continue;
+            list.Add(e);
+        }
+
+        return list;
+    }
+
+    private static bool MergePeerEpochs(DiscoveredPeer peer, List<string> incoming)
+    {
+        if (incoming.Count == 0) return false;
+        peer.LanEpochIds ??= [];
+        var changed = false;
+        var set = new HashSet<string>(peer.LanEpochIds, StringComparer.OrdinalIgnoreCase);
+        foreach (var e in incoming)
+        {
+            if (!set.Add(e)) continue;
+            peer.LanEpochIds.Add(e);
+            changed = true;
+        }
+
+        return changed;
     }
 
     private static bool PeerPathMatches(string? ip, string? observed, string incomingIp, string incomingObserved)
@@ -1114,5 +1277,7 @@ public sealed class DiscoveryService : IAsyncDisposable
         public int TcpPort { get; set; }
         /// <summary>可选：local/lan | remote | service/relay。旧端忽略。</summary>
         public string? Origin { get; set; }
+        /// <summary>本机物理/无线口广播域世代；旧端忽略。</summary>
+        public List<string>? LanEpochIds { get; set; }
     }
 }

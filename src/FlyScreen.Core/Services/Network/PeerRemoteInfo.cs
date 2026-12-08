@@ -11,6 +11,15 @@ public sealed class PeerRemoteInfo
     /// <summary>对端宣告的可直连投影邻居；null=未宣告（旧端）。</summary>
     public string[]? ReachablePeers { get; init; }
 
+    /// <summary>对端是否宣告为某信令服务的中继节点。</summary>
+    public bool IsRelayNode { get; init; }
+
+    /// <summary>对端中继节点对应的信令服务地址。</summary>
+    public string? RelayServiceAddress { get; init; }
+
+    /// <summary>对端宣告的广播域世代。</summary>
+    public string[] LanEpochIds { get; init; } = [];
+
     /// <summary>旧端无 Caps 字段时为空数组，协商时视为「不限制本机能力」（兼容 v1）。</summary>
     public bool IsLegacy => Caps.Length == 0 && ProtocolVersion <= 1;
 
@@ -26,7 +35,16 @@ public sealed class PeerRemoteInfo
             DeviceClass = hs.DeviceClass,
             Caps = hs.Caps ?? [],
             AppVersion = hs.AppVersion,
-            ReachablePeers = hs.ReachablePeers
+            ReachablePeers = hs.ReachablePeers,
+            IsRelayNode = hs.IsRelayNode,
+            RelayServiceAddress = string.IsNullOrWhiteSpace(hs.RelayServiceAddress)
+                ? null
+                : hs.RelayServiceAddress.Trim(),
+            LanEpochIds = hs.LanEpochIds?
+                .Where(e => !string.IsNullOrWhiteSpace(e))
+                .Select(e => e.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray() ?? []
         };
     }
 

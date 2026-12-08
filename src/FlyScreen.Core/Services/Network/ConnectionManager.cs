@@ -53,12 +53,88 @@ public sealed class ConnectionManager : IAsyncDisposable
     public Func<string, bool>? TryAcceptLayoutJoin;
 
     public RelaySessionHub RelayHub { get; } = new();
+    public RelayNodeProxyHub RelayNodeProxy { get; } = new();
+
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<RelayNodeRegisterReplyPayload>>
+        _relayNodeRegisterWaits = new(StringComparer.Ordinal);
 
     public ConnectionManager(AppSettings settings)
     {
         _settings = settings;
         RelayHub.AttachSettings(settings);
+        RelayHub.FilterDiscoveredDevices = FilterServiceDiscoveredDevices;
+        _discovery.AttachSettings(settings);
         _discovery.PeerDialRequested += OnPeerDialRequested;
+        RelayNodeProxy.PeerDevicesChanged += OnRelayNodeProxiedDevicesChanged;
+    }
+
+    /// <summary>为本机视角构建设备路径快照（本地 / 组网 / 服务判定）。</summary>
+    public PeerPathContext BuildPeerPathContext()
+    {
+        _discovery.EnsureLocalLanEpochs();
+        var heard = _discovery.GetLocallyHeardEpochs();
+        var physical = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var overlay = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var peer in _discovery.GetPeers())
+        {
+            var name = (peer.MachineName ?? "").Trim();
+            if (name.Length == 0) continue;
+            if (HasPhysicalLanControlLink(name)
+                || PeerNetworkPaths.HasPhysicalLanEvidence(peer, heard))
+            {
+                physical.Add(name);
+                continue;
+            }
+
+            if (PeerNetworkPaths.HasVirtualOverlayEvidence(peer))
+                overlay.Add(name);
+        }
+
+        foreach (var name in _links.Keys.ToArray())
+        {
+            if (HasPhysicalLanControlLink(name))
+                physical.Add(name);
+        }
+
+        return new PeerPathContext
+        {
+            PhysicalLanPeers = physical,
+            VirtualOverlayPeers = overlay,
+            LocallyHeardEpochs = heard
+        };
+    }
+
+    /// <summary>控制面 TCP 对端 socket 是否落在本机物理网卡（真实包路径）。</summary>
+    public bool HasPhysicalLanControlLink(string peerName)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return false;
+        if (!_links.TryGetValue(peerName.Trim(), out var link) || !link.ControlAlive)
+            return false;
+
+        foreach (var ip in new[]
+                 {
+                     link.Inbound?.PeerIp, link.Outbound?.PeerIp,
+                     link.InboundBulk?.PeerIp, link.OutboundBulk?.PeerIp
+                 })
+        {
+            if (PeerNetworkPaths.IsPhysicalLanSocketIp(ip))
+                return true;
+        }
+
+        return false;
+    }
+
+    private List<RelayDiscoveredDevice> FilterServiceDiscoveredDevices(
+        IReadOnlyList<RelayDiscoveredDevice> devices)
+    {
+        var ctx = BuildPeerPathContext();
+        var byName = _discovery.GetPeers()
+            .Where(p => !string.IsNullOrWhiteSpace(p.MachineName))
+            .GroupBy(p => p.MachineName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastSeenUtc).First(),
+                StringComparer.OrdinalIgnoreCase);
+        return PeerNetworkPaths.WithoutPhysicalLanPeers(devices, ctx, byName);
     }
 
     /// <summary>监听与维护循环是否已在运行（未 Stop）。</summary>
@@ -172,6 +248,16 @@ public sealed class ConnectionManager : IAsyncDisposable
             : null;
         var token = linked?.Token ?? ct;
         var result = await RelayHub.EnsureAsync(ep, _settings, token).ConfigureAwait(false);
+        if (!result.Ok)
+        {
+            var via = await TryRegisterViaRelayNodeAsync(ep, token).ConfigureAwait(false);
+            if (via != null)
+                result = via;
+        }
+
+        if (result.Ok && ep.ActAsRelayNode)
+            _ = BroadcastLocalPeerInfoAsync();
+
         try { _settings.Save(); } catch { /* ignore */ }
         return result;
     }
@@ -179,6 +265,15 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// <summary>放弃该连接配置上的信令注册。服务端随 WebSocket 断开把本机标为离线。</summary>
     public Task ReleaseRelayEndpointAsync(string endpointId)
         => RelayHub.ReleaseAsync(endpointId);
+
+    /// <summary>勾选/取消「作为中继节点」后通告布局对端；取消时释放代注册会话。</summary>
+    public void NotifyRelayNodeOptionChanged(ConnectionEndpoint ep)
+    {
+        if (ep == null) return;
+        if (!ep.ActAsRelayNode)
+            _ = RelayNodeProxy.ReleaseAllAsync();
+        _ = BroadcastLocalPeerInfoAsync();
+    }
 
     private string AdvertisedLocalIp
         => _bindIp == "0.0.0.0" || string.IsNullOrWhiteSpace(_bindIp) ? _announceIp : _bindIp;
@@ -193,6 +288,8 @@ public sealed class ConnectionManager : IAsyncDisposable
         try { listener?.Stop(); } catch { /* ignore */ }
         _discovery.Stop();
         RelayHub.StopAll();
+        try { await RelayNodeProxy.ReleaseAllAsync().ConfigureAwait(false); }
+        catch { /* ignore */ }
 
         await DropAllPeerLinksAsync().ConfigureAwait(false);
         _adHocPeers.Clear();
@@ -472,7 +569,41 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         try { payload.ReachablePeers = GetLocalReachableProjectionPeers(); }
         catch { payload.ReachablePeers ??= []; }
+        AttachRelayNodeAds(payload);
         return payload;
+    }
+
+    private void AttachRelayNodeAds(HandshakePayload payload)
+    {
+        try
+        {
+            _settings.EnsureCollections();
+            var epochs = _discovery.GetLocalPhysicalLanEpochIds();
+            if (epochs.Count > 0)
+                payload.LanEpochIds = epochs;
+
+            var ep = (_settings.ConnectionEndpoints ?? [])
+                .Where(e => e.ActAsRelayNode
+                            && e.State == ConnectionEndpoint.StateConnected
+                            && e.Kind == ConnectionEndpoint.KindRelay
+                            && !string.IsNullOrWhiteSpace(e.Address))
+                .OrderBy(e => e.LastRttMs ?? int.MaxValue)
+                .FirstOrDefault();
+            if (ep == null)
+            {
+                payload.IsRelayNode = false;
+                payload.RelayServiceAddress = null;
+                return;
+            }
+
+            payload.IsRelayNode = true;
+            payload.RelayServiceAddress = ep.Address.Trim();
+        }
+        catch
+        {
+            payload.IsRelayNode = false;
+            payload.RelayServiceAddress = null;
+        }
     }
 
     /// <summary>连通变化后广播邻居表（供对端过滤投影 Sink）。</summary>
@@ -916,6 +1047,8 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(peerName)) return;
         ClearLayoutJoin(peerName);
         ClearOutboundPause(peerName);
+        try { await RelayNodeProxy.ReleasePeerAsync(peerName).ConfigureAwait(false); }
+        catch { /* ignore */ }
         if (!_links.TryRemove(peerName, out var link)) return;
         try { await link.DisposeAsync().ConfigureAwait(false); }
         catch { /* ignore */ }
@@ -1338,6 +1471,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             link.UpdateRemoteInfo(remote);
             if (rememberPeer)
                 RememberPeerAddress(peerName, ip, ack!.LocalIp);
+            AbsorbPeerLanEpochs(peerName, remote.LanEpochIds);
             session = null;
             NotifyLink(peerName, link);
             StatusMessage?.Invoke(rememberPeer
@@ -1693,6 +1827,18 @@ public sealed class ConnectionManager : IAsyncDisposable
                 return;
             }
 
+            if (msg.Type == MessageType.RelayNodeRegisterRequest)
+            {
+                await HandleRelayNodeRegisterRequestAsync(session.PeerName, msg).ConfigureAwait(false);
+                return;
+            }
+
+            if (msg.Type == MessageType.RelayNodeRegisterReply)
+            {
+                HandleRelayNodeRegisterReply(msg);
+                return;
+            }
+
             if (msg.Type == MessageType.ScreenLockState)
             {
                 ApplyScreenLockState(session.PeerName, msg);
@@ -1727,38 +1873,275 @@ public sealed class ConnectionManager : IAsyncDisposable
         var prev = link.RemoteInfo;
         var next = PeerRemoteInfo.FromHandshake(hs);
         if (next.Caps.Length == 0 && prev.Caps.Length > 0)
-            next = new PeerRemoteInfo
-            {
-                ProtocolVersion = next.ProtocolVersion > 0 ? next.ProtocolVersion : prev.ProtocolVersion,
-                Platform = string.IsNullOrWhiteSpace(next.Platform) ? prev.Platform : next.Platform,
-                DeviceClass = string.IsNullOrWhiteSpace(next.DeviceClass) ? prev.DeviceClass : next.DeviceClass,
-                Caps = prev.Caps,
-                AppVersion = string.IsNullOrWhiteSpace(next.AppVersion) ? prev.AppVersion : next.AppVersion,
-                ReachablePeers = next.ReachablePeers ?? prev.ReachablePeers
-            };
+            next = ClonePeerInfo(next, prev, keepCaps: true, keepReachable: true);
         else if (string.IsNullOrWhiteSpace(next.Platform) || string.IsNullOrWhiteSpace(next.DeviceClass))
-            next = new PeerRemoteInfo
-            {
-                ProtocolVersion = next.ProtocolVersion > 0 ? next.ProtocolVersion : prev.ProtocolVersion,
-                Platform = string.IsNullOrWhiteSpace(next.Platform) ? prev.Platform : next.Platform,
-                DeviceClass = string.IsNullOrWhiteSpace(next.DeviceClass) ? prev.DeviceClass : next.DeviceClass,
-                Caps = next.Caps.Length > 0 ? next.Caps : prev.Caps,
-                AppVersion = string.IsNullOrWhiteSpace(next.AppVersion) ? prev.AppVersion : next.AppVersion,
-                ReachablePeers = next.ReachablePeers ?? prev.ReachablePeers
-            };
+            next = ClonePeerInfo(next, prev, keepCaps: next.Caps.Length == 0, keepReachable: true);
         else if (next.ReachablePeers == null && prev.ReachablePeers != null)
-            next = new PeerRemoteInfo
-            {
-                ProtocolVersion = next.ProtocolVersion,
-                Platform = next.Platform,
-                DeviceClass = next.DeviceClass,
-                Caps = next.Caps,
-                AppVersion = next.AppVersion,
-                ReachablePeers = prev.ReachablePeers
-            };
+            next = ClonePeerInfo(next, prev, keepCaps: false, keepReachable: true);
 
         link.UpdateRemoteInfo(next);
+        AbsorbPeerLanEpochs(peerName, next.LanEpochIds);
         try { PeerInfoUpdated?.Invoke(peerName); } catch { /* ignore */ }
+    }
+
+    private void AbsorbPeerLanEpochs(string peerName, IEnumerable<string>? epochs)
+    {
+        var list = (epochs ?? [])
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Select(e => e.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (list.Count == 0) return;
+        // 仅当控制面 socket 在物理网时，才把对端 epoch 记入「本机听过」
+        if (HasPhysicalLanControlLink(peerName))
+            _discovery.AbsorbLanEpochs(list);
+        _discovery.MergePeerLanEpochs(peerName, list);
+    }
+
+    private static PeerRemoteInfo ClonePeerInfo(
+        PeerRemoteInfo next, PeerRemoteInfo prev, bool keepCaps, bool keepReachable)
+        => new()
+        {
+            ProtocolVersion = next.ProtocolVersion > 0 ? next.ProtocolVersion : prev.ProtocolVersion,
+            Platform = string.IsNullOrWhiteSpace(next.Platform) ? prev.Platform : next.Platform,
+            DeviceClass = string.IsNullOrWhiteSpace(next.DeviceClass) ? prev.DeviceClass : next.DeviceClass,
+            Caps = keepCaps && prev.Caps.Length > 0 ? prev.Caps : next.Caps,
+            AppVersion = string.IsNullOrWhiteSpace(next.AppVersion) ? prev.AppVersion : next.AppVersion,
+            ReachablePeers = keepReachable && next.ReachablePeers == null
+                ? prev.ReachablePeers
+                : next.ReachablePeers,
+            IsRelayNode = next.IsRelayNode,
+            RelayServiceAddress = next.IsRelayNode
+                ? (next.RelayServiceAddress ?? prev.RelayServiceAddress)
+                : null,
+            LanEpochIds = next.LanEpochIds is { Length: > 0 } ? next.LanEpochIds : prev.LanEpochIds
+        };
+
+    private async Task<RelayConnectResult?> TryRegisterViaRelayNodeAsync(
+        ConnectionEndpoint ep, CancellationToken ct)
+    {
+        var serviceAddress = (ep.Address ?? "").Trim();
+        if (serviceAddress.Length == 0) return null;
+
+        var nodes = LayoutPeers()
+            .Where(IsPeerReachable)
+            .Select(name =>
+            {
+                var info = GetPeerRemoteInfo(name);
+                return (Name: name, Info: info);
+            })
+            .Where(x => x.Info is { IsRelayNode: true }
+                        && RelayNodeProxyHub.SameServiceAddress(x.Info.RelayServiceAddress, serviceAddress))
+            .OrderBy(x =>
+            {
+                // 优先已测通过的本机 RTT；否则按名称稳定排序
+                return x.Name;
+            })
+            .ToList();
+
+        if (nodes.Count == 0) return null;
+
+        var node = nodes[0].Name;
+        var endpointId = string.IsNullOrWhiteSpace(ep.Id) ? Guid.NewGuid().ToString("N") : ep.Id;
+        var roomKey = string.IsNullOrWhiteSpace(_settings.SecurityKey)
+            ? "default"
+            : _settings.SecurityKey.Trim();
+        var deviceId = _settings.EnsureRelayDeviceId();
+        var tcpPort = _settings.TcpPort > 0 ? _settings.TcpPort : 15155;
+        var candidates = RelayClient.CollectLocalCandidates(tcpPort);
+
+        var wait = new TaskCompletionSource<RelayNodeRegisterReplyPayload>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        _relayNodeRegisterWaits[endpointId] = wait;
+
+        var req = new RelayNodeRegisterRequestPayload
+        {
+            EndpointId = endpointId,
+            ServiceAddress = serviceAddress,
+            DeviceId = deviceId,
+            MachineName = LocalMachine,
+            RoomKey = roomKey,
+            TcpPort = tcpPort,
+            Candidates = candidates.Count > 0 ? candidates : null
+        };
+
+        try
+        {
+            if (!await SendToAsync(node, MessageType.RelayNodeRegisterRequest, MessageCodec.JsonBytes(req))
+                    .ConfigureAwait(false))
+                return null;
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
+            await using var reg = timeout.Token.Register(() => wait.TrySetCanceled(timeout.Token));
+            RelayNodeRegisterReplyPayload reply;
+            try
+            {
+                reply = await wait.Task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return RelayConnectResult.Fail("经中继节点注册超时");
+            }
+
+            if (!reply.Ok)
+                return RelayConnectResult.Fail(string.IsNullOrWhiteSpace(reply.Message)
+                    ? "经中继节点注册失败"
+                    : reply.Message);
+
+            var devices = FilterServiceDiscoveredDevices(
+                (reply.Devices ?? [])
+                    .Where(d => !string.IsNullOrWhiteSpace(d.Name))
+                    .Where(d => !string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase))
+                    .Select(RelayClient.ToDiscoveredDevice)
+                    .ToList());
+
+            var result = new RelayConnectResult(true, "已注册（经中继节点）", reply.RttMs, devices);
+            ep.LastError = "";
+            ep.LastRttMs = result.RttMs;
+            ep.VerifiedPeerName = "";
+            ep.DiscoveredDevices = devices;
+            ep.RegisteredViaRelayNode = true;
+            ep.State = ConnectionEndpoint.StateConnected;
+            return result;
+        }
+        finally
+        {
+            _relayNodeRegisterWaits.TryRemove(endpointId, out _);
+        }
+    }
+
+    private async Task HandleRelayNodeRegisterRequestAsync(string peerName, NetMessage msg)
+    {
+        var req = MessageCodec.DecodeJson<RelayNodeRegisterRequestPayload>(msg.Payload);
+        if (req == null || string.IsNullOrWhiteSpace(req.EndpointId))
+            return;
+
+        async Task ReplyAsync(bool ok, string message, int? rtt, List<RelayDeviceDto>? devices)
+        {
+            var reply = new RelayNodeRegisterReplyPayload
+            {
+                EndpointId = req.EndpointId,
+                Ok = ok,
+                Message = message,
+                RttMs = rtt,
+                Devices = devices
+            };
+            await SendToAsync(peerName, MessageType.RelayNodeRegisterReply, MessageCodec.JsonBytes(reply))
+                .ConfigureAwait(false);
+        }
+
+        if (!IsLayoutPeer(peerName) || !IsPeerReachable(peerName))
+        {
+            await ReplyAsync(false, "仅接受布局内已连通对端", null, null).ConfigureAwait(false);
+            return;
+        }
+
+        _settings.EnsureCollections();
+        var localEp = (_settings.ConnectionEndpoints ?? [])
+            .FirstOrDefault(e => e.ActAsRelayNode
+                                 && e.State == ConnectionEndpoint.StateConnected
+                                 && e.Kind == ConnectionEndpoint.KindRelay
+                                 && RelayNodeProxyHub.SameServiceAddress(e.Address, req.ServiceAddress));
+        if (localEp == null)
+        {
+            await ReplyAsync(false, "本机未作为该服务的中继节点", null, null).ConfigureAwait(false);
+            return;
+        }
+
+        var roomKey = string.IsNullOrWhiteSpace(req.RoomKey)
+            ? (string.IsNullOrWhiteSpace(_settings.SecurityKey) ? "default" : _settings.SecurityKey.Trim())
+            : req.RoomKey.Trim();
+        var machineName = string.IsNullOrWhiteSpace(req.MachineName) ? peerName : req.MachineName.Trim();
+        var deviceId = (req.DeviceId ?? "").Trim();
+        if (deviceId.Length == 0)
+        {
+            await ReplyAsync(false, "缺少设备 Id", null, null).ConfigureAwait(false);
+            return;
+        }
+
+        var tcpPort = req.TcpPort is > 0 and <= 65535 ? req.TcpPort : (_settings.TcpPort > 0 ? _settings.TcpPort : 15155);
+        var peerPlatform = GetPeerRemoteInfo(peerName)?.Platform;
+        if (string.IsNullOrWhiteSpace(peerPlatform))
+            peerPlatform = LocalPeerIdentity.Platform;
+        var ct = _cts?.Token ?? CancellationToken.None;
+        try
+        {
+            var result = await RelayNodeProxy.EnsureForPeerAsync(
+                peerName,
+                localEp.Address.Trim(),
+                deviceId,
+                roomKey,
+                machineName,
+                peerPlatform!,
+                tcpPort,
+                req.Candidates,
+                req.EndpointId,
+                ct).ConfigureAwait(false);
+
+            List<RelayDeviceDto>? dtos = null;
+            if (result.Ok)
+                dtos = RelayNodeProxyHub.ToWireDevices(result.Devices);
+
+            await ReplyAsync(result.Ok, result.Message, result.RttMs, dtos).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ReplyAsync(false, ex.Message, null, null).ConfigureAwait(false);
+        }
+    }
+
+    private void OnRelayNodeProxiedDevicesChanged(
+        string peerName, string clientEndpointId, RelayConnectResult snapshot)
+    {
+        if (string.IsNullOrWhiteSpace(peerName) || string.IsNullOrWhiteSpace(clientEndpointId))
+            return;
+        if (!snapshot.Ok) return;
+
+        var reply = new RelayNodeRegisterReplyPayload
+        {
+            EndpointId = clientEndpointId,
+            Ok = true,
+            Message = snapshot.Message,
+            RttMs = snapshot.RttMs,
+            Devices = RelayNodeProxyHub.ToWireDevices(snapshot.Devices)
+        };
+        _ = SendToAsync(peerName, MessageType.RelayNodeRegisterReply, MessageCodec.JsonBytes(reply));
+    }
+
+    private void HandleRelayNodeRegisterReply(NetMessage msg)
+    {
+        var reply = MessageCodec.DecodeJson<RelayNodeRegisterReplyPayload>(msg.Payload);
+        if (reply == null || string.IsNullOrWhiteSpace(reply.EndpointId)) return;
+        if (_relayNodeRegisterWaits.TryGetValue(reply.EndpointId, out var wait))
+            wait.TrySetResult(reply);
+
+        // 代注册长连接后续推送：刷新本机服务行设备列表（按本机网段过滤）
+        ApplyViaRelayNodeDeviceList(reply);
+    }
+
+    private void ApplyViaRelayNodeDeviceList(RelayNodeRegisterReplyPayload reply)
+    {
+        if (!reply.Ok) return;
+        _settings.EnsureCollections();
+        var ep = (_settings.ConnectionEndpoints ?? [])
+            .FirstOrDefault(e => string.Equals(e.Id, reply.EndpointId, StringComparison.Ordinal));
+        if (ep == null || ep.Kind != ConnectionEndpoint.KindRelay)
+            return;
+
+        var deviceId = _settings.EnsureRelayDeviceId();
+        var devices = FilterServiceDiscoveredDevices(
+            (reply.Devices ?? [])
+                .Where(d => !string.IsNullOrWhiteSpace(d.Name))
+                .Where(d => !string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase))
+                .Select(RelayClient.ToDiscoveredDevice)
+                .ToList());
+
+        ep.LastError = "";
+        if (reply.RttMs is int ms) ep.LastRttMs = ms;
+        ep.DiscoveredDevices = devices;
+        ep.RegisteredViaRelayNode = true;
+        ep.State = ConnectionEndpoint.StateConnected;
     }
 
     private async Task CompleteInboundHandshakeAsync(PeerSession session, NetMessage msg)
@@ -1875,6 +2258,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             await link.SetInboundAsync(session).ConfigureAwait(false);
             link.UpdateRemoteInfo(remote);
             RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
+            AbsorbPeerLanEpochs(hs.MachineName, remote.LanEpochIds);
             NotifyLink(hs.MachineName, link);
             StatusMessage?.Invoke(string.Format(
                 Helpers.Localization.Loc.T("Status.Inbound"), hs.MachineName) + $" · {remote}");
@@ -1894,6 +2278,11 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             await link.RemoveSessionAsync(session).ConfigureAwait(false);
             NotifyLink(session.PeerName, link);
+            if (!link.ControlAlive)
+            {
+                try { await RelayNodeProxy.ReleasePeerAsync(session.PeerName).ConfigureAwait(false); }
+                catch { /* ignore */ }
+            }
         }
 
         await session.DisposeAsync().ConfigureAwait(false);

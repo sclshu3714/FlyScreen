@@ -1105,7 +1105,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         // 名称* / 类型 / 地址 / 状态 / 操作；隐藏列宽为 0
         var kind = m.DevHideKind ? 0d : 56d;
         var addr = m.DevHideAddr ? 0d : 72d;
-        var status = m.DevHideStatus ? 0d : 64d;
+        var status = m.DevHideStatus ? 0d : (m.DevStatusCol > 0 ? m.DevStatusCol : 96d);
         return
         [
             new(GridLength.Star),
@@ -1775,11 +1775,12 @@ public partial class MainPage : ContentPage, IWallpaperHost
             if (TouchpadBtn != null && TouchpadBtn.IsVisible)
                 MauiAppIcons.SetIconButton(TouchpadBtn, IconCodes.Keyboard, "触控板");
         }
-        AddMachineBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
-        RemoveMachineBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
-        ReconnectBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
+        var layoutPad = iconOnly ? new Thickness(0) : new Thickness(10, 0);
+        AddMachineBtn.Padding = layoutPad;
+        RemoveMachineBtn.Padding = layoutPad;
+        ReconnectBtn.Padding = layoutPad;
         if (TouchpadBtn != null)
-            TouchpadBtn.Padding = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
+            TouchpadBtn.Padding = layoutPad;
     }
 
     private bool _logToolsIconOnly;
@@ -1802,7 +1803,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             MauiAppIcons.SetIconButton(ProgStartBtn, IconCodes.Play, Loc.T("Prog.Start"));
             MauiAppIcons.SetIconButton(ProgStopBtn, IconCodes.Stop, Loc.T("Prog.Stop"));
         }
-        var pad = iconOnly ? new Thickness(8, 0) : new Thickness(10, 0);
+        var pad = iconOnly ? new Thickness(0) : new Thickness(10, 0);
         var btnH = _ui.IconToolBtn;
         foreach (var b in new[] { ProgAddBtn, ProgDeleteBtn, ProgStartBtn, ProgStopBtn })
         {
@@ -5968,7 +5969,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
             CollectDeviceProjectingPeers(),
-            _host.Connections.LocalAnnounceIp);
+            _host.Connections.LocalAnnounceIp,
+            _host.Connections.BuildPeerPathContext());
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
             : DevFilterService?.IsChecked == true ? DeviceInventoryItem.KindService
@@ -6111,6 +6113,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (ep.ActAsRelayNode == box.IsChecked) return;
         ep.ActAsRelayNode = box.IsChecked;
         try { _host.Settings.Save(); } catch { /* ignore */ }
+        _host.Connections.NotifyRelayNodeOptionChanged(ep);
     }
 
     /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
@@ -6198,9 +6201,52 @@ public partial class MainPage : ContentPage, IWallpaperHost
     }
 
     private void DevicePrimaryAction_Clicked(object? sender, EventArgs e)
+        => RunDevicePrimaryAction(ResolveDeviceInventoryItem(sender));
+
+    private void DevicePrimaryAction_Tapped(object? sender, TappedEventArgs e)
+        => RunDevicePrimaryAction(ResolveDeviceInventoryItem(sender));
+
+    private void DeviceSecondaryAction_Clicked(object? sender, EventArgs e)
+        => RunDeviceSecondaryAction(ResolveDeviceInventoryItem(sender));
+
+    private void DeviceSecondaryAction_Tapped(object? sender, TappedEventArgs e)
+        => RunDeviceSecondaryAction(ResolveDeviceInventoryItem(sender));
+
+    private static DeviceInventoryItem? ResolveDeviceInventoryItem(object? sender)
     {
-        var item = (sender as Button)?.CommandParameter as DeviceInventoryItem
-                   ?? (sender as Button)?.BindingContext as DeviceInventoryItem;
+        if (sender is TapGestureRecognizer tap)
+        {
+            if (tap.CommandParameter is DeviceInventoryItem fromParam)
+                return fromParam;
+            if (tap.Parent is BindableObject { BindingContext: DeviceInventoryItem fromParent })
+                return fromParent;
+        }
+
+        if (sender is Button btn)
+        {
+            if (btn.CommandParameter is DeviceInventoryItem fromCmd)
+                return fromCmd;
+            if (btn.BindingContext is DeviceInventoryItem fromBtn)
+                return fromBtn;
+        }
+
+        if (sender is BindableObject { BindingContext: DeviceInventoryItem fromBo })
+            return fromBo;
+
+        if (sender is Element el)
+        {
+            for (var n = el; n != null; n = n.Parent)
+            {
+                if (n.BindingContext is DeviceInventoryItem item)
+                    return item;
+            }
+        }
+
+        return null;
+    }
+
+    private void RunDevicePrimaryAction(DeviceInventoryItem? item)
+    {
         if (item == null) return;
         switch (item.Kind)
         {
@@ -6233,10 +6279,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
         }
     }
 
-    private void DeviceSecondaryAction_Clicked(object? sender, EventArgs e)
+    private void RunDeviceSecondaryAction(DeviceInventoryItem? item)
     {
-        var item = (sender as Button)?.CommandParameter as DeviceInventoryItem
-                   ?? (sender as Button)?.BindingContext as DeviceInventoryItem;
         if (item == null) return;
         if (item.Kind == DeviceInventoryItem.KindLocal && item.LayoutSlotIndex >= 0 && !item.IsLocalMachine)
         {

@@ -21,6 +21,7 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     private int _kind = KindRemote;
     private string _lastError = "";
     private bool _actAsRelayNode;
+    private bool _registeredViaRelayNode;
     private List<RelayDiscoveredDevice> _discoveredDevices = [];
 
     /// <summary>稳定 Id（本机生成，不参与跨机协议）。</summary>
@@ -110,6 +111,22 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
         set { if (_actAsRelayNode == value) return; _actAsRelayNode = value; OnPropertyChanged(); }
     }
 
+    /// <summary>
+    /// 本机无法直连信令、经布局内中继节点代注册成功。仅影响状态文案「中继注册」；不持久化。
+    /// </summary>
+    [JsonIgnore]
+    public bool RegisteredViaRelayNode
+    {
+        get => _registeredViaRelayNode;
+        set
+        {
+            if (_registeredViaRelayNode == value) return;
+            _registeredViaRelayNode = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StatusText));
+        }
+    }
+
     /// <summary>服务已注册，或远程已测通时显示「作为中继节点」。</summary>
     [JsonIgnore]
     public bool ShowRelayNodeOption =>
@@ -179,6 +196,7 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
         VerifiedPeerName = "";
         DiscoveredDevices = [];
         LastRttMs = null;
+        RegisteredViaRelayNode = false;
     }
 
     /// <summary>语言切换后刷新绑定文案。</summary>
@@ -196,16 +214,26 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     private string FormatRelayConnectedStatus()
     {
         var n = DiscoveredDevices?.Count ?? 0;
+        // 「中继注册」= 经中继节点代注册成功的对端电脑；勾选「作为中继节点」的本机仍显示「已注册」
+        var viaNode = RegisteredViaRelayNode;
         if (n > 0)
         {
             return LastRttMs is int ms
-                ? Loc.T("Net.Status.RelayRegisteredDevicesMs", n, ms)
-                : Loc.T("Net.Status.RelayRegisteredDevices", n);
+                ? Loc.T(viaNode
+                    ? "Net.Status.RelayNodeRegisteredDevicesMs"
+                    : "Net.Status.RelayRegisteredDevicesMs", n, ms)
+                : Loc.T(viaNode
+                    ? "Net.Status.RelayNodeRegisteredDevices"
+                    : "Net.Status.RelayRegisteredDevices", n);
         }
 
         return LastRttMs is int rtt
-            ? Loc.T("Net.Status.RelayRegisteredWaitMs", rtt)
-            : Loc.T("Net.Status.RelayRegisteredWait");
+            ? Loc.T(viaNode
+                ? "Net.Status.RelayNodeRegisteredWaitMs"
+                : "Net.Status.RelayRegisteredWaitMs", rtt)
+            : Loc.T(viaNode
+                ? "Net.Status.RelayNodeRegisteredWait"
+                : "Net.Status.RelayRegisteredWait");
     }
 
     public void TryInferKindFromAddress()

@@ -10,6 +10,7 @@ public static class TrayMenuIcons
     public const string About = IconCodes.Info;
     public const string Switch = IconCodes.SwapHorizontal;
     public const string Tools = IconCodes.Tools;
+    public const string Power = IconCodes.Power;
     public const string Lock = IconCodes.Lock;
     public const string LockAll = IconCodes.LockAll;
     public const string UnlockAll = IconCodes.Unlock;

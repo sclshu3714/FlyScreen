@@ -7,7 +7,7 @@ namespace FlyScreen.Services.Network;
 
 /// <summary>
 /// 聚合发现表 + 布局槽位 + 中转扫描/历史绑定 → 设备管理全量清单。
-/// 类型：局域网发现=本地；连接配置远程探测=远程；中转服务宣告=服务。
+/// 类型由本机路径身份决定：PhysicalLan=本地；VirtualOverlay=远程/组网；Signaling=服务。
 /// </summary>
 public static class DeviceInventoryBuilder
 {
@@ -18,12 +18,14 @@ public static class DeviceInventoryBuilder
         IReadOnlyList<RemoteBinding>? bindings,
         string localMachineName,
         string? projectingPeerName = null,
-        string? localDisplayIp = null)
+        string? localDisplayIp = null,
+        PeerPathContext? pathContext = null)
         => Build(peers, slots, endpoints, bindings, localMachineName,
             string.IsNullOrWhiteSpace(projectingPeerName)
                 ? null
                 : new[] { projectingPeerName.Trim() },
-            localDisplayIp);
+            localDisplayIp,
+            pathContext);
 
     public static List<DeviceInventoryItem> Build(
         IEnumerable<DiscoveredPeer> peers,
@@ -32,8 +34,10 @@ public static class DeviceInventoryBuilder
         IReadOnlyList<RemoteBinding>? bindings,
         string localMachineName,
         IEnumerable<string>? projectingPeerNames,
-        string? localDisplayIp = null)
+        string? localDisplayIp = null,
+        PeerPathContext? pathContext = null)
     {
+        var paths = pathContext ?? PeerPathContext.Empty;
         var projecting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (projectingPeerNames != null)
         {
@@ -63,8 +67,7 @@ public static class DeviceInventoryBuilder
         if (!string.IsNullOrWhiteSpace(localMachineName))
             listedNames.Add(localMachineName);
 
-        // —— 本机 + 纯物理局域网发现 + 布局槽位 → 本地 ——
-        // 虚拟组网（蒲公英/Tailscale 等跨网）不算本地，归远程；服务配置的设备归服务。
+        // —— 本机 + PhysicalLan 路径 + 布局槽位（无服务/远程排斥时）→ 本地 ——
         var localNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(localMachineName))
             localNames.Add(localMachineName);
@@ -78,12 +81,23 @@ public static class DeviceInventoryBuilder
 
             if (MatchesRemoteEndpoint(name, peer, endpoints))
                 continue;
-            if (IsServiceConfiguredPeer(name, peer, endpoints) || peer.Origin == DiscoveryOrigin.Service)
+
+            var inService = IsServiceConfiguredPeer(name, peer, endpoints, paths);
+            var pathKind = paths.Resolve(name, peer, inService);
+            if (pathKind == PeerPathKind.PhysicalLan)
+            {
+                localNames.Add(name);
+                continue;
+            }
+
+            if (pathKind is PeerPathKind.Signaling or PeerPathKind.VirtualOverlay)
+                continue;
+            if (inService || peer.Origin == DiscoveryOrigin.Service)
                 continue;
             if (peer.Origin == DiscoveryOrigin.Remote || IsCrossNetworkPeer(peer))
                 continue;
 
-            if (peer.Origin == DiscoveryOrigin.Lan)
+            if (peer.Origin == DiscoveryOrigin.Lan || peer.AlternateOrigin == DiscoveryOrigin.Lan)
                 localNames.Add(name);
         }
         foreach (var name in slotByName.Keys)
@@ -96,12 +110,28 @@ public static class DeviceInventoryBuilder
 
             if (peerByName.TryGetValue(name, out var p))
             {
-                if (MatchesRemoteEndpoint(name, p, endpoints)
-                    || IsServiceConfiguredPeer(name, p, endpoints)
+                if (MatchesRemoteEndpoint(name, p, endpoints))
+                    continue;
+                var inService = IsServiceConfiguredPeer(name, p, endpoints, paths);
+                var pathKind = paths.Resolve(name, p, inService);
+                if (pathKind == PeerPathKind.PhysicalLan)
+                {
+                    localNames.Add(name);
+                    continue;
+                }
+
+                if (pathKind is PeerPathKind.Signaling or PeerPathKind.VirtualOverlay)
+                    continue;
+                if (inService
                     || p.Origin == DiscoveryOrigin.Service
                     || p.Origin == DiscoveryOrigin.Remote
                     || IsCrossNetworkPeer(p))
                     continue;
+            }
+            else if (paths.PhysicalLanPeers.Contains(name))
+            {
+                localNames.Add(name);
+                continue;
             }
 
             localNames.Add(name);
@@ -169,9 +199,15 @@ public static class DeviceInventoryBuilder
 
             var remoteConfigured = MatchesRemoteEndpoint(name, peer, endpoints)
                                    || MatchesRemoteEndpointName(name, endpoints);
-            var serviceConfigured = !remoteConfigured && IsServiceConfiguredPeer(name, peer, endpoints);
+            var serviceConfigured = !remoteConfigured && IsServiceConfiguredPeer(name, peer, endpoints, paths);
+            var pathKind = paths.Resolve(name, peer, serviceConfigured);
+            if (pathKind == PeerPathKind.PhysicalLan)
+                continue;
+
             var overlayRemote = !remoteConfigured && !serviceConfigured
-                                && (peer.Origin == DiscoveryOrigin.Remote || IsCrossNetworkPeer(peer));
+                                && (pathKind == PeerPathKind.VirtualOverlay
+                                    || peer.Origin == DiscoveryOrigin.Remote
+                                    || IsCrossNetworkPeer(peer));
             if (!remoteConfigured && !serviceConfigured && !overlayRemote)
                 continue;
 
@@ -205,7 +241,7 @@ public static class DeviceInventoryBuilder
                     name, path, DeviceInventoryItem.KindRemote, "来自远程配置",
                     slots, bindings, endpoints, projecting, addressOverride: address);
             }
-            else if (serviceConfigured)
+            else if (serviceConfigured && pathKind != PeerPathKind.VirtualOverlay)
             {
                 item = BuildNonLocalFromPath(
                     name, path, DeviceInventoryItem.KindService, "来自服务",
@@ -235,6 +271,9 @@ public static class DeviceInventoryBuilder
             {
                 if (string.IsNullOrWhiteSpace(d.Name)) continue;
                 var key = d.Name.Trim();
+                peerByName.TryGetValue(key, out var knownPeer);
+                // 本机已有 PhysicalLan 路径：不进服务数据（勿用 RFC1918 数字重合）
+                if (paths.ShouldOmitFromServiceList(key, knownPeer)) continue;
                 if (MatchesRemoteEndpointName(key, endpoints)) continue;
                 if (listedNames.Contains(key)) continue;
 
@@ -613,12 +652,17 @@ public static class DeviceInventoryBuilder
 
     /// <summary>
     /// 该名字属于「服务」连接配置：已在服务设备列表中，或发现来源是服务且本机配了服务行。
+    /// 本机已有 PhysicalLan 路径的不算服务。
     /// </summary>
     private static bool IsServiceConfiguredPeer(
         string name,
         DiscoveredPeer peer,
-        IReadOnlyList<ConnectionEndpoint>? endpoints)
+        IReadOnlyList<ConnectionEndpoint>? endpoints,
+        PeerPathContext paths)
     {
+        if (paths.ShouldOmitFromServiceList(name, peer))
+            return false;
+
         var hasRelay = false;
         foreach (var ep in endpoints ?? Array.Empty<ConnectionEndpoint>())
         {
@@ -629,7 +673,8 @@ public static class DeviceInventoryBuilder
                 return true;
         }
 
-        return hasRelay && peer.Origin == DiscoveryOrigin.Service;
+        return hasRelay && peer.Origin == DiscoveryOrigin.Service
+               && peer.AlternateOrigin != DiscoveryOrigin.Lan;
     }
 
     private static bool MatchesRemoteEndpointName(string name, IReadOnlyList<ConnectionEndpoint>? endpoints)
