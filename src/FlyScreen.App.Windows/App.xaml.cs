@@ -11,6 +11,9 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 全局崩溃护栏：尽早挂上，UI/任务未处理异常落盘且尽量不退出
+        CrashGuard.Install("WinWpf");
+
         // 须在首次检查更新前：Win10 用 WinHTTP/WinINet，避免 Sockets DNS「不知道这样的主机」
         FlyScreen.Update.WindowsUpdateHttpBootstrap.Ensure();
 
@@ -60,6 +63,7 @@ public partial class App : System.Windows.Application
         // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
+            // 注意：此处不 DisarmAppWatch——崩溃路径也可能进 ProcessExit，误 Disarm 会禁止异常拉起
             try { FlyScreen.ScreenExtend.DisplayTopologyGuard.TryCollapseOnProcessExitBestEffort(); }
             catch { /* ignore */ }
         };
@@ -74,9 +78,15 @@ public partial class App : System.Windows.Application
 
         DispatcherUnhandledException += (_, args) =>
         {
-            AppLog.Error("未处理错误: " + args.Exception);
-            System.Windows.MessageBox.Show("未处理错误: " + args.Exception.Message, "玄鸟");
-            args.Handled = true;
+            CrashGuard.ReportUi(args.Exception, "DispatcherUnhandledException");
+            try
+            {
+                System.Windows.MessageBox.Show(
+                    "发生错误，已写入日志，程序将继续运行。\n" + args.Exception.Message,
+                    "玄鸟");
+            }
+            catch { /* ignore */ }
+            args.Handled = true; // 不退出主程序
         };
 
         _singleInstance!.StartListening(() =>
@@ -163,5 +173,34 @@ public partial class App : System.Windows.Application
         catch { /* 退出路径忽略 */ }
         _singleInstance = null;
         base.OnExit(e);
+    }
+
+    /// <summary>提权重启前释放单实例互斥，避免新进程被当成二次启动。</summary>
+    internal static void ReleaseSingleInstanceForRelaunch()
+    {
+        if (Current is not App app) return;
+        try { app._singleInstance?.Dispose(); }
+        catch { /* ignore */ }
+        app._singleInstance = null;
+    }
+
+    /// <summary>UAC 取消后尽量重新占用单实例互斥。</summary>
+    internal static bool TryReacquireSingleInstance()
+    {
+        if (Current is not App app) return false;
+        if (app._singleInstance != null) return true;
+        if (!SingleInstanceHelper.TryStartPrimary(out app._singleInstance))
+            return false;
+        app._singleInstance.StartListening(() =>
+        {
+            app.Dispatcher.BeginInvoke(() =>
+            {
+                if (app.MainWindow is MainWindow mw)
+                    mw.BringToFront();
+                else if (app.Windows.OfType<MainWindow>().FirstOrDefault() is { } existing)
+                    existing.BringToFront();
+            });
+        });
+        return true;
     }
 }

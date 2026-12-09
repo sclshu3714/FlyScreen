@@ -10,6 +10,15 @@ public sealed class RelayDiscoveredDevice
     public bool Online { get; set; }
     public int? RttMs { get; set; }
     public int? TcpPort { get; set; }
-    /// <summary>信令服务看到的对端地址（host:port）。端口是 WebSocket 源端口，P2P 时改用 <see cref="TcpPort"/>。</summary>
+    /// <summary>
+    /// 信令服务看到的 WebSocket 源地址（host:port）。
+    /// Docker/NAT 下常为 172.17.0.1:临时端口，不能当设备管理展示地址；展示请用 <see cref="Candidates"/>。
+    /// </summary>
     public string? RemoteAddress { get; set; }
+
+    /// <summary>
+    /// 设备自报网卡地址（host:port，与管理页「设备 IP」同源，已排除 kind=relay）。
+    /// 设备管理展示优先用此列表，勿用 <see cref="RemoteAddress"/>。
+    /// </summary>
+    public List<string> CandidateAddresses { get; set; } = [];
 }

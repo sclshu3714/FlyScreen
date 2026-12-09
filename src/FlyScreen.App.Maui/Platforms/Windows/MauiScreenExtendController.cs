@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using FlyScreen.Native;
 using FlyScreen.ScreenExtend;
+using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Win32Clipboard;
 using FlyScreen.Ui.Theme.Icons;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Input;
@@ -50,6 +52,7 @@ public sealed class MauiScreenExtendController : IDisposable
         _service.SessionEnded += OnSessionEnded;
         _service.FrameReceived += OnFrame;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.ProjectionClipboardReceived += OnProjectionClipboard;
         _service.RemoteControlChanged += OnHostRemoteControlChanged;
         _service.ShouldAcceptOffer = (_, _) => true;
         _service.GetSinkDisplayInfo = () =>
@@ -367,11 +370,46 @@ public sealed class MauiScreenExtendController : IDisposable
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                        if (!input.Down
+                            && (input.VirtualKey is 0x43 or 0x58)
+                            && (_reverseInjectedKeys.IsDown(0x11)
+                                || _reverseInjectedKeys.IsDown(0xA2)
+                                || _reverseInjectedKeys.IsDown(0xA3)))
+                            _ = EchoHostClipboardToSinkAsync();
                     }
                     break;
             }
         }
         catch { /* ignore inject errors */ }
+    }
+
+    private void OnProjectionClipboard(ClipboardInlineData data, bool fromSink)
+    {
+        if (!fromSink) return;
+        if (_service.Role != ScreenExtendRole.Host || !_service.RemoteControl) return;
+        _ = MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            try
+            {
+                // 优先 Win32，失败再 WinRT
+                if (!Win32InlineClipboard.TryApply(data))
+                    await MauiWinClipboardInline.ApplyAsync(data).ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+        });
+    }
+
+    private async Task EchoHostClipboardToSinkAsync()
+    {
+        try
+        {
+            await Task.Delay(80).ConfigureAwait(false);
+            var inline = await MainThread.InvokeOnMainThreadAsync(MauiWinClipboardInline.TryCaptureAsync)
+                .ConfigureAwait(false);
+            if (inline == null || inline.IsEmpty) return;
+            await _service.SendProjectionClipboardAsync(inline, fromSink: false).ConfigureAwait(false);
+        }
+        catch { /* ignore */ }
     }
 
     private void OnHostRemoteControlChanged()
@@ -642,6 +680,7 @@ public sealed class MauiScreenExtendController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.ProjectionClipboardReceived -= OnProjectionClipboard;
         _service.RemoteControlChanged -= OnHostRemoteControlChanged;
         FlushReverseInjectedKeys();
         foreach (var d in _h264ByPeer.Values) d.Dispose();
@@ -701,6 +740,8 @@ public sealed class MauiScreenExtendSinkWindow
     private readonly Microsoft.UI.Xaml.Controls.Button _fsGripBtn;
     private bool _closingFromSession;
     private bool _userCloseRaised;
+    private bool _closeConfirmed;
+    private bool _closeConfirmBusy;
     private int _showCursorHideDepth;
     private ScreenExtendService? _session;
     private bool _captureBound;
@@ -784,7 +825,9 @@ public sealed class MauiScreenExtendSinkWindow
             Padding = new Microsoft.UI.Xaml.Thickness(0),
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
-            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom,
+            IsTabStop = false,
+            AllowFocusOnInteraction = false
         };
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_addTabBtn, "添加投影");
         _addTabBtn.Click += (_, _) => ShowAddTabMenu();
@@ -959,8 +1002,12 @@ public sealed class MauiScreenExtendSinkWindow
         Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_fsToolbarLayer, 100);
         _shell.Children.Add(_fsToolbarLayer);
         _shell.IsTabStop = true;
+        _shell.AllowFocusOnInteraction = true;
+        _contentHost.IsTabStop = true;
+        _contentHost.AllowFocusOnInteraction = true;
         _shell.KeyDown += Root_KeyDown;
         _shell.KeyUp += Root_KeyUp;
+        _shell.CharacterReceived += Root_CharacterReceived;
         _cursorIdle.ShowLocalCursorChanged += ApplyLocalCursor;
 
         _window = new Microsoft.UI.Xaml.Window { Title = "玄鸟投影", Content = _shell };
@@ -977,7 +1024,7 @@ public sealed class MauiScreenExtendSinkWindow
                 != Microsoft.UI.Xaml.WindowActivationState.Deactivated;
             if (_windowActive)
             {
-                try { _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); } catch { /* ignore */ }
+                FocusPlaybackSurface();
                 EnsureDragBlockSubclass();
                 TryAttachCapture();
             }
@@ -1000,10 +1047,16 @@ public sealed class MauiScreenExtendSinkWindow
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
             var id = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(id);
-            appWindow.Closing += (_, args) =>
+            appWindow.Closing += (s, args) =>
             {
-                if (_closingFromSession) return;
-                NotifyWindowClose();
+                if (_closingFromSession || _closeConfirmed)
+                {
+                    NotifyWindowClose();
+                    return;
+                }
+
+                args.Cancel = true;
+                _ = TryConfirmAndCloseWindowAsync();
             };
             // SetTitleBar 双击会走系统 Maximize（盖任务栏）→ 纠偏为工作区填充
             appWindow.Changed += AppWindow_Changed;
@@ -1110,7 +1163,9 @@ public sealed class MauiScreenExtendSinkWindow
             BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
             Foreground = HexBrush("#D1D5DB"),
             FontSize = 12,
-            Padding = new Microsoft.UI.Xaml.Thickness(0)
+            Padding = new Microsoft.UI.Xaml.Thickness(0),
+            IsTabStop = false,
+            AllowFocusOnInteraction = false
         };
         btn.Click += (_, _) => click();
         return btn;
@@ -1126,7 +1181,9 @@ public sealed class MauiScreenExtendSinkWindow
             Height = 28,
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
-            Padding = new Microsoft.UI.Xaml.Thickness(0)
+            Padding = new Microsoft.UI.Xaml.Thickness(0),
+            IsTabStop = false,
+            AllowFocusOnInteraction = false
         };
         btn.Click += (_, _) => click();
         return btn;
@@ -1204,7 +1261,7 @@ public sealed class MauiScreenExtendSinkWindow
         };
         var smartBtn = ChromeGlyphBtn("智能", 28, () => ShowSmartMenu(peer));
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(smartBtn, "画面与功能");
-        var closeBtn = WinUiThemeIcon.CreateChromeButton(IconCodes.Close, 18, () => RequestStopTab(peer));
+        var closeBtn = WinUiThemeIcon.CreateChromeButton(IconCodes.Close, 18, () => _ = ConfirmAndStopTabAsync(peer));
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(closeBtn, "结束投影");
 
         var tabBody = new Microsoft.UI.Xaml.Controls.StackPanel
@@ -1643,14 +1700,75 @@ public sealed class MauiScreenExtendSinkWindow
 
     private void CloseCurrentTab()
     {
-        if (!string.IsNullOrWhiteSpace(_activePeer))
-            RequestStopTab(_activePeer);
+        if (string.IsNullOrWhiteSpace(_activePeer)) return;
+        _ = ConfirmAndStopTabAsync(_activePeer);
     }
 
-    private void CloseWindow()
+    private void CloseWindow() => _ = TryConfirmAndCloseWindowAsync();
+
+    private async Task ConfirmAndStopTabAsync(string peer)
     {
-        NotifyWindowClose();
-        try { _window.Close(); } catch { /* ignore */ }
+        if (!await ConfirmCloseTabAsync(peer).ConfigureAwait(true)) return;
+        RequestStopTab(peer);
+    }
+
+    private async Task TryConfirmAndCloseWindowAsync()
+    {
+        if (_closingFromSession || _closeConfirmed || _closeConfirmBusy) return;
+        _closeConfirmBusy = true;
+        try
+        {
+            if (!await ConfirmCloseWindowAsync().ConfigureAwait(true)) return;
+            _closeConfirmed = true;
+            NotifyWindowClose();
+            try { _window.Close(); } catch { /* ignore */ }
+        }
+        finally
+        {
+            _closeConfirmBusy = false;
+        }
+    }
+
+    private async Task<bool> ConfirmCloseTabAsync(string peer)
+    {
+        try
+        {
+            var dlg = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                Title = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseTabTitle"),
+                Content = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseTab", peer.Trim()),
+                PrimaryButtonText = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmClose"),
+                CloseButtonText = FlyScreen.Helpers.Localization.Loc.T("Dlg.Cancel"),
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                XamlRoot = _window.Content?.XamlRoot
+            };
+            return await dlg.ShowAsync() == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> ConfirmCloseWindowAsync()
+    {
+        try
+        {
+            var dlg = new Microsoft.UI.Xaml.Controls.ContentDialog
+            {
+                Title = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseWindowTitle"),
+                Content = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmCloseWindow"),
+                PrimaryButtonText = FlyScreen.Helpers.Localization.Loc.T("Proj.ConfirmClose"),
+                CloseButtonText = FlyScreen.Helpers.Localization.Loc.T("Dlg.Cancel"),
+                DefaultButton = Microsoft.UI.Xaml.Controls.ContentDialogButton.Close,
+                XamlRoot = _window.Content?.XamlRoot
+            };
+            return await dlg.ShowAsync() == Microsoft.UI.Xaml.Controls.ContentDialogResult.Primary;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void ShowAddTabMenu()
@@ -1727,6 +1845,7 @@ public sealed class MauiScreenExtendSinkWindow
             {
                 _chromeFullscreen = false;
                 ApplyChromeFullscreen();
+                FocusPlaybackSurface();
                 return;
             }
 
@@ -1766,6 +1885,7 @@ public sealed class MauiScreenExtendSinkWindow
             }
 
             RefreshMaxIcon(appWindow, area);
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
     }
@@ -2022,6 +2142,8 @@ public sealed class MauiScreenExtendSinkWindow
                 Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_fullscreenBtn, "全屏");
                 RefreshMaxIcon(appWindow, area);
             }
+
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
     }
@@ -2029,9 +2151,14 @@ public sealed class MauiScreenExtendSinkWindow
     public void BindSession(ScreenExtendService service)
     {
         if (_session != null)
+        {
             _session.RemoteControlChanged -= OnRemoteControlChanged;
+            _session.ProjectionClipboardReceived -= OnSinkProjectionClipboard;
+        }
+
         _session = service;
         _session.RemoteControlChanged += OnRemoteControlChanged;
+        _session.ProjectionClipboardReceived += OnSinkProjectionClipboard;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
@@ -2193,6 +2320,23 @@ public sealed class MauiScreenExtendSinkWindow
         try { _onCloseWindow(); } catch { /* ignore */ }
     }
 
+    private void OnSinkProjectionClipboard(ClipboardInlineData data, bool fromSink)
+    {
+        if (fromSink || data == null || data.IsEmpty) return;
+        _ = MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            try
+            {
+                if (!Win32InlineClipboard.TryApply(data))
+                    await MauiWinClipboardInline.ApplyAsync(data).ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+        });
+    }
+
+    /// <summary>最近一次 KeyDown 的 VK；非 0 时 CharacterReceived 不再发，避免字母双注入。</summary>
+    private ushort _lastReverseKeyDownVk;
+
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == global::Windows.System.VirtualKey.Tab && _chromeFullscreen)
@@ -2202,32 +2346,62 @@ public sealed class MauiScreenExtendSinkWindow
             return;
         }
 
-        if (e.Key == global::Windows.System.VirtualKey.Escape)
-        {
-            e.Handled = true;
-            if (_chromeFullscreen)
-            {
-                _chromeFullscreen = false;
-                ApplyChromeFullscreen();
-                return;
-            }
+        if (_session?.CanSendReverseInput != true) return;
+        DisablePlaybackIme();
+        var vk = (ushort)e.Key;
+        _lastReverseKeyDownVk = vk;
+        if (vk == 0) return; // IME 吞键时交给 CharacterReceived
+        e.Handled = true;
+        _reverseKeys.Observe(vk, down: true, IsExtended(e.Key));
 
-            if (!string.IsNullOrWhiteSpace(_activePeer))
-                RequestStopTab(_activePeer);
+        var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(
+                       global::Windows.System.VirtualKey.Control)
+                   .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(
+                      global::Windows.System.VirtualKey.Menu)
+                  .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (vk == 0x56 && ctrl && !alt)
+        {
+            _ = PushLocalClipboardThenPasteKeyAsync(vk, IsExtended(e.Key));
             return;
         }
 
-        if (_session?.CanSendReverseInput != true) return;
-        var vk = (ushort)e.Key;
-        if (vk == 0) return;
-        e.Handled = true;
-        _reverseKeys.Observe(vk, down: true, IsExtended(e.Key));
         _ = _session.SendReverseKeyAsync(vk, down: true, extended: IsExtended(e.Key));
+    }
+
+    /// <summary>
+    /// IME 开启时字母 KeyDown 常为 None；用字符回退发送 Text，主机 InsertText。
+    /// </summary>
+    private void Root_CharacterReceived(Microsoft.UI.Xaml.UIElement sender,
+        Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs e)
+    {
+        if (_session?.CanSendReverseInput != true) return;
+        if (_lastReverseKeyDownVk != 0) return;
+        var ch = e.Character;
+        if (char.IsControl(ch)) return;
+        e.Handled = true;
+        _ = _session.SendReverseKeyAsync(0, down: true, text: ch.ToString());
+    }
+
+    private async Task PushLocalClipboardThenPasteKeyAsync(ushort vk, bool extended)
+    {
+        if (_session == null) return;
+        try
+        {
+            var inline = await MauiWinClipboardInline.TryCaptureAsync().ConfigureAwait(true);
+            if (inline is { IsEmpty: false })
+                await _session.SendProjectionClipboardAsync(inline, fromSink: true).ConfigureAwait(true);
+            await Task.Delay(60).ConfigureAwait(true);
+        }
+        catch { /* ignore */ }
+
+        if (_session?.CanSendReverseInput == true)
+            await _session.SendReverseKeyAsync(vk, down: true, extended: extended).ConfigureAwait(true);
     }
 
     private void Root_KeyUp(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == global::Windows.System.VirtualKey.Escape) return;
+        _lastReverseKeyDownVk = 0;
         if (_session?.CanSendReverseInput != true) return;
         var vk = (ushort)e.Key;
         if (vk == 0) return;
@@ -2255,6 +2429,38 @@ public sealed class MauiScreenExtendSinkWindow
         }
     }
 
+    /// <summary>
+    /// 把键盘焦点钉到画面壳层，避免启动/最大化后空格、回车点开 Tab「智能」菜单而非回控。
+    /// </summary>
+    private void FocusPlaybackSurface()
+    {
+        try
+        {
+            DisablePlaybackIme();
+            if (!_contentHost.Focus(Microsoft.UI.Xaml.FocusState.Programmatic))
+                _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        }
+        catch
+        {
+            try { _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); } catch { /* ignore */ }
+        }
+    }
+
+    /// <summary>回控要发物理键/字符到远端，解绑本机 IME，避免字母被组字吞掉。</summary>
+    private void DisablePlaybackIme()
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+            if (hwnd != IntPtr.Zero)
+                ImmAssociateContext(hwnd, IntPtr.Zero);
+        }
+        catch { /* ignore */ }
+    }
+
+    [DllImport("imm32.dll")]
+    private static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
+
     public void ShowFullscreen()
     {
         // 默认：贴工作区（不盖任务栏）+ 标题栏；不用 Maximize
@@ -2265,7 +2471,7 @@ public sealed class MauiScreenExtendSinkWindow
         _fsToolbarLayer.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
         _shell.RowDefinitions[0].Height = new Microsoft.UI.Xaml.GridLength(36);
         _window.Activate();
-        try { _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); } catch { /* ignore */ }
+        FocusPlaybackSurface();
         try
         {
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
@@ -2277,11 +2483,13 @@ public sealed class MauiScreenExtendSinkWindow
             FillWorkArea(appWindow, area);
             RefreshMaxIcon(appWindow, area);
             appWindow.Show();
+            FocusPlaybackSurface();
         }
         catch
         {
             _window.Activate();
             RefreshMaxIcon();
+            FocusPlaybackSurface();
         }
 
         _windowActive = true;

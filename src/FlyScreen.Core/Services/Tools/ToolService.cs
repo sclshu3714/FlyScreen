@@ -599,23 +599,66 @@ public sealed class ToolService
         var module = Host.Get(row.Id);
         if (module == null)
             return (false, "未知工具：" + row.Id);
-        var ctx = new ToolCardContext { Row = row.ToCardInfo() };
-        return await module.PrimaryAsync(ctx, fromMenu, ct).ConfigureAwait(true);
+        try
+        {
+            var ctx = new ToolCardContext { Row = row.ToCardInfo() };
+            return await module.PrimaryAsync(ctx, fromMenu, ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, "已取消");
+        }
+        catch (Exception ex)
+        {
+            CrashGuard.Report(ex, $"Tool.Primary:{row.Id}");
+            return (false, "工具执行异常：" + ex.Message);
+        }
     }
 
-    public Task InvokeMenuAsync(string toolId, string actionId, CancellationToken ct = default)
+    public async Task InvokeMenuAsync(string toolId, string actionId, CancellationToken ct = default)
     {
         var module = Host.Get(toolId);
-        return module == null
-            ? Task.CompletedTask
-            : module.InvokeMenuAsync(actionId, ct);
+        if (module == null)
+            return;
+        try
+        {
+            await module.InvokeMenuAsync(actionId, ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            /* 取消不算崩溃 */
+        }
+        catch (Exception ex)
+        {
+            CrashGuard.Report(ex, $"Tool.Menu:{toolId}/{actionId}");
+        }
     }
 
     public IReadOnlyList<ToolMenuContribution> GetMenuContributions(ToolCardRow row)
-        => Host.Get(row.Id)?.GetMenuContributions(new ToolCardContext { Row = row.ToCardInfo() }) ?? [];
+    {
+        try
+        {
+            return Host.Get(row.Id)?.GetMenuContributions(new ToolCardContext { Row = row.ToCardInfo() }) ?? [];
+        }
+        catch (Exception ex)
+        {
+            CrashGuard.Report(ex, $"Tool.MenuContributions:{row.Id}");
+            return [];
+        }
+    }
 
     public object? CreateWorkspaceContent(string toolId)
-        => Ui.CreateWorkspaceContent(toolId);
+    {
+        try
+        {
+            return Ui.CreateWorkspaceContent(toolId);
+        }
+        catch (Exception ex)
+        {
+            CrashGuard.Report(ex, $"Tool.Workspace:{toolId}");
+            return null;
+        }
+    }
 
     /// <summary>
     /// 仅加载/修复<strong>已安装</strong>工具；用户卸载后保持未安装，启动时不得静默装回。

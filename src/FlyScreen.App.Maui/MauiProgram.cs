@@ -1,5 +1,6 @@
 using FlyScreen.Helpers;
 using FlyScreen.AppMaui.Services;
+using FlyScreen.Services;
 using FlyScreen.Services.Programs;
 using Microsoft.Extensions.Logging;
 
@@ -9,7 +10,20 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
-        // Windows 拓扑监视：独立 FlyScreen.TopologyGuard.exe（见 DisplayTopologyWatchdog）
+        // 全局崩溃护栏：尽早挂上（各平台共用）
+#if ANDROID
+        CrashGuard.Install("MauiAndroid");
+#elif WINDOWS
+        CrashGuard.Install("MauiWin");
+#elif IOS
+        CrashGuard.Install("MauiIos");
+#elif MACCATALYST
+        CrashGuard.Install("MauiMacCatalyst");
+#else
+        CrashGuard.Install("Maui");
+#endif
+
+        // Windows：统一玄鸟·守护 FlyScreen.Guard（拓扑 / 锁屏增强 / 异常拉起）
 
         // 须在任何 ProgramCatalog / 脚本编译之前：Android 无磁盘 DLL
         MauiScriptReferenceBootstrap.TryRegister();
@@ -61,11 +75,57 @@ public static class MauiProgram
         Microsoft.Maui.Handlers.EditorHandler.Mapper.AppendToMapping("FlyScreenScrollBar", (handler, _) =>
             Platforms.Android.MauiAndroidScrollChrome.Apply(handler.PlatformView));
 
+        // 纯图标居中：
+        // 1) Core Mapper 键是 IImageSourcePart.Source（不是 Button.ImageSource）——以前挂错键等于没挂。
+        // 2) MapImageSource 异步：必须 Replace 并 await，Icon 挂上后再强制 Gravity/Insets。
+        void MapFlyIconChrome(IElementHandler handler, IElement view)
+        {
+            if (view is not Button button) return;
+            if (handler.PlatformView is not Android.Views.View native) return;
+            Platforms.Android.MauiButtonIconSize.AfterMapper(button, native);
+        }
+
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("FlyIconSize", (handler, view) =>
         {
             if (view is not Button button) return;
-            Platforms.Android.MauiButtonIconSize.Apply(button, handler.PlatformView);
+            if (handler.PlatformView is not Android.Views.View native) return;
+            Platforms.Android.MauiButtonIconSize.Hook(button, native);
         });
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.ContentLayout), MapFlyIconChrome);
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.Padding), MapFlyIconChrome);
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.Text), MapFlyIconChrome);
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.ModifyMapping(
+            nameof(Microsoft.Maui.IImageSourcePart.Source),
+            (handler, view, previous) =>
+            {
+                _ = MapImageSourceThenCenterAsync(handler, view, previous);
+            });
+
+        static async Task MapImageSourceThenCenterAsync(
+            IElementHandler handler,
+            IButton view,
+            Action<IElementHandler, IButton>? previous)
+        {
+            if (handler is not Microsoft.Maui.Handlers.IButtonHandler buttonHandler)
+            {
+                previous?.Invoke(handler, view);
+                return;
+            }
+
+            try
+            {
+                await Microsoft.Maui.Handlers.ButtonHandler
+                    .MapImageSourceAsync(buttonHandler, (Microsoft.Maui.IImage)(object)view)
+                    .ConfigureAwait(true);
+            }
+            catch
+            {
+                try { previous?.Invoke(handler, view); } catch { /* ignore */ }
+            }
+
+            if (view is Button button && handler.PlatformView is Android.Views.View native)
+                Platforms.Android.MauiButtonIconSize.AfterImageLoaded(button, native);
+        }
 
         // StyleClass=Mono → 系统等宽；勿用 FontFamily=Consolas（Win 未打包会炸 FontManager）
         Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenMono", (handler, view) =>
@@ -79,6 +139,12 @@ public static class MauiProgram
             if (view is not Label { StyleClass: { } sc } || !sc.Contains("Mono")) return;
             if (handler.PlatformView is Android.Widget.TextView tv)
                 tv.Typeface = Android.Graphics.Typeface.Monospace;
+        });
+
+        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenConnKindFlat", (handler, view) =>
+        {
+            if (view is not Picker { StyleClass: { } sc } || !sc.Contains("ConnKind")) return;
+            Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
         });
 #endif
 
@@ -129,9 +195,20 @@ public static class MauiProgram
             Helpers.MauiPickerChrome.PrepareBackgroundUpdate(handler.PlatformView);
             action?.Invoke(handler, view);
             Helpers.MauiPickerChrome.Apply(handler.PlatformView);
+            if (view is Picker { StyleClass: { } sc } && sc.Contains("ConnKind"))
+                Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
         });
-        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenPickerPopup", (handler, _) =>
-            Helpers.MauiPickerChrome.Apply(handler.PlatformView));
+        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenPickerPopup", (handler, view) =>
+        {
+            Helpers.MauiPickerChrome.Apply(handler.PlatformView);
+            if (view is Picker { StyleClass: { } sc } && sc.Contains("ConnKind"))
+                Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
+        });
+        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenConnKindFlat", (handler, view) =>
+        {
+            if (view is not Picker { StyleClass: { } sc } || !sc.Contains("ConnKind")) return;
+            Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
+        });
 
         // RadioButton：Win 用 Label 刷字色；Android 须把 Label Content 收成 string（否则显示类型名）
         Microsoft.Maui.Handlers.RadioButtonHandler.Mapper.AppendToMapping("FlyScreenRadioTheme", (handler, view) =>
@@ -178,6 +255,7 @@ public static class MauiProgram
         // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
+            // 不在此 Disarm：崩溃退出也可能进入，误 Disarm 会禁止异常拉起
             try { FlyScreen.ScreenExtend.DisplayTopologyGuard.TryCollapseOnProcessExitBestEffort(); }
             catch { /* ignore */ }
         };

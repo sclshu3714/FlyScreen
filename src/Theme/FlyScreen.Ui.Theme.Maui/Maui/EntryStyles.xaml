@@ -96,4 +96,14 @@
       </VisualStateGroupList>
     </Setter>
   </Style>
+  <!-- 连接配置类型列：无 Title、透明无边框、居中（原生铬由 Handler 再清） -->
+  <Style TargetType="Picker" Class="ConnKind">
+    <Setter Property="BackgroundColor" Value="Transparent" />
+    <Setter Property="Title" Value="" />
+    <Setter Property="TitleColor" Value="Transparent" />
+    <Setter Property="FontAttributes" Value="Bold" />
+    <Setter Property="HorizontalOptions" Value="Fill" />
+    <Setter Property="HeightRequest" Value="34" />
+    <Setter Property="MinimumHeightRequest" Value="34" />
+  </Style>
 </ResourceDictionary>

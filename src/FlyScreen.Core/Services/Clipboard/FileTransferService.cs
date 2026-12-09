@@ -1129,7 +1129,9 @@ public sealed class FileTransferService
     /// <summary>查询对端常用保存位置。</summary>
     public async Task<RemoteFoldersPayload?> QueryRemoteFoldersAsync(string peer, CancellationToken ct = default)
     {
-        if (!_connections.IsPeerReachable(peer)) return null;
+        // 设备管理中的远程/信令/中继对端可能尚未建连：先按路径拉起控制面
+        if (!await _connections.EnsurePeerReachableAsync(peer, timeoutMs: 12000, ct).ConfigureAwait(false))
+            return null;
 
         var tcs = new TaskCompletionSource<RemoteFoldersPayload?>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
@@ -1186,7 +1188,7 @@ public sealed class FileTransferService
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(peer) || !_connections.IsPeerReachable(peer))
+        if (string.IsNullOrWhiteSpace(peer))
         {
             NotifyStatus("目标电脑未连接");
             return;
@@ -1203,6 +1205,13 @@ public sealed class FileTransferService
         if (entries.Count == 0)
         {
             NotifyStatus("没有可传输的文件");
+            return;
+        }
+
+        NotifyStatus($"正在连接 {peer}（局域网 / 中继节点 / 信令）…");
+        if (!await _connections.EnsurePeerReachableAsync(peer, timeoutMs: 20000, ct).ConfigureAwait(false))
+        {
+            NotifyStatus($"目标电脑未连通：{peer}");
             return;
         }
 

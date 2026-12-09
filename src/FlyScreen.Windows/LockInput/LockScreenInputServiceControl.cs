@@ -7,16 +7,20 @@ using Microsoft.Win32;
 
 namespace FlyScreen.LockInput;
 
-/// <summary>安装 / 启停 Windows 控制增强服务助手（LocalSystem；锁屏/UAC 安全桌面）。</summary>
+/// <summary>
+/// 玄鸟·守护 Windows 服务控制：强制安装组件；能力开关不删服务；勾选路径走修复重装重启。
+/// </summary>
 public static class LockScreenInputServiceControl
 {
-    /// <summary>最近一次启用/停用失败原因（供状态栏展示）。</summary>
+    /// <summary>最近一次操作失败原因（供状态栏展示）。</summary>
     public static string LastError { get; private set; } = "";
 
     private static string ServiceRegistryPath
         => @"SYSTEM\CurrentControlSet\Services\" + LockScreenInputProtocol.ServiceName;
 
-    /// <summary>查注册表，避免 ServiceController 在服务不存在时抛一阶异常刷调试输出。</summary>
+    private static string LegacyServiceRegistryPath
+        => @"SYSTEM\CurrentControlSet\Services\" + LockScreenInputProtocol.LegacyServiceName;
+
     public static bool IsServiceInstalled()
     {
         try
@@ -58,36 +62,46 @@ public static class LockScreenInputServiceControl
         }
     }
 
-    /// <summary>与设置勾选对齐：开启则部署并启动服务；关闭则停止并删除服务。</summary>
-    public static bool SetEnabled(bool enabled)
+    /// <summary>
+    /// 确保守护服务已安装并运行（安装器/启动时调用）。不因能力关闭而删除服务。
+    /// </summary>
+    public static bool EnsureInstalled()
     {
         LastError = "";
         try
         {
-            if (!enabled)
-                return StopAndDelete();
-
             if (!IsProcessElevated())
             {
-                LastError = "需要管理员权限才能安装安全桌面输入服务";
-                return false;
+                LastError = "需要管理员权限才能安装玄鸟·守护";
+                return IsServiceRunning();
             }
+
+            MigrateLegacyServiceIfNeeded();
 
             var exe = EnsureDeployedExe();
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
             {
-                LastError = "找不到助手组件（FlyScreen.LockInputHelper.bin）";
+                LastError = "找不到守护组件（FlyScreen.Guard.bin）";
                 return false;
             }
 
-            if (IsServiceInstalled())
+            if (!IsServiceInstalled())
             {
-                // 路径可能随版本更新，重建以保证 binPath 正确
-                StopAndDelete();
+                if (!CreateService(exe))
+                    return false;
             }
-
-            if (!CreateService(exe))
-                return false;
+            else
+            {
+                // 校正 binPath / 显示名
+                try
+                {
+                    var hasSpace = exe.IndexOfAny([' ', '\t']) >= 0;
+                    var binInner = hasSpace ? $"\\\"{exe}\\\" --service" : $"{exe} --service";
+                    RunSc($"config {LockScreenInputProtocol.ServiceName} binPath= \"{binInner}\"");
+                }
+                catch { /* ignore */ }
+                ApplyServiceIdentity();
+            }
 
             if (!StartService())
             {
@@ -106,16 +120,126 @@ public static class LockScreenInputServiceControl
         }
     }
 
-    public static string? EnsureDeployedExe()
+    /// <summary>
+    /// 能力开关：开启则确保服务+写 capability=1；关闭则 capability=0（保留服务）。
+    /// </summary>
+    public static bool SetCapability(bool enabled)
+    {
+        LastError = "";
+        try
+        {
+            GuardRuntimeState.SetLockInputCapability(enabled);
+            if (!enabled)
+            {
+                LockScreenInputClient.Reset();
+                LastError = "";
+                return true;
+            }
+
+            if (!EnsureInstalled())
+                return false;
+
+            LastError = "";
+            return IsServiceRunning();
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>覆盖部署 exe 并重启服务（行为勾选「修复并重启」）。</summary>
+    public static bool RepairAndRestart()
+    {
+        LastError = "";
+        try
+        {
+            if (!IsProcessElevated())
+            {
+                LastError = "需要管理员权限才能修复玄鸟·守护";
+                return false;
+            }
+
+            StopServiceOnly();
+            var exe = EnsureDeployedExe(forceRewrite: true);
+            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+            {
+                LastError = "找不到守护组件（FlyScreen.Guard.bin）";
+                return false;
+            }
+
+            if (!IsServiceInstalled())
+            {
+                if (!CreateService(exe))
+                    return false;
+            }
+            else
+            {
+                var hasSpace = exe.IndexOfAny([' ', '\t']) >= 0;
+                var binInner = hasSpace ? $"\\\"{exe}\\\" --service" : $"{exe} --service";
+                RunSc($"config {LockScreenInputProtocol.ServiceName} binPath= \"{binInner}\"");
+                ApplyServiceIdentity();
+            }
+
+            if (!StartService())
+                return false;
+
+            LastError = "";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>兼容旧调用：开启=Ensure+Capability；关闭=仅关能力（不删服务）。</summary>
+    public static bool SetEnabled(bool enabled)
+    {
+        if (!enabled)
+            return SetCapability(false);
+
+        if (!SetCapability(true))
+            return false;
+        return RepairAndRestart() || IsServiceRunning();
+    }
+
+    /// <summary>卸载器用：停止并删除新旧服务名。</summary>
+    public static void UninstallAllServices()
+    {
+        StopAndDeleteNamed(LockScreenInputProtocol.ServiceName);
+        StopAndDeleteNamed(LockScreenInputProtocol.LegacyServiceName);
+        LockScreenInputClient.Reset();
+    }
+
+    public static string? EnsureDeployedExe(bool forceRewrite = false)
     {
         try
         {
-            var dir = Path.Combine(FlyScreenDataPaths.Root, "LockInputHelper");
-            Directory.CreateDirectory(dir);
+            var dir = GuardRuntimeState.GuardDirectory;
             var dest = Path.Combine(dir, LockScreenInputProtocol.ExeName);
 
+            // 安装目录旁路优先（安装器落地的松散 exe）
+            var installBeside = FindBesideProcess(LockScreenInputProtocol.ExeName);
+            if (!string.IsNullOrWhiteSpace(installBeside) && File.Exists(installBeside))
+            {
+                if (forceRewrite || !File.Exists(dest) || !FilesLikelySame(installBeside, dest))
+                    TryCopyFile(installBeside, dest);
+                if (File.Exists(dest))
+                    return dest;
+                return installBeside;
+            }
+
             using var src = OpenBundledStream();
-            if (src == null) return File.Exists(dest) ? dest : null;
+            if (src == null)
+                return File.Exists(dest) ? dest : null;
+
+            if (!forceRewrite && File.Exists(dest))
+            {
+                // 仍刷新一次更稳妥；force 时必写
+            }
 
             var tmp = dest + ".tmp";
             using (var fs = File.Create(tmp))
@@ -128,7 +252,6 @@ public static class LockScreenInputServiceControl
             }
             catch
             {
-                // 服务占用旧文件：仍返回已有路径
                 try { File.Delete(tmp); } catch { /* ignore */ }
                 return File.Exists(dest) ? dest : null;
             }
@@ -142,8 +265,34 @@ public static class LockScreenInputServiceControl
         }
     }
 
+    private static void MigrateLegacyServiceIfNeeded()
+    {
+        try
+        {
+            using var legacy = Registry.LocalMachine.OpenSubKey(LegacyServiceRegistryPath);
+            if (legacy == null) return;
+        }
+        catch
+        {
+            return;
+        }
+
+        // 有旧服务：停删，改由新服务接管
+        StopAndDeleteNamed(LockScreenInputProtocol.LegacyServiceName);
+    }
+
     private static Stream? OpenBundledStream()
     {
+        var names = new[]
+        {
+            LockScreenInputProtocol.BinName,
+            LockScreenInputProtocol.ExeName,
+            LockScreenInputProtocol.LegacyBinName,
+            LockScreenInputProtocol.LegacyExeName,
+            DisplayTopologyCompatBin,
+            DisplayTopologyCompatExe
+        };
+
         foreach (var asm in new[] { Assembly.GetEntryAssembly(), typeof(LockScreenInputServiceControl).Assembly })
         {
             if (asm == null) continue;
@@ -151,11 +300,13 @@ public static class LockScreenInputServiceControl
             {
                 foreach (var name in asm.GetManifestResourceNames())
                 {
-                    if (name.EndsWith(LockScreenInputProtocol.BinName, StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith(LockScreenInputProtocol.ExeName, StringComparison.OrdinalIgnoreCase))
+                    foreach (var want in names)
                     {
-                        var s = asm.GetManifestResourceStream(name);
-                        if (s != null) return s;
+                        if (name.EndsWith(want, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var s = asm.GetManifestResourceStream(name);
+                            if (s != null) return s;
+                        }
                     }
                 }
             }
@@ -185,7 +336,7 @@ public static class LockScreenInputServiceControl
 
         foreach (var dir in dirs)
         {
-            foreach (var name in new[] { LockScreenInputProtocol.BinName, LockScreenInputProtocol.ExeName })
+            foreach (var name in names)
             {
                 var path = Path.Combine(dir, name);
                 if (File.Exists(path))
@@ -196,10 +347,61 @@ public static class LockScreenInputServiceControl
         return null;
     }
 
+    private const string DisplayTopologyCompatBin = "FlyScreen.TopologyGuard.bin";
+    private const string DisplayTopologyCompatExe = "FlyScreen.TopologyGuard.exe";
+
+    private static string? FindBesideProcess(string fileName)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(Environment.ProcessPath);
+            if (string.IsNullOrEmpty(dir)) return null;
+            var path = Path.Combine(dir, fileName);
+            return File.Exists(path) ? path : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool FilesLikelySame(string a, string b)
+    {
+        try
+        {
+            var fa = new FileInfo(a);
+            var fb = new FileInfo(b);
+            return fa.Exists && fb.Exists && fa.Length == fb.Length;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void TryCopyFile(string src, string dest)
+    {
+        try
+        {
+            var tmp = dest + ".tmp";
+            File.Copy(src, tmp, overwrite: true);
+            try
+            {
+                if (File.Exists(dest)) File.Delete(dest);
+            }
+            catch
+            {
+                try { File.Delete(tmp); } catch { /* ignore */ }
+                return;
+            }
+
+            File.Move(tmp, dest);
+        }
+        catch { /* ignore */ }
+    }
+
     private static bool CreateService(string exePath)
     {
-        // sc create … binPath= "C:\path\exe.exe --service"
-        // 路径含空格时：binPath= "\"C:\Program Files\a.exe\" --service"
         var hasSpace = exePath.IndexOfAny([' ', '\t']) >= 0;
         var binInner = hasSpace ? $"\\\"{exePath}\\\" --service" : $"{exePath} --service";
         var args =
@@ -219,7 +421,6 @@ public static class LockScreenInputServiceControl
         return true;
     }
 
-    /// <summary>更新已安装服务的显示名与描述（需管理员；失败忽略）。</summary>
     public static void ApplyServiceIdentity()
     {
         if (!IsServiceInstalled()) return;
@@ -267,32 +468,55 @@ public static class LockScreenInputServiceControl
         }
     }
 
-    private static bool StopAndDelete()
+    private static void StopServiceOnly()
     {
-        if (IsServiceInstalled())
+        if (!IsServiceInstalled()) return;
+        try
         {
-            try
+            using var sc = new ServiceController(LockScreenInputProtocol.ServiceName);
+            if (sc.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending)
             {
-                using var sc = new ServiceController(LockScreenInputProtocol.ServiceName);
-                if (sc.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending)
+                try
                 {
-                    try
-                    {
-                        sc.Stop();
-                        sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(12));
-                    }
-                    catch { /* ignore */ }
+                    sc.Stop();
+                    sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(12));
                 }
+                catch { /* ignore */ }
             }
-            catch { /* ignore */ }
+        }
+        catch { /* ignore */ }
+    }
 
-            RunSc($"delete {LockScreenInputProtocol.ServiceName}");
-            Thread.Sleep(400);
+    private static void StopAndDeleteNamed(string serviceName)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Services\" + serviceName);
+            if (key == null) return;
+        }
+        catch
+        {
+            return;
         }
 
-        LockScreenInputClient.Reset();
-        LastError = "";
-        return !IsServiceInstalled() || !IsServiceRunning();
+        try
+        {
+            using var sc = new ServiceController(serviceName);
+            if (sc.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending)
+            {
+                try
+                {
+                    sc.Stop();
+                    sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(12));
+                }
+                catch { /* ignore */ }
+            }
+        }
+        catch { /* ignore */ }
+
+        RunSc($"delete {serviceName}");
+        Thread.Sleep(400);
     }
 
     private static string SummarizeScError(string output, string fallback)
@@ -301,7 +525,7 @@ public static class LockScreenInputServiceControl
         if (text.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
             || text.Contains("拒绝访问", StringComparison.Ordinal)
             || text.Contains("FAILED 5", StringComparison.OrdinalIgnoreCase))
-            return "需要管理员权限才能安装安全桌面输入服务";
+            return "需要管理员权限才能安装玄鸟·守护";
         if (text.Contains("already exists", StringComparison.OrdinalIgnoreCase)
             || text.Contains("已存在", StringComparison.Ordinal))
             return "服务已存在但无法重建，请稍后重试";

@@ -166,7 +166,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         };
 #if WINDOWS
         ScreenSaverBlock = new ScreenSaverBlockService(
-            Settings, Connections, FlyScreen.Helpers.WindowsIdleInhibit.SetActive);
+            Settings, Connections, FlyScreen.Helpers.WindowsIdleInhibit.SetMode,
+            () => FlyScreen.LockInput.LockScreenSession.IsLocked);
 #else
         ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, static _ => { });
 #endif
@@ -830,9 +831,8 @@ public sealed class MauiAppHost : IAsyncDisposable
             ScalePercent = local?.ScalePercent > 0 ? local.ScalePercent : 100,
             RefreshHz = local?.RefreshHz > 0 ? local.RefreshHz : 60,
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
-            JpegQuality = req.JpegQuality > 0
-                ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality,
+            // 0=原画，禁止再落回「标准」
+            JpegQuality = ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality),
             CropBlackBars = req.CropBlackBars
         };
         Platform.SetScreenExtendProjectionMode(DisplayProjectionMode.Clone);
@@ -1196,7 +1196,10 @@ public sealed class MauiAppHost : IAsyncDisposable
 
 #if WINDOWS
     private void OnLocalScreenLockChanged(bool locked)
-        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+    {
+        ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
+    }
 #endif
 
     /// <summary>
@@ -1253,6 +1256,9 @@ public sealed class MauiAppHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+#if WINDOWS
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+#endif
         try { ProgramService.Instance.Runner.StopAllForShutdown(); }
         catch { /* ignore */ }
         try { await StopProjectionAsync().ConfigureAwait(false); }

@@ -669,11 +669,34 @@
                     </DockPanel>
                 </Border>
 
-                <TextBlock DockPanel.Dock="Bottom" x:Name="StatusText" Margin="16,12,16,4"
-                   Foreground="{DynamicResource Muted}" FontSize="11"
-                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36"
-                   ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                   Text="就绪"/>
+                <!-- 日志 / 关于 / 帮助 沉底（须先于主导航声明） -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Border Height="1" Background="{DynamicResource Line}" Margin="16,0,16,6"/>
+                    <RadioButton x:Name="NavLog" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
+                        <StackPanel Style="{StaticResource NavItemPanel}">
+                            <Viewbox Style="{StaticResource NavIconHost}">
+                                <Path Fill="#F97316" Data="{StaticResource GeoLog}"/>
+                            </Viewbox>
+                            <TextBlock x:Name="NavLogText" Text="日志" Style="{StaticResource NavLabel}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavAbout" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
+                        <StackPanel Style="{StaticResource NavItemPanel}">
+                            <Viewbox Style="{StaticResource NavIconHost}">
+                                <Path Fill="#0EA5E9" Data="{StaticResource GeoAbout}"/>
+                            </Viewbox>
+                            <TextBlock x:Name="AboutBtnText" Text="关于" Style="{StaticResource NavLabel}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavHelp" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
+                        <StackPanel Style="{StaticResource NavItemPanel}">
+                            <Viewbox Style="{StaticResource NavIconHost}">
+                                <Path Fill="#EC4899" Data="{StaticResource GeoHelp}"/>
+                            </Viewbox>
+                            <TextBlock x:Name="HelpBtnText" Text="帮助" Style="{StaticResource NavLabel}"/>
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
 
                 <StackPanel>
                     <RadioButton x:Name="NavBasic" Style="{StaticResource NavBtn}" GroupName="SideNav"
@@ -732,31 +755,6 @@
                                 <Path Fill="#8B5CF6" Data="{StaticResource GeoAdvanced}"/>
                             </Viewbox>
                             <TextBlock x:Name="NavToolsText" Text="工具" Style="{StaticResource NavLabel}"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <Border Height="1" Background="{DynamicResource Line}" Margin="16,10,16,6"/>
-                    <RadioButton x:Name="NavLog" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
-                        <StackPanel Style="{StaticResource NavItemPanel}">
-                            <Viewbox Style="{StaticResource NavIconHost}">
-                                <Path Fill="#F97316" Data="{StaticResource GeoLog}"/>
-                            </Viewbox>
-                            <TextBlock x:Name="NavLogText" Text="日志" Style="{StaticResource NavLabel}"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="NavAbout" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
-                        <StackPanel Style="{StaticResource NavItemPanel}">
-                            <Viewbox Style="{StaticResource NavIconHost}">
-                                <Path Fill="#0EA5E9" Data="{StaticResource GeoAbout}"/>
-                            </Viewbox>
-                            <TextBlock x:Name="AboutBtnText" Text="关于" Style="{StaticResource NavLabel}"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="NavHelp" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
-                        <StackPanel Style="{StaticResource NavItemPanel}">
-                            <Viewbox Style="{StaticResource NavIconHost}">
-                                <Path Fill="#EC4899" Data="{StaticResource GeoHelp}"/>
-                            </Viewbox>
-                            <TextBlock x:Name="HelpBtnText" Text="帮助" Style="{StaticResource NavLabel}"/>
                         </StackPanel>
                     </RadioButton>
                 </StackPanel>
@@ -867,8 +865,7 @@
                                   CornerRadius="8" Background="{DynamicResource CardBg}"
                                   HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                   SnapsToDevicePixels="True" UseLayoutRounding="True"
-                                  MouseLeftButtonDown="SlotCard_MouseLeftButtonDown"
-                                  ToolTip="单击选中；双击移除对端电脑">
+                                  MouseLeftButtonDown="SlotCard_MouseLeftButtonDown">
                                                         <Border.Style>
                                                             <Style TargetType="Border">
                                                                 <Setter Property="BorderBrush" Value="#D1D5DB"/>
@@ -982,15 +979,13 @@
                                 <CheckBox x:Name="AutoStartCheck" Content="开机自动启动并连接"
                           ToolTip="登录后约 15 秒以管理员权限启动（任务计划程序）。因需提权，不能用普通启动项。"/>
                                 <CheckBox x:Name="BlockSaverCheck" Content="阻止其他机器屏保"
-                          ToolTip="开启后，只要集群中有已连接电脑，各端会抑制本机屏保/空闲熄屏，避免切回时已黑屏或锁屏。"/>
+                          ToolTip="有已连接电脑时阻止空闲睡眠和休眠。未锁屏且本项开启时还会阻止屏保和息屏；已锁屏则允许显示器熄灭。"/>
                                 <CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"
                           ToolTip="使用相对位移转发鼠标移动。部分游戏或远程桌面场景可能更流畅，一般办公建议关闭。"/>
                                 <CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"
                           ToolTip="屏幕四角附近不触发边缘切换，减少误触（例如移向关闭按钮时）。"/>
                                 <CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"
                           ToolTip="启用后，将鼠标移出屏幕边缘即可切换到布局中相邻的电脑。"/>
-                                <CheckBox x:Name="LockInputHelperCheck" Content="控制增强服务助手"
-                          ToolTip="开启后安装本机控制增强服务助手，允许其它电脑在本机锁屏、登录界面与 UAC 提示时继续抓屏并使用键鼠（需管理员；有额外安全风险）。关闭则卸载服务。"/>
                             </StackPanel>
                             <StackPanel x:Name="EdgeCrossColumn" Grid.Column="2" Margin="10,0,0,0">
                                 <TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,8"/>
@@ -1213,17 +1208,15 @@
                                                                     <RowDefinition Height="Auto"/>
                                                                     <RowDefinition Height="Auto"/>
                                                                 </Grid.RowDefinitions>
-                                                                <!-- 不用 ComboBox：嵌在 ItemsControl 内时 SelectedIndex 易写回 -1，行看起来像没加上 -->
-                                                                <Button Content="{Binding KindLabel}"
-                                                                        Tag="{Binding}"
-                                                                        Click="EndpointKind_Click"
-                                                                        FontWeight="SemiBold"
-                                                                        Margin="0"
-                                                                        MinWidth="0"
-                                                                        Padding="10,0"
-                                                                        HorizontalAlignment="Center"
-                                                                        HorizontalContentAlignment="Center"
-                                                                        ToolTip="{Binding KindToggleTip}"/>
+                                                                <!-- SelectedValue 绑 Kind：避免 ItemsControl 内 SelectedIndex=-1 写回导致空白 -->
+                                                                <ComboBox Style="{StaticResource ConnKindCombo}"
+                                                                          ItemsSource="{Binding KindChoices}"
+                                                                          DisplayMemberPath="Label"
+                                                                          SelectedValuePath="Value"
+                                                                          SelectedValue="{Binding Kind, Mode=OneWay}"
+                                                                          SelectionChanged="EndpointKind_SelectionChanged"
+                                                                          Tag="{Binding}"
+                                                                          ToolTip="{Binding KindToggleTip}"/>
                                                                 <TextBox Grid.Column="1" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"
                                                                          Margin="0,0,8,0" VerticalContentAlignment="Center"
                                                                          ToolTip="{Binding AddressTip}"/>
@@ -1234,21 +1227,34 @@
                                                                         <ColumnDefinition Width="*"/>
                                                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" Style="{StaticResource NetIconOpBtn}"
-                                            ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}">
+                                            ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}"
+                                            Visibility="{Binding ShowTestAction, Converter={StaticResource BoolToVis}}">
                                         <Path Width="14" Height="14" Stretch="Uniform"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                               Data="{StaticResource GeoBolt}"/>
                                     </Button>
-                                    <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}"
-                                            ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}">
+                                    <Button Style="{StaticResource NetIconOpBtnWarn}"
+                                            ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}"
+                                            Grid.Column="{Binding DeleteOpColumn}"
+                                            Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
                                         <Path Width="14" Height="14" Stretch="Uniform"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                               Data="{StaticResource GeoMinus}"/>
                                     </Button>
                                                                 </Grid>
-                                                                <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" FontSize="11"
-                                                                           Foreground="{DynamicResource Muted}"
-                                                                           Text="{Binding StatusText}"/>
+                                                                <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" LastChildFill="True">
+                                                                    <CheckBox DockPanel.Dock="Right"
+                                                                              Content="{Binding RelayNodeLabel}"
+                                                                              ToolTip="{Binding RelayNodeTip}"
+                                                                              IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
+                                                                              Checked="RelayNode_Changed" Unchecked="RelayNode_Changed"
+                                                                              Visibility="{Binding ShowRelayNodeOption, Converter={StaticResource BoolToVis}}"
+                                                                              VerticalAlignment="Center" FontSize="12"
+                                                                              Foreground="{DynamicResource Text}"/>
+                                                                    <TextBlock FontSize="11" VerticalAlignment="Center"
+                                                                               Foreground="{DynamicResource Muted}"
+                                                                               Text="{Binding StatusText}"/>
+                                                                </DockPanel>
                                                             </Grid>
                                                         </Border>
                                                     </DataTemplate>
@@ -1978,7 +1984,10 @@
                                 <Button x:Name="HelpUpdateBtn" Style="{StaticResource SoftBlueBtn}" Content="检查更新"
                         Click="HelpUpdate_Click" Margin="0,0,8,0"/>
                                 <Button x:Name="HelpDiagBtn" Style="{StaticResource SoftWarnBtn}" Content="问题检查"
-                        Click="HelpDiag_Click" Margin="0"/>
+                        Click="HelpDiag_Click" Margin="0,0,8,0"/>
+                                <Button x:Name="HelpResetServiceBtn" Style="{StaticResource SoftWarnBtn}" Content="重置服务"
+                        Click="HelpResetService_Click" Margin="0"
+                        ToolTip="重新安装并启动「玄鸟·守护」"/>
                             </WrapPanel>
                             <ProgressBar x:Name="HelpUpdateProgressBar" Height="10" Minimum="0" Maximum="100"
                            Margin="0,10,0,0" Visibility="Collapsed"
@@ -2001,12 +2010,20 @@
                 </Grid>
             </Grid>
 
-            <!-- 底部按钮：应用 / 隐藏 / 退出 -->
-            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                <Button x:Name="ApplyBtn" Style="{StaticResource PrimaryBtn}" Content="应用" Click="Apply_Click" IsDefault="True"/>
-                <Button x:Name="HideTrayBtn" Content="隐藏到托盘" Click="Hide_Click"/>
-                <Button x:Name="ExitBtn" Content="退出" Click="Exit_Click"/>
-            </StackPanel>
+            <!-- 底部：先 Dock 右侧按钮（始终单行），左侧状态吃剩余宽度并截断 -->
+            <DockPanel Grid.Row="1" Margin="0,16,0,0" LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ApplyBtn" Style="{StaticResource PrimaryBtn}" Content="应用" Click="Apply_Click" IsDefault="True"/>
+                    <Button x:Name="HideTrayBtn" Content="隐藏到托盘" Click="Hide_Click"/>
+                    <Button x:Name="ExitBtn" Content="退出" Click="Exit_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="0,0,12,0"
+                           Foreground="{DynamicResource Muted}" FontSize="11"
+                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="32"
+                           HorizontalAlignment="Stretch" TextAlignment="Left"
+                           ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                           Text="就绪"/>
+            </DockPanel>
         </Grid>
         </Grid>
     </Grid>

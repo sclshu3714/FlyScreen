@@ -1,40 +1,52 @@
 using System.Diagnostics;
 using FlyScreen.Linux.Environment;
+using FlyScreen.Services;
 
 namespace FlyScreen.Linux.Helpers;
 
 /// <summary>
-/// Linux 空闲抑制：优先 Session ScreenSaver D-Bus Inhibit；失败则周期性 xdg-screensaver reset。
+/// Linux 空闲抑制。
+/// 睡眠：<c>systemd-inhibit --what=sleep</c>（允许息屏）。
+/// 息屏：仅 <see cref="IdleInhibitMode.SystemAndDisplay"/> 时走 ScreenSaver Inhibit，失败再 <c>xdg-screensaver reset</c>。
 /// </summary>
 public static class LinuxIdleInhibit
 {
     private static readonly object Gate = new();
-    private static bool _active;
+    private static IdleInhibitMode _mode;
     private static uint _cookie;
     private static string? _inhibitDest;
+    private static Process? _sleepHold;
     private static Timer? _timer;
 
-    public static void SetActive(bool active)
+    public static void SetMode(IdleInhibitMode mode)
     {
         if (!LinuxRuntimeEnvironment.IsLinux)
             return;
 
         lock (Gate)
         {
-            if (active)
+            _mode = mode;
+            if (mode == IdleInhibitMode.Off)
             {
-                _active = true;
+                try { _timer?.Dispose(); } catch { /* ignore */ }
+                _timer = null;
+                TryUninhibitDisplay();
+                StopSleepHold();
+                return;
+            }
+
+            EnsureSleepHold();
+            if (mode == IdleInhibitMode.SystemAndDisplay)
+            {
                 if (_cookie == 0)
-                    TryInhibit();
-                _timer ??= new Timer(_ => Pulse(), null, TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(40));
+                    TryInhibitDisplay();
             }
             else
             {
-                _active = false;
-                try { _timer?.Dispose(); } catch { /* ignore */ }
-                _timer = null;
-                TryUninhibit();
+                TryUninhibitDisplay();
             }
+
+            _timer ??= new Timer(_ => Pulse(), null, TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(40));
         }
     }
 
@@ -42,15 +54,53 @@ public static class LinuxIdleInhibit
     {
         lock (Gate)
         {
-            if (!_active) return;
+            if (_mode == IdleInhibitMode.Off) return;
+            EnsureSleepHold();
+            if (_mode != IdleInhibitMode.SystemAndDisplay) return;
             if (_cookie == 0)
-                TryInhibit();
+                TryInhibitDisplay();
             if (_cookie == 0)
                 TryRun("xdg-screensaver", "reset");
         }
     }
 
-    private static void TryInhibit()
+    private static void EnsureSleepHold()
+    {
+        if (_sleepHold is { HasExited: false }) return;
+        try { _sleepHold?.Dispose(); } catch { /* ignore */ }
+        _sleepHold = null;
+        try
+        {
+            _sleepHold = Process.Start(new ProcessStartInfo
+            {
+                FileName = "systemd-inhibit",
+                Arguments = "--what=sleep --who=FlyScreen --why=keep-reachable-for-unlock --mode=block sleep 86400",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+        }
+        catch
+        {
+            _sleepHold = null;
+        }
+    }
+
+    private static void StopSleepHold()
+    {
+        var hold = _sleepHold;
+        _sleepHold = null;
+        if (hold == null) return;
+        try
+        {
+            if (!hold.HasExited)
+                hold.Kill(entireProcessTree: true);
+        }
+        catch { /* ignore */ }
+
+        try { hold.Dispose(); } catch { /* ignore */ }
+    }
+
+    private static void TryInhibitDisplay()
     {
         // GNOME / 兼容实现
         foreach (var dest in new[] { "org.freedesktop.ScreenSaver", "org.gnome.ScreenSaver" })
@@ -68,7 +118,7 @@ public static class LinuxIdleInhibit
         }
     }
 
-    private static void TryUninhibit()
+    private static void TryUninhibitDisplay()
     {
         if (_cookie == 0 || string.IsNullOrEmpty(_inhibitDest))
         {

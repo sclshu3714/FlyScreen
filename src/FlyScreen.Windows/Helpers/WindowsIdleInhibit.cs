@@ -1,10 +1,14 @@
 using System.Runtime.InteropServices;
 using FlyScreen.Native;
+using FlyScreen.Services;
 
 namespace FlyScreen.Helpers;
 
 /// <summary>
-/// Windows 空闲抑制：SetThreadExecutionState 防息屏/睡眠，并周期性相对位移 0 重置屏保空闲计时。
+/// Windows 空闲抑制。全部 <c>SetThreadExecutionState</c> 调用固定在同一线程，
+/// 以便 <c>ES_CONTINUOUS</c> 能覆盖上一次状态。
+/// <see cref="IdleInhibitMode.SystemOnly"/> 只带 <c>ES_SYSTEM_REQUIRED</c>（允许息屏）；
+/// <see cref="IdleInhibitMode.SystemAndDisplay"/> 再加 <c>ES_DISPLAY_REQUIRED</c>，并周期性零位移重置屏保计时。
 /// </summary>
 public static class WindowsIdleInhibit
 {
@@ -13,47 +17,60 @@ public static class WindowsIdleInhibit
     private const uint EsDisplayRequired = 0x00000002;
 
     private static readonly object Gate = new();
-    private static Timer? _timer;
-    private static bool _active;
+    private static readonly AutoResetEvent Signal = new(false);
+    private static Thread? _thread;
+    private static IdleInhibitMode _mode;
 
-    public static void SetActive(bool active)
+    public static void SetMode(IdleInhibitMode mode)
     {
         lock (Gate)
         {
-            if (active)
-            {
-                _active = true;
-                ApplyExecutionState(true);
-                _timer ??= new Timer(_ => Pulse(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
-            }
+            _mode = mode;
+            EnsureThread();
+        }
+
+        Signal.Set();
+    }
+
+    private static void EnsureThread()
+    {
+        if (_thread is { IsAlive: true }) return;
+        _thread = new Thread(Loop)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.IdleInhibit"
+        };
+        _thread.SetApartmentState(ApartmentState.MTA);
+        _thread.Start();
+    }
+
+    private static void Loop()
+    {
+        while (true)
+        {
+            IdleInhibitMode mode;
+            lock (Gate) mode = _mode;
+            Apply(mode);
+            if (mode == IdleInhibitMode.SystemAndDisplay)
+                TryNudgeMouse();
+            if (mode == IdleInhibitMode.Off)
+                Signal.WaitOne(Timeout.Infinite);
             else
-            {
-                _active = false;
-                try { _timer?.Dispose(); } catch { /* ignore */ }
-                _timer = null;
-                ApplyExecutionState(false);
-            }
+                Signal.WaitOne(TimeSpan.FromSeconds(30));
         }
     }
 
-    private static void Pulse()
-    {
-        lock (Gate)
-        {
-            if (!_active) return;
-            ApplyExecutionState(true);
-            TryNudgeMouse();
-        }
-    }
-
-    private static void ApplyExecutionState(bool on)
+    private static void Apply(IdleInhibitMode mode)
     {
         try
         {
-            if (on)
-                SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
-            else
-                SetThreadExecutionState(EsContinuous);
+            var flags = mode switch
+            {
+                IdleInhibitMode.SystemAndDisplay => EsContinuous | EsSystemRequired | EsDisplayRequired,
+                IdleInhibitMode.SystemOnly => EsContinuous | EsSystemRequired,
+                _ => EsContinuous
+            };
+            SetThreadExecutionState(flags);
         }
         catch
         {
@@ -61,7 +78,7 @@ public static class WindowsIdleInhibit
         }
     }
 
-    /// <summary>相对移动 0：重置 LastInput，避免屏保/部分锁屏策略仍按空闲触发。</summary>
+    /// <summary>相对移动 0：重置 LastInput。仅在同时阻止息屏时调用，避免把已允许的息屏计时清掉。</summary>
     private static void TryNudgeMouse()
     {
         try

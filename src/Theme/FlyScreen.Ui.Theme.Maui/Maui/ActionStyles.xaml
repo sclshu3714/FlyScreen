@@ -9,9 +9,10 @@
     <Setter Property="BorderColor" Value="{DynamicResource Blue}" />
     <Setter Property="BorderWidth" Value="1" />
     <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="HeightRequest" Value="28" />
-    <Setter Property="MinimumHeightRequest" Value="28" />
-    <Setter Property="MinimumWidthRequest" Value="28" />
+    <Setter Property="WidthRequest" Value="32" />
+    <Setter Property="HeightRequest" Value="32" />
+    <Setter Property="MinimumHeightRequest" Value="32" />
+    <Setter Property="MinimumWidthRequest" Value="32" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="FontSize" Value="14" />
     <Setter Property="FontAttributes" Value="Bold" />

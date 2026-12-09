@@ -1,15 +1,17 @@
 using System.ServiceProcess;
 using FlyScreen.LockInput;
 
-namespace FlyScreen.LockInputHelper;
+namespace FlyScreen.Guard;
 
-/// <summary>Session 0 服务：保活交互会话中的注入代理（真正的管道在 --session-agent）。</summary>
-internal sealed class LockInputService : ServiceBase
+/// <summary>
+/// Session 0 服务：按能力开关保活 session-agent；监视主程序异常退出并拉起。
+/// </summary>
+internal sealed class GuardService : ServiceBase
 {
     private CancellationTokenSource? _cts;
     private Thread? _watchThread;
 
-    public LockInputService()
+    public GuardService()
     {
         ServiceName = LockScreenInputProtocol.ServiceName;
         CanStop = true;
@@ -17,31 +19,25 @@ internal sealed class LockInputService : ServiceBase
         CanHandleSessionChangeEvent = true;
     }
 
-    protected override void OnStart(string[] args)
-        => StartWork();
-
-    protected override void OnStop()
-        => StopWork();
-
-    protected override void OnShutdown()
-        => StopWork();
+    protected override void OnStart(string[] args) => StartWork();
+    protected override void OnStop() => StopWork();
+    protected override void OnShutdown() => StopWork();
 
     protected override void OnSessionChange(SessionChangeDescription changeDescription)
     {
         base.OnSessionChange(changeDescription);
-        // 锁屏/解锁/登录后重新确保代理在活动会话
-        try { SessionAgent.EnsureRunning(); } catch { /* ignore */ }
+        try { SyncLockInputAgent(); } catch { /* ignore */ }
     }
 
     public void StartWork()
     {
         _cts = new CancellationTokenSource();
-        try { SessionAgent.EnsureRunning(); } catch { /* ignore */ }
+        try { SyncLockInputAgent(); } catch { /* ignore */ }
 
         _watchThread = new Thread(() => WatchLoop(_cts.Token))
         {
             IsBackground = true,
-            Name = "FlyScreen.LockInput.Watch"
+            Name = "FlyScreen.Guard.Watch"
         };
         _watchThread.Start();
     }
@@ -60,9 +56,18 @@ internal sealed class LockInputService : ServiceBase
     {
         while (!ct.IsCancellationRequested)
         {
-            try { SessionAgent.EnsureRunning(); } catch { /* ignore */ }
-            try { ct.WaitHandle.WaitOne(5000); }
+            try { SyncLockInputAgent(); } catch { /* ignore */ }
+            try { AppRelaunchWatch.Tick(); } catch { /* ignore */ }
+            try { ct.WaitHandle.WaitOne(2000); }
             catch { break; }
         }
+    }
+
+    private static void SyncLockInputAgent()
+    {
+        if (GuardRuntimeState.IsLockInputCapabilityEnabled())
+            SessionAgent.EnsureRunning();
+        else
+            SessionAgent.Stop();
     }
 }

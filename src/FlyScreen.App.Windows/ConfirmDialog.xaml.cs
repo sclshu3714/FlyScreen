@@ -30,7 +30,12 @@ public partial class ConfirmDialog : Window
     {
         var dlg = new ConfirmDialog();
         if (owner != null)
+        {
             dlg.Owner = owner;
+            // 投影播放器等 Topmost 窗作 Owner 时，非置顶对话框会沉到播放器后面点不到
+            if (owner.Topmost)
+                dlg.Topmost = true;
+        }
 
         dlg.Title = title;
         dlg.MessageText.Text = message;

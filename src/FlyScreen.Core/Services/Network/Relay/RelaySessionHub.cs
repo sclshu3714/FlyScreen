@@ -45,12 +45,25 @@ public sealed class RelaySessionHub
         return client != null;
     }
 
+    /// <summary>按连接配置 Id 取已创建的 WS 客户端（可能尚未登记成功）。</summary>
+    public bool TryGetClient(string endpointId, out RelayClient? client)
+    {
+        client = null;
+        var id = (endpointId ?? "").Trim();
+        if (id.Length == 0) return false;
+        lock (_gate)
+            return _clients.TryGetValue(id, out client) && client != null;
+    }
+
     public void AttachSettings(AppSettings settings) => _settings = settings;
 
     public void SetHubCancellation(CancellationToken hubCt) => _hubCt = hubCt;
 
     public async Task<RelayConnectResult> EnsureAsync(ConnectionEndpoint ep, AppSettings settings, CancellationToken ct)
     {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled)
+            return RelayConnectResult.Fail(Helpers.Localization.Loc.T("Net.Status.Disabled"));
+
         settings.EnsureCollections();
         _settings = settings;
 
@@ -83,7 +96,9 @@ public sealed class RelaySessionHub
         _settings = settings;
         SetHubCancellation(ct);
 
-        foreach (var ep in settings.ConnectionEndpoints ?? [])
+        // 快照：Ensure/UI 可能并发改 ConnectionEndpoints；ToList 拷贝瞬时也可能踩修改，重试一次
+        var endpoints = SnapshotEndpoints(settings);
+        foreach (var ep in endpoints)
         {
             if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
@@ -99,6 +114,26 @@ public sealed class RelaySessionHub
                 // 启动期失败不阻断整网；用户可用 ⚡ 重试
             }
         }
+    }
+
+    private static List<ConnectionEndpoint> SnapshotEndpoints(AppSettings settings)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                var src = settings.ConnectionEndpoints;
+                if (src == null || src.Count == 0) return [];
+                return src.ToArray().ToList();
+            }
+            catch (InvalidOperationException) when (attempt < 2)
+            {
+                // Collection was modified
+            }
+        }
+
+        try { return (settings.ConnectionEndpoints ?? []).ToArray().ToList(); }
+        catch { return []; }
     }
 
     public async Task RebindRoomKeyAsync(AppSettings settings, CancellationToken ct)
@@ -123,9 +158,10 @@ public sealed class RelaySessionHub
             catch { /* ignore */ }
         }
 
+        var endpoints = SnapshotEndpoints(settings);
         lock (_gate)
         {
-            foreach (var ep in settings.ConnectionEndpoints ?? [])
+            foreach (var ep in endpoints)
             {
                 if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
                 if (!_clients.TryGetValue(ep.Id, out var c)) continue;
@@ -150,6 +186,26 @@ public sealed class RelaySessionHub
         }
     }
 
+    /// <summary>
+    /// 断开这一条服务注册并移出长连接表。信令服务在 WebSocket 断开后把设备标为离线。
+    /// 已从字典移除后再等待关闭，避免关闭期间用户重新测试时拆掉新会话。
+    /// </summary>
+    public async Task ReleaseAsync(string endpointId)
+    {
+        if (string.IsNullOrWhiteSpace(endpointId)) return;
+
+        RelayClient? client;
+        lock (_gate)
+        {
+            if (!_clients.Remove(endpointId, out client))
+                return;
+        }
+
+        client.DevicesChanged -= OnClientDevicesChanged;
+        try { await client.DisposeAsync().ConfigureAwait(false); }
+        catch { /* ignore */ }
+    }
+
     private RelayClient GetOrCreateClient(string endpointId)
     {
         lock (_gate)
@@ -172,27 +228,48 @@ public sealed class RelaySessionHub
 
         var ep = settings.ConnectionEndpoints?.FirstOrDefault(e =>
             string.Equals(e.Id, endpointId, StringComparison.Ordinal));
-        if (ep == null) return;
+        if (ep == null || ep.Kind != ConnectionEndpoint.KindRelay) return;
+        lock (_gate)
+        {
+            if (!_clients.ContainsKey(endpointId)) return;
+        }
 
-        ep.DiscoveredDevices = devices.ToList();
+        ep.DiscoveredDevices = ApplyDeviceFilter(devices);
         if (rttMs is int ms) ep.LastRttMs = ms;
         ep.State = ConnectionEndpoint.StateConnected;
         ep.LastError = "";
     }
 
-    private static void ApplyToEndpoint(ConnectionEndpoint ep, RelayConnectResult result)
+    /// <summary>按本机路径身份剔除已具备 PhysicalLan 的名字（由 ConnectionManager 注入）。</summary>
+    public Func<IReadOnlyList<RelayDiscoveredDevice>, List<RelayDiscoveredDevice>>? FilterDiscoveredDevices { get; set; }
+
+    private List<RelayDiscoveredDevice> ApplyDeviceFilter(IReadOnlyList<RelayDiscoveredDevice> devices)
+    {
+        try
+        {
+            if (FilterDiscoveredDevices != null)
+                return FilterDiscoveredDevices(devices);
+        }
+        catch { /* ignore */ }
+
+        return devices.ToList();
+    }
+
+    private void ApplyToEndpoint(ConnectionEndpoint ep, RelayConnectResult result)
     {
         if (result.Ok)
         {
             ep.LastError = "";
             ep.LastRttMs = result.RttMs;
             ep.VerifiedPeerName = "";
-            ep.DiscoveredDevices = result.Devices.ToList();
+            ep.DiscoveredDevices = ApplyDeviceFilter(result.Devices);
+            ep.RegisteredViaRelayNode = false;
             ep.State = ConnectionEndpoint.StateConnected;
         }
         else
         {
             ep.LastError = result.Message;
+            ep.RegisteredViaRelayNode = false;
             ep.State = ConnectionEndpoint.StateError;
         }
     }

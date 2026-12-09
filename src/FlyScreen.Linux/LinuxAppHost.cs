@@ -151,7 +151,8 @@ public sealed class LinuxAppHost : IAsyncDisposable
             Injector.EnsureCursorVisible();
             LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName);
         };
-        ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, LinuxIdleInhibit.SetActive);
+        ScreenSaverBlock = new ScreenSaverBlockService(
+            Settings, Connections, LinuxIdleInhibit.SetMode, () => LinuxLockScreenSession.IsLocked);
         BehaviorSync = new BehaviorSyncHelper(Settings, Connections);
         BehaviorSync.StatusMessage += PublishStatus;
         BehaviorSync.BehaviorSyncedFromPeer += peer =>
@@ -501,7 +502,10 @@ public sealed class LinuxAppHost : IAsyncDisposable
     }
 
     private void OnLocalScreenLockChanged(bool locked)
-        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+    {
+        ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
+    }
 
     private static bool TryInjectViaLockHelper(MouseMovePayload p)
     {
@@ -650,9 +654,8 @@ public sealed class LinuxAppHost : IAsyncDisposable
             Height = req.PreferredHeight > 0 ? req.PreferredHeight : (d?.Height ?? 1080),
             ScalePercent = d?.ScalePercent > 0 ? d.ScalePercent : 100,
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
-            JpegQuality = req.JpegQuality > 0
-                ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality
+            // 0=原画，禁止再落回「标准」
+            JpegQuality = ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
         };
         Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
         Projection.ReleaseExtend();

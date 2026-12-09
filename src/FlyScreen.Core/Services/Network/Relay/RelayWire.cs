@@ -47,6 +47,9 @@ public sealed class RelayWireMessage
     public string? Code { get; set; }
     public string? Message { get; set; }
     public bool? Ok { get; set; }
+
+    /// <summary>本机物理/无线 LanEpoch；旧信令忽略。</summary>
+    public List<string>? LanEpochIds { get; set; }
 }
 
 public sealed class RelayAddressCandidate

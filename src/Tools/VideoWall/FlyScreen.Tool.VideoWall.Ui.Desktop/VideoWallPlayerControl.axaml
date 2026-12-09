@@ -85,8 +85,12 @@
           <GradientStop Color="#F20B1220" Offset="1"/>
         </LinearGradientBrush>
       </Border.Background>
-      <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
-        <Grid Height="40">
+      <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
+        <TextBlock x:Name="PlaybackAutoPlayCountdownText" IsVisible="False"
+                   HorizontalAlignment="Right" TextAlignment="Right"
+                   Foreground="#CCE5E7EB" FontSize="11" IsHitTestVisible="False"/>
+        <Border x:Name="PlaybackAutoPlayCountdownHost" IsVisible="False" Height="0" IsHitTestVisible="False"/>
+        <Grid Grid.Row="1" Height="40">
           <Slider x:Name="PlaybackSeekBar" Minimum="0" Maximum="1000" Value="0"
                   Height="16" VerticalAlignment="Bottom" Margin="0,0,0,8"
                   PointerPressed="PlaybackSeekBar_PointerPressed"
@@ -103,7 +107,7 @@
                      FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                      IsHitTestVisible="False"/>
         </Grid>
-        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto">
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Button x:Name="PlaybackPlayPauseBtn" Classes="chrome" Click="PlaybackPlayPause_Click">
               <Path x:Name="PlaybackPlayPauseIcon" Width="22" Height="22" Fill="White" Stretch="Uniform"
@@ -115,8 +119,22 @@
             </Button>
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-            <Button x:Name="PlaybackSpeedBtn" Classes="chromeText" Content="倍速"
-                    Click="PlaybackSpeedBtn_Click"/>
+            <!-- 倍速：上拉列表点选 -->
+            <Panel>
+              <Button x:Name="PlaybackSpeedBtn" Classes="chromeText" Content="倍速"
+                      Click="PlaybackSpeedBtn_Click"/>
+              <Popup x:Name="PlaybackSpeedPopup" Placement="Top" PlacementTarget="PlaybackSpeedBtn"
+                     IsLightDismissEnabled="True" Closed="MenuPopup_Closed">
+                <Border Background="#F2161B26" CornerRadius="10" Padding="8"
+                        BorderBrush="#33FFFFFF" BorderThickness="1" MinWidth="120">
+                  <StackPanel Spacing="4">
+                    <TextBlock x:Name="PlaybackSpeedTitle" Foreground="#94A3B8" FontSize="11"
+                               Margin="8,2,8,0"/>
+                    <StackPanel x:Name="PlaybackSpeedList" Spacing="2"/>
+                  </StackPanel>
+                </Border>
+              </Popup>
+            </Panel>
 
             <!-- 清晰度 -->
             <Panel>
@@ -182,6 +200,12 @@
                                  VerticalAlignment="Center"/>
                       <ToggleSwitch x:Name="PlaybackEpisodeTitleSwitch" Grid.Column="1" OnContent="" OffContent=""
                                     IsChecked="True" IsCheckedChanged="PlaybackEpisodeTitleSwitch_Changed"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock x:Name="PlaybackAutoPlayNextLabel" Foreground="#E5E7EB" FontSize="13"
+                                 VerticalAlignment="Center"/>
+                      <ToggleSwitch x:Name="PlaybackAutoPlayNextSwitch" Grid.Column="1" OnContent="" OffContent=""
+                                    IsCheckedChanged="PlaybackAutoPlayNextSwitch_Changed"/>
                     </Grid>
                     <Grid ColumnDefinitions="*,Auto">
                       <TextBlock x:Name="PlaybackAspectLabel" Foreground="#E5E7EB" FontSize="13"

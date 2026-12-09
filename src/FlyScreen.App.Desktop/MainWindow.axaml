@@ -121,13 +121,13 @@
       <Setter Property="Padding" Value="0"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     </Style>
-    <!-- 传输行背景进度：半透明蓝条，完成后 IsVisible=false -->
-    <Style Selector="ProgressBar.xferRowProgress">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#402563EB"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="MinHeight" Value="0"/>
-      <Setter Property="Height" Value="NaN"/>
+    <!-- 传输行背景进度色条（Border+ScaleX，保证撑满行高） -->
+    <Style Selector="Border.xferRowProgress">
+      <Setter Property="Background" Value="#402563EB"/>
+      <Setter Property="IsHitTestVisible" Value="False"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
+      <Setter Property="RenderTransformOrigin" Value="0,0.5"/>
     </Style>
     <Style Selector="ListBox.progList ListBoxItem">
       <Setter Property="Padding" Value="0"/>
@@ -182,6 +182,19 @@
       <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}"/>
       <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    </Style>
+    <!-- 类型列 connKind：压过上方通用 ComboBox 的实心底/描边 -->
+    <Style Selector="ComboBox.connKind">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="ComboBox.connKind:pointerover /template/ Border#Background">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
     <!-- 下拉列表底跟 PopupBg（自定义壁纸主题实心，避免选项透底） -->
     <Style Selector="ComboBox /template/ Border#PopupBorder">
@@ -447,7 +460,7 @@
     </Border>
 
   <Grid ColumnDefinitions="168,*">
-    <!-- 左侧：上搜索 / 中导航 / 下状态，避免重叠 -->
+    <!-- 左侧：上搜索 / 中主导航 / 下日志·关于·帮助 -->
     <Border Grid.Column="0" Background="{DynamicResource PaneBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
       <Grid RowDefinitions="Auto,*,Auto" Margin="0,16,0,12">
         <Border Margin="12,0,12,16" Background="{DynamicResource SubtleBg}" CornerRadius="18" Height="36">
@@ -519,7 +532,10 @@
               <TextBlock x:Name="NavToolsText" Classes="nav-label" Text="工具"/>
             </StackPanel>
           </RadioButton>
-          <Border Height="1" Background="{DynamicResource Line}" Margin="16,10,16,6"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+          <Border Height="1" Background="{DynamicResource Line}" Margin="16,0,16,6"/>
           <RadioButton x:Name="NavLog" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <Viewbox Classes="nav-icon">
@@ -544,15 +560,6 @@
               <TextBlock x:Name="HelpBtnText" Classes="nav-label" Text="帮助"/>
             </StackPanel>
           </RadioButton>
-        </StackPanel>
-
-        <StackPanel Grid.Row="2" Margin="12,8,12,0" Spacing="4">
-          <TextBlock x:Name="PlatformStatusText" Foreground="{DynamicResource Muted}" FontSize="11"
-                     TextWrapping="Wrap" MaxHeight="48" TextTrimming="CharacterEllipsis"/>
-          <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="11"
-                     TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis"
-                     ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                     Text="就绪"/>
         </StackPanel>
       </Grid>
     </Border>
@@ -737,7 +744,6 @@
                   <CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"/>
                   <CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"/>
                   <CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"/>
-                  <CheckBox x:Name="LockInputHelperCheck" Content="控制增强服务助手"/>
                 </StackPanel>
                 <StackPanel x:Name="EdgeCrossColumn" Grid.Column="2" Margin="8,0,0,0" Spacing="2">
                   <TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -879,30 +885,54 @@
                                 <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
                                         BorderThickness="0,0,0,1" Padding="12,10">
                                   <Grid ColumnDefinitions="140,*,96" RowDefinitions="Auto,Auto">
-                                    <Button Content="{Binding KindLabel}" HorizontalAlignment="Center"
-                                            HorizontalContentAlignment="Center" FontWeight="SemiBold"
-                                            Margin="0" MinWidth="0" Padding="10,0"
-                                            Click="EndpointKind_Click" Tag="{Binding}"
-                                            ToolTip.Tip="{Binding KindToggleTip}"/>
+                                    <ComboBox Classes="connKind"
+                                              ItemsSource="{Binding KindChoices}"
+                                              SelectedValueBinding="{Binding Value}"
+                                              SelectedValue="{Binding Kind, Mode=OneWay}"
+                                              SelectionChanged="EndpointKind_SelectionChanged"
+                                              Tag="{Binding}"
+                                              ToolTip.Tip="{Binding KindToggleTip}">
+                                      <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="models:EndpointKindChoice">
+                                          <TextBlock Text="{Binding Label}"
+                                                     HorizontalAlignment="Center"
+                                                     TextAlignment="Center"
+                                                     VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                      </ComboBox.ItemTemplate>
+                                    </ComboBox>
                                     <TextBox Grid.Column="1" Text="{Binding Address}" Margin="0,0,8,0"
                                              VerticalContentAlignment="Center"
                                              Watermark="{Binding AddressPlaceholder}"/>
                                     <Grid Grid.Column="2" ColumnDefinitions="*,6,*">
                                       <Button Classes="netIconOp" ToolTip.Tip="测试（通过后才进入设备管理）"
-                                              Click="TestEndpoint_Click" Tag="{Binding}">
+                                              Click="TestEndpoint_Click" Tag="{Binding}"
+                                              IsVisible="{Binding ShowTestAction}">
                                         <Viewbox Width="16" Height="16">
                                           <Path Data="{StaticResource GeoBolt}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                         </Viewbox>
                                       </Button>
-                                      <Button Grid.Column="2" Classes="netIconOpWarn" ToolTip.Tip="删除"
-                                              Click="DeleteEndpoint_Click" Tag="{Binding}">
+                                      <Button Classes="netIconOpWarn" ToolTip.Tip="删除"
+                                              Click="DeleteEndpoint_Click" Tag="{Binding}"
+                                              Grid.Column="{Binding DeleteOpColumn}"
+                                              Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
                                         <Viewbox Width="16" Height="16">
                                           <Path Data="{StaticResource GeoMinus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                         </Viewbox>
                                       </Button>
                                     </Grid>
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" FontSize="11"
-                                               Foreground="{DynamicResource Muted}" Text="{Binding StatusText}"/>
+                                    <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" LastChildFill="True">
+                                      <CheckBox DockPanel.Dock="Right"
+                                                Content="{Binding RelayNodeLabel}"
+                                                ToolTip.Tip="{Binding RelayNodeTip}"
+                                                IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
+                                                IsCheckedChanged="RelayNode_Changed"
+                                                IsVisible="{Binding ShowRelayNodeOption}"
+                                                VerticalAlignment="Center" FontSize="12"
+                                                Foreground="{DynamicResource Text}"/>
+                                      <TextBlock FontSize="11" VerticalAlignment="Center"
+                                                 Foreground="{DynamicResource Muted}" Text="{Binding StatusText}"/>
+                                    </DockPanel>
                                   </Grid>
                                 </Border>
                               </DataTemplate>
@@ -1061,11 +1091,12 @@
                       <!-- 关闭编译绑定，避免 VS 设计器把 Progress/Tag 误解析成 MC3104 -->
                       <DataTemplate x:DataType="models:TransferItem" x:CompileBindings="False">
                         <Grid>
-                          <ProgressBar Classes="xferRowProgress" Minimum="0" Maximum="100"
-                                       Value="{Binding Progress, Mode=OneWay}"
-                                       IsVisible="{Binding ShowProgressBackground}"
-                                       IsHitTestVisible="False"
-                                       VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+                          <Border Classes="xferRowProgress"
+                                  IsVisible="{Binding ShowProgressBackground}">
+                            <Border.RenderTransform>
+                              <ScaleTransform ScaleX="{Binding ProgressFraction}"/>
+                            </Border.RenderTransform>
+                          </Border>
                           <Grid Margin="10,6">
                             <Grid.ColumnDefinitions>
                               <ColumnDefinition Width="56"/>
@@ -1358,7 +1389,8 @@
                 <WrapPanel>
                   <Button x:Name="HelpDocBtn" Classes="normal" Content="帮助文本" Click="HelpDoc_Click" Margin="0,0,8,0"/>
                   <Button x:Name="HelpUpdateBtn" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click" Margin="0,0,8,0"/>
-                  <Button x:Name="HelpDiagBtn" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click" Margin="0"/>
+                  <Button x:Name="HelpDiagBtn" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click" Margin="0,0,8,0"/>
+                  <Button x:Name="HelpResetServiceBtn" Classes="softWarn" Content="重置服务" Click="HelpResetService_Click" Margin="0"/>
                 </WrapPanel>
                 <ProgressBar x:Name="HelpUpdateProgressBar" Height="10" Minimum="0" Maximum="100"
                              IsVisible="False" Foreground="{DynamicResource Blue}"/>
@@ -1471,12 +1503,28 @@
           </Grid>
       </Grid>
 
-      <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0"
-                  Spacing="0" VerticalAlignment="Center" Height="40">
-        <Button x:Name="ApplyBtn" Classes="primary" Content="应用" Click="Apply_Click"/>
-        <Button x:Name="HideTrayBtn" Classes="normal" Content="隐藏到托盘" Click="Hide_Click"/>
-        <Button x:Name="ExitBtn" Classes="normal" Content="退出" Click="Exit_Click"/>
-      </StackPanel>
+      <!-- 底部：先 Dock 右侧按钮（始终单行），左侧状态吃剩余宽度并截断 -->
+      <DockPanel Grid.Row="1" Margin="0,12,0,0" LastChildFill="True" MinHeight="40">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="0"
+                    VerticalAlignment="Center" HorizontalAlignment="Right">
+          <Button x:Name="ApplyBtn" Classes="primary" Content="应用" Click="Apply_Click"
+                  HorizontalAlignment="Left"/>
+          <Button x:Name="HideTrayBtn" Classes="normal" Content="隐藏到托盘" Click="Hide_Click"
+                  HorizontalAlignment="Left"/>
+          <Button x:Name="ExitBtn" Classes="normal" Content="退出" Click="Exit_Click"
+                  HorizontalAlignment="Left"/>
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2" ClipToBounds="True">
+          <TextBlock x:Name="PlatformStatusText" Foreground="{DynamicResource Muted}" FontSize="11"
+                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                     HorizontalAlignment="Stretch" TextAlignment="Left"/>
+          <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="11"
+                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                     HorizontalAlignment="Stretch" TextAlignment="Left"
+                     ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                     Text="就绪"/>
+        </StackPanel>
+      </DockPanel>
     </Grid>
   </Grid>
   </DockPanel>

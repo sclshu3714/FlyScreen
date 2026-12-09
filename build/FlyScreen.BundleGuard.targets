@@ -1,0 +1,97 @@
+<!--
+  统一玄鸟·守护 FlyScreen.Guard：以 .bin 打进宿主单文件。
+  同时写出过渡别名 TopologyGuard.bin / LockInputHelper.bin，便于旧查找路径。
+-->
+<Project>
+  <PropertyGroup>
+    <_FsGuardProj>$(MSBuildThisFileDirectory)..\src\FlyScreen.Guard\FlyScreen.Guard.csproj</_FsGuardProj>
+    <_FsGuardTfm>net10.0-windows7.0</_FsGuardTfm>
+    <_FsGuardBundleRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_FsGuardBundleRid>
+    <_FsGuardBundleRid Condition="'$(_FsGuardBundleRid)' == '' And '$(RuntimeIdentifierOverride)' != ''">$(RuntimeIdentifierOverride)</_FsGuardBundleRid>
+    <_FsGuardBundleRid Condition="'$(_FsGuardBundleRid)' == ''">win-x64</_FsGuardBundleRid>
+    <_FsGuardBundleDir>$(MSBuildProjectDirectory)\obj\$(Configuration)\$(TargetFramework)\bundled-guard\$(_FsGuardBundleRid)\</_FsGuardBundleDir>
+    <_FsGuardBundleExe>$(_FsGuardBundleDir)FlyScreen.Guard.exe</_FsGuardBundleExe>
+    <_FsGuardBundleBin>$(_FsGuardBundleDir)FlyScreen.Guard.bin</_FsGuardBundleBin>
+    <_FsGuardIconSource>$(MSBuildThisFileDirectory)..\src\FlyScreen.Assets\Icons\app.ico</_FsGuardIconSource>
+    <_FsGuardBmpIcon>$(_FsGuardBundleDir)guard.bmp.ico</_FsGuardBmpIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_FsGuardBundleInputs Include="$(_FsGuardProj)" />
+    <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)..\src\FlyScreen.Guard\**\*.cs" />
+    <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)..\src\FlyScreen.Windows\LockInput\**\*.cs" />
+    <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)..\src\FlyScreen.Windows\ScreenExtend\DisplayTopologyWatchdog.cs" />
+    <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)Convert-PngIcoToBmpIco.ps1" />
+    <_FsGuardBundleInputs Include="$(_FsGuardIconSource)" />
+  </ItemGroup>
+
+  <Target Name="FlyScreen_PrepareBundledGuard"
+          BeforeTargets="PrepareForBuild;AssignTargetPaths;ComputeFilesToPublish;_GetCopyToOutputDirectoryItemsFromThisProject"
+          Condition="'$(DesignTimeBuild)' != 'true' And '$(FlyScreenSkipGuard)' != 'true'"
+          Inputs="@(_FsGuardBundleInputs)"
+          Outputs="$(_FsGuardBundleBin)">
+    <MakeDir Directories="$(_FsGuardBundleDir)" />
+    <PropertyGroup>
+      <_FsGuardProjFull>$([System.IO.Path]::GetFullPath('$(_FsGuardProj)'))</_FsGuardProjFull>
+      <_FsGuardOutFull>$([System.IO.Path]::GetFullPath('$(_FsGuardBundleDir)'))</_FsGuardOutFull>
+    </PropertyGroup>
+    <Message Importance="High" Text="打包玄鸟·守护 FlyScreen.Guard.bin（$(_FsGuardBundleRid)）→ $(_FsGuardOutFull)" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Convert-PngIcoToBmpIco.ps1&quot; -Source &quot;$(_FsGuardIconSource)&quot; -Destination &quot;$(_FsGuardBmpIcon)&quot;" />
+    <Exec Command="dotnet publish &quot;$(_FsGuardProjFull)&quot; -c &quot;$(Configuration)&quot; -f $(_FsGuardTfm) -r $(_FsGuardBundleRid) --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:FlyScreenSkipGuard=true -p:FlyScreenGuardBmpIcon=&quot;$(_FsGuardBmpIcon)&quot; -o &quot;$(_FsGuardOutFull)&quot;" />
+    <Copy SourceFiles="$(_FsGuardBundleExe)" DestinationFiles="$(_FsGuardBundleBin)" OverwriteReadOnlyFiles="true"
+          Condition="Exists('$(_FsGuardBundleExe)')" />
+    <Error Condition="!Exists('$(_FsGuardBundleBin)') And '$(DesignTimeBuild)' != 'true'"
+           Text="打包玄鸟·守护失败：不存在 $(_FsGuardBundleBin)" />
+  </Target>
+
+  <Target Name="FlyScreen_IncludeBundledGuard"
+          AfterTargets="FlyScreen_PrepareBundledGuard"
+          BeforeTargets="PrepareForBuild;AssignTargetPaths;ComputeFilesToPublish;_GetCopyToOutputDirectoryItemsFromThisProject"
+          Condition="'$(FlyScreenSkipGuard)' != 'true'">
+    <ItemGroup>
+      <Content Remove="@(Content)" Condition="'%(Filename)%(Extension)' == 'FlyScreen.Guard.exe'" />
+      <Content Remove="@(Content)" Condition="'%(Filename)%(Extension)' == 'FlyScreen.Guard.bin'" />
+      <Content Remove="@(Content)" Condition="'%(Filename)%(Extension)' == 'FlyScreen.TopologyGuard.bin'" />
+      <Content Remove="@(Content)" Condition="'%(Filename)%(Extension)' == 'FlyScreen.LockInputHelper.bin'" />
+    </ItemGroup>
+    <ItemGroup Condition="Exists('$(_FsGuardBundleBin)')">
+      <Content Include="$(_FsGuardBundleBin)" KeepDuplicates="false">
+        <Link>FlyScreen.Guard.bin</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <ExcludeFromSingleFile>false</ExcludeFromSingleFile>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <TargetPath>FlyScreen.Guard.bin</TargetPath>
+      </Content>
+      <!-- 安装器：松散 exe 便于强制注册服务 -->
+      <Content Include="$(_FsGuardBundleExe)" KeepDuplicates="false" Condition="Exists('$(_FsGuardBundleExe)')">
+        <Link>FlyScreen.Guard.exe</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <TargetPath>FlyScreen.Guard.exe</TargetPath>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="FlyScreen_CopyGuardToOutput"
+          AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' And '$(FlyScreenSkipGuard)' != 'true' And Exists('$(_FsGuardBundleBin)') And '$(TargetDir)' != ''">
+    <Copy SourceFiles="$(_FsGuardBundleBin)"
+          DestinationFiles="$([MSBuild]::NormalizePath('$(TargetDir)', 'FlyScreen.Guard.bin'))"
+          SkipUnchangedFiles="true"
+          OverwriteReadOnlyFiles="true" />
+    <Copy SourceFiles="$(_FsGuardBundleExe)"
+          DestinationFiles="$([MSBuild]::NormalizePath('$(TargetDir)', 'FlyScreen.Guard.exe'))"
+          SkipUnchangedFiles="true"
+          OverwriteReadOnlyFiles="true"
+          Condition="Exists('$(_FsGuardBundleExe)')" />
+  </Target>
+
+  <Target Name="FlyScreen_RemoveLooseGuardBinFromPublish"
+          AfterTargets="Publish"
+          Condition="'$(FlyScreenSkipGuard)' != 'true' And '$(PublishDir)' != '' And '$(PublishSingleFile)' == 'true'">
+    <!-- 保留松散 Guard.exe 供安装器注册服务；仅删嵌入用的 .bin 松散副本 -->
+    <Delete Files="$(PublishDir)FlyScreen.Guard.bin"
+            Condition="Exists('$(PublishDir)FlyScreen.Guard.bin')" />
+  </Target>
+</Project>

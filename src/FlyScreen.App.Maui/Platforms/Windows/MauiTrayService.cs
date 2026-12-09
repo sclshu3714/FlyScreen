@@ -36,7 +36,9 @@ public sealed class MauiTrayService : IDisposable
     private Func<IReadOnlyList<(string Label, Action Action, byte[]? IconPng)>>? _toolShortcuts;
     private Func<IReadOnlyList<(string Label, Action Action)>>? _lockMachines;
     private Func<Action>? _lockAll;
+    private Func<IReadOnlyList<(string Label, Action Action)>>? _unlockMachines;
     private Func<Action>? _unlockAll;
+    private Func<IReadOnlyList<(string Label, Action Action)>>? _shutdownMachines;
     private Func<Action>? _shutdownAll;
     private Func<bool>? _lockTurnOffDisplay;
     private Action<bool>? _onLockTurnOffDisplayChanged;
@@ -54,7 +56,9 @@ public sealed class MauiTrayService : IDisposable
         Func<IReadOnlyList<(string Label, Action Action, byte[]? IconPng)>>? toolShortcuts = null,
         Func<IReadOnlyList<(string Label, Action Action)>>? lockMachines = null,
         Func<Action>? lockAll = null,
+        Func<IReadOnlyList<(string Label, Action Action)>>? unlockMachines = null,
         Func<Action>? unlockAll = null,
+        Func<IReadOnlyList<(string Label, Action Action)>>? shutdownMachines = null,
         Func<Action>? shutdownAll = null,
         Func<bool>? lockTurnOffDisplay = null,
         Action<bool>? onLockTurnOffDisplayChanged = null)
@@ -70,7 +74,9 @@ public sealed class MauiTrayService : IDisposable
         _toolShortcuts = toolShortcuts;
         _lockMachines = lockMachines;
         _lockAll = lockAll;
+        _unlockMachines = unlockMachines;
         _unlockAll = unlockAll;
+        _shutdownMachines = shutdownMachines;
         _shutdownAll = shutdownAll;
         _lockTurnOffDisplay = lockTurnOffDisplay;
         _onLockTurnOffDisplayChanged = onLockTurnOffDisplayChanged;
@@ -181,8 +187,12 @@ public sealed class MauiTrayService : IDisposable
         try { locks = _lockMachines?.Invoke(); } catch { /* ignore */ }
         Action? onLockAll = null;
         try { onLockAll = _lockAll?.Invoke(); } catch { /* ignore */ }
+        IReadOnlyList<(string Label, Action Action)>? unlocks = null;
+        try { unlocks = _unlockMachines?.Invoke(); } catch { /* ignore */ }
         Action? onUnlockAll = null;
         try { onUnlockAll = _unlockAll?.Invoke(); } catch { /* ignore */ }
+        IReadOnlyList<(string Label, Action Action)>? shutdowns = null;
+        try { shutdowns = _shutdownMachines?.Invoke(); } catch { /* ignore */ }
         Action? onShutdownAll = null;
         try { onShutdownAll = _shutdownAll?.Invoke(); } catch { /* ignore */ }
 
@@ -202,7 +212,9 @@ public sealed class MauiTrayService : IDisposable
             toolShortcuts: tools,
             lockMachines: locks,
             onLockAll: onLockAll,
+            unlockMachines: unlocks,
             onUnlockAll: onUnlockAll,
+            shutdownMachines: shutdowns,
             onShutdownAll: onShutdownAll,
             lockTurnOffDisplay: turnOff,
             onLockTurnOffDisplayChanged: v =>

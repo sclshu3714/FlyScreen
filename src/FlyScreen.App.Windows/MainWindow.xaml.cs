@@ -398,8 +398,9 @@ public partial class MainWindow : Window
             RefreshTitleProjectButton();
             RefreshDiscovery();
         });
-        _host.ScreenExtend.SinkSessionReady += _ => Dispatcher.Invoke(() =>
+        _host.ScreenExtend.SinkSessionReady += peer => Dispatcher.Invoke(() =>
         {
+            RememberDeviceProjectMediaPeer(peer);
             RefreshTitleProjectButton();
             RefreshDiscovery();
         });
@@ -431,6 +432,7 @@ public partial class MainWindow : Window
         _host.Connections.PeerLinkChanged += OnPeerLinkChanged;
         // 发现表高频更新：合并到 UI 队列，避免 Clear/Add 与 ListBox 枚举重入抛 Collection was modified
         _host.Connections.Discovery.PeersUpdated += _ => QueueDiscoveryRefresh();
+        _host.Connections.ConnectionEndpointsChanged += () => Dispatcher.BeginInvoke(QueueDiscoveryRefresh);
         _host.LayoutSyncedFromPeer += OnLayoutSyncedFromPeer;
         _host.BehaviorSyncedFromPeer += OnBehaviorSyncedFromPeer;
         _host.RemoteBindingSyncedFromPeer += OnRemoteBindingSyncedFromPeer;
@@ -450,6 +452,11 @@ public partial class MainWindow : Window
 
         if (_host.Settings.CheckUpdatesOnStartup)
             _ = CheckUpdatesOnStartupQuietAsync();
+
+        // 非管理员点「重置服务」后提权重启：自动继续重置
+        if (WindowsElevation.HasArg(WindowsElevation.ResetGuardArg)
+            && FlyScreen.LockInput.LockScreenInputServiceControl.IsProcessElevated())
+            _ = RunHelpResetServiceAsync(promptElevate: false);
     }
 
     private async Task CheckUpdatesOnStartupQuietAsync()
@@ -511,13 +518,29 @@ public partial class MainWindow : Window
                     ToolIconImageFactory.TryGet(x.IconKey));
             })
             .ToList();
-        var lockMachines = TrayLockMenu.BuildItems(s, _host.Connections)
+        var peers = TrayLockMenu.BuildItems(s, _host.Connections);
+        var lockMachines = peers
             .Select(x =>
             {
                 var name = x.MachineName;
                 return (x.Label, (Action)(() =>
                     TrayLockMenu.LockMachine(_host.Connections, name, WindowsScreenLock.TryLock,
                         TrayLockMenu.GetTurnOffDisplay(s))));
+            })
+            .ToList();
+        var unlockMachines = peers
+            .Select(x =>
+            {
+                var name = x.MachineName;
+                return (x.Label, (Action)(() => TrayUnlockMachine(name)));
+            })
+            .ToList();
+        var shutdownMachines = peers
+            .Select(x =>
+            {
+                var name = x.MachineName;
+                return (x.Label, (Action)(() =>
+                    TrayLockMenu.ShutdownMachine(_host.Connections, name, WindowsScreenShutdown.TryShutdown)));
             })
             .ToList();
         TrayContextMenuWindow.ShowNearCursor(
@@ -538,20 +561,24 @@ public partial class MainWindow : Window
             lockMachines: lockMachines,
             onLockAll: () => TrayLockMenu.LockAll(s, _host.Connections, WindowsScreenLock.TryLock,
                 TrayLockMenu.GetTurnOffDisplay(s)),
+            unlockMachines: unlockMachines,
             onUnlockAll: TrayUnlockAll,
+            shutdownMachines: shutdownMachines,
             onShutdownAll: TrayShutdownAll,
             lockTurnOffDisplay: TrayLockMenu.GetTurnOffDisplay(s),
             onLockTurnOffDisplayChanged: v => TrayLockMenu.SetTurnOffDisplay(s, v));
     }
 
-    private void TrayUnlockAll()
+    private void TrayUnlockAll() => TrayUnlockMachine(null);
+
+    private void TrayUnlockMachine(string? machineName)
     {
         // 托盘菜单刚 Close：下一帧再跑，避免与托盘 Deactivated 抢焦点
-        Dispatcher.BeginInvoke(new Action(() => _ = TrayUnlockAllAsync()),
+        Dispatcher.BeginInvoke(new Action(() => _ = TrayUnlockAsync(machineName)),
             System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
-    private async Task TrayUnlockAllAsync()
+    private async Task TrayUnlockAsync(string? onlyMachineName)
     {
         try
         {
@@ -559,7 +586,10 @@ public partial class MainWindow : Window
                 _host.Settings,
                 _host.Connections,
                 MachineUnlockCredentialStore.Shared,
-                missing => Task.FromResult(UnlockPasswordsDialog.Prompt(missing))).ConfigureAwait(true);
+                missing => Task.FromResult(UnlockPasswordsDialog.Prompt(missing)),
+                onlyMachineName: onlyMachineName,
+                isLocalLocked: () => FlyScreen.LockInput.LockScreenSession.IsLocked,
+                unlockLocal: WindowsScreenUnlock.TryUnlock).ConfigureAwait(true);
         }
         catch
         {
@@ -639,14 +669,6 @@ public partial class MainWindow : Window
             s.Save();
         }
 
-        // 以服务实况勾选；偏好为开但尚未装上时仍显示开，避免把默认开写回为关
-        var lockHelper = FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning();
-        LockInputHelperCheck.IsChecked = lockHelper || s.LockScreenInputHelper;
-        if (lockHelper && !s.LockScreenInputHelper)
-        {
-            s.LockScreenInputHelper = true;
-            s.Save();
-        }
         TcpPortBox.Text = s.TcpPort.ToString();
         UdpPortBox.Text = s.UdpPort.ToString();
         if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
@@ -1038,8 +1060,6 @@ public partial class MainWindow : Window
         s.MoveMouseRelatively = MoveRelCheck.IsChecked == true;
         s.BlockMouseAtCorners = BlockCornerCheck.IsChecked == true;
         s.EasyMouse = EasyMouseCheck.IsChecked == true;
-        var wantLockInput = LockInputHelperCheck.IsChecked == true;
-        s.LockScreenInputHelper = wantLockInput;
         s.EdgeCrossMode = ReadEdgeCrossModeUi();
         // 先落地穿边/键鼠，再处理后台自启（schtasks 不可挡 UI）
         _host.Input.EasyMouseEnabled = s.EasyMouse;
@@ -1090,13 +1110,11 @@ public partial class MainWindow : Window
         s.EnsureLocalMachineSlot();
         s.Save();
 
-        // 开机自启 / 锁屏助手由 Apply_Click 等待完成，避免「应用成功」盖住失败提示、勾选被静默打回
+        // 开机自启由 Apply_Click 等待完成，避免「应用成功」盖住失败提示、勾选被静默打回
         _pendingAutoStart = wantAutoStart;
-        _pendingLockInput = wantLockInput;
     }
 
     private bool? _pendingAutoStart;
-    private bool? _pendingLockInput;
 
     private async Task ApplyAutoStartAsync(bool wantAutoStart)
     {
@@ -1118,38 +1136,6 @@ public partial class MainWindow : Window
         }
         else if (wantAutoStart)
             StatusText.Text = "已启用开机自启（登录后约 15 秒以管理员启动）";
-    }
-
-    /// <returns>失败时的状态文案；成功返回 null。</returns>
-    private async Task<string?> ApplyLockInputHelperAsync(bool wantEnabled)
-    {
-        var ok = await Task.Run(() => FlyScreen.LockInput.LockScreenInputHost.Apply(wantEnabled))
-            .ConfigureAwait(true);
-        var s = _host.Settings;
-        var actual = wantEnabled
-            && FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning();
-        if (!wantEnabled)
-            actual = false;
-
-        if (s.LockScreenInputHelper != actual)
-        {
-            s.LockScreenInputHelper = actual;
-            s.Save();
-        }
-
-        LockInputHelperCheck.IsChecked = actual;
-        try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
-
-        if (!wantEnabled)
-            return null;
-
-        if (ok && actual)
-            return null;
-
-        var detail = FlyScreen.LockInput.LockScreenInputServiceControl.LastError;
-        return string.IsNullOrWhiteSpace(detail)
-            ? Loc.T("Status.LockInputHelper.Fail")
-            : $"{Loc.T("Status.LockInputHelper.Fail")}：{detail}";
     }
 
     private void ApplyLocalizedUi()
@@ -1320,7 +1306,11 @@ public partial class MainWindow : Window
         SetOpt(MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
         SetOpt(BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
         SetOpt(EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
-        SetOpt(LockInputHelperCheck, "Opt.LockInputHelper", "Tip.LockInputHelper");
+        if (HelpResetServiceBtn != null)
+        {
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
+            HelpResetServiceBtn.ToolTip = Loc.T("Help.ResetService.Tip");
+        }
 
         EdgeCrossTitleText.Text = Loc.T("Opt.EdgeCrossMode");
         EdgeCrossBarrierRadio.Content = Loc.T("Opt.EdgeCross.BarrierFree");
@@ -1466,25 +1456,18 @@ public partial class MainWindow : Window
         var prevKey = s.SecurityKey ?? "";
 
         _pendingAutoStart = null;
-        _pendingLockInput = null;
         ApplySettingsFromUi();
         await _host.BroadcastLayoutSyncAsync();
         // 默认保持连接；仅端口/网卡/密钥变化才整网重启
         await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
         SyncSlotLocalFlags();
 
-        // 先落地锁屏助手实际状态，再 BehaviorSync，避免对端收到意图值而本机随后改回
-        string? lockFail = null;
-        if (_pendingLockInput is { } wantLock)
-            lockFail = await ApplyLockInputHelperAsync(wantLock).ConfigureAwait(true);
         if (_pendingAutoStart is { } wantAuto)
             await ApplyAutoStartAsync(wantAuto).ConfigureAwait(true);
 
         await _host.BroadcastBehaviorSyncAsync();
 
-        StatusText.Text = !string.IsNullOrEmpty(lockFail)
-            ? lockFail
-            : Loc.T("Sys.Applied");
+        StatusText.Text = Loc.T("Sys.Applied");
     }
 
     private void OnLayoutSyncedFromPeer(string from)
@@ -1542,10 +1525,6 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        // 服务已开或偏好仍为开时勾选（对端 BehaviorSync 后可能异步 Apply）
-        LockInputHelperCheck.IsChecked =
-            FlyScreen.LockInput.LockScreenInputServiceControl.IsServiceRunning()
-            || s.LockScreenInputHelper;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
         _host.Input.EasyMouseEnabled = s.EasyMouse;
         _host.Input.RefreshEdgeCrossFromSettings();
@@ -1654,6 +1633,7 @@ public partial class MainWindow : Window
 
     private async void ExitApp()
     {
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
         DisposeTray();
         // DisposeAsync 内会 StopProjection 并等待 /internal，避免扩展拓扑残留
         try { await _host.DisposeAsync(); }
@@ -1664,6 +1644,7 @@ public partial class MainWindow : Window
     /// <summary>自动更新：释放托盘后退出，供外部脚本覆盖单文件 exe 并重启。</summary>
     public void ExitForUpdate()
     {
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
         try { DisposeTray(); } catch { /* ignore */ }
         // 同步等拓扑收拢，避免更新重启后仍卡在扩展屏
         try { _host.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { /* ignore */ }
@@ -1832,7 +1813,8 @@ public partial class MainWindow : Window
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
             CollectDeviceProjectingPeers(),
-            _host.Connections.LocalAnnounceIp);
+            _host.Connections.LocalAnnounceIp,
+            _host.Connections.BuildPeerPathContext());
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
             : DevFilterService?.IsChecked == true ? DeviceInventoryItem.KindService
@@ -1853,6 +1835,10 @@ public partial class MainWindow : Window
     /// <summary>设备管理发起的投影源（可多路；含投到布局内其它电脑时本机未必在会话中）。</summary>
     private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>经中继时媒体 peer → 设备管理逻辑主机名。</summary>
+    private readonly Dictionary<string, string> _deviceMgmtMediaToRemote =
+        new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>正在向本机投影 / 经本机中继的 Host 集合（多路并存）。</summary>
     private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
     {
@@ -1863,7 +1849,7 @@ public partial class MainWindow : Window
             if (t.Length > 0) set.Add(t);
         }
 
-        foreach (var p in _host.ScreenExtend.GetSinkPeers())
+        foreach (var p in _host.ScreenExtend.GetSinkProjectingPeers())
         {
             var t = (p ?? "").Trim();
             if (t.Length > 0) set.Add(t);
@@ -1879,6 +1865,38 @@ public partial class MainWindow : Window
     private bool IsDeviceProjectingPeer(string remote)
         => CollectDeviceProjectingPeers().Contains(remote);
 
+    private void RememberDeviceProjectMediaPeer(string? mediaPeer)
+    {
+        var media = (mediaPeer ?? "").Trim();
+        if (media.Length == 0 || _deviceMgmtMediaToRemote.ContainsKey(media)) return;
+        foreach (var remote in _deviceMgmtProjectRemotes)
+        {
+            if (_deviceMgmtMediaToRemote.Values.Any(v =>
+                    string.Equals(v, remote, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _deviceMgmtMediaToRemote[media] = remote;
+            return;
+        }
+    }
+
+    private void ClearDeviceProjectRemoteAlias(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        _deviceMgmtProjectRemotes.Remove(peer);
+        if (_deviceMgmtMediaToRemote.TryGetValue(peer, out var logical))
+        {
+            _deviceMgmtMediaToRemote.Remove(peer);
+            _deviceMgmtProjectRemotes.Remove(logical);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(logical);
+        }
+
+        foreach (var key in _deviceMgmtMediaToRemote
+                     .Where(kv => string.Equals(kv.Value, peer, StringComparison.OrdinalIgnoreCase))
+                     .Select(kv => kv.Key)
+                     .ToList())
+            _deviceMgmtMediaToRemote.Remove(key);
+    }
+
     private void OnDeviceProjectSessionEnded(string? peer = null)
     {
         // 中继仍在：勿清设备管理「投影中」
@@ -1890,7 +1908,7 @@ public partial class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(peer))
         {
-            _deviceMgmtProjectRemotes.Remove(peer);
+            ClearDeviceProjectRemoteAlias(peer);
             _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
             RefreshDiscovery();
             return;
@@ -1908,6 +1926,7 @@ public partial class MainWindow : Window
         foreach (var n in _deviceMgmtProjectRemotes.ToList())
             _ = _host.Connections.ReleaseAdHocPeerAsync(n);
         _deviceMgmtProjectRemotes.Clear();
+        _deviceMgmtMediaToRemote.Clear();
         RefreshDiscovery();
     }
 
@@ -1968,13 +1987,14 @@ public partial class MainWindow : Window
         if (PanelDeviceMgmt != null)
             PanelDeviceMgmt.Visibility = _networkSubPage == "devices" ? Visibility.Visible : Visibility.Collapsed;
         RefreshNetworkBreadcrumb();
+        // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
         if (_networkSubPage == "devices")
-            RefreshDiscovery();
+            QueueDiscoveryRefresh();
     }
 
     private void DevFilter_Changed(object sender, RoutedEventArgs e)
     {
-        if (IsLoaded) RefreshDiscovery();
+        if (IsLoaded) QueueDiscoveryRefresh();
     }
 
     private void ReloadEndpointListFromSettings()
@@ -2022,11 +2042,54 @@ public partial class MainWindow : Window
         StatusText.Text = Loc.T("Net.EndpointAdded");
     }
 
-    private void EndpointKind_Click(object sender, RoutedEventArgs e)
+    private void EndpointKind_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: ConnectionEndpoint ep }) return;
-        ep.ToggleKind();
+        if (sender is not System.Windows.Controls.ComboBox
+            {
+                IsLoaded: true,
+                DataContext: ConnectionEndpoint ep
+            } box)
+            return;
+        if (box.SelectedValue is not int kind) return;
+        ApplyEndpointKindChange(ep, kind);
+    }
+
+    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int kind)
+    {
+        var prev = ep.Kind;
+        if (prev == kind) return;
+
+        ep.Kind = kind;
+        if (kind == ConnectionEndpoint.KindDisabled)
+        {
+            ep.ApplyDisabledLocalState();
+            _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
+        }
+        else if (prev == ConnectionEndpoint.KindRelay)
+        {
+            DropRelayRegistration(ep);
+        }
+
         PersistEndpoints();
+        if (kind == ConnectionEndpoint.KindDisabled || prev == ConnectionEndpoint.KindRelay)
+            RefreshDiscovery();
+    }
+
+    private void RelayNode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
+        ep.ActAsRelayNode = box.IsChecked == true;
+        try { _host.Settings.Save(); } catch { /* ignore */ }
+        _host.Connections.NotifyRelayNodeOptionChanged(ep);
+    }
+
+    /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
+    private void DropRelayRegistration(ConnectionEndpoint ep)
+    {
+        ep.ClearVerification();
+        ep.LastError = "";
+        ep.State = ConnectionEndpoint.StateDisconnected;
+        _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
     }
 
     private async void TestEndpoint_Click(object sender, RoutedEventArgs e)
@@ -2039,6 +2102,7 @@ public partial class MainWindow : Window
     {
         foreach (var ep in _endpoints.ToList())
         {
+            if (ep.Kind == ConnectionEndpoint.KindDisabled) continue;
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
             await TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
         }
@@ -2051,6 +2115,8 @@ public partial class MainWindow : Window
 
     private async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
     {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
         if (updateStatusBar)
             StatusText.Text = Loc.T("Net.TestingEndpoint");
 
@@ -2109,6 +2175,7 @@ public partial class MainWindow : Window
                 || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
             _host.Settings.Save();
         }
+        DropRelayRegistration(ep);
         _endpoints.Remove(ep);
         PersistEndpoints();
         EndpointList.ItemsSource = null;
@@ -2177,7 +2244,7 @@ public partial class MainWindow : Window
             }
             catch { /* ignore */ }
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             RefreshDiscovery();
             StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
             return;
@@ -2240,7 +2307,9 @@ public partial class MainWindow : Window
             StatusText.Text = Loc.T("Remote.Projecting") + " · " + remote;
             await _host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
             var st = _host.Connections.GetPeerStatus(remote);
-            if (!st.AnyAlive && !st.Bidirectional)
+            // 直连失败时仍可走 RequestPeerBecomeHost 内经中继节点代发（服务/代注册设备）
+            if (!st.AnyAlive && !st.Bidirectional
+                && string.IsNullOrWhiteSpace(_host.Connections.FindRelayNodeForServicePeer(remote)))
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
@@ -2260,7 +2329,7 @@ public partial class MainWindow : Window
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                _deviceMgmtProjectRemotes.Remove(remote);
+                ClearDeviceProjectRemoteAlias(remote);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 RefreshDiscovery();
                 return;
@@ -2273,14 +2342,14 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             RefreshDiscovery();
         }
@@ -2325,6 +2394,11 @@ public partial class MainWindow : Window
         }
 
         var menu = new System.Windows.Controls.ContextMenu();
+        if (TryFindResource("ToolCardContextMenu") is Style menuStyle)
+            menu.Style = menuStyle;
+        if (TryFindResource("ToolCardMenuItem") is Style itemStyle)
+            menu.ItemContainerStyle = itemStyle;
+
         foreach (var peer in unused)
         {
             var item = new System.Windows.Controls.MenuItem
@@ -2339,8 +2413,14 @@ public partial class MainWindow : Window
             menu.Items.Add(item);
         }
 
-        menu.PlacementTarget = sender as UIElement;
-        menu.Placement = PlacementMode.Bottom;
+        if (sender is FrameworkElement placementTarget)
+        {
+            menu.PlacementTarget = placementTarget;
+            menu.Placement = PlacementMode.Bottom;
+            menu.VerticalOffset = 2;
+            placementTarget.ContextMenu = menu;
+        }
+
         menu.IsOpen = true;
     }
 
@@ -3497,6 +3577,8 @@ public partial class MainWindow : Window
     {
         HelpUpdateBtn.Content = _helpUpdateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
         HelpDiagBtn.Content = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
         HelpUpdateBtn.Style = (Style)FindResource(_helpUpdateReady ? "PrimaryBtn" : "SoftBlueBtn");
         HelpDiagBtn.Style = (Style)FindResource(_helpFixReady ? "PrimaryBtn" : "SoftWarnBtn");
     }
@@ -3655,7 +3737,84 @@ public partial class MainWindow : Window
         HelpDocBtn.IsEnabled = !busy;
         HelpUpdateBtn.IsEnabled = !busy;
         HelpDiagBtn.IsEnabled = !busy;
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsEnabled = !busy;
         Cursor = busy ? System.Windows.Input.Cursors.Wait : System.Windows.Input.Cursors.Arrow;
+    }
+
+    private async void HelpResetService_Click(object sender, RoutedEventArgs e)
+        => await RunHelpResetServiceAsync(promptElevate: true).ConfigureAwait(true);
+
+    /// <param name="promptElevate">未提权时是否询问并以管理员重启。</param>
+    private async Task RunHelpResetServiceAsync(bool promptElevate)
+    {
+        if (!FlyScreen.LockInput.LockScreenInputServiceControl.IsProcessElevated())
+        {
+            if (!promptElevate) return;
+            var go = MessageBox.Show(
+                this,
+                Loc.T("Help.ResetService.NeedAdmin"),
+                Loc.T("Help.ResetService.NeedAdminTitle"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) == MessageBoxResult.Yes;
+            if (!go) return;
+
+            try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+            App.ReleaseSingleInstanceForRelaunch();
+            if (!WindowsElevation.TryStartElevatedSelf(WindowsElevation.ResetGuardArg))
+            {
+                App.TryReacquireSingleInstance();
+                var msg = Loc.T("Help.ResetService.ElevateCancelled");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                return;
+            }
+
+            // 管理员实例已拉起：尽快退出本进程
+            ExitForUpdate();
+            return;
+        }
+
+        SetHelpBusy(true);
+        try
+        {
+            StatusText.Text = Loc.T("Help.ResetService.Working");
+            ShowHelpLog(Loc.T("Help.ResetService.Working"));
+            var ok = await Task.Run(FlyScreen.LockInput.LockScreenInputHost.ResetGuardService)
+                .ConfigureAwait(true);
+            var s = _host.Settings;
+            var actual = ok && FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
+            if (s.LockScreenInputHelper != actual)
+            {
+                s.LockScreenInputHelper = actual;
+                s.Save();
+            }
+
+            try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
+            await _host.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
+
+            if (actual)
+            {
+                var msg = Loc.T("Help.ResetService.Ok");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Info(msg);
+            }
+            else
+            {
+                var detail = FlyScreen.LockInput.LockScreenInputServiceControl.LastError;
+                var msg = string.IsNullOrWhiteSpace(detail)
+                    ? Loc.T("Help.ResetService.Fail")
+                    : $"{Loc.T("Help.ResetService.Fail")}：{detail}";
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Warn(msg);
+            }
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
     }
 
     private void ShowHelpUpdateProgress(double percent, bool indeterminate)

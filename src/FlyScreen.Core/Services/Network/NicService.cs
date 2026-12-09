@@ -8,6 +8,19 @@ namespace FlyScreen.Services.Network;
 
 public static class NicService
 {
+    /// <summary>
+    /// GetAllNetworkInterfaces 在 Windows 上很慢；设备管理刷新会连调多次。
+    /// 短缓存让同一次 UI 刷新只枚举一次。
+    /// </summary>
+    private const int NicEnumCacheMs = 1500;
+    private static readonly object NicEnumGate = new();
+    private static NetworkInterface[]? _rawNicsCache;
+    private static long _rawNicsCacheTicks;
+    private static IReadOnlyList<NicInfo>? _usableNicsCache;
+    private static long _usableNicsCacheTicks;
+    private static IReadOnlyList<NicInfo>? _allNicsCache;
+    private static long _allNicsCacheTicks;
+
     private static readonly string[] VirtualKeywords =
     [
         "VirtualBox", "VMware", "Hyper-V", "HyperV", "WSL", "Docker", "vEthernet",
@@ -76,7 +89,7 @@ public static class NicService
             return ListUsableIpv4Nics();
 
         var list = new List<NicInfo>();
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (var nic in GetAllNetworkInterfacesCached())
         {
             if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                 continue;
@@ -142,10 +155,63 @@ public static class NicService
         return list;
     }
 
+    /// <summary>系统网卡快照（短缓存）。换网后最多延迟 <see cref="NicEnumCacheMs"/>。</summary>
+    public static NetworkInterface[] GetAllNetworkInterfacesCached()
+    {
+        lock (NicEnumGate)
+        {
+            var now = Environment.TickCount64;
+            if (_rawNicsCache != null && now - _rawNicsCacheTicks < NicEnumCacheMs)
+                return _rawNicsCache;
+            try
+            {
+                _rawNicsCache = NetworkInterface.GetAllNetworkInterfaces();
+            }
+            catch
+            {
+                _rawNicsCache ??= [];
+            }
+
+            _rawNicsCacheTicks = now;
+            // 原始枚举一变，派生列表一并失效
+            _usableNicsCache = null;
+            _allNicsCache = null;
+            return _rawNicsCache;
+        }
+    }
+
+    /// <summary>强制下次枚举重新问系统（网卡变更通知后可调）。</summary>
+    public static void InvalidateNetworkInterfaceCache()
+    {
+        lock (NicEnumGate)
+        {
+            _rawNicsCache = null;
+            _usableNicsCache = null;
+            _allNicsCache = null;
+            _rawNicsCacheTicks = 0;
+            _usableNicsCacheTicks = 0;
+            _allNicsCacheTicks = 0;
+        }
+    }
+
     private static IReadOnlyList<NicInfo> EnumerateIpv4Nics(bool usableOnly)
     {
+        lock (NicEnumGate)
+        {
+            var now = Environment.TickCount64;
+            if (usableOnly)
+            {
+                if (_usableNicsCache != null && now - _usableNicsCacheTicks < NicEnumCacheMs)
+                    return _usableNicsCache;
+            }
+            else if (_allNicsCache != null && now - _allNicsCacheTicks < NicEnumCacheMs)
+            {
+                return _allNicsCache;
+            }
+        }
+
         var list = new List<NicInfo>();
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (var nic in GetAllNetworkInterfacesCached())
         {
             if (nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
                 continue;
@@ -187,11 +253,28 @@ public static class NicService
             }
         }
 
-        return list
+        var result = list
             .OrderByDescending(n => n.IsUp)
             .ThenBy(n => NicPreferenceRank(n))
             .ThenBy(n => n.Name)
             .ToList();
+
+        lock (NicEnumGate)
+        {
+            var now = Environment.TickCount64;
+            if (usableOnly)
+            {
+                _usableNicsCache = result;
+                _usableNicsCacheTicks = now;
+            }
+            else
+            {
+                _allNicsCache = result;
+                _allNicsCacheTicks = now;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>越小越优先：有线/Wi‑Fi &gt; 其它 &gt; 蜂窝。</summary>

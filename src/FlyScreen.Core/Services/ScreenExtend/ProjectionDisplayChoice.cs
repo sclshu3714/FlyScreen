@@ -137,10 +137,12 @@ public static class ProjectionDisplayPresets
     public static int RememberedFps(AppSettings settings)
         => settings.ScreenExtendFps > 0 ? ClampFps(settings.ScreenExtendFps) : DefaultFps;
 
+    /// <summary>
+    /// 读取已记住的画质。0=原画（有效档），不得再当成「未设置」改回标准。
+    /// 未写入过时 AppSettings 默认 70（标准）。
+    /// </summary>
     public static int RememberedJpegQuality(AppSettings settings)
-        => settings.ScreenExtendJpegQuality > 0
-            ? ClampJpegQuality(settings.ScreenExtendJpegQuality)
-            : DefaultJpegQuality;
+        => ClampJpegQuality(settings.ScreenExtendJpegQuality);
 
     public static void WriteRemembered(
         AppSettings settings,
@@ -153,8 +155,8 @@ public static class ProjectionDisplayPresets
         if (choice.Height > 0) settings.ScreenExtendHeight = choice.Height;
         settings.ScreenExtendScalePercent = ClampScale(choice.ScalePercent > 0 ? choice.ScalePercent : 100);
         settings.ScreenExtendFps = ClampFps(choice.Fps > 0 ? choice.Fps : DefaultFps);
-        settings.ScreenExtendJpegQuality = ClampJpegQuality(
-            choice.JpegQuality > 0 ? choice.JpegQuality : DefaultJpegQuality);
+        // 0=原画，必须原样记住
+        settings.ScreenExtendJpegQuality = ClampJpegQuality(choice.JpegQuality);
         settings.ScreenExtendAudioSync = audioSync;
         settings.ScreenExtendRemoteControl = remoteControl;
         settings.ScreenExtendCropBlackBars = choice.CropBlackBars;

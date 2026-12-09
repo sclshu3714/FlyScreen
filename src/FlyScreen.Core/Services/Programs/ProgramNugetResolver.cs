@@ -184,11 +184,13 @@ public static class ProgramNugetResolver
             }
 
             var refs = CollectPackageDlls(folder, prog.Packages);
-            WriteRefsCache(folder, refs);
+            // 落到程序 refs/ 并登记 LocalDlls：手机端不能 restore，只能用随程序分发的 DLL
+            var materialized = MaterializePackageDllsToRefs(catalog, prog, refs);
+            WriteRefsCache(folder, materialized.Count > 0 ? materialized : refs);
             return new ProgramNugetResolveResult
             {
                 Success = true,
-                ReferencePaths = refs
+                ReferencePaths = materialized.Count > 0 ? materialized : refs
             };
         }
         catch (Exception ex)
@@ -199,6 +201,38 @@ public static class ProgramNugetResolver
                 Error = "NuGet 解析失败: " + ex.Message
             };
         }
+    }
+
+    /// <summary>把 NuGet 解析到的托管 DLL 拷进程序 <c>refs/</c>，供手机端离线编译。</summary>
+    private static List<string> MaterializePackageDllsToRefs(
+        ProgramCatalog catalog, UserProgram prog, IReadOnlyList<string> nugetDlls)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dll in nugetDlls)
+        {
+            if (string.IsNullOrWhiteSpace(dll) || !File.Exists(dll)) continue;
+            try
+            {
+                var rel = catalog.AddLocalDll(prog, dll);
+                var full = Path.Combine(catalog.GetFolder(prog), rel);
+                if (seen.Add(full))
+                    result.Add(full);
+            }
+            catch (BadImageFormatException)
+            {
+                // 非托管：跳过
+            }
+            catch
+            {
+                // 拷贝失败时仍保留原 NuGet 路径（仅本机桌面可用）
+                var full = Path.GetFullPath(dll);
+                if (seen.Add(full))
+                    result.Add(full);
+            }
+        }
+
+        return result;
     }
 
     public static IReadOnlyList<string> TryReadRefsCache(ProgramCatalog catalog, UserProgram prog)

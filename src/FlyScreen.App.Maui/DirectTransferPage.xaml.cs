@@ -5,6 +5,7 @@ using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.AppMaui.Services;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Network;
 #if WINDOWS
 using FlyScreen.Win32Clipboard;
 #endif
@@ -205,17 +206,14 @@ public partial class DirectTransferPage : ContentPage
     private void RefreshPeers()
     {
         _peers.Clear();
-        foreach (var name in _host.Connections.ConfiguredPeers())
-        {
-            if (!_host.Connections.IsPeerReachable(name)) continue;
-            _peers.Add(new PeerOption(name));
-        }
+        foreach (var p in _host.Connections.ListDirectTransferPeers())
+            _peers.Add(new PeerOption(p));
     }
 
     private async void PeerPicker_SelectedIndexChanged(object? sender, EventArgs e)
     {
         if (PeerPicker.SelectedItem is not PeerOption peer) return;
-        SyncAndroidPickerTitle(PeerPicker, peer.Name);
+        SyncAndroidPickerTitle(PeerPicker, peer.Display);
         await LoadRemoteFoldersAsync(peer.Name).ConfigureAwait(true);
     }
 
@@ -262,9 +260,9 @@ public partial class DirectTransferPage : ContentPage
         // Title 仅 Android 兜底；WinUI 上 Title 会浮在框外且颜色发灰，破坏布局
         SyncAndroidPickerTitle(FolderPresetPicker, first.Label);
         if (PeerPicker.SelectedItem is PeerOption peer)
-            SyncAndroidPickerTitle(PeerPicker, peer.Name);
+            SyncAndroidPickerTitle(PeerPicker, peer.Display);
         else if (_peers.Count > 0)
-            SyncAndroidPickerTitle(PeerPicker, _peers[0].Name);
+            SyncAndroidPickerTitle(PeerPicker, _peers[0].Display);
     }
 
     private void FolderPreset_SelectedIndexChanged(object? sender, EventArgs e)
@@ -442,10 +440,24 @@ public partial class DirectTransferPage : ContentPage
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     }
 
-    private sealed class PeerOption(string name)
+    private sealed class PeerOption
     {
-        public string Name { get; } = name;
-        public override string ToString() => Name;
+        public PeerOption(DirectTransferPeerInfo info)
+        {
+            Name = info.Name;
+            Display = Format(info);
+        }
+
+        public string Name { get; }
+        public string Display { get; }
+        public override string ToString() => Display;
+
+        private static string Format(DirectTransferPeerInfo info)
+        {
+            var state = info.Reachable ? "已连接" : info.Online ? "在线" : "离线";
+            var kind = string.IsNullOrWhiteSpace(info.KindLabel) ? "" : info.KindLabel + " · ";
+            return $"{info.Name}（{kind}{state}）";
+        }
     }
 
     private sealed class FolderPreset(string label, string path)

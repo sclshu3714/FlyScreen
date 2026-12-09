@@ -22,11 +22,12 @@ public sealed class ProgramService
 
         // 正常退出走各端 Dispose；崩溃、Environment.Exit 等仍先停子程序。
         // 任务管理器直接结束进程不会执行到这里。
+        // 未处理异常落盘与「尽量不退出」由 CrashGuard 统一处理。
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Runner.StopAllForShutdown();
-        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        CrashGuard.RegisterTerminatingCleanup(() =>
         {
-            if (e.IsTerminating)
-                Runner.StopAllForShutdown();
-        };
+            try { Runner.StopAllForShutdown(); }
+            catch { /* ignore */ }
+        });
     }
 }

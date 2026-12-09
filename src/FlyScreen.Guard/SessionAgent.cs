@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace FlyScreen.LockInputHelper;
+namespace FlyScreen.Guard;
 
 /// <summary>
 /// 服务在 Session 0；键鼠注入须在交互会话的 SYSTEM 进程中打开 Winlogon 桌面。

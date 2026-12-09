@@ -11,10 +11,13 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Native;
+using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
+using FlyScreen.Win32Clipboard;
 
 namespace FlyScreen.Services.ScreenExtend;
 
@@ -31,6 +34,8 @@ public partial class ScreenExtendSinkWindow : Window
     private ScreenExtendService? _service;
     private bool _closingFromSession;
     private bool _userCloseRaised;
+    private bool _closeConfirmed;
+    private bool _closeConfirmBusy;
     private bool _captureBound;
     private bool _chromeFullscreen;
     /// <summary>工作区填充（等价最大化，不盖任务栏）；与 WindowState.Maximized 解耦。</summary>
@@ -79,11 +84,15 @@ public partial class ScreenExtendSinkWindow : Window
         _listAddablePeers = listAddablePeers;
         _startProjection = startProjection;
         InitializeComponent();
-        Closing += (_, _) => NotifyWindowClose();
+        Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
             if (_service != null)
+            {
                 _service.RemoteControlChanged -= OnRemoteControlChanged;
+                _service.ProjectionClipboardReceived -= OnProjectionClipboard;
+            }
+
             DetachCapture();
             _cursorIdle.EndSession();
             _cursorIdle.Dispose();
@@ -95,7 +104,7 @@ public partial class ScreenExtendSinkWindow : Window
         };
         Activated += (_, _) =>
         {
-            Focus();
+            FocusPlaybackSurface();
             TryAttachCapture();
         };
         Deactivated += (_, _) => DetachCapture();
@@ -183,9 +192,14 @@ public partial class ScreenExtendSinkWindow : Window
     public void BindSession(ScreenExtendService service)
     {
         if (_service != null)
+        {
             _service.RemoteControlChanged -= OnRemoteControlChanged;
+            _service.ProjectionClipboardReceived -= OnProjectionClipboard;
+        }
+
         _service = service;
         _service.RemoteControlChanged += OnRemoteControlChanged;
+        _service.ProjectionClipboardReceived += OnProjectionClipboard;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
@@ -198,6 +212,39 @@ public partial class ScreenExtendSinkWindow : Window
             DetachCapture();
             TryAttachCapture();
         });
+    }
+
+    private void OnProjectionClipboard(ClipboardInlineData data, bool fromSink)
+    {
+        // 主机复制 → 同步到播放器本机剪贴板，便于本机粘贴或再次 Ctrl+V 回写远程
+        if (fromSink || data == null || data.IsEmpty) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            try { ClipboardBridge.ApplyInlineSuppressing(data); }
+            catch { /* ignore */ }
+        });
+    }
+
+    private async Task PushLocalClipboardThenPasteKeyAsync(ushort vk, bool extended)
+    {
+        if (_service == null) return;
+        try
+        {
+            ClipboardInlineData? inline = null;
+            try { inline = ClipboardBridge.TryCaptureInline(); }
+            catch { inline = null; }
+            if (inline is { IsEmpty: false })
+                await _service.SendProjectionClipboardAsync(inline, fromSink: true).ConfigureAwait(true);
+            // 给主机一点时间写入系统剪贴板再注入 Ctrl+V
+            await Task.Delay(60).ConfigureAwait(true);
+        }
+        catch
+        {
+            /* ignore */
+        }
+
+        if (_service?.CanSendReverseInput == true)
+            await _service.SendReverseKeyAsync(vk, down: true, extended: extended).ConfigureAwait(true);
     }
 
     private SinkTabState CreateTabUi(string peer)
@@ -225,7 +272,9 @@ public partial class ScreenExtendSinkWindow : Window
             ToolTip = "画面与功能",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 2, 0),
-            Tag = peer
+            Tag = peer,
+            Focusable = false,
+            IsTabStop = false
         };
         smartBtn.Click += TabSmart_Click;
         smartBtn.Template = CreateTabTextButtonTemplate("智能", 11);
@@ -241,7 +290,9 @@ public partial class ScreenExtendSinkWindow : Window
             Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = "结束投影",
             VerticalAlignment = VerticalAlignment.Center,
-            Tag = peer
+            Tag = peer,
+            Focusable = false,
+            IsTabStop = false
         };
         closeBtn.Click += TabClose_Click;
         closeBtn.Template = CreateTabTextButtonTemplate("×", 13);
@@ -429,10 +480,11 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void TabClose_Click(object sender, RoutedEventArgs e)
     {
-        var peer = (sender as FrameworkElement)?.Tag as string ?? _activePeer;
-        if (!string.IsNullOrWhiteSpace(peer))
-            RequestStopTab(peer);
         e.Handled = true;
+        var peer = (sender as FrameworkElement)?.Tag as string ?? _activePeer;
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        if (!ConfirmCloseTab(peer)) return;
+        RequestStopTab(peer);
     }
 
     private void TabSmart_Click(object sender, RoutedEventArgs e)
@@ -769,9 +821,10 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void CloseCurrentTab_Click(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(_activePeer))
-            RequestStopTab(_activePeer);
         e.Handled = true;
+        if (string.IsNullOrWhiteSpace(_activePeer)) return;
+        if (!ConfirmCloseTab(_activePeer)) return;
+        RequestStopTab(_activePeer);
     }
 
     private void NextTab_Click(object sender, RoutedEventArgs e) => SelectNextTab();
@@ -783,8 +836,75 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void WindowClose_Click(object sender, RoutedEventArgs e)
     {
-        NotifyWindowClose();
-        Close();
+        e.Handled = true;
+        TryConfirmAndCloseWindow();
+    }
+
+    private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_closingFromSession || _closeConfirmed)
+        {
+            NotifyWindowClose();
+            return;
+        }
+
+        e.Cancel = true;
+        TryConfirmAndCloseWindow();
+    }
+
+    private void TryConfirmAndCloseWindow()
+    {
+        if (_closingFromSession || _closeConfirmed || _closeConfirmBusy) return;
+        _closeConfirmBusy = true;
+        try
+        {
+            if (!ConfirmCloseWindow()) return;
+            _closeConfirmed = true;
+            NotifyWindowClose();
+            Close();
+        }
+        finally
+        {
+            _closeConfirmBusy = false;
+        }
+    }
+
+    private bool ConfirmCloseTab(string peer)
+    {
+        var name = peer.Trim();
+        return WithDialogAbovePlayer(() =>
+            global::FlyScreen.ConfirmDialog.Show(
+                this,
+                Loc.T("Proj.ConfirmCloseTabTitle"),
+                Loc.T("Proj.ConfirmCloseTab", name),
+                Loc.T("Proj.ConfirmClose"),
+                secondaryText: null) == UiConfirmChoice.Primary);
+    }
+
+    private bool ConfirmCloseWindow()
+        => WithDialogAbovePlayer(() =>
+            global::FlyScreen.ConfirmDialog.Show(
+                this,
+                Loc.T("Proj.ConfirmCloseWindowTitle"),
+                Loc.T("Proj.ConfirmCloseWindow"),
+                Loc.T("Proj.ConfirmClose"),
+                secondaryText: null) == UiConfirmChoice.Primary);
+
+    /// <summary>确认框期间临时取消播放器 Topmost，避免对话框被挡且 Alt-Tab 抢回。</summary>
+    private bool WithDialogAbovePlayer(Func<bool> show)
+    {
+        var wasTop = Topmost;
+        try
+        {
+            if (wasTop)
+                Topmost = false;
+            return show();
+        }
+        finally
+        {
+            if (wasTop && IsVisible && !_closeConfirmed)
+                Topmost = true;
+        }
     }
 
     private void NotifyWindowClose()
@@ -986,26 +1106,42 @@ public partial class ScreenExtendSinkWindow : Window
             return;
         }
 
-        if (e.Key == Key.Escape) return;
         if (_service?.CanSendReverseInput != true) return;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var key = ResolvePhysicalKey(e);
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
         _reverseKeys.Observe(vk, down: true, IsExtended(key));
+
+        // Ctrl+V：先把本机剪贴板推到被控主机，再注入粘贴（区别于穿边共享剪贴板）
+        if (vk is 0x56
+            && (Keyboard.Modifiers & ModifierKeys.Control) != 0
+            && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+        {
+            _ = PushLocalClipboardThenPasteKeyAsync(vk, IsExtended(key));
+            return;
+        }
+
         _ = _service.SendReverseKeyAsync(vk, down: true, extended: IsExtended(key));
     }
 
     private void OnPreviewKeyUp(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) return;
         if (_service?.CanSendReverseInput != true) return;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var key = ResolvePhysicalKey(e);
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
         _reverseKeys.Observe(vk, down: false, IsExtended(key));
         _ = _service.SendReverseKeyAsync(vk, down: false, extended: IsExtended(key));
+    }
+
+    /// <summary>中文等 IME 开启时字母键常为 ImeProcessed，需取真实物理键。</summary>
+    private static Key ResolvePhysicalKey(System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.ImeProcessed) return e.ImeProcessedKey;
+        if (e.Key == Key.System) return e.SystemKey;
+        return e.Key;
     }
 
     private static int MapButton(MouseButton button) => button switch
@@ -1034,6 +1170,29 @@ public partial class ScreenExtendSinkWindow : Window
             Show();
         FillWorkArea(saveNormalBounds: true);
         TryAttachCapture();
+        FocusPlaybackSurface();
+    }
+
+    /// <summary>
+    /// 把键盘焦点钉到画面区，避免启动/最大化后空格、回车点开 Tab「智能」菜单而非回控。
+    /// </summary>
+    private void FocusPlaybackSurface()
+    {
+        try
+        {
+            ContentHost.Focusable = true;
+            // 回控需要物理键（VK），禁止本机 IME 吞掉字母
+            InputMethod.SetIsInputMethodEnabled(ContentHost, false);
+            InputMethod.SetIsInputMethodEnabled(this, false);
+            Keyboard.Focus(ContentHost);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsActive) return;
+                InputMethod.SetIsInputMethodEnabled(ContentHost, false);
+                Keyboard.Focus(ContentHost);
+            }, DispatcherPriority.Input);
+        }
+        catch { /* ignore */ }
     }
 
     private void ApplyChromeVisibility()
@@ -1241,7 +1400,7 @@ public partial class ScreenExtendSinkWindow : Window
             }, DispatcherPriority.Loaded);
             RefreshMaxIcon();
             Activate();
-            Focus();
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
     }
@@ -1421,6 +1580,7 @@ public partial class ScreenExtendSinkWindow : Window
             SyncResizeBorder();
             RefreshMaxIcon();
             Activate();
+            FocusPlaybackSurface();
 
             // 布局/Chrome 稳定后再贴一次，杜绝退出全屏后高度漂回显示器全高
             var workCopy = work;
@@ -1434,6 +1594,7 @@ public partial class ScreenExtendSinkWindow : Window
                     PlaceWindowPhysical(workCopy, keepTopmost: true);
                     _normalBoundsDip = savedCopy;
                     SyncResizeBorder();
+                    FocusPlaybackSurface();
                 }
                 finally { _suppressBoundsSync = false; }
             }, DispatcherPriority.ApplicationIdle);
@@ -1476,6 +1637,7 @@ public partial class ScreenExtendSinkWindow : Window
             SyncResizeBorder();
             RefreshMaxIcon();
             Activate();
+            FocusPlaybackSurface();
         }
         catch { /* ignore */ }
         finally { _suppressBoundsSync = false; }
@@ -1514,6 +1676,7 @@ public partial class ScreenExtendSinkWindow : Window
         if (_chromeFullscreen)
         {
             ExitTrueFullscreen();
+            FocusPlaybackSurface();
             return;
         }
 
@@ -1521,6 +1684,7 @@ public partial class ScreenExtendSinkWindow : Window
             RestoreNormalBounds(_normalBoundsDip);
         else
             FillWorkArea(saveNormalBounds: true);
+        FocusPlaybackSurface();
     }
 
     private void RefreshMaxIcon()
@@ -1720,20 +1884,6 @@ public partial class ScreenExtendSinkWindow : Window
             Canvas.SetBottom(bar, 0);
             canvas.Children.Add(bar);
         }
-    }
-
-    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape) return;
-        e.Handled = true;
-        if (_chromeFullscreen)
-        {
-            ExitTrueFullscreen();
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(_activePeer))
-            RequestStopTab(_activePeer);
     }
 
     private static SolidColorBrush Brush(string hex)

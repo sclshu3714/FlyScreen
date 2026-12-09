@@ -262,14 +262,37 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
             lockAll: () => () =>
                 TrayLockMenu.LockAll(_settings, _connections, WindowsScreenLock.TryLock,
                     TrayLockMenu.GetTurnOffDisplay(_settings)),
-            unlockAll: () => () => _ = TrayUnlockAllAsync(),
+            unlockMachines: () =>
+            {
+                var list = new List<(string Label, Action Action)>();
+                foreach (var item in TrayLockMenu.BuildItems(_settings, _connections))
+                {
+                    var machine = item.MachineName;
+                    list.Add((item.Label, () => _ = TrayUnlockAsync(machine)));
+                }
+
+                return list;
+            },
+            unlockAll: () => () => _ = TrayUnlockAsync(null),
+            shutdownMachines: () =>
+            {
+                var list = new List<(string Label, Action Action)>();
+                foreach (var item in TrayLockMenu.BuildItems(_settings, _connections))
+                {
+                    var machine = item.MachineName;
+                    list.Add((item.Label, () =>
+                        TrayLockMenu.ShutdownMachine(_connections, machine, WindowsScreenShutdown.TryShutdown)));
+                }
+
+                return list;
+            },
             shutdownAll: () => () =>
                 TrayLockMenu.ShutdownAll(_settings, _connections, WindowsScreenShutdown.TryShutdown),
             lockTurnOffDisplay: () => TrayLockMenu.GetTurnOffDisplay(_settings),
             onLockTurnOffDisplayChanged: v => TrayLockMenu.SetTurnOffDisplay(_settings, v));
     }
 
-    private async Task TrayUnlockAllAsync()
+    private async Task TrayUnlockAsync(string? onlyMachineName)
     {
         try
         {
@@ -277,7 +300,10 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
                 _settings,
                 _connections,
                 MachineUnlockCredentialStore.Shared,
-                MauiUnlockPasswordsPrompt.PromptAsync).ConfigureAwait(true);
+                MauiUnlockPasswordsPrompt.PromptAsync,
+                onlyMachineName: onlyMachineName,
+                isLocalLocked: () => FlyScreen.LockInput.LockScreenSession.IsLocked,
+                unlockLocal: WindowsScreenUnlock.TryUnlock).ConfigureAwait(true);
         }
         catch
         {

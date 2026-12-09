@@ -85,6 +85,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
     private string _networkSubPage = "conn";
+    private int _discoveryRefreshQueued;
     private readonly FlyBreadcrumbBar _networkBreadcrumb = new();
     private readonly FlyBreadcrumbBar _toolsBreadcrumb = new();
     private bool _toolsBreadcrumbWired;
@@ -628,15 +629,17 @@ public partial class MainWindow : Window
             StatusText.Text = $"已同步安全密钥 ← {from}";
         });
         _host.Connections.PeerLinkChanged += OnPeerLinkChanged;
-        _host.Connections.Discovery.PeersUpdated += _ => Dispatcher.UIThread.Post(RefreshDiscovery);
+        _host.Connections.Discovery.PeersUpdated += _ => Dispatcher.UIThread.Post(QueueDiscoveryRefresh);
+        _host.Connections.ConnectionEndpointsChanged += () => Dispatcher.UIThread.Post(QueueDiscoveryRefresh);
         _host.ScreenExtend.HostSessionReady += () => Dispatcher.UIThread.Post(() =>
         {
             RefreshTitleProjectButton();
             ApplyTrayLocalized();
             RefreshDiscovery();
         });
-        _host.ScreenExtend.SinkSessionReady += _ => Dispatcher.UIThread.Post(() =>
+        _host.ScreenExtend.SinkSessionReady += peer => Dispatcher.UIThread.Post(() =>
         {
+            RememberDeviceProjectMediaPeer(peer);
             RefreshTitleProjectButton();
             ApplyTrayLocalized();
             RefreshDiscovery();
@@ -747,22 +750,6 @@ public partial class MainWindow : Window
         menu.Add(TrayItem(ProjectionUi.FormatLine(projectChrome), () => _ = OpenProjectionFromUiAsync()));
         menu.Add(new NativeMenuItemSeparator());
 
-        var switchRoot = new NativeMenuItem(Loc.T("Tray.Switch"));
-        var switchSub = new NativeMenu();
-        foreach (var item in TraySwitchMenu.BuildItems(_host.Settings))
-        {
-            var machine = item.MachineName;
-            switchSub.Add(TrayItem(item.Label,
-                () => TraySwitchToMachine(machine)));
-        }
-
-        if (switchSub.Items.Count > 0)
-            switchSub.Add(new NativeMenuItemSeparator());
-        var disabled = _host.Settings.SwitchHotkeyMode == 2;
-        switchSub.Add(TrayItem(TraySwitchMenu.DisableLabel(disabled), ToggleTraySwitchHotkeyDisable));
-        switchRoot.Menu = switchSub;
-        menu.Add(switchRoot);
-
         var toolsRoot = new NativeMenuItem(Loc.T("Tray.Tools"));
         var toolsSub = new NativeMenu();
         var shortcuts = TrayToolsMenu.BuildItems();
@@ -783,35 +770,45 @@ public partial class MainWindow : Window
         toolsRoot.Menu = toolsSub;
         menu.Add(toolsRoot);
 
-        var lockRoot = new NativeMenuItem(TrayLockMenu.LockLabel);
-        var lockSub = new NativeMenu();
-        foreach (var item in TrayLockMenu.BuildItems(_host.Settings, _host.Connections))
+        var switchRoot = new NativeMenuItem(Loc.T("Tray.Switch"));
+        var switchSub = new NativeMenu();
+        foreach (var item in TraySwitchMenu.BuildItems(_host.Settings))
         {
             var machine = item.MachineName;
-            lockSub.Add(TrayItem(item.Label,
-                () => TrayLockMachine(machine)));
+            switchSub.Add(TrayItem(item.Label,
+                () => TraySwitchToMachine(machine)));
         }
 
-        if (lockSub.Items.Count > 0)
-            lockSub.Add(new NativeMenuItemSeparator());
-        lockSub.Add(TrayItem(TrayLockMenu.AllLabel, TrayLockAll));
-        // 息屏 UI 暂隐藏（TurnOffDisplayUiEnabled）；恢复时在此加可勾选项
-        if (TrayLockMenu.TurnOffDisplayUiEnabled)
-        {
-            var turnOffItem = new NativeMenuItem(TrayLockMenu.TurnOffDisplayLabel)
-            {
-                ToggleType = NativeMenuItemToggleType.CheckBox,
-                IsChecked = TrayLockMenu.GetTurnOffDisplay(_host.Settings)
-            };
-            turnOffItem.Click += (_, _) =>
-                TrayLockMenu.SetTurnOffDisplay(_host.Settings, turnOffItem.IsChecked == true);
-            lockSub.Add(turnOffItem);
-        }
+        if (switchSub.Items.Count > 0)
+            switchSub.Add(new NativeMenuItemSeparator());
+        var disabled = _host.Settings.SwitchHotkeyMode == 2;
+        switchSub.Add(TrayItem(TraySwitchMenu.DisableLabel(disabled), ToggleTraySwitchHotkeyDisable));
+        switchRoot.Menu = switchSub;
 
-        lockSub.Add(TrayItem(TrayLockMenu.UnlockAllLabel, TrayUnlockAll));
-        lockSub.Add(TrayItem(TrayLockMenu.ShutdownAllLabel, TrayShutdownAll));
-        lockRoot.Menu = lockSub;
-        menu.Add(lockRoot);
+        var peers = TrayLockMenu.BuildItems(_host.Settings, _host.Connections);
+        var powerRoot = new NativeMenuItem(Loc.T("Tray.Power"));
+        var powerSub = new NativeMenu();
+        powerSub.Add(switchRoot);
+        powerSub.Add(BuildPeerActionMenu(
+            TrayLockMenu.LockLabel,
+            peers,
+            machine => TrayLockMachine(machine),
+            TrayLockAll,
+            includeTurnOff: true));
+        powerSub.Add(BuildPeerActionMenu(
+            TrayLockMenu.UnlockLabel,
+            peers,
+            machine => TrayUnlockMachine(machine),
+            TrayUnlockAll,
+            includeTurnOff: false));
+        powerSub.Add(BuildPeerActionMenu(
+            TrayLockMenu.ShutdownLabel,
+            peers,
+            machine => TrayShutdownMachine(machine),
+            TrayShutdownAll,
+            includeTurnOff: false));
+        powerRoot.Menu = powerSub;
+        menu.Add(powerRoot);
 
         menu.Add(new NativeMenuItemSeparator());
         menu.Add(TrayItem(Loc.T("Tray.About"), () =>
@@ -822,6 +819,40 @@ public partial class MainWindow : Window
         menu.Add(TrayItem(Loc.T("Tray.Exit"),
             () => Exit_Click(null, new RoutedEventArgs())));
         return menu;
+    }
+
+    private NativeMenuItem BuildPeerActionMenu(
+        string title,
+        IReadOnlyList<(string MachineName, string Label, bool IsLocal)> peers,
+        Action<string> onMachine,
+        Action onAll,
+        bool includeTurnOff)
+    {
+        var root = new NativeMenuItem(title);
+        var sub = new NativeMenu();
+        foreach (var item in peers)
+        {
+            var machine = item.MachineName;
+            sub.Add(TrayItem(item.Label, () => onMachine(machine)));
+        }
+
+        if (sub.Items.Count > 0)
+            sub.Add(new NativeMenuItemSeparator());
+        sub.Add(TrayItem(TrayLockMenu.AllLabel, onAll));
+        if (includeTurnOff && TrayLockMenu.TurnOffDisplayUiEnabled)
+        {
+            var turnOffItem = new NativeMenuItem(TrayLockMenu.TurnOffDisplayLabel)
+            {
+                ToggleType = NativeMenuItemToggleType.CheckBox,
+                IsChecked = TrayLockMenu.GetTurnOffDisplay(_host.Settings)
+            };
+            turnOffItem.Click += (_, _) =>
+                TrayLockMenu.SetTurnOffDisplay(_host.Settings, turnOffItem.IsChecked == true);
+            sub.Add(turnOffItem);
+        }
+
+        root.Menu = sub;
+        return root;
     }
 
     private void TrayLockMachine(string machineName)
@@ -838,9 +869,11 @@ public partial class MainWindow : Window
             turnOff => _host.LockLocalScreen(turnOff),
             TrayLockMenu.GetTurnOffDisplay(_host.Settings));
 
-    private void TrayUnlockAll() => _ = TrayUnlockAllAsync();
+    private void TrayUnlockMachine(string machineName) => _ = TrayUnlockAsync(machineName);
 
-    private async Task TrayUnlockAllAsync()
+    private void TrayUnlockAll() => _ = TrayUnlockAsync(null);
+
+    private async Task TrayUnlockAsync(string? onlyMachineName)
     {
         try
         {
@@ -848,13 +881,19 @@ public partial class MainWindow : Window
                 _host.Settings,
                 _host.Connections,
                 MachineUnlockCredentialStore.Shared,
-                missing => UnlockPasswordsWindow.PromptAsync(owner: null, missing)).ConfigureAwait(true);
+                missing => UnlockPasswordsWindow.PromptAsync(owner: null, missing),
+                onlyMachineName: onlyMachineName,
+                isLocalLocked: () => _host.IsLocalScreenLocked,
+                unlockLocal: password => _host.UnlockLocalScreen(password)).ConfigureAwait(true);
         }
         catch
         {
             // ignore
         }
     }
+
+    private void TrayShutdownMachine(string machineName)
+        => TrayLockMenu.ShutdownMachine(_host.Connections, machineName, () => _host.ShutdownLocalScreen());
 
     private void TrayShutdownAll()
         => TrayLockMenu.ShutdownAll(_host.Settings, _host.Connections, () => _host.ShutdownLocalScreen());
@@ -992,13 +1031,8 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        var lockRunning = _host.IsLockInputHelperRunning;
-        LockInputHelperCheck.IsChecked = lockRunning || s.LockScreenInputHelper;
-        if (lockRunning && !s.LockScreenInputHelper)
-        {
-            s.LockScreenInputHelper = true;
-            s.Save();
-        }
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsVisible = _host.SupportsGuardReset;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
 
         // 以实际自启状态为准，禁止 settings OR 强制写回
@@ -1206,7 +1240,11 @@ public partial class MainWindow : Window
         SetOpt(MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
         SetOpt(BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
         SetOpt(EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
-        SetOpt(LockInputHelperCheck, "Opt.LockInputHelper", _host.LockInputHelperTipKey);
+        if (HelpResetServiceBtn != null)
+        {
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
+            ToolTip.SetTip(HelpResetServiceBtn, Loc.T("Help.ResetService.Tip"));
+        }
         EdgeCrossTitleText.Text = Loc.T("Opt.EdgeCrossMode");
         EdgeCrossBarrierRadio.Content = Loc.T("Opt.EdgeCross.BarrierFree");
         EdgeCrossDoubleRadio.Content = Loc.T("Opt.EdgeCross.DoubleTap");
@@ -1328,9 +1366,6 @@ public partial class MainWindow : Window
         s.MoveMouseRelatively = MoveRelCheck.IsChecked == true;
         s.BlockMouseAtCorners = BlockCornerCheck.IsChecked == true;
         s.EasyMouse = EasyMouseCheck.IsChecked == true;
-        var wantLockInput = LockInputHelperCheck.IsChecked == true;
-        s.LockScreenInputHelper = wantLockInput;
-        _pendingLockInput = wantLockInput;
         _host.RefreshScreenSaverBlock();
         s.EdgeCrossMode = ReadEdgeCrossModeUi();
 
@@ -1384,8 +1419,6 @@ public partial class MainWindow : Window
         s.Save();
     }
 
-    private bool? _pendingLockInput;
-
     private async void Apply_Click(object? sender, RoutedEventArgs e)
     {
         var s = _host.Settings;
@@ -1395,22 +1428,14 @@ public partial class MainWindow : Window
         var prevIp = s.PreferredLocalIp ?? "";
         var prevKey = s.SecurityKey ?? "";
 
-        _pendingLockInput = null;
         ApplySettingsFromUi();
         await _host.BroadcastLayoutSyncAsync();
         await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
         SyncSlotLocalFlags();
 
-        string? lockFail = null;
-        if (_pendingLockInput is { } wantLock)
-            lockFail = await ApplyLockInputHelperAsync(wantLock).ConfigureAwait(true);
-
-        // 先 Apply 锁屏助手实际状态，再同步到布局对端
         await _host.BroadcastBehaviorSyncAsync();
 
-        StatusText.Text = !string.IsNullOrEmpty(lockFail)
-            ? lockFail
-            : Loc.T("Sys.Applied");
+        StatusText.Text = Loc.T("Sys.Applied");
     }
 
     private void ApplyBehaviorFromSettings()
@@ -1427,31 +1452,7 @@ public partial class MainWindow : Window
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
-        LockInputHelperCheck.IsChecked = _host.IsLockInputHelperRunning || s.LockScreenInputHelper;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
-    }
-
-    /// <returns>失败时的状态文案；成功返回 null。</returns>
-    private async Task<string?> ApplyLockInputHelperAsync(bool wantEnabled)
-    {
-        var ok = await Task.Run(() => _host.ApplyLockInputHelper(wantEnabled)).ConfigureAwait(true);
-        var s = _host.Settings;
-        var actual = wantEnabled && _host.IsLockInputHelperRunning;
-        if (!wantEnabled)
-            actual = false;
-
-        if (s.LockScreenInputHelper != actual)
-        {
-            s.LockScreenInputHelper = actual;
-            s.Save();
-        }
-
-        LockInputHelperCheck.IsChecked = actual;
-        try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
-
-        if (!wantEnabled || (ok && actual))
-            return null;
-        return Loc.T(_host.LockInputHelperFailKey);
     }
 
     private void Hide_Click(object? sender, RoutedEventArgs e)
@@ -2785,6 +2786,8 @@ public partial class MainWindow : Window
     {
         HelpUpdateBtn.Content = _helpUpdateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
         HelpDiagBtn.Content = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
         HelpUpdateBtn.Classes.Set("primary", _helpUpdateReady);
         HelpUpdateBtn.Classes.Set("softBlue", !_helpUpdateReady);
         HelpDiagBtn.Classes.Set("primary", _helpFixReady);
@@ -2977,9 +2980,52 @@ public partial class MainWindow : Window
         HelpDocBtn.IsEnabled = !busy;
         HelpUpdateBtn.IsEnabled = !busy;
         HelpDiagBtn.IsEnabled = !busy;
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsEnabled = !busy;
         Cursor = busy
             ? new Cursor(StandardCursorType.Wait)
             : Cursor.Default;
+    }
+
+    private async void HelpResetService_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!_host.SupportsGuardReset) return;
+        SetHelpBusy(true);
+        try
+        {
+            StatusText.Text = Loc.T("Help.ResetService.Working");
+            ShowHelpLog(Loc.T("Help.ResetService.Working"));
+            var ok = await Task.Run(() => _host.ResetGuardService()).ConfigureAwait(true);
+            var s = _host.Settings;
+            var actual = ok && _host.IsLockInputHelperRunning;
+            if (s.LockScreenInputHelper != actual)
+            {
+                s.LockScreenInputHelper = actual;
+                s.Save();
+            }
+
+            try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
+            await _host.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
+
+            if (actual)
+            {
+                var msg = Loc.T("Help.ResetService.Ok");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Info(msg);
+            }
+            else
+            {
+                var msg = Loc.T("Help.ResetService.Fail");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Warn(msg);
+            }
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
     }
 
     private void ShowHelpDocument()
@@ -3286,7 +3332,8 @@ public partial class MainWindow : Window
             _host.Settings.RemoteBindings,
             LocalPeerIdentity.MachineName,
             CollectDeviceProjectingPeers(),
-            _host.Connections.LocalAnnounceIp);
+            _host.Connections.LocalAnnounceIp,
+            _host.Connections.BuildPeerPathContext());
 
         var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
             : DevFilterService?.IsChecked == true ? DeviceInventoryItem.KindService
@@ -3303,6 +3350,8 @@ public partial class MainWindow : Window
     }
 
     private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _deviceMgmtMediaToRemote =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
     {
@@ -3313,7 +3362,7 @@ public partial class MainWindow : Window
             if (t.Length > 0) set.Add(t);
         }
 
-        foreach (var p in _host.ScreenExtend.GetSinkPeers())
+        foreach (var p in _host.ScreenExtend.GetSinkProjectingPeers())
         {
             var t = (p ?? "").Trim();
             if (t.Length > 0) set.Add(t);
@@ -3329,6 +3378,38 @@ public partial class MainWindow : Window
     private bool IsDeviceProjectingPeer(string remote)
         => CollectDeviceProjectingPeers().Contains(remote);
 
+    private void RememberDeviceProjectMediaPeer(string? mediaPeer)
+    {
+        var media = (mediaPeer ?? "").Trim();
+        if (media.Length == 0 || _deviceMgmtMediaToRemote.ContainsKey(media)) return;
+        foreach (var remote in _deviceMgmtProjectRemotes)
+        {
+            if (_deviceMgmtMediaToRemote.Values.Any(v =>
+                    string.Equals(v, remote, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _deviceMgmtMediaToRemote[media] = remote;
+            return;
+        }
+    }
+
+    private void ClearDeviceProjectRemoteAlias(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        _deviceMgmtProjectRemotes.Remove(peer);
+        if (_deviceMgmtMediaToRemote.TryGetValue(peer, out var logical))
+        {
+            _deviceMgmtMediaToRemote.Remove(peer);
+            _deviceMgmtProjectRemotes.Remove(logical);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(logical);
+        }
+
+        foreach (var key in _deviceMgmtMediaToRemote
+                     .Where(kv => string.Equals(kv.Value, peer, StringComparison.OrdinalIgnoreCase))
+                     .Select(kv => kv.Key)
+                     .ToList())
+            _deviceMgmtMediaToRemote.Remove(key);
+    }
+
     private void OnDeviceProjectSessionEnded(string? peer = null)
     {
         if (_host.ScreenExtend.IsRelaying)
@@ -3339,7 +3420,7 @@ public partial class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(peer))
         {
-            _deviceMgmtProjectRemotes.Remove(peer);
+            ClearDeviceProjectRemoteAlias(peer);
             _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
             RefreshDiscovery();
             return;
@@ -3356,6 +3437,7 @@ public partial class MainWindow : Window
         foreach (var n in _deviceMgmtProjectRemotes.ToList())
             _ = _host.Connections.ReleaseAdHocPeerAsync(n);
         _deviceMgmtProjectRemotes.Clear();
+        _deviceMgmtMediaToRemote.Clear();
         RefreshDiscovery();
     }
 
@@ -3404,13 +3486,25 @@ public partial class MainWindow : Window
         if (PanelDeviceMgmt != null)
             PanelDeviceMgmt.IsVisible = _networkSubPage == "devices";
         RefreshNetworkBreadcrumb();
+        // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
         if (_networkSubPage == "devices")
-            RefreshDiscovery();
+            QueueDiscoveryRefresh();
     }
 
     private void DevFilter_Changed(object? sender, RoutedEventArgs e)
     {
-        if (IsLoaded) RefreshDiscovery();
+        if (IsLoaded) QueueDiscoveryRefresh();
+    }
+
+    private void QueueDiscoveryRefresh()
+    {
+        if (Interlocked.Exchange(ref _discoveryRefreshQueued, 1) != 0)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _discoveryRefreshQueued, 0);
+            RefreshDiscovery();
+        }, DispatcherPriority.Background);
     }
 
     private void ReloadEndpointListFromSettings()
@@ -3456,13 +3550,56 @@ public partial class MainWindow : Window
         StatusText.Text = Loc.T("Net.EndpointAdded");
     }
 
-    private void EndpointKind_Click(object? sender, RoutedEventArgs e)
+    private void EndpointKind_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (sender is not Control c) return;
-        var ep = c.Tag as ConnectionEndpoint ?? c.DataContext as ConnectionEndpoint;
-        if (ep == null) return;
-        ep.ToggleKind();
+        if (sender is not ComboBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box)
+            return;
+        var kind = box.SelectedValue switch
+        {
+            int i => i,
+            EndpointKindChoice choice => choice.Value,
+            _ => -1
+        };
+        if (kind < 0) return;
+        ApplyEndpointKindChange(ep, kind);
+    }
+
+    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int kind)
+    {
+        var prev = ep.Kind;
+        if (prev == kind) return;
+
+        ep.Kind = kind;
+        if (kind == ConnectionEndpoint.KindDisabled)
+        {
+            ep.ApplyDisabledLocalState();
+            _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
+        }
+        else if (prev == ConnectionEndpoint.KindRelay)
+        {
+            DropRelayRegistration(ep);
+        }
+
         PersistEndpoints();
+        if (kind == ConnectionEndpoint.KindDisabled || prev == ConnectionEndpoint.KindRelay)
+            RefreshDiscovery();
+    }
+
+    private void RelayNode_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
+        ep.ActAsRelayNode = box.IsChecked == true;
+        try { _host.Settings.Save(); } catch { /* ignore */ }
+        _host.Connections.NotifyRelayNodeOptionChanged(ep);
+    }
+
+    /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
+    private void DropRelayRegistration(ConnectionEndpoint ep)
+    {
+        ep.ClearVerification();
+        ep.LastError = "";
+        ep.State = ConnectionEndpoint.StateDisconnected;
+        _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
     }
 
     private async void TestEndpoint_Click(object? sender, RoutedEventArgs e)
@@ -3475,6 +3612,7 @@ public partial class MainWindow : Window
     {
         foreach (var ep in _endpoints.ToList())
         {
+            if (ep.Kind == ConnectionEndpoint.KindDisabled) continue;
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
             await TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
         }
@@ -3487,6 +3625,8 @@ public partial class MainWindow : Window
 
     private async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
     {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
         if (updateStatusBar)
             StatusText.Text = Loc.T("Net.TestingEndpoint");
 
@@ -3545,6 +3685,7 @@ public partial class MainWindow : Window
                 || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
             _host.Settings.Save();
         }
+        DropRelayRegistration(ep);
         _endpoints.Remove(ep);
         PersistEndpoints();
         EndpointList.ItemsSource = null;
@@ -3611,7 +3752,7 @@ public partial class MainWindow : Window
             }
             catch { /* ignore */ }
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             RefreshDiscovery();
             StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
             return;
@@ -3674,7 +3815,8 @@ public partial class MainWindow : Window
             StatusText.Text = Loc.T("Remote.Projecting") + " · " + remote;
             await _host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
             var st = _host.Connections.GetPeerStatus(remote);
-            if (!st.AnyAlive && !st.Bidirectional)
+            if (!st.AnyAlive && !st.Bidirectional
+                && string.IsNullOrWhiteSpace(_host.Connections.FindRelayNodeForServicePeer(remote)))
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
@@ -3694,7 +3836,7 @@ public partial class MainWindow : Window
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                _deviceMgmtProjectRemotes.Remove(remote);
+                ClearDeviceProjectRemoteAlias(remote);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 RefreshDiscovery();
                 return;
@@ -3707,14 +3849,14 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             RefreshDiscovery();
         }

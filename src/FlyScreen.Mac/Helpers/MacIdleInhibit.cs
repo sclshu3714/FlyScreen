@@ -1,12 +1,16 @@
 using System.Runtime.InteropServices;
 using FlyScreen.Mac.Permissions;
+using FlyScreen.Services;
 
 namespace FlyScreen.Mac.Helpers;
 
-/// <summary>macOS：IOPM 断言阻止空闲熄屏；非 macOS（Win 调试宿主）走 SetThreadExecutionState。</summary>
+/// <summary>
+/// macOS：IOPM 断言。SystemOnly 只阻止空闲睡眠；SystemAndDisplay 再阻止空闲熄屏。
+/// 非 macOS（Win 调试宿主）走 SetThreadExecutionState。
+/// </summary>
 public static class MacIdleInhibit
 {
-    private const string Reason = "FlyScreen block screensaver";
+    private const string Reason = "FlyScreen keep reachable";
     private const string TypeDisplay = "PreventUserIdleDisplaySleep";
     private const string TypeSystem = "PreventUserIdleSystemSleep";
     private const uint EsContinuous = 0x80000000;
@@ -17,58 +21,68 @@ public static class MacIdleInhibit
     private static readonly object Gate = new();
     private static uint _displayAssertion;
     private static uint _systemAssertion;
-    private static bool _active;
+    private static IdleInhibitMode _mode;
     private static Timer? _timer;
 
-    public static void SetActive(bool active)
+    public static void SetMode(IdleInhibitMode mode)
     {
         lock (Gate)
         {
             if (AccessibilityPermission.IsMacOS)
-                SetMac(active);
+                SetMac(mode);
             else if (OperatingSystem.IsWindows())
-                SetWindows(active);
+                SetWindows(mode);
             else
-                _active = active;
+                _mode = mode;
         }
     }
 
-    private static void SetMac(bool active)
+    private static void SetMac(IdleInhibitMode mode)
     {
-        if (active)
+        _mode = mode;
+        if (mode == IdleInhibitMode.Off)
         {
-            _active = true;
-            EnsureMacAssertions();
-            _timer ??= new Timer(_ =>
-            {
-                lock (Gate)
-                {
-                    if (_active) EnsureMacAssertions();
-                }
-            }, null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
-        }
-        else
-        {
-            _active = false;
             try { _timer?.Dispose(); } catch { /* ignore */ }
             _timer = null;
             ReleaseMacAssertions();
+            return;
         }
+
+        EnsureMacAssertions();
+        _timer ??= new Timer(_ =>
+        {
+            lock (Gate)
+            {
+                if (_mode != IdleInhibitMode.Off) EnsureMacAssertions();
+            }
+        }, null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
     }
 
     private static void EnsureMacAssertions()
     {
         try
         {
-            if (_displayAssertion == 0)
-                TryCreate(TypeDisplay, out _displayAssertion);
-            if (_systemAssertion == 0)
-                TryCreate(TypeSystem, out _systemAssertion);
+            SyncAssertion(TypeDisplay, _mode == IdleInhibitMode.SystemAndDisplay, ref _displayAssertion);
+            SyncAssertion(TypeSystem, _mode != IdleInhibitMode.Off, ref _systemAssertion);
         }
         catch
         {
             // ignore
         }
+    }
+
+    private static void SyncAssertion(string typeName, bool want, ref uint id)
+    {
+        if (want)
+        {
+            if (id == 0)
+                TryCreate(typeName, out id);
+            return;
+        }
+
+        if (id == 0) return;
+        try { IOPMAssertionRelease(id); } catch { /* ignore */ }
+        id = 0;
     }
 
     private static void TryCreate(string typeName, out uint id)
@@ -112,15 +126,18 @@ public static class MacIdleInhibit
         }
     }
 
-    private static void SetWindows(bool active)
+    private static void SetWindows(IdleInhibitMode mode)
     {
-        _active = active;
+        _mode = mode;
         try
         {
-            if (active)
-                SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
-            else
-                SetThreadExecutionState(EsContinuous);
+            var flags = mode switch
+            {
+                IdleInhibitMode.SystemAndDisplay => EsContinuous | EsSystemRequired | EsDisplayRequired,
+                IdleInhibitMode.SystemOnly => EsContinuous | EsSystemRequired,
+                _ => EsContinuous
+            };
+            SetThreadExecutionState(flags);
         }
         catch
         {

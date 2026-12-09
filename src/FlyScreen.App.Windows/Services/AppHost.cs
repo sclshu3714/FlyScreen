@@ -126,7 +126,8 @@ public sealed class AppHost : IAsyncDisposable
         // 勿永久关掉 EasyMouseEnabled（否则会话异常结束时穿边会一直失效）
         Input.TryHandleLocalFilePasteHotkey = () => Clipboard.TryHandlePasteHotkey();
         Input.PrefetchRemoteFilesForLikelyPaste = () => Clipboard.PrefetchForLikelyPaste();
-        ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, WindowsIdleInhibit.SetActive);
+        ScreenSaverBlock = new ScreenSaverBlockService(
+            Settings, Connections, WindowsIdleInhibit.SetMode, () => LockScreenSession.IsLocked);
         _behaviorSync = new BehaviorSyncHelper(Settings, Connections);
         _behaviorSync.StatusMessage += PublishStatus;
         _behaviorSync.BehaviorSyncedFromPeer += from =>
@@ -630,9 +631,8 @@ public sealed class AppHost : IAsyncDisposable
             ScalePercent = local.ScalePercent > 0 ? local.ScalePercent : 100,
             RefreshHz = local.RefreshHz > 0 ? local.RefreshHz : 60,
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
-            JpegQuality = req.JpegQuality > 0
-                ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality,
+            // 0=原画，禁止再落回「标准」
+            JpegQuality = ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality),
             CropBlackBars = req.CropBlackBars
         };
         ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);
@@ -847,7 +847,10 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     private void OnLocalScreenLockChanged(bool locked)
-        => ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+    {
+        ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
+    }
 
     /// <summary>
     /// EdgeMouse 依赖 SwitchFocus；手机 AbsPointer 可能未发 SwitchFocus，
@@ -942,6 +945,7 @@ public sealed class AppHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
         try { ProgramService.Instance.Runner.StopAllForShutdown(); }
         catch { /* ignore */ }
         try { await StopProjectionAsync().ConfigureAwait(false); }

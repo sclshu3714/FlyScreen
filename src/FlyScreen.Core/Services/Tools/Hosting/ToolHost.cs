@@ -175,9 +175,7 @@ public sealed class ToolHost
         catch (Exception ex)
         {
             TryUnload(alc);
-            AppLog.Warn($"ALC 加载工具失败 {toolId}: {ex.GetType().Name}: {ex.Message}");
-            if (ex.InnerException != null)
-                AppLog.Warn($"ALC 加载内部异常 {toolId}: {ex.InnerException.GetType().Name}: {ex.InnerException.Message}");
+            CrashGuard.Report(ex, $"Tool.Load:{toolId}");
             return null;
         }
     }

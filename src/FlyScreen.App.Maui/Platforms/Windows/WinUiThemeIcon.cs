@@ -34,7 +34,9 @@ internal static class WinUiThemeIcon
             Height = 32,
             Background = new global::Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
             BorderThickness = new global::Microsoft.UI.Xaml.Thickness(0),
-            Padding = new global::Microsoft.UI.Xaml.Thickness(0)
+            Padding = new global::Microsoft.UI.Xaml.Thickness(0),
+            IsTabStop = false,
+            AllowFocusOnInteraction = false
         };
         btn.Click += (_, _) => click();
         return btn;

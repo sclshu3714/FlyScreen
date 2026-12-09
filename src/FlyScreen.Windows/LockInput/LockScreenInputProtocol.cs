@@ -9,14 +9,19 @@ public static class LockScreenInputProtocol
     public const string PipeName = "FlyScreen.LockInputHelper";
     /// <summary>抓屏/桌面查询专用管道，与键鼠注入分离，避免 JPEG 应答堵住鼠标。</summary>
     public const string MediaPipeName = "FlyScreen.LockInputHelper.Media";
-    public const string ServiceName = "FlyScreenLockInputHelper";
+    /// <summary>统一「玄鸟·守护」服务名（升级时删除旧 FlyScreenLockInputHelper）。</summary>
+    public const string ServiceName = "FlyScreenGuard";
+    public const string LegacyServiceName = "FlyScreenLockInputHelper";
     /// <summary>服务管理器中的显示名。</summary>
-    public const string ServiceDisplayName = "FlyScreen Control Enhancement Service Helper";
+    public const string ServiceDisplayName = "玄鸟·守护";
     /// <summary>服务描述：能力说明。</summary>
     public const string ServiceDescription =
-        "控制增强服务助手：允许对端在本机锁屏与 UAC 安全桌面抓屏并注入键鼠";
-    public const string ExeName = "FlyScreen.LockInputHelper.exe";
-    public const string BinName = "FlyScreen.LockInputHelper.bin";
+        "玄鸟·守护：锁屏/UAC 控制增强、扩展拓扑收拢、主程序异常退出拉起";
+    public const string ExeName = "FlyScreen.Guard.exe";
+    public const string BinName = "FlyScreen.Guard.bin";
+    /// <summary>过渡兼容：旧嵌入资源名。</summary>
+    public const string LegacyExeName = "FlyScreen.LockInputHelper.exe";
+    public const string LegacyBinName = "FlyScreen.LockInputHelper.bin";
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {

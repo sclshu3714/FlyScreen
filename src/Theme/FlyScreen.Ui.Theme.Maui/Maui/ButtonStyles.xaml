@@ -226,4 +226,13 @@
     <Setter Property="CornerRadius" Value="0" />
     <Setter Property="FontSize" Value="1" />
   </Style>
+
+  <!-- 工具栏纯图标方钮：勿继承 SoftBlueBtn 的 Padding=14 / MinWidth=88 -->
+  <Style x:Key="ToolbarIconBtn" TargetType="Button" BasedOn="{StaticResource SoftBlueBtn}">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinimumWidthRequest" Value="32" />
+    <Setter Property="MinimumHeightRequest" Value="32" />
+    <Setter Property="WidthRequest" Value="32" />
+    <Setter Property="HeightRequest" Value="32" />
+  </Style>
 </ResourceDictionary>

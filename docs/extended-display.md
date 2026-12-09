@@ -176,6 +176,7 @@ Win+P「扩展」是**整机一份**拓扑（本机多块屏拼成大桌面）�
 
 - **仅从机全屏播放器**在激活/焦点内采集键鼠，坐标相对 Uniform 画面内容区归一化；黑边不转发；Esc 只停投影。
 - 主机把 `ScreenExtendInput` 映射到采集区后注入：**不**走穿边 `EnsureAcceptsRemoteInput`。Win/Maui-Win 注入采集监视器矩形；Android 手机 Host 走无障碍手势（需开启「玄鸟键鼠注入」）。开启「去黑边」时，回控坐标先按裁切矩形映射回全屏再注入。
+- **回控剪贴板（非穿边）**：远程控制开启时，播放器内 `Ctrl+V` 先经 `ScreenExtendClipboard` 把本机内联剪贴板推到 Host 再注入粘贴；Host 上经回控 `Ctrl+C`/`Ctrl+X` 后把主机剪贴板回传到播放器本机。不广播布局宣告，与穿边共享剪贴板分离。当前覆盖 Text/Html/Rtf/Csv/Png（Win / Maui-Win）。
 - **工具化后（见 [tools.md](tools.md) §5.5.10）：** 无障碍注入仍由**主程序**执行；投影工具只声明会话需要远程控制，MUST NOT 持有无障碍引用。
 - Host 回控走独立 `ScreenExtendInput`，**不**整机暂停 EasyMouse；仅 Sink 仍从穿边拓扑摘除，主机可继续穿到其它布局机。Android 回控期间也不被触控板页屏蔽。
 - **中途热更（2026-12）：** Sink 播放器 Tab「智能」菜单可改分辨率/帧率/画质/去黑边（`ScreenExtendSettingsUpdate`，不断开）；同步声音/远程控制若会话已开可直接开关，未开则 `ScreenExtendFeatureRequest` 申请，Host 右下角 Toast（5s）+ 主窗消息角标同意后立即启用。Android Sink 全屏收流，远程控制开启时触控回传。Mac/Linux 可作 Sink；Host 回控：Win / Maui-Win / Mac / Linux / Android。

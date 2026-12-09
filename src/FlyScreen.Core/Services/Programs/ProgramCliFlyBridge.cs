@@ -161,16 +161,59 @@ internal static class ProgramCliFlyBridge
             }
             "@
 
+            # Softter/常见脚本兼容：Write-Host Green "msg"、Write-Host "msg" Green、
+            # Write-Host "msg" -ForegroundColor Green。颜色参数勿用 [ConsoleColor] 强类型，
+            # 否则正文被位置绑到 ForegroundColor 时直接参数转换失败（如 adb 安装日志）。
             function Write-Host {
+                [CmdletBinding()]
                 param(
-                    [Parameter(ValueFromPipeline = $true, ValueFromRemainingArguments = $true)]
+                    [Parameter(Position = 0, ValueFromPipeline = $true, ValueFromRemainingArguments = $true)]
                     [object[]] $Object,
-                    [ConsoleColor] $ForegroundColor,
-                    [ConsoleColor] $BackgroundColor,
+                    [Alias('fg', 'f')]
+                    [Parameter()]
+                    [object] $ForegroundColor,
+                    [Alias('bg', 'b')]
+                    [Parameter()]
+                    [object] $BackgroundColor,
                     [switch] $NoNewline,
                     [object] $Separator = ' '
                 )
-                $text = ($Object | ForEach-Object { "$_" }) -join [string]$Separator
+                $parts = New-Object System.Collections.Generic.List[string]
+                foreach ($o in @($Object)) {
+                    if ($null -ne $o) { [void]$parts.Add([string]$o) }
+                }
+
+                $fc = $null
+                if ($null -ne $ForegroundColor) {
+                    $parsed = [ConsoleColor]::Gray
+                    if ([Enum]::TryParse([ConsoleColor], [string]$ForegroundColor, $true, [ref]$parsed)) {
+                        $fc = $parsed
+                    }
+                    else {
+                        # 误绑到颜色参数的正文，退回输出
+                        [void]$parts.Add([string]$ForegroundColor)
+                    }
+                }
+
+                # Write-Host Green "text"
+                if ($null -eq $fc -and $parts.Count -ge 2) {
+                    $parsed = [ConsoleColor]::Gray
+                    if ([Enum]::TryParse([ConsoleColor], $parts[0], $true, [ref]$parsed)) {
+                        $fc = $parsed
+                        $parts.RemoveAt(0)
+                    }
+                }
+                # Write-Host "text" Green
+                if ($null -eq $fc -and $parts.Count -ge 2) {
+                    $parsed = [ConsoleColor]::Gray
+                    $last = $parts.Count - 1
+                    if ([Enum]::TryParse([ConsoleColor], $parts[$last], $true, [ref]$parsed)) {
+                        $fc = $parsed
+                        $parts.RemoveAt($last)
+                    }
+                }
+
+                $text = ($parts -join [string]$Separator)
                 if ($NoNewline) { [Console]::Out.Write($text) }
                 else { [Console]::Out.WriteLine($text) }
             }

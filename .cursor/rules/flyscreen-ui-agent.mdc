@@ -1,0 +1,15 @@
+---
+description: 处理 FlyScreen.Ui 任务时的回答与执行约束
+globs: src/FlyScreen.Ui/**
+alwaysApply: true
+---
+
+# FlyScreen.Ui 任务执行
+
+当任务涉及 `src/FlyScreen.Ui`（控件库、主题、Gallery）时：
+
+1. **严格遵循**同目录规则：`flyscreen-ui-library`、`flyscreen-ui-gallery`，以及仓库级 `multi-platform-sync`（若改动影响多端 API）。
+2. **不要**要求用户重复已写入规则的要求（库控件优先、壳层布局、演示居中、浮层实心、**禁止堆叠凑控件**等）；直接按规则改。复合输入必须一体壳 + 无铬内嵌，禁止 TextBox/Button/List 带边框硬拼。
+3. 回答用**中文**，先给结论/结果，少复述任务背景。
+4. 改完控件或 Gallery：更新对标文档（如需要）并**编译验证**相关工程；WPF Gallery 为默认验收入口。
+5. 若用户要求与规则冲突，先指出冲突点再按用户当次明确指示执行。

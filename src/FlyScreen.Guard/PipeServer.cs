@@ -4,7 +4,7 @@ using System.Security.Principal;
 using System.Text;
 using FlyScreen.LockInput;
 
-namespace FlyScreen.LockInputHelper;
+namespace FlyScreen.Guard;
 
 internal static class PipeServer
 {

@@ -163,7 +163,9 @@ public sealed class ProgramRunner
                 else
                 {
                     job.ExitCode = 1;
-                    AppLog.Error(ex, $"「{prog.Name}」运行失败", prog.Id, prog.Name);
+                    // 进程内脚本托管异常：记入 AppLog + crash-*.log，不向外抛（不拖垮主程序）
+                    CrashGuard.Report(ex, $"Program.InProcess:{prog.Name}");
+                    AppLog.Error($"「{prog.Name}」运行失败（详情已写入崩溃日志）", prog.Id, prog.Name);
                 }
             }
             finally

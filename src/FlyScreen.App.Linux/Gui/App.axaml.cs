@@ -2,9 +2,11 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Threading;
 using FlyScreen.DesktopUi;
 using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.Linux;
+using FlyScreen.Services;
 using FlyScreen.Ui.Avalonia;
 
 namespace FlyScreen.LinuxApp.Gui;
@@ -24,6 +26,12 @@ public partial class App : Application
         {
             Resources["UiFont"] = new FontFamily(LinuxFontSetup.InterFamilyKey);
         }
+
+        Dispatcher.UIThread.UnhandledException += (_, args) =>
+        {
+            CrashGuard.ReportUi(args.Exception, "Avalonia.DispatcherUnhandledException");
+            args.Handled = true;
+        };
 
         AvaloniaIcon.RegisterToApplication();
         var host = LinuxAppHost.EnsureCreated();

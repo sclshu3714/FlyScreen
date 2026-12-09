@@ -425,13 +425,31 @@ function deviceIps(d) {
   for (const c of d.candidates || []) {
     const kind = String(c?.kind || "").toLowerCase();
     if (kind === "relay") continue;
+    if (kind === "ipv6") continue; // 设备 IP 列只展示当前 IPv4，避免历史/链路本地 IPv6 刷屏
     const address = String(c?.address || "").trim();
     if (!address || seen.has(address)) continue;
+    const host = address.includes("]:")
+      ? address.slice(1, address.indexOf("]"))
+      : (address.includes(":") ? address.slice(0, address.lastIndexOf(":")) : address);
+    if (isUnusableDeviceIpHost(host)) continue;
     seen.add(address);
     lines.push(address);
   }
   if (!lines.length) return `<span class="subid">—</span>`;
   return `<div class="ips">${lines.map((a) => `<span>${esc(a)}</span>`).join("")}</div>`;
+}
+
+function isUnusableDeviceIpHost(host) {
+  const h = String(host || "").trim();
+  if (!h) return true;
+  if (h === "127.0.0.1" || h === "0.0.0.0") return true;
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+  if (!m) return true; // 非 IPv4 不进设备 IP 列
+  const a = +m[1], b = +m[2];
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b === 17) return true; // Docker bridge
+  if (a >= 224) return true;
+  return false;
 }
 
 function deviceRow(d, key) {

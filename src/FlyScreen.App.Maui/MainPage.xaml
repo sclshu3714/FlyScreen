@@ -7,6 +7,7 @@
              xmlns:ui="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
              xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
              xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Theme.Maui.Icons;assembly=FlyScreen.Ui.Theme.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Theme.Icons;assembly=FlyScreen.Ui.Theme"
              x:Class="FlyScreen.AppMaui.MainPage"
              Title="玄鸟"
              Shell.NavBarIsVisible="False"
@@ -16,6 +17,7 @@
     <ContentPage.Resources>
         <helpers:HexToColorConverter x:Key="HexToColor"/>
         <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry"/>
+        <converters:IconCodeToImageSourceConverter x:Key="IconCodeToImageSource"/>
     </ContentPage.Resources>
 
     <Grid>
@@ -188,11 +190,6 @@
                                     <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
                                         <CheckBox x:Name="EasyMouseCheck" IsChecked="True" VerticalOptions="Center" />
                                         <Label x:Name="EasyMouseLabel" Text="轻松鼠标（移出边缘切换）" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout x:Name="LockInputHelperRow" Spacing="4" HeightRequest="32" Margin="0,1"
-                                                           IsVisible="False">
-                                        <CheckBox x:Name="LockInputHelperCheck" VerticalOptions="Center" />
-                                        <Label x:Name="LockInputHelperLabel" Text="控制增强服务助手" VerticalOptions="Center" FontSize="13" />
                                     </HorizontalStackLayout>
                                     <!-- Android / iOS：通知注入。Grid 约束文本列宽，HorizontalStack 无限宽导致 WordWrap 失效 -->
                                     <Grid x:Name="NotifyInjectRow" IsVisible="False"
@@ -387,7 +384,7 @@
                                 <Border Grid.Row="1" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
                                         StrokeThickness="1" StrokeShape="RoundRectangle 8">
                                     <Grid RowDefinitions="Auto,Auto,*">
-                                        <Grid ColumnDefinitions="100,*,96" Padding="12,8">
+                                        <Grid x:Name="ConnListHeaderGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8" Padding="12,8">
                                             <Label x:Name="ConnColType" Text="类型" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold"
                                                    HorizontalTextAlignment="Center" HorizontalOptions="Fill" />
                                             <Label x:Name="ConnColAddr" Grid.Column="1" Text="地址" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold" />
@@ -397,9 +394,9 @@
                                         <BoxView Grid.Row="1" HeightRequest="1" Color="{DynamicResource Line}" />
                                         <ScrollView Grid.Row="2">
                                             <VerticalStackLayout Spacing="0">
-                                                <Border BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
+                                                <Border x:Name="NicRowBorder" BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
                                                         StrokeThickness="1" Padding="12,10">
-                                                    <Grid ColumnDefinitions="100,*,96" ColumnSpacing="8">
+                                                    <Grid x:Name="NicRowGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8">
                                                         <Label x:Name="NicTitleText" Text="本机网卡" FontAttributes="Bold" VerticalOptions="Center"
                                                                HorizontalTextAlignment="Center" HorizontalOptions="Center" />
                                                         <Picker x:Name="NicPicker" Grid.Column="1" HeightRequest="36"
@@ -414,38 +411,56 @@
                                                     <BindableLayout.ItemTemplate>
                                                         <DataTemplate>
                                                             <Border BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
-                                                                    StrokeThickness="1" Padding="12,10">
-                                                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="100,*,96" ColumnSpacing="8" RowSpacing="4">
-                                                                    <Button Text="{Binding KindLabel}" HeightRequest="34" Padding="10,0"
-                                                                            FontAttributes="Bold" HorizontalOptions="Center"
-                                                                            Clicked="EndpointKind_Clicked"
-                                                                            CommandParameter="{Binding}"
-                                                                            BackgroundColor="{DynamicResource BlueSoft}"
-                                                                            TextColor="{DynamicResource Text}" />
+                                                                    StrokeThickness="1" Padding="12,10"
+                                                                    ClassId="ConnEndpointRow">
+                                                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="100,*,96" ColumnSpacing="8" RowSpacing="4"
+                                                                      ClassId="ConnEndpointGrid">
+                                                                    <Picker ItemsSource="{Binding KindChoices}"
+                                                                            ItemDisplayBinding="{Binding Label}"
+                                                                            SelectedIndex="{Binding KindIndex, Mode=OneWay}"
+                                                                            StyleClass="ConnKind"
+                                                                            ClassId="ConnKindPicker"
+                                                                            ToolTipProperties.Text="{Binding KindToggleTip}"
+                                                                            SelectedIndexChanged="EndpointKind_SelectedIndexChanged" />
                                                                     <Entry Grid.Column="1" Text="{Binding Address}" HeightRequest="34"
                                                                            Placeholder="{Binding AddressPlaceholder}" />
-                                                                    <Grid Grid.Column="2" ColumnDefinitions="*,6,*">
-                                                                        <Grid>
-                                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=" "
+                                                                    <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid">
+                                                                        <Grid ClassId="ConnOpCell"
+                                                                              IsVisible="{Binding ShowTestAction}">
+                                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=""
+                                                                                    ClassId="ConnOpBtn"
+                                                                                    mauiIcons:MauiIconImage.IconDisplaySize="16"
+                                                                                    ImageSource="{Binding Source={x:Static iconCodes:IconCodes.Bolt}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Blue}"
                                                                                     CommandParameter="{Binding}" Clicked="TestEndpoint_Clicked" />
-                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
-                                                                                  InputTransparent="True"
-                                                                                  Fill="{DynamicResource Blue}"
-                                                                                  HorizontalOptions="Center" VerticalOptions="Center"
-                                                                                  Data="{x:Static mauiIcons:MauiIcon.Bolt}" />
                                                                         </Grid>
-                                                                        <Grid Grid.Column="2">
-                                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
+                                                                        <Grid ClassId="ConnOpCell"
+                                                                              Grid.Column="{Binding DeleteOpColumn}"
+                                                                              Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
+                                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=""
+                                                                                    ClassId="ConnOpBtn"
+                                                                                    mauiIcons:MauiIconImage.IconDisplaySize="16"
+                                                                                    ImageSource="{Binding Source={x:Static iconCodes:IconCodes.Minus}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Warn}"
                                                                                     CommandParameter="{Binding}" Clicked="DeleteEndpoint_Clicked" />
-                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
-                                                                                  InputTransparent="True"
-                                                                                  Fill="{DynamicResource Warn}"
-                                                                                  HorizontalOptions="Center" VerticalOptions="Center"
-                                                                                  Data="{x:Static mauiIcons:MauiIcon.Minus}" />
                                                                         </Grid>
                                                                     </Grid>
-                                                                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding StatusText}"
-                                                                           FontSize="11" TextColor="{DynamicResource Muted}" />
+                                                                    <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                                                                          ClassId="ConnStatusRow">
+                                                                        <Label Text="{Binding StatusText}" FontSize="11"
+                                                                               TextColor="{DynamicResource Muted}" VerticalOptions="Center"
+                                                                               HorizontalOptions="Start" LineBreakMode="WordWrap" />
+                                                                        <HorizontalStackLayout Grid.Column="1" Spacing="4"
+                                                                                               ClassId="ConnRelayNodeHost"
+                                                                                               IsVisible="{Binding ShowRelayNodeOption}"
+                                                                                               VerticalOptions="Center"
+                                                                                               HorizontalOptions="End">
+                                                                            <CheckBox IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
+                                                                                      CheckedChanged="RelayNode_CheckedChanged"
+                                                                                      VerticalOptions="Center" />
+                                                                            <Label Text="{Binding RelayNodeLabel}" FontSize="12"
+                                                                                   TextColor="{DynamicResource Text}" VerticalOptions="Center"
+                                                                                   LineBreakMode="NoWrap" />
+                                                                        </HorizontalStackLayout>
+                                                                    </Grid>
                                                                 </Grid>
                                                             </Border>
                                                         </DataTemplate>
@@ -487,7 +502,7 @@
                                         BackgroundColor="{DynamicResource ListBg}"
                                         StrokeShape="RoundRectangle 8" Padding="0">
                                     <Grid RowDefinitions="Auto,Auto,*">
-                                        <Grid Padding="12,8" ColumnDefinitions="1.4*,70,1.2*,1.6*,96"
+                                        <Grid x:Name="DevListHeaderGrid" Padding="12,8" ColumnDefinitions="1.4*,70,1.2*,1.6*,96"
                                               BackgroundColor="{DynamicResource ListBg}">
                                             <Label x:Name="DevColName" Text="设备名称" FontSize="12" FontAttributes="Bold"
                                                    TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
@@ -515,10 +530,12 @@
                                                                 <Label Grid.Column="1" Text="{Binding KindLabel}" FontAttributes="Bold"
                                                                        TextColor="{DynamicResource Success}" VerticalOptions="Center">
                                                                     <Label.Triggers>
-                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}" Value="{x:Int32 1}">
+                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                                     Value="{x:Static models:DeviceInventoryItem.KindRemote}">
                                                                             <Setter Property="TextColor" Value="{DynamicResource Blue}" />
                                                                         </DataTrigger>
-                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}" Value="{x:Int32 2}">
+                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                                     Value="{x:Static models:DeviceInventoryItem.KindService}">
                                                                             <Setter Property="TextColor" Value="{DynamicResource Warn}" />
                                                                         </DataTrigger>
                                                                     </Label.Triggers>
@@ -527,30 +544,46 @@
                                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
                                                                 <Label Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
                                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                                                <Grid Grid.Column="4" ColumnDefinitions="*,6,*" VerticalOptions="Center">
-                                                                    <Grid IsVisible="{Binding PrimaryActionVisible}">
-                                                                        <Grid.Triggers>
-                                                                            <DataTrigger TargetType="Grid" Binding="{Binding PrimaryActionStretch}" Value="True">
+                                                                <Grid Grid.Column="4" ColumnDefinitions="*,6,*"
+                                                                      VerticalOptions="Center" MinimumHeightRequest="36">
+                                                                    <Border IsVisible="{Binding PrimaryActionVisible}"
+                                                                            BackgroundColor="{DynamicResource BlueSoft}"
+                                                                            Stroke="{DynamicResource Blue}" StrokeThickness="1"
+                                                                            StrokeShape="RoundRectangle 6"
+                                                                            HeightRequest="32" MinimumWidthRequest="32"
+                                                                            Padding="0" HorizontalOptions="Fill">
+                                                                        <Border.Triggers>
+                                                                            <DataTrigger TargetType="Border" Binding="{Binding PrimaryActionStretch}" Value="True">
                                                                                 <Setter Property="Grid.ColumnSpan" Value="3" />
                                                                             </DataTrigger>
-                                                                        </Grid.Triggers>
-                                                                        <Button Style="{StaticResource NetIconOpBtn}" Text=" "
-                                                                                CommandParameter="{Binding}" Clicked="DevicePrimaryAction_Clicked" />
+                                                                        </Border.Triggers>
+                                                                        <Border.GestureRecognizers>
+                                                                            <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                                                  Tapped="DevicePrimaryAction_Tapped" />
+                                                                        </Border.GestureRecognizers>
                                                                         <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                               InputTransparent="True"
                                                                               Fill="{DynamicResource Blue}"
                                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                                               Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
-                                                                    </Grid>
-                                                                    <Grid Grid.Column="2" IsVisible="{Binding SecondaryActionVisible}">
-                                                                        <Button Style="{StaticResource NetIconOpBtnWarn}" Text=" "
-                                                                                CommandParameter="{Binding}" Clicked="DeviceSecondaryAction_Clicked" />
+                                                                    </Border>
+                                                                    <Border Grid.Column="2"
+                                                                            IsVisible="{Binding SecondaryActionVisible}"
+                                                                            BackgroundColor="{DynamicResource WarnSoft}"
+                                                                            Stroke="{DynamicResource Warn}" StrokeThickness="1"
+                                                                            StrokeShape="RoundRectangle 6"
+                                                                            HeightRequest="32" MinimumWidthRequest="32"
+                                                                            Padding="0" HorizontalOptions="Fill">
+                                                                        <Border.GestureRecognizers>
+                                                                            <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                                                  Tapped="DeviceSecondaryAction_Tapped" />
+                                                                        </Border.GestureRecognizers>
                                                                         <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                               InputTransparent="True"
                                                                               Fill="{DynamicResource Warn}"
                                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                                               Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
-                                                                    </Grid>
+                                                                    </Border>
                                                                 </Grid>
                                                             </Grid>
                                                             <Border HeightRequest="1" StrokeThickness="0"
@@ -830,7 +863,10 @@
                                 <Button x:Name="HelpUpdateBtn" Text="检查更新" Style="{StaticResource SoftBlueBtn}"
                                         Margin="0,2,8,2" Clicked="HelpUpdate_Clicked" />
                                 <Button x:Name="HelpDiagBtn" Text="问题检查" Style="{StaticResource SoftWarnBtn}"
-                                        Margin="0,2,0,2" Clicked="HelpDiag_Clicked" />
+                                        Margin="0,2,8,2" Clicked="HelpDiag_Clicked" />
+                                <Button x:Name="HelpResetServiceBtn" Text="重置服务" Style="{StaticResource SoftWarnBtn}"
+                                        Margin="0,2,0,2" Clicked="HelpResetService_Clicked"
+                                        IsVisible="False" />
                             </FlexLayout>
                             <ProgressBar x:Name="HelpUpdateProgressBar" HeightRequest="10" Progress="0" IsVisible="False" />
                         </VerticalStackLayout>
@@ -843,12 +879,23 @@
                 </Grid>
             </Grid>
 
-            <FlexLayout x:Name="FooterBar" Grid.Row="1" Wrap="Wrap" JustifyContent="End" AlignItems="Center"
-                        Margin="0,16,0,0">
-                <Button x:Name="ApplyBtn" Text="应用" Style="{StaticResource PrimaryBtn}" Clicked="Apply_Clicked" Margin="0,0,8,4" />
-                <Button x:Name="TrayBtn" Text="隐藏到托盘" Style="{StaticResource NormalBtn}" Clicked="Tray_Clicked" Margin="0,0,8,4" />
-                <Button x:Name="ExitBtn" Text="退出" Style="{StaticResource NormalBtn}" Clicked="Exit_Clicked" Margin="0,0,0,4" />
-            </FlexLayout>
+            <!-- 底部：右侧按钮始终单行；左侧状态吃剩余宽度并截断 -->
+            <Grid x:Name="FooterBar" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
+                <VerticalStackLayout VerticalOptions="Center" Margin="0,0,12,0" Spacing="2">
+                    <Label x:Name="PlatformLabel" TextColor="{DynamicResource Muted}" FontSize="11"
+                           LineBreakMode="TailTruncation" MaxLines="1"
+                           HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                    <Label x:Name="StatusLabel" Text="就绪" TextColor="{DynamicResource Muted}" FontSize="11"
+                           LineBreakMode="TailTruncation" MaxLines="1"
+                           HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                </VerticalStackLayout>
+                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center"
+                                       HorizontalOptions="End">
+                    <Button x:Name="ApplyBtn" Text="应用" Style="{StaticResource PrimaryBtn}" Clicked="Apply_Clicked" />
+                    <Button x:Name="TrayBtn" Text="隐藏到托盘" Style="{StaticResource NormalBtn}" Clicked="Tray_Clicked" />
+                    <Button x:Name="ExitBtn" Text="退出" Style="{StaticResource NormalBtn}" Clicked="Exit_Clicked" />
+                </HorizontalStackLayout>
+            </Grid>
         </Grid>
 
         <!-- 遮罩（仅主区行，不挡顶栏汉堡；低于侧栏） -->
@@ -859,7 +906,7 @@
         </BoxView>
 
         <!-- 侧栏：宽屏固定左侧；窄屏抽屉覆盖 -->
-        <Grid x:Name="SidePane" Grid.Row="1" BackgroundColor="{DynamicResource PaneBg}"
+            <Grid x:Name="SidePane" Grid.Row="1" BackgroundColor="{DynamicResource PaneBg}"
               WidthRequest="168" HorizontalOptions="Start" ZIndex="50">
             <BoxView WidthRequest="1" Color="{DynamicResource Line}" HorizontalOptions="End" InputTransparent="True" />
             <Grid RowDefinitions="Auto,*,Auto" Padding="0,16,0,12" Margin="0,0,1,0">
@@ -954,47 +1001,44 @@
                                        Margin="8,0,0,0" />
                             </HorizontalStackLayout>
                         </Grid>
-                        <BoxView HeightRequest="1" Color="{DynamicResource Line}" Margin="16,10,16,6" />
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavLog" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="log" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavLog}"
-                                      Fill="#F97316" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavLogText" Text="日志" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavAbout" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="about" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavAbout}"
-                                      Fill="#0EA5E9" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="AboutBtnText" Text="关于" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavHelp" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="help" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavHelp}"
-                                      Fill="#EC4899" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="HelpBtnText" Text="帮助" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
                     </VerticalStackLayout>
                 </ScrollView>
 
-                <VerticalStackLayout Grid.Row="2" Margin="12,8,12,0" Spacing="4">
-                    <Label x:Name="PlatformLabel" TextColor="{DynamicResource Muted}" FontSize="11" LineBreakMode="WordWrap" />
-                    <Label x:Name="StatusLabel" Text="就绪" TextColor="{DynamicResource Muted}" FontSize="11"
-                           LineBreakMode="TailTruncation" MaxLines="2" />
+                <VerticalStackLayout Grid.Row="2" Margin="0,8,0,0" Spacing="0">
+                    <BoxView HeightRequest="1" Color="{DynamicResource Line}" Margin="16,0,16,6" />
+                    <Grid HeightRequest="40" Margin="8,2">
+                        <Button x:Name="NavLog" Style="{StaticResource SideNavBtn}" Text=" "
+                                Margin="0" Clicked="Nav_Clicked" CommandParameter="log" />
+                        <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
+                            <Path Data="{x:Static mauiIcons:MauiIcon.NavLog}"
+                                  Fill="#F97316" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
+                                  VerticalOptions="Center" />
+                            <Label x:Name="NavLogText" Text="日志" Style="{StaticResource SideNavLabel}"
+                                   Margin="8,0,0,0" />
+                        </HorizontalStackLayout>
+                    </Grid>
+                    <Grid HeightRequest="40" Margin="8,2">
+                        <Button x:Name="NavAbout" Style="{StaticResource SideNavBtn}" Text=" "
+                                Margin="0" Clicked="Nav_Clicked" CommandParameter="about" />
+                        <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
+                            <Path Data="{x:Static mauiIcons:MauiIcon.NavAbout}"
+                                  Fill="#0EA5E9" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
+                                  VerticalOptions="Center" />
+                            <Label x:Name="AboutBtnText" Text="关于" Style="{StaticResource SideNavLabel}"
+                                   Margin="8,0,0,0" />
+                        </HorizontalStackLayout>
+                    </Grid>
+                    <Grid HeightRequest="40" Margin="8,2">
+                        <Button x:Name="NavHelp" Style="{StaticResource SideNavBtn}" Text=" "
+                                Margin="0" Clicked="Nav_Clicked" CommandParameter="help" />
+                        <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
+                            <Path Data="{x:Static mauiIcons:MauiIcon.NavHelp}"
+                                  Fill="#EC4899" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
+                                  VerticalOptions="Center" />
+                            <Label x:Name="HelpBtnText" Text="帮助" Style="{StaticResource SideNavLabel}"
+                                   Margin="8,0,0,0" />
+                        </HorizontalStackLayout>
+                    </Grid>
                 </VerticalStackLayout>
             </Grid>
         </Grid>

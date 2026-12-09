@@ -180,6 +180,8 @@ public sealed partial class VideoWallLocalization
                 ["Tool.VideoWall.Loop"] = "循環播放",
                 ["Tool.VideoWall.SkipIntro"] = "跳過片頭片尾",
                 ["Tool.VideoWall.EpisodeTitle"] = "分集視頻標題",
+                ["Tool.VideoWall.AutoPlayNext"] = "自動播放下一集",
+                ["Tool.VideoWall.AutoPlayNextCountdown"] = "{0} 秒後播放下一集",
                 ["Tool.VideoWall.Aspect"] = "畫面縮放",
                 ["Tool.VideoWall.AspectFit"] = "適應窗口",
                 ["Tool.VideoWall.Diagnostics"] = "播放問題診斷",

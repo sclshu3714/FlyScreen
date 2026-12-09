@@ -792,6 +792,7 @@ public sealed class PublishService
 
         Report(progress, 48, $"{target.DisplayName}：清理调试符号…");
         StripDebugSymbols(appStaging, log);
+        StripInstallRootClutter(appStaging, log);
 
         Report(progress, 50, $"{target.DisplayName}：工具仅保留 Bundled（未安装）…");
         StripToolsInstallStateFromDir(appStaging, log);
@@ -1226,6 +1227,33 @@ public sealed class PublishService
         }
         if (pdbs.Length > 0)
             log($"已移除 {pdbs.Length} 个 .pdb 调试符号文件。");
+    }
+
+    /// <summary>
+    /// 清理非打包 MAUI/WinUI 产生的冗余磁贴/启动图 PNG（不改安装目录结构，不删 culture）。
+    /// </summary>
+    private static void StripInstallRootClutter(string dir, Action<string> log)
+    {
+        if (!Directory.Exists(dir)) return;
+        var removedFiles = 0;
+
+        foreach (var path in Directory.EnumerateFiles(dir, "appicon*.png", SearchOption.TopDirectoryOnly))
+        {
+            var name = Path.GetFileName(path);
+            // 保留可能被清单引用的主图；去掉 Tile/Splash/Store 多 scale
+            if (name.Contains("Tile", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Splash", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("StoreLogo", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("BadgeLogo", StringComparison.OrdinalIgnoreCase)
+                || System.Text.RegularExpressions.Regex.IsMatch(name, @"\.\d+\.png$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                try { File.Delete(path); removedFiles++; }
+                catch { /* ignore */ }
+            }
+        }
+
+        if (removedFiles > 0)
+            log($"已清理安装根冗余文件：删除 {removedFiles} 个磁贴/启动图。");
     }
 
     private async Task PublishUninstallerIntoAsync(
