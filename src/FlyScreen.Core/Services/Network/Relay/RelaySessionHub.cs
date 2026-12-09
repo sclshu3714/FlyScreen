@@ -83,8 +83,8 @@ public sealed class RelaySessionHub
         _settings = settings;
         SetHubCancellation(ct);
 
-        // 快照：Ensure/UI 可能并发改 ConnectionEndpoints，直接 foreach 会抛 Collection was modified
-        var endpoints = (settings.ConnectionEndpoints ?? []).ToList();
+        // 快照：Ensure/UI 可能并发改 ConnectionEndpoints；ToList 拷贝瞬时也可能踩修改，重试一次
+        var endpoints = SnapshotEndpoints(settings);
         foreach (var ep in endpoints)
         {
             if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
@@ -101,6 +101,26 @@ public sealed class RelaySessionHub
                 // 启动期失败不阻断整网；用户可用 ⚡ 重试
             }
         }
+    }
+
+    private static List<ConnectionEndpoint> SnapshotEndpoints(AppSettings settings)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                var src = settings.ConnectionEndpoints;
+                if (src == null || src.Count == 0) return [];
+                return src.ToArray().ToList();
+            }
+            catch (InvalidOperationException) when (attempt < 2)
+            {
+                // Collection was modified
+            }
+        }
+
+        try { return (settings.ConnectionEndpoints ?? []).ToArray().ToList(); }
+        catch { return []; }
     }
 
     public async Task RebindRoomKeyAsync(AppSettings settings, CancellationToken ct)
@@ -125,7 +145,7 @@ public sealed class RelaySessionHub
             catch { /* ignore */ }
         }
 
-        var endpoints = (settings.ConnectionEndpoints ?? []).ToList();
+        var endpoints = SnapshotEndpoints(settings);
         lock (_gate)
         {
             foreach (var ep in endpoints)

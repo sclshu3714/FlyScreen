@@ -75,8 +75,9 @@ public static class MauiProgram
         Microsoft.Maui.Handlers.EditorHandler.Mapper.AppendToMapping("FlyScreenScrollBar", (handler, _) =>
             Platforms.Android.MauiAndroidScrollChrome.Apply(handler.PlatformView));
 
-        // 纯图标居中：必须挂在 ContentLayout/Padding/Text/Source 末尾。
-        // 仅自定义 FlyIconSize 不够——图片加载完 MAUI 会再 MapContentLayout 冲掉 Gravity.Center。
+        // 纯图标居中：
+        // 1) Core Mapper 键是 IImageSourcePart.Source（不是 Button.ImageSource）——以前挂错键等于没挂。
+        // 2) MapImageSource 异步：必须 Replace 并 await，Icon 挂上后再强制 Gravity/Insets。
         void MapFlyIconChrome(IElementHandler handler, IElement view)
         {
             if (view is not Button button) return;
@@ -93,7 +94,38 @@ public static class MauiProgram
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.ContentLayout), MapFlyIconChrome);
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.Padding), MapFlyIconChrome);
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.Text), MapFlyIconChrome);
-        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(nameof(Button.ImageSource), MapFlyIconChrome);
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.ModifyMapping(
+            nameof(Microsoft.Maui.IImageSourcePart.Source),
+            (handler, view, previous) =>
+            {
+                _ = MapImageSourceThenCenterAsync(handler, view, previous);
+            });
+
+        static async Task MapImageSourceThenCenterAsync(
+            IElementHandler handler,
+            IButton view,
+            Action<IElementHandler, IButton>? previous)
+        {
+            if (handler is not Microsoft.Maui.Handlers.IButtonHandler buttonHandler)
+            {
+                previous?.Invoke(handler, view);
+                return;
+            }
+
+            try
+            {
+                await Microsoft.Maui.Handlers.ButtonHandler
+                    .MapImageSourceAsync(buttonHandler, (Microsoft.Maui.IImage)(object)view)
+                    .ConfigureAwait(true);
+            }
+            catch
+            {
+                try { previous?.Invoke(handler, view); } catch { /* ignore */ }
+            }
+
+            if (view is Button button && handler.PlatformView is Android.Views.View native)
+                Platforms.Android.MauiButtonIconSize.AfterImageLoaded(button, native);
+        }
 
         // StyleClass=Mono → 系统等宽；勿用 FontFamily=Consolas（Win 未打包会炸 FontManager）
         Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenMono", (handler, view) =>

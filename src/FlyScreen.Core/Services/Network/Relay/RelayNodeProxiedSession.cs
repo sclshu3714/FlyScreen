@@ -1,13 +1,17 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using FlyScreen.Models;
 
 namespace FlyScreen.Services.Network.Relay;
 
 /// <summary>
 /// 中继节点为某一布局对端维持的独立信令 WebSocket（用对端身份 hello，不复用本机 RelayClient）。
+/// 入站 relay.open：拨该对端局域网 TCP，透明拼接字节管道。
 /// </summary>
 public sealed class RelayNodeProxiedSession : IAsyncDisposable
 {
@@ -16,9 +20,17 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
 
     private readonly object _gate = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _readyWaits =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _accepting = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ProxyPipe> _pipes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<byte[]>> _earlyBinary =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private CancellationTokenSource? _runCts;
     private Task? _runTask;
     private ClientWebSocket? _socket;
+    private Func<CancellationToken, Task<TcpClient?>>? _peerDial;
     private volatile bool _registered;
     private volatile string _lastError = "";
     private int? _lastRttMs;
@@ -39,6 +51,9 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         ServiceAddress = serviceAddress;
         DeviceId = deviceId;
     }
+
+    /// <summary>入站中继时拨被代注册对端的 TCP（局域网），勿拨本机监听。</summary>
+    public void SetPeerDial(Func<CancellationToken, Task<TcpClient?>>? dial) => _peerDial = dial;
 
     public async Task<RelayConnectResult> EnsureRegisteredAsync(
         string wsUrl,
@@ -104,6 +119,7 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
 
     public async Task StopAsync()
     {
+        FailPipes();
         var cts = _runCts;
         _runCts = null;
         if (cts != null)
@@ -196,7 +212,9 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         finally
         {
             _registered = false;
-            _socket = null;
+            if (ReferenceEquals(_socket, null) == false)
+                _socket = null;
+            FailPipes();
         }
     }
 
@@ -206,8 +224,11 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         timeout.CancelAfter(HandshakeTimeout);
         while (!timeout.IsCancellationRequested)
         {
-            var msg = await ReceiveJsonAsync(socket, timeout.Token).ConfigureAwait(false);
-            if (msg == null) throw new InvalidOperationException("连接已关闭");
+            var raw = await ReceiveRawAsync(socket, timeout.Token).ConfigureAwait(false);
+            if (raw == null) throw new InvalidOperationException("连接已关闭");
+            if (raw.Value.Type != WebSocketMessageType.Text) continue;
+            var msg = DecodeJson(raw.Value.Data);
+            if (msg == null) continue;
             if (string.Equals(msg.Type, RelayMessageTypes.Error, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(string.IsNullOrWhiteSpace(msg.Message) ? msg.Code ?? "error" : msg.Message);
             if (string.Equals(msg.Type, RelayMessageTypes.Registered, StringComparison.OrdinalIgnoreCase))
@@ -228,9 +249,20 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     {
         while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
         {
-            var msg = await ReceiveJsonAsync(socket, ct).ConfigureAwait(false);
-            if (msg == null) break;
-            if (string.IsNullOrWhiteSpace(msg.Type)) continue;
+            var raw = await ReceiveRawAsync(socket, ct).ConfigureAwait(false);
+            if (raw == null) break;
+            if (raw.Value.Type == WebSocketMessageType.Binary)
+            {
+                DispatchBinary(raw.Value.Data);
+                continue;
+            }
+
+            if (raw.Value.Type != WebSocketMessageType.Text || raw.Value.Data.Length == 0)
+                continue;
+
+            var msg = DecodeJson(raw.Value.Data);
+            if (msg == null || string.IsNullOrWhiteSpace(msg.Type)) continue;
+
             switch (msg.Type.ToLowerInvariant())
             {
                 case RelayMessageTypes.Devices:
@@ -239,6 +271,27 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
                 case RelayMessageTypes.DeviceUpdated:
                     if (msg.Device != null)
                         ApplyDevicePatch(msg.Device);
+                    break;
+                case RelayMessageTypes.Signal:
+                    if (string.Equals(msg.MsgType, "relay-request", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(msg.From)
+                        && !string.IsNullOrWhiteSpace(msg.SessionId))
+                    {
+                        var from = msg.From!;
+                        var sid = msg.SessionId!;
+                        _ = Task.Run(() => AcceptIncomingRelayAsync(from, sid, ct), ct);
+                    }
+
+                    break;
+                case RelayMessageTypes.RelayReady:
+                    if (!string.IsNullOrWhiteSpace(msg.SessionId)
+                        && _readyWaits.TryRemove(msg.SessionId, out var ready))
+                        ready.TrySetResult(true);
+                    break;
+                case RelayMessageTypes.RelayPeerLeft:
+                    if (!string.IsNullOrWhiteSpace(msg.SessionId)
+                        && _pipes.TryGetValue(msg.SessionId, out var left))
+                        ClosePipe(left, notify: false);
                     break;
                 case RelayMessageTypes.Pong:
                     if (msg.Ts is long sent)
@@ -249,10 +302,257 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
                     }
                     break;
                 case RelayMessageTypes.Error:
-                    _lastError = string.IsNullOrWhiteSpace(msg.Message) ? msg.Code ?? "error" : msg.Message;
-                    return;
+                    if (!string.IsNullOrWhiteSpace(msg.SessionId)
+                        && _readyWaits.TryRemove(msg.SessionId, out var failed))
+                        failed.TrySetResult(false);
+                    else
+                        _lastError = string.IsNullOrWhiteSpace(msg.Message) ? msg.Code ?? "error" : msg.Message;
+                    break;
             }
         }
+    }
+
+    private async Task AcceptIncomingRelayAsync(string fromDeviceId, string sessionId, CancellationToken ct)
+    {
+        if (!_accepting.TryAdd(sessionId, 0)) return;
+        var wait = ArmReady(sessionId);
+        TcpClient? peerTcp = null;
+        try
+        {
+            var socket = _socket;
+            if (socket == null || !_registered) return;
+
+            var dial = _peerDial;
+            var dialTask = dial != null
+                ? DialPeerSafeAsync(dial, ct)
+                : Task.FromResult<TcpClient?>(null);
+
+            await SendAsync(socket, new RelayWireMessage
+            {
+                Type = RelayMessageTypes.RelayOpen,
+                PeerId = fromDeviceId,
+                SessionId = sessionId
+            }, ct).ConfigureAwait(false);
+
+            var ready = await WaitReadyAsync(wait, sessionId, TimeSpan.FromSeconds(12), ct).ConfigureAwait(false);
+            peerTcp = await dialTask.ConfigureAwait(false);
+
+            if (!ready)
+            {
+                try { peerTcp?.Dispose(); } catch { /* ignore */ }
+                peerTcp = null;
+                return;
+            }
+
+            if (peerTcp == null || !peerTcp.Connected)
+            {
+                try { peerTcp?.Dispose(); } catch { /* ignore */ }
+                peerTcp = null;
+                await SendCloseAsync(sessionId, ct).ConfigureAwait(false);
+                return;
+            }
+
+            StartPipe(sessionId, peerTcp, ct);
+            peerTcp = null;
+        }
+        catch (OperationCanceledException)
+        {
+            _readyWaits.TryRemove(sessionId, out _);
+        }
+        catch
+        {
+            _readyWaits.TryRemove(sessionId, out _);
+        }
+        finally
+        {
+            try { peerTcp?.Dispose(); } catch { /* ignore */ }
+            _accepting.TryRemove(sessionId, out _);
+        }
+    }
+
+    private static async Task<TcpClient?> DialPeerSafeAsync(
+        Func<CancellationToken, Task<TcpClient?>> dial, CancellationToken ct)
+    {
+        try { return await dial(ct).ConfigureAwait(false); }
+        catch { return null; }
+    }
+
+    private TaskCompletionSource<bool> ArmReady(string sessionId)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _readyWaits[sessionId] = tcs;
+        return tcs;
+    }
+
+    private async Task<bool> WaitReadyAsync(
+        TaskCompletionSource<bool> wait, string sessionId, TimeSpan timeout, CancellationToken ct)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(timeout);
+        try
+        {
+            var completed = await Task.WhenAny(wait.Task, Task.Delay(Timeout.Infinite, timeoutCts.Token))
+                .ConfigureAwait(false);
+            if (completed != wait.Task)
+            {
+                _readyWaits.TryRemove(sessionId, out _);
+                return false;
+            }
+
+            return await wait.Task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            _readyWaits.TryRemove(sessionId, out _);
+            return false;
+        }
+    }
+
+    private void StartPipe(string sessionId, TcpClient tcp, CancellationToken sessionCt)
+    {
+        if (!Guid.TryParseExact(sessionId, "N", out var guid))
+        {
+            try { tcp.Dispose(); } catch { /* ignore */ }
+            return;
+        }
+
+        var pipeCts = CancellationTokenSource.CreateLinkedTokenSource(sessionCt);
+        var pipe = new ProxyPipe(sessionId, guid, tcp, pipeCts);
+        if (!_pipes.TryAdd(sessionId, pipe))
+        {
+            pipeCts.Dispose();
+            try { tcp.Dispose(); } catch { /* ignore */ }
+            return;
+        }
+
+        if (_earlyBinary.TryRemove(sessionId, out var early))
+        {
+            while (early.TryDequeue(out var chunk))
+                pipe.Incoming.Writer.TryWrite(chunk);
+        }
+
+        _ = Task.Run(() => PumpPipeAsync(pipe));
+    }
+
+    private async Task PumpPipeAsync(ProxyPipe pipe)
+    {
+        var ct = pipe.Cts.Token;
+        try
+        {
+            var stream = pipe.Tcp.GetStream();
+            var readTask = Task.Run(async () =>
+            {
+                var buf = new byte[64 * 1024];
+                while (!ct.IsCancellationRequested)
+                {
+                    var n = await stream.ReadAsync(buf, ct).ConfigureAwait(false);
+                    if (n <= 0) break;
+                    await SendBinaryAsync(pipe.SessionGuid, buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                }
+            }, ct);
+
+            var writeTask = Task.Run(async () =>
+            {
+                await foreach (var chunk in pipe.Incoming.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+                    await stream.WriteAsync(chunk, ct).ConfigureAwait(false);
+            }, ct);
+
+            await Task.WhenAny(readTask, writeTask).ConfigureAwait(false);
+        }
+        catch
+        {
+            // closed
+        }
+        finally
+        {
+            ClosePipe(pipe, notify: true);
+        }
+    }
+
+    private void DispatchBinary(byte[] data)
+    {
+        if (data.Length < 17 || data[0] != 0x01) return;
+        Guid guid;
+        try { guid = new Guid(data.AsSpan(1, 16)); }
+        catch { return; }
+
+        var sid = guid.ToString("N");
+        var payload = new byte[data.Length - 17];
+        Buffer.BlockCopy(data, 17, payload, 0, payload.Length);
+
+        if (_pipes.TryGetValue(sid, out var pipe))
+        {
+            pipe.Incoming.Writer.TryWrite(payload);
+            return;
+        }
+
+        var q = _earlyBinary.GetOrAdd(sid, _ => new ConcurrentQueue<byte[]>());
+        if (q.Count < 64)
+            q.Enqueue(payload);
+    }
+
+    private async Task SendBinaryAsync(Guid session, ReadOnlyMemory<byte> payload, CancellationToken ct)
+    {
+        var socket = _socket;
+        if (socket == null || socket.State != WebSocketState.Open) return;
+        var frame = new byte[17 + payload.Length];
+        frame[0] = 0x01;
+        session.TryWriteBytes(frame.AsSpan(1, 16));
+        payload.Span.CopyTo(frame.AsSpan(17));
+        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (socket.State != WebSocketState.Open) return;
+            await socket.SendAsync(frame, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    private async Task SendCloseAsync(string sessionId, CancellationToken ct)
+    {
+        var socket = _socket;
+        if (socket == null) return;
+        try
+        {
+            await SendAsync(socket, new RelayWireMessage
+            {
+                Type = RelayMessageTypes.RelayClose,
+                SessionId = sessionId
+            }, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // closed
+        }
+    }
+
+    private void ClosePipe(ProxyPipe pipe, bool notify)
+    {
+        if (!_pipes.TryRemove(pipe.SessionId, out _)) return;
+        _earlyBinary.TryRemove(pipe.SessionId, out _);
+        try { pipe.Incoming.Writer.TryComplete(); } catch { /* ignore */ }
+        try { pipe.Tcp.Close(); } catch { /* ignore */ }
+        try { pipe.Cts.Cancel(); } catch { /* ignore */ }
+        if (notify)
+            _ = SendCloseAsync(pipe.SessionId, CancellationToken.None);
+    }
+
+    private void FailPipes()
+    {
+        foreach (var kv in _readyWaits.ToArray())
+        {
+            if (_readyWaits.TryRemove(kv.Key, out var wait))
+                wait.TrySetResult(false);
+        }
+
+        foreach (var pipe in _pipes.Values.ToArray())
+            ClosePipe(pipe, notify: false);
+
+        foreach (var key in _earlyBinary.Keys.ToArray())
+            _earlyBinary.TryRemove(key, out _);
     }
 
     private async Task PingLoopAsync(ClientWebSocket socket, CancellationToken ct)
@@ -275,8 +575,6 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     private void ApplyDevices(List<RelayDeviceDto>? dtos)
     {
         if (dtos == null) return;
-        // 代注册会话在中继节点上跑：禁止按节点本机网段过滤，否则会把请求方该看到的跨网设备滤光。
-        // 「同局域网不进服务清单」只在请求方写入 DiscoveredDevices 时做。
         var filtered = dtos
             .Where(d => !string.IsNullOrWhiteSpace(d.Name))
             .Where(d => !string.Equals(d.Id, DeviceId, StringComparison.OrdinalIgnoreCase))
@@ -323,7 +621,8 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(HandshakeTimeout);
-        var msg = await ReceiveJsonAsync(socket, timeout.Token).ConfigureAwait(false);
+        var raw = await ReceiveRawAsync(socket, timeout.Token).ConfigureAwait(false);
+        var msg = raw is { Type: WebSocketMessageType.Text } ? DecodeJson(raw.Value.Data) : null;
         if (!string.Equals(msg?.Type, RelayMessageTypes.Welcome, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("未收到 welcome");
     }
@@ -344,36 +643,60 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         }
     }
 
-    private static async Task<RelayWireMessage?> ReceiveJsonAsync(ClientWebSocket socket, CancellationToken ct)
+    private static async Task<(WebSocketMessageType Type, byte[] Data)?> ReceiveRawAsync(
+        ClientWebSocket socket, CancellationToken ct)
     {
-        var buffer = new byte[64 * 1024];
         using var ms = new MemoryStream();
+        var buffer = new byte[64 * 1024];
+        var type = WebSocketMessageType.Text;
         while (true)
         {
             var result = await socket.ReceiveAsync(buffer, ct).ConfigureAwait(false);
             if (result.MessageType == WebSocketMessageType.Close)
                 return null;
-            if (result.MessageType != WebSocketMessageType.Text)
-            {
-                // 代注册会话暂不处理二进制中继帧
-                if (result.EndOfMessage && ms.Length == 0)
-                    continue;
-                ms.SetLength(0);
-                continue;
-            }
-
-            ms.Write(buffer, 0, result.Count);
-            if (!result.EndOfMessage) continue;
-            var json = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-            ms.SetLength(0);
-            try
-            {
-                return JsonSerializer.Deserialize<RelayWireMessage>(json, RelayWire.JsonOptions);
-            }
-            catch
-            {
-                return null;
-            }
+            type = result.MessageType;
+            if (result.Count > 0)
+                ms.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage)
+                break;
+            if (ms.Length > 2_000_000)
+                throw new InvalidOperationException("消息过大");
         }
+
+        return (type, ms.ToArray());
+    }
+
+    private static RelayWireMessage? DecodeJson(byte[] data)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<RelayWireMessage>(
+                Encoding.UTF8.GetString(data), RelayWire.JsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed class ProxyPipe
+    {
+        public ProxyPipe(string sessionId, Guid sessionGuid, TcpClient tcp, CancellationTokenSource cts)
+        {
+            SessionId = sessionId;
+            SessionGuid = sessionGuid;
+            Tcp = tcp;
+            Cts = cts;
+        }
+
+        public string SessionId { get; }
+        public Guid SessionGuid { get; }
+        public TcpClient Tcp { get; }
+        public CancellationTokenSource Cts { get; }
+        public Channel<byte[]> Incoming { get; } = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = true
+        });
     }
 }

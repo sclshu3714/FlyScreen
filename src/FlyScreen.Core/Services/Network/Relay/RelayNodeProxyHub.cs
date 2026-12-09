@@ -23,6 +23,7 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
         int tcpPort,
         List<RelayAddressCandidate>? candidates,
         string clientEndpointId,
+        Func<CancellationToken, Task<System.Net.Sockets.TcpClient?>>? peerDial,
         CancellationToken ct)
     {
         peerName = (peerName ?? "").Trim();
@@ -47,6 +48,7 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
         {
             ClientEndpointId = (clientEndpointId ?? "").Trim()
         };
+        session.SetPeerDial(peerDial);
         session.DevicesChanged += OnSessionDevicesChanged;
         _sessions[key] = session;
 

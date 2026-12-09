@@ -73,6 +73,11 @@ public static class MauiIconImage
             && (button.Padding.Left != 0 || button.Padding.Top != 0
                 || button.Padding.Right != 0 || button.Padding.Bottom != 0))
             button.Padding = new Thickness(0);
+        // SoftBlueBtn/NormalBtn 默认 MinWidth=88，纯图标方钮会被拉宽且图标贴左；有明确边长时压到同宽
+        if (iconOnly
+            && button.WidthRequest > 0
+            && button.MinimumWidthRequest > button.WidthRequest)
+            button.MinimumWidthRequest = button.WidthRequest;
         var source = Create(iconCode, fill, iconSize);
         if (!ReferenceEquals(button.ImageSource, source))
             button.ImageSource = source;

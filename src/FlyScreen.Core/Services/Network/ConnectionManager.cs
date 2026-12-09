@@ -2067,6 +2067,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         var ct = _cts?.Token ?? CancellationToken.None;
         try
         {
+            var dialCandidates = req.Candidates;
             var result = await RelayNodeProxy.EnsureForPeerAsync(
                 peerName,
                 localEp.Address.Trim(),
@@ -2075,8 +2076,9 @@ public sealed class ConnectionManager : IAsyncDisposable
                 machineName,
                 peerPlatform!,
                 tcpPort,
-                req.Candidates,
+                dialCandidates,
                 req.EndpointId,
+                dialCt => DialProxiedPeerAsync(peerName, dialCandidates, tcpPort, dialCt),
                 ct).ConfigureAwait(false);
 
             List<RelayDeviceDto>? dtos = null;
@@ -2089,6 +2091,65 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             await ReplyAsync(false, ex.Message, null, null).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// 中继节点收到 relay.open 时拨被代注册对端的局域网 TCP（勿拨本机监听）。
+    /// 优先发现表 / 已有会话，再试 hello 候选地址。
+    /// </summary>
+    private async Task<TcpClient?> DialProxiedPeerAsync(
+        string peerName,
+        List<RelayAddressCandidate>? candidates,
+        int tcpPort,
+        CancellationToken ct)
+    {
+        var port = tcpPort is > 0 and <= 65535 ? tcpPort : (_settings.TcpPort > 0 ? _settings.TcpPort : 15155);
+        var targets = new List<(string Ip, int Port)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string? ip, int p)
+        {
+            if (string.IsNullOrWhiteSpace(ip) || p <= 0) return;
+            if (!IPAddress.TryParse(ip, out var addr) || IPAddress.IsLoopback(addr)) return;
+            if (!DiscoveryService.IsUsableLanIpv4(ip) && !LooksLikeDnsHost(ip)) return;
+            var key = $"{ip}:{p}";
+            if (!seen.Add(key)) return;
+            targets.Add((ip, p));
+        }
+
+        foreach (var t in await GetConnectTargetsAsync(peerName, ct).ConfigureAwait(false))
+            Add(t.Ip, t.Port > 0 ? t.Port : port);
+
+        if (candidates != null)
+        {
+            foreach (var c in candidates.OrderBy(x => x.Priority))
+            {
+                var addr = (c.Address ?? "").Trim();
+                if (addr.Length == 0) continue;
+                if (IPAddress.TryParse(addr, out _))
+                    Add(addr, port);
+                else if (LooksLikeDnsHost(addr))
+                {
+                    var resolved = await NicService.ResolveHostAsync(addr, ct).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(resolved))
+                        Add(resolved, port);
+                }
+            }
+        }
+
+        foreach (var (ip, p) in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IPAddress.TryParse(ip, out var address)) continue;
+            var client = new TcpClient(address.AddressFamily) { NoDelay = true };
+            if (address.AddressFamily == AddressFamily.InterNetwork)
+                BindOutbound(client, ip);
+            if (await ConnectWithTimeoutAsync(client, address, p, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+                return client;
+            try { client.Dispose(); } catch { /* ignore */ }
+        }
+
+        return null;
     }
 
     private void OnRelayNodeProxiedDevicesChanged(
