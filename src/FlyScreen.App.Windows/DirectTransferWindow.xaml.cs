@@ -128,11 +128,8 @@ public partial class DirectTransferWindow : Window
     private void RefreshPeers()
     {
         _peers.Clear();
-        foreach (var name in _host.Connections.ConfiguredPeers())
-        {
-            if (!_host.Connections.IsPeerReachable(name)) continue;
-            _peers.Add(new PeerOption(name));
-        }
+        foreach (var p in _host.Connections.ListDirectTransferPeers())
+            _peers.Add(new PeerOption(p));
     }
 
     private async void PeerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -293,10 +290,22 @@ public partial class DirectTransferWindow : Window
 
     private sealed class PeerOption
     {
-        public PeerOption(string name) => Name = name;
+        public PeerOption(DirectTransferPeerInfo info)
+        {
+            Name = info.Name;
+            Display = Format(info);
+        }
+
         public string Name { get; }
-        public string Display => Name;
+        public string Display { get; }
         public override string ToString() => Display;
+
+        private static string Format(DirectTransferPeerInfo info)
+        {
+            var state = info.Reachable ? "已连接" : info.Online ? "在线" : "离线";
+            var kind = string.IsNullOrWhiteSpace(info.KindLabel) ? "" : info.KindLabel + " · ";
+            return $"{info.Name}（{kind}{state}）";
+        }
     }
 
     private sealed class FolderPreset

@@ -27,7 +27,10 @@ internal sealed class MacDesktopShellHost : IDesktopShellHost
         _host.Transfers.SetClipboardSink(_clipSink);
         _clipCoord = new DesktopClipboardCoordinator(host.Settings, host.Transfers, _clipSink);
         // 网络启动前挂好从机 UI，避免 Offer 已 Accept 却无全屏窗
-        _screenExtendUi = new ScreenExtendDesktopController(host.ScreenExtend);
+        _screenExtendUi = new ScreenExtendDesktopController(host.ScreenExtend)
+        {
+            ClipboardApply = _clipSink
+        };
         _host.EdgeDrag.ConfirmConflict = EdgeDragConflictPrompt.AskAsync;
     }
 

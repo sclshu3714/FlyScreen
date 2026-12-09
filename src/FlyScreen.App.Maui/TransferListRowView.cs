@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using FlyScreen.Models;
 using FlyScreen.Ui.Theme.Icons;
 using FlyScreen.Ui.Theme.Maui.Icons;
@@ -12,6 +13,9 @@ public sealed class TransferListRowView : ContentView
     private readonly Grid _grid;
     private readonly View _peer;
     private readonly View _size;
+    private readonly BoxView _progressFill;
+    private readonly Grid _progressHost;
+    private TransferItem? _bound;
 
     public TransferListRowView()
     {
@@ -82,22 +86,58 @@ public sealed class TransferListRowView : ContentView
         _grid.Add(status, 4);
         _grid.Add(deleteHit, 5);
 
-        var progress = new ProgressBar
+        // 行背景进度：色条垂直铺满整行，宽度按 ProgressFraction
+        _progressFill = new BoxView
         {
-            HeightRequest = 40,
+            Color = Color.FromArgb("#402563EB"),
+            HorizontalOptions = LayoutOptions.Start,
             VerticalOptions = LayoutOptions.Fill,
-            BackgroundColor = Colors.Transparent,
-            ProgressColor = Color.FromArgb("#402563EB"),
-            InputTransparent = true
+            InputTransparent = true,
+            IsVisible = false
         };
-        progress.SetBinding(ProgressBar.ProgressProperty, nameof(TransferItem.ProgressFraction));
-        progress.SetBinding(IsVisibleProperty, nameof(TransferItem.ShowProgressBackground));
+        _progressHost = new Grid { InputTransparent = true };
+        _progressHost.Add(_progressFill);
+        _progressHost.SizeChanged += (_, _) => SyncProgressWidth();
 
         var root = new Grid();
-        root.Add(progress);
+        root.Add(_progressHost);
         root.Add(_grid);
         Content = root;
         Loaded += (_, _) => ApplySharedWidths();
+        BindingContextChanged += OnBindingContextChanged;
+    }
+
+    private void OnBindingContextChanged(object? sender, EventArgs e)
+    {
+        if (_bound != null)
+            _bound.PropertyChanged -= OnItemPropertyChanged;
+        _bound = BindingContext as TransferItem;
+        if (_bound != null)
+            _bound.PropertyChanged += OnItemPropertyChanged;
+        SyncProgressWidth();
+    }
+
+    private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null
+            or nameof(TransferItem.ProgressFraction)
+            or nameof(TransferItem.ShowProgressBackground)
+            or nameof(TransferItem.Progress))
+            SyncProgressWidth();
+    }
+
+    private void SyncProgressWidth()
+    {
+        if (_bound == null || !_bound.ShowProgressBackground)
+        {
+            _progressFill.IsVisible = false;
+            return;
+        }
+
+        _progressFill.IsVisible = true;
+        var w = _progressHost.Width;
+        if (w <= 0) w = Width;
+        _progressFill.WidthRequest = Math.Max(0, w * Math.Clamp(_bound.ProgressFraction, 0, 1));
     }
 
     public void ApplySharedWidths()

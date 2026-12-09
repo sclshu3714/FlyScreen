@@ -74,7 +74,7 @@
                       TitleColor="{DynamicResource Muted}"
                       HorizontalOptions="Fill"
                       VerticalOptions="Center"
-                      ItemDisplayBinding="{Binding Name}"
+                      ItemDisplayBinding="{Binding Display}"
                       SelectedIndexChanged="PeerPicker_SelectedIndexChanged" />
 
               <Label x:Name="PresetLabel" Grid.Row="1" Text="常用位置" VerticalOptions="Center"

@@ -87,6 +87,7 @@ public partial class ScreenExtendSinkWindow : Window
         InitializeComponent();
         KeyDown += OnKeyDown;
         KeyUp += OnKeyUp;
+        TextInput += OnTextInput;
         Activated += (_, _) =>
         {
             FocusPlaybackSurface();
@@ -97,7 +98,10 @@ public partial class ScreenExtendSinkWindow : Window
         Closed += (_, _) =>
         {
             if (_session != null)
+            {
                 _session.RemoteControlChanged -= OnRemoteControlChanged;
+                _session.ProjectionClipboardReceived -= OnProjectionClipboard;
+            }
             DetachCapture();
             _cursorIdle.EndSession();
             _cursorIdle.Dispose();
@@ -120,12 +124,23 @@ public partial class ScreenExtendSinkWindow : Window
 
     public bool HasTabs => _tabs.Count > 0;
 
+    /// <summary>投影回控剪贴板：本机采集（可选，由宿主注入）。</summary>
+    public Func<Task<FlyScreen.Services.Clipboard.ClipboardInlineData?>>? CaptureClipboardAsync { get; set; }
+
+    /// <summary>投影回控剪贴板：写入本机（可选）。</summary>
+    public Action<FlyScreen.Services.Clipboard.ClipboardInlineData>? ApplyClipboard { get; set; }
+
     public void BindSession(ScreenExtendService service)
     {
         if (_session != null)
+        {
             _session.RemoteControlChanged -= OnRemoteControlChanged;
+            _session.ProjectionClipboardReceived -= OnProjectionClipboard;
+        }
+
         _session = service;
         _session.RemoteControlChanged += OnRemoteControlChanged;
+        _session.ProjectionClipboardReceived += OnProjectionClipboard;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
@@ -137,6 +152,16 @@ public partial class ScreenExtendSinkWindow : Window
         {
             DetachCapture();
             TryAttachCapture();
+        });
+    }
+
+    private void OnProjectionClipboard(FlyScreen.Services.Clipboard.ClipboardInlineData data, bool fromSink)
+    {
+        if (fromSink || data == null || data.IsEmpty) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            try { ApplyClipboard?.Invoke(data); }
+            catch { /* ignore */ }
         });
     }
 
@@ -855,6 +880,9 @@ public partial class ScreenExtendSinkWindow : Window
         return -1;
     }
 
+    /// <summary>最近一次 KeyDown 的 VK；非 0 时 TextInput 不再发，避免字母双注入。</summary>
+    private ushort _lastReverseKeyDownVk;
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Tab && _chromeFullscreen)
@@ -866,14 +894,55 @@ public partial class ScreenExtendSinkWindow : Window
 
         if (_session?.CanSendReverseInput != true) return;
         var vk = ToWindowsVk(e.Key);
-        if (vk == 0) return;
+        _lastReverseKeyDownVk = vk;
+        if (vk == 0) return; // IME 吞键时交给 TextInput
         e.Handled = true;
         _reverseKeys.Observe(vk, down: true, IsExtended(e.Key));
+
+        var mods = e.KeyModifiers;
+        if (vk == 0x56
+            && mods.HasFlag(KeyModifiers.Control)
+            && !mods.HasFlag(KeyModifiers.Alt))
+        {
+            _ = PushLocalClipboardThenPasteKeyAsync(vk, IsExtended(e.Key));
+            return;
+        }
+
         _ = _session.SendReverseKeyAsync(vk, down: true, extended: IsExtended(e.Key));
+    }
+
+    private void OnTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (_session?.CanSendReverseInput != true) return;
+        if (_lastReverseKeyDownVk != 0) return;
+        if (string.IsNullOrEmpty(e.Text)) return;
+        e.Handled = true;
+        _ = _session.SendReverseKeyAsync(0, down: true, text: e.Text);
+    }
+
+    private async Task PushLocalClipboardThenPasteKeyAsync(ushort vk, bool extended)
+    {
+        if (_session == null) return;
+        try
+        {
+            var capture = CaptureClipboardAsync;
+            if (capture != null)
+            {
+                var inline = await capture().ConfigureAwait(true);
+                if (inline is { IsEmpty: false })
+                    await _session.SendProjectionClipboardAsync(inline, fromSink: true).ConfigureAwait(true);
+                await Task.Delay(60).ConfigureAwait(true);
+            }
+        }
+        catch { /* ignore */ }
+
+        if (_session?.CanSendReverseInput == true)
+            await _session.SendReverseKeyAsync(vk, down: true, extended: extended).ConfigureAwait(true);
     }
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
+        _lastReverseKeyDownVk = 0;
         if (_session?.CanSendReverseInput != true) return;
         var vk = ToWindowsVk(e.Key);
         if (vk == 0) return;

@@ -41,6 +41,9 @@ public sealed class ScreenExtendDesktopController : IDisposable
     public Func<IReadOnlyList<string>>? ListAddablePeers { get; set; }
     public Func<string, Task>? StartExtraProjection { get; set; }
 
+    /// <summary>投影回控剪贴板读写（由 Desktop 宿主注入 AvaloniaClipboardApplySink）。</summary>
+    public Services.AvaloniaClipboardApplySink? ClipboardApply { get; set; }
+
     private static (int Width, int Height) ReadPrimarySize()
     {
         try
@@ -70,6 +73,16 @@ public sealed class ScreenExtendDesktopController : IDisposable
             () => _ = _service.StopAsync("sink-close"),
             () => ListAddablePeers?.Invoke() ?? [],
             remote => StartExtraProjection?.Invoke(remote) ?? Task.CompletedTask);
+        WireSinkClipboard();
+    }
+
+    private void WireSinkClipboard()
+    {
+        if (_sink == null) return;
+        var clip = ClipboardApply;
+        if (clip == null) return;
+        _sink.CaptureClipboardAsync = () => clip.TryCaptureInlineAsync();
+        _sink.ApplyClipboard = d => clip.ApplyInline(d);
     }
 
     private void OnSinkReady(string peer)

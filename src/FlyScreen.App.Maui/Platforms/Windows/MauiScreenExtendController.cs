@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using FlyScreen.Native;
 using FlyScreen.ScreenExtend;
+using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Win32Clipboard;
 using FlyScreen.Ui.Theme.Icons;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Input;
@@ -50,6 +52,7 @@ public sealed class MauiScreenExtendController : IDisposable
         _service.SessionEnded += OnSessionEnded;
         _service.FrameReceived += OnFrame;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.ProjectionClipboardReceived += OnProjectionClipboard;
         _service.RemoteControlChanged += OnHostRemoteControlChanged;
         _service.ShouldAcceptOffer = (_, _) => true;
         _service.GetSinkDisplayInfo = () =>
@@ -367,11 +370,46 @@ public sealed class MauiScreenExtendController : IDisposable
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                        if (!input.Down
+                            && (input.VirtualKey is 0x43 or 0x58)
+                            && (_reverseInjectedKeys.IsDown(0x11)
+                                || _reverseInjectedKeys.IsDown(0xA2)
+                                || _reverseInjectedKeys.IsDown(0xA3)))
+                            _ = EchoHostClipboardToSinkAsync();
                     }
                     break;
             }
         }
         catch { /* ignore inject errors */ }
+    }
+
+    private void OnProjectionClipboard(ClipboardInlineData data, bool fromSink)
+    {
+        if (!fromSink) return;
+        if (_service.Role != ScreenExtendRole.Host || !_service.RemoteControl) return;
+        _ = MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            try
+            {
+                // 优先 Win32，失败再 WinRT
+                if (!Win32InlineClipboard.TryApply(data))
+                    await MauiWinClipboardInline.ApplyAsync(data).ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+        });
+    }
+
+    private async Task EchoHostClipboardToSinkAsync()
+    {
+        try
+        {
+            await Task.Delay(80).ConfigureAwait(false);
+            var inline = await MainThread.InvokeOnMainThreadAsync(MauiWinClipboardInline.TryCaptureAsync)
+                .ConfigureAwait(false);
+            if (inline == null || inline.IsEmpty) return;
+            await _service.SendProjectionClipboardAsync(inline, fromSink: false).ConfigureAwait(false);
+        }
+        catch { /* ignore */ }
     }
 
     private void OnHostRemoteControlChanged()
@@ -642,6 +680,7 @@ public sealed class MauiScreenExtendController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.ProjectionClipboardReceived -= OnProjectionClipboard;
         _service.RemoteControlChanged -= OnHostRemoteControlChanged;
         FlushReverseInjectedKeys();
         foreach (var d in _h264ByPeer.Values) d.Dispose();
@@ -968,6 +1007,7 @@ public sealed class MauiScreenExtendSinkWindow
         _contentHost.AllowFocusOnInteraction = true;
         _shell.KeyDown += Root_KeyDown;
         _shell.KeyUp += Root_KeyUp;
+        _shell.CharacterReceived += Root_CharacterReceived;
         _cursorIdle.ShowLocalCursorChanged += ApplyLocalCursor;
 
         _window = new Microsoft.UI.Xaml.Window { Title = "玄鸟投影", Content = _shell };
@@ -2111,9 +2151,14 @@ public sealed class MauiScreenExtendSinkWindow
     public void BindSession(ScreenExtendService service)
     {
         if (_session != null)
+        {
             _session.RemoteControlChanged -= OnRemoteControlChanged;
+            _session.ProjectionClipboardReceived -= OnSinkProjectionClipboard;
+        }
+
         _session = service;
         _session.RemoteControlChanged += OnRemoteControlChanged;
+        _session.ProjectionClipboardReceived += OnSinkProjectionClipboard;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
@@ -2275,6 +2320,23 @@ public sealed class MauiScreenExtendSinkWindow
         try { _onCloseWindow(); } catch { /* ignore */ }
     }
 
+    private void OnSinkProjectionClipboard(ClipboardInlineData data, bool fromSink)
+    {
+        if (fromSink || data == null || data.IsEmpty) return;
+        _ = MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            try
+            {
+                if (!Win32InlineClipboard.TryApply(data))
+                    await MauiWinClipboardInline.ApplyAsync(data).ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+        });
+    }
+
+    /// <summary>最近一次 KeyDown 的 VK；非 0 时 CharacterReceived 不再发，避免字母双注入。</summary>
+    private ushort _lastReverseKeyDownVk;
+
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == global::Windows.System.VirtualKey.Tab && _chromeFullscreen)
@@ -2285,15 +2347,61 @@ public sealed class MauiScreenExtendSinkWindow
         }
 
         if (_session?.CanSendReverseInput != true) return;
+        DisablePlaybackIme();
         var vk = (ushort)e.Key;
-        if (vk == 0) return;
+        _lastReverseKeyDownVk = vk;
+        if (vk == 0) return; // IME 吞键时交给 CharacterReceived
         e.Handled = true;
         _reverseKeys.Observe(vk, down: true, IsExtended(e.Key));
+
+        var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(
+                       global::Windows.System.VirtualKey.Control)
+                   .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(
+                      global::Windows.System.VirtualKey.Menu)
+                  .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (vk == 0x56 && ctrl && !alt)
+        {
+            _ = PushLocalClipboardThenPasteKeyAsync(vk, IsExtended(e.Key));
+            return;
+        }
+
         _ = _session.SendReverseKeyAsync(vk, down: true, extended: IsExtended(e.Key));
+    }
+
+    /// <summary>
+    /// IME 开启时字母 KeyDown 常为 None；用字符回退发送 Text，主机 InsertText。
+    /// </summary>
+    private void Root_CharacterReceived(Microsoft.UI.Xaml.UIElement sender,
+        Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs e)
+    {
+        if (_session?.CanSendReverseInput != true) return;
+        if (_lastReverseKeyDownVk != 0) return;
+        var ch = e.Character;
+        if (char.IsControl(ch)) return;
+        e.Handled = true;
+        _ = _session.SendReverseKeyAsync(0, down: true, text: ch.ToString());
+    }
+
+    private async Task PushLocalClipboardThenPasteKeyAsync(ushort vk, bool extended)
+    {
+        if (_session == null) return;
+        try
+        {
+            var inline = await MauiWinClipboardInline.TryCaptureAsync().ConfigureAwait(true);
+            if (inline is { IsEmpty: false })
+                await _session.SendProjectionClipboardAsync(inline, fromSink: true).ConfigureAwait(true);
+            await Task.Delay(60).ConfigureAwait(true);
+        }
+        catch { /* ignore */ }
+
+        if (_session?.CanSendReverseInput == true)
+            await _session.SendReverseKeyAsync(vk, down: true, extended: extended).ConfigureAwait(true);
     }
 
     private void Root_KeyUp(object sender, KeyRoutedEventArgs e)
     {
+        _lastReverseKeyDownVk = 0;
         if (_session?.CanSendReverseInput != true) return;
         var vk = (ushort)e.Key;
         if (vk == 0) return;
@@ -2328,6 +2436,7 @@ public sealed class MauiScreenExtendSinkWindow
     {
         try
         {
+            DisablePlaybackIme();
             if (!_contentHost.Focus(Microsoft.UI.Xaml.FocusState.Programmatic))
                 _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         }
@@ -2336,6 +2445,21 @@ public sealed class MauiScreenExtendSinkWindow
             try { _shell.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); } catch { /* ignore */ }
         }
     }
+
+    /// <summary>回控要发物理键/字符到远端，解绑本机 IME，避免字母被组字吞掉。</summary>
+    private void DisablePlaybackIme()
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+            if (hwnd != IntPtr.Zero)
+                ImmAssociateContext(hwnd, IntPtr.Zero);
+        }
+        catch { /* ignore */ }
+    }
+
+    [DllImport("imm32.dll")]
+    private static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
 
     public void ShowFullscreen()
     {

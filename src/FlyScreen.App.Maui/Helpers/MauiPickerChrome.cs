@@ -63,6 +63,48 @@ public static class MauiPickerChrome
 #endif
     }
 
+    /// <summary>连接配置类型 Picker：透明底、无边框、文字居中，且不显示 Title/Header。</summary>
+    public static void ApplyConnKindFlat(object? platformView)
+    {
+#if WINDOWS
+        if (platformView is not Microsoft.UI.Xaml.Controls.ComboBox combo)
+            return;
+        try
+        {
+            combo.Header = null;
+            combo.BorderThickness = new Microsoft.UI.Xaml.Thickness(0);
+            combo.Padding = new Microsoft.UI.Xaml.Thickness(0);
+            combo.HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch;
+            combo.HorizontalContentAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center;
+            combo.VerticalContentAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+            combo.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            combo.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+
+            // 收起态背景键也透明，避免 MAUI 写回 ControlBg
+            RemoveKeys(combo, MauiBackgroundKeys);
+            var transparent = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            foreach (var key in MauiBackgroundKeys)
+                combo.Resources[key] = transparent;
+        }
+        catch
+        {
+            // ignore
+        }
+#elif ANDROID
+        if (platformView is Android.Widget.TextView tv)
+        {
+            tv.Background = null;
+            tv.SetPadding(0, tv.PaddingTop, 0, tv.PaddingBottom);
+            tv.Gravity = Android.Views.GravityFlags.Center;
+            tv.SetTypeface(tv.Typeface, Android.Graphics.TypefaceStyle.Bold);
+        }
+        else if (platformView is Android.Views.View v)
+        {
+            v.SetBackgroundColor(Android.Graphics.Color.Transparent);
+        }
+#endif
+    }
+
 #if WINDOWS
     private static void WireWheelGuard(Microsoft.UI.Xaml.Controls.ComboBox combo)
     {

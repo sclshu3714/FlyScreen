@@ -52,21 +52,23 @@
     </Setter>
   </Style>
 
-  <!-- 传输列表行：进度铺在背景，完成后隐藏 -->
+  <!-- 传输列表行：进度铺在背景，完成后隐藏（须撑满行高，勿 Height=Auto） -->
   <Style x:Key="XferRowProgressBar" TargetType="ProgressBar">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Foreground" Value="#402563EB"/>
-    <Setter Property="Height" Value="Auto"/>
     <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="VerticalAlignment" Value="Stretch"/>
     <Setter Property="IsHitTestVisible" Value="False"/>
     <Setter Property="Focusable" Value="False"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ProgressBar">
-          <Grid ClipToBounds="True">
-            <Border x:Name="PART_Track" Background="Transparent"/>
-            <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+          <Grid ClipToBounds="True" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <Border x:Name="PART_Track" Background="Transparent"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" VerticalAlignment="Stretch"
                     Background="{TemplateBinding Foreground}"/>
           </Grid>
         </ControlTemplate>

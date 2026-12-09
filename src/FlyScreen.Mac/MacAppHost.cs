@@ -661,9 +661,8 @@ public sealed class MacAppHost : IAsyncDisposable
             Height = req.PreferredHeight > 0 ? req.PreferredHeight : (d?.Height ?? 1080),
             ScalePercent = d?.ScalePercent > 0 ? d.ScalePercent : 100,
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
-            JpegQuality = req.JpegQuality > 0
-                ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality
+            // 0=原画，禁止再落回「标准」
+            JpegQuality = ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
         };
         Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
         Projection.ReleaseExtend();

@@ -45,12 +45,25 @@ public sealed class RelaySessionHub
         return client != null;
     }
 
+    /// <summary>按连接配置 Id 取已创建的 WS 客户端（可能尚未登记成功）。</summary>
+    public bool TryGetClient(string endpointId, out RelayClient? client)
+    {
+        client = null;
+        var id = (endpointId ?? "").Trim();
+        if (id.Length == 0) return false;
+        lock (_gate)
+            return _clients.TryGetValue(id, out client) && client != null;
+    }
+
     public void AttachSettings(AppSettings settings) => _settings = settings;
 
     public void SetHubCancellation(CancellationToken hubCt) => _hubCt = hubCt;
 
     public async Task<RelayConnectResult> EnsureAsync(ConnectionEndpoint ep, AppSettings settings, CancellationToken ct)
     {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled)
+            return RelayConnectResult.Fail(Helpers.Localization.Loc.T("Net.Status.Disabled"));
+
         settings.EnsureCollections();
         _settings = settings;
 

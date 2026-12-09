@@ -61,6 +61,21 @@ public sealed class RemoteKeyboardState
         get { lock (_gate) return _down.Count > 0; }
     }
 
+    /// <summary>是否仍按下指定 VK（忽略 Extended 差异，便于 Ctrl/C/X 判定）。</summary>
+    public bool IsDown(ushort vk)
+    {
+        if (vk == 0) return false;
+        lock (_gate)
+        {
+            foreach (var (downVk, _) in _down)
+            {
+                if (downVk == vk) return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>取出当前 Down 集合并清空；再与修饰键并集，供补发 KeyUp。</summary>
     public List<(ushort Vk, bool Extended)> DrainForRelease(bool includeAllModifiers = true)
     {

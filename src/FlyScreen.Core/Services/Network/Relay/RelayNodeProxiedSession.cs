@@ -437,10 +437,12 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     private async Task PumpPipeAsync(ProxyPipe pipe)
     {
         var ct = pipe.Cts.Token;
+        Task? readTask = null;
+        Task? writeTask = null;
         try
         {
             var stream = pipe.Tcp.GetStream();
-            var readTask = Task.Run(async () =>
+            readTask = Task.Run(async () =>
             {
                 var buf = new byte[64 * 1024];
                 while (!ct.IsCancellationRequested)
@@ -451,13 +453,18 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
                 }
             }, ct);
 
-            var writeTask = Task.Run(async () =>
+            writeTask = Task.Run(async () =>
             {
                 await foreach (var chunk in pipe.Incoming.Reader.ReadAllAsync(ct).ConfigureAwait(false))
                     await stream.WriteAsync(chunk, ct).ConfigureAwait(false);
             }, ct);
 
             await Task.WhenAny(readTask, writeTask).ConfigureAwait(false);
+            try { pipe.Cts.Cancel(); } catch { /* ignore */ }
+            try { pipe.Incoming.Writer.TryComplete(); } catch { /* ignore */ }
+            try { pipe.Tcp.Close(); } catch { /* ignore */ }
+            await Task.WhenAll(ObservePipeSideAsync(readTask), ObservePipeSideAsync(writeTask))
+                .ConfigureAwait(false);
         }
         catch
         {
@@ -466,6 +473,30 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         finally
         {
             ClosePipe(pipe, notify: true);
+        }
+    }
+
+    private static async Task ObservePipeSideAsync(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
+        catch (SocketException) { }
+        catch (AggregateException ae)
+        {
+            ae.Handle(static ex =>
+                ex is OperationCanceledException
+                    or IOException
+                    or ObjectDisposedException
+                    or SocketException);
+        }
+        catch
+        {
+            // 灌管结束噪声
         }
     }
 

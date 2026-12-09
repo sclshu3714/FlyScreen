@@ -125,6 +125,12 @@ public enum MessageType : byte
     /// <summary>Host→Sink 会话能力快照（供智能菜单勾选态）。旧端忽略。</summary>
     ScreenExtendSessionState = 96,
 
+    /// <summary>
+    /// 投影回控剪贴板（内联 Text/Html/Rtf/Csv/Png）。
+    /// 仅会话对端点对点，不走穿边共享剪贴板宣告。旧端忽略。
+    /// </summary>
+    ScreenExtendClipboard = 97,
+
     /// <summary>通用工具信令（JSON 信封，见 docs/tools.md §8）。</summary>
     ToolSignal = 100,
     /// <summary>通用工具媒体/二进制（Bulk；信封头 + 载荷）。</summary>
@@ -133,7 +139,13 @@ public enum MessageType : byte
     /// <summary>请布局内中继节点代本机向信令服务注册（旧端忽略）。</summary>
     RelayNodeRegisterRequest = 102,
     /// <summary>中继节点代注册结果（设备列表 + RTT）。</summary>
-    RelayNodeRegisterReply = 103
+    RelayNodeRegisterReply = 103,
+    /// <summary>
+    /// 经中继节点代发「请对端作 Host」：本机仅经节点注册、无法直连代注册设备时使用。旧端忽略。
+    /// </summary>
+    RelayForwardHostRequest = 104,
+    /// <summary>中继节点代发投影请求的结果回执。</summary>
+    RelayForwardHostRequestResult = 105
 }
 
 public readonly struct NetMessage
@@ -249,6 +261,31 @@ public sealed class RelayNodeRegisterReplyPayload
     public string Message { get; set; } = "";
     public int? RttMs { get; set; }
     public List<FlyScreen.Services.Network.Relay.RelayDeviceDto>? Devices { get; set; }
+}
+
+/// <summary>请中继节点代向信令代注册设备发起投影 Host 请求。</summary>
+public sealed class RelayForwardHostRequestPayload
+{
+    public string RequestId { get; set; } = "";
+    /// <summary>真正要作 Host 的设备机名（如代注册的 WUXUEZHI）。</summary>
+    public string TargetPeer { get; set; } = "";
+    public string SinkPeer { get; set; } = "";
+    public string? RelayPeer { get; set; }
+    public int PreferredWidth { get; set; } = 1920;
+    public int PreferredHeight { get; set; } = 1080;
+    public int Fps { get; set; } = 12;
+    public int JpegQuality { get; set; }
+    public bool AudioSync { get; set; }
+    public bool RemoteControl { get; set; } = true;
+    public bool PrivacyHostShield { get; set; }
+}
+
+/// <summary>中继节点代发投影请求的结果。</summary>
+public sealed class RelayForwardHostRequestResultPayload
+{
+    public string RequestId { get; set; } = "";
+    public bool Ok { get; set; }
+    public string? Error { get; set; }
 }
 
 /// <summary>能力位常量，见 docs/device-matrix.md。</summary>
@@ -373,6 +410,7 @@ public static class BulkMessageTypes
             or MessageType.ClipboardImageChunk or MessageType.ClipboardImageComplete
             or MessageType.ScreenExtendFrame
             or MessageType.ScreenExtendAudio
+            or MessageType.ScreenExtendClipboard
             or MessageType.ToolData
             => true,
         _ => false
@@ -788,6 +826,11 @@ public sealed class ScreenExtendOfferPayload
     /// 旧端忽略（按普通从机 Accept，中继不会建立）。
     /// </summary>
     public string? FinalSinkPeer { get; set; }
+    /// <summary>
+    /// 原始投影主机名。中继向最终从机转发 Offer 时填写上游 Host；从机设备列表用此名显示「投影中」。
+    /// 旧端忽略。
+    /// </summary>
+    public string? SourceHostPeer { get; set; }
 }
 
 /// <summary>
@@ -812,6 +855,17 @@ public sealed class ScreenExtendInputPayload
     public ushort VirtualKey { get; set; }
     public bool Extended { get; set; }
     public string? Text { get; set; }
+}
+
+/// <summary>
+/// 投影回控专用剪贴板：PackedInline = <c>ClipboardInlineData.Pack()</c> 的 Base64。
+/// FromSink=true：播放器→主机（粘贴到被控端）；false：主机→播放器（回控复制后同步到本机）。
+/// </summary>
+public sealed class ScreenExtendClipboardPayload
+{
+    public string SessionId { get; set; } = "";
+    public bool FromSink { get; set; }
+    public string? PackedInlineBase64 { get; set; }
 }
 
 public sealed class ScreenExtendAcceptPayload

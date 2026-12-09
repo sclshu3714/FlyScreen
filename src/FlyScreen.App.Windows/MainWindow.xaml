@@ -669,11 +669,34 @@
                     </DockPanel>
                 </Border>
 
-                <TextBlock DockPanel.Dock="Bottom" x:Name="StatusText" Margin="16,12,16,4"
-                   Foreground="{DynamicResource Muted}" FontSize="11"
-                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36"
-                   ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                   Text="就绪"/>
+                <!-- 日志 / 关于 / 帮助 沉底（须先于主导航声明） -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Border Height="1" Background="{DynamicResource Line}" Margin="16,0,16,6"/>
+                    <RadioButton x:Name="NavLog" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
+                        <StackPanel Style="{StaticResource NavItemPanel}">
+                            <Viewbox Style="{StaticResource NavIconHost}">
+                                <Path Fill="#F97316" Data="{StaticResource GeoLog}"/>
+                            </Viewbox>
+                            <TextBlock x:Name="NavLogText" Text="日志" Style="{StaticResource NavLabel}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavAbout" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
+                        <StackPanel Style="{StaticResource NavItemPanel}">
+                            <Viewbox Style="{StaticResource NavIconHost}">
+                                <Path Fill="#0EA5E9" Data="{StaticResource GeoAbout}"/>
+                            </Viewbox>
+                            <TextBlock x:Name="AboutBtnText" Text="关于" Style="{StaticResource NavLabel}"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavHelp" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
+                        <StackPanel Style="{StaticResource NavItemPanel}">
+                            <Viewbox Style="{StaticResource NavIconHost}">
+                                <Path Fill="#EC4899" Data="{StaticResource GeoHelp}"/>
+                            </Viewbox>
+                            <TextBlock x:Name="HelpBtnText" Text="帮助" Style="{StaticResource NavLabel}"/>
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
 
                 <StackPanel>
                     <RadioButton x:Name="NavBasic" Style="{StaticResource NavBtn}" GroupName="SideNav"
@@ -732,31 +755,6 @@
                                 <Path Fill="#8B5CF6" Data="{StaticResource GeoAdvanced}"/>
                             </Viewbox>
                             <TextBlock x:Name="NavToolsText" Text="工具" Style="{StaticResource NavLabel}"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <Border Height="1" Background="{DynamicResource Line}" Margin="16,10,16,6"/>
-                    <RadioButton x:Name="NavLog" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
-                        <StackPanel Style="{StaticResource NavItemPanel}">
-                            <Viewbox Style="{StaticResource NavIconHost}">
-                                <Path Fill="#F97316" Data="{StaticResource GeoLog}"/>
-                            </Viewbox>
-                            <TextBlock x:Name="NavLogText" Text="日志" Style="{StaticResource NavLabel}"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="NavAbout" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
-                        <StackPanel Style="{StaticResource NavItemPanel}">
-                            <Viewbox Style="{StaticResource NavIconHost}">
-                                <Path Fill="#0EA5E9" Data="{StaticResource GeoAbout}"/>
-                            </Viewbox>
-                            <TextBlock x:Name="AboutBtnText" Text="关于" Style="{StaticResource NavLabel}"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="NavHelp" Style="{StaticResource NavBtn}" GroupName="SideNav" Checked="Nav_Changed">
-                        <StackPanel Style="{StaticResource NavItemPanel}">
-                            <Viewbox Style="{StaticResource NavIconHost}">
-                                <Path Fill="#EC4899" Data="{StaticResource GeoHelp}"/>
-                            </Viewbox>
-                            <TextBlock x:Name="HelpBtnText" Text="帮助" Style="{StaticResource NavLabel}"/>
                         </StackPanel>
                     </RadioButton>
                 </StackPanel>
@@ -1210,17 +1208,15 @@
                                                                     <RowDefinition Height="Auto"/>
                                                                     <RowDefinition Height="Auto"/>
                                                                 </Grid.RowDefinitions>
-                                                                <!-- 不用 ComboBox：嵌在 ItemsControl 内时 SelectedIndex 易写回 -1，行看起来像没加上 -->
-                                                                <Button Content="{Binding KindLabel}"
-                                                                        Tag="{Binding}"
-                                                                        Click="EndpointKind_Click"
-                                                                        FontWeight="SemiBold"
-                                                                        Margin="0"
-                                                                        MinWidth="0"
-                                                                        Padding="10,0"
-                                                                        HorizontalAlignment="Center"
-                                                                        HorizontalContentAlignment="Center"
-                                                                        ToolTip="{Binding KindToggleTip}"/>
+                                                                <!-- SelectedValue 绑 Kind：避免 ItemsControl 内 SelectedIndex=-1 写回导致空白 -->
+                                                                <ComboBox Style="{StaticResource ConnKindCombo}"
+                                                                          ItemsSource="{Binding KindChoices}"
+                                                                          DisplayMemberPath="Label"
+                                                                          SelectedValuePath="Value"
+                                                                          SelectedValue="{Binding Kind, Mode=OneWay}"
+                                                                          SelectionChanged="EndpointKind_SelectionChanged"
+                                                                          Tag="{Binding}"
+                                                                          ToolTip="{Binding KindToggleTip}"/>
                                                                 <TextBox Grid.Column="1" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"
                                                                          Margin="0,0,8,0" VerticalContentAlignment="Center"
                                                                          ToolTip="{Binding AddressTip}"/>
@@ -1231,13 +1227,16 @@
                                                                         <ColumnDefinition Width="*"/>
                                                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" Style="{StaticResource NetIconOpBtn}"
-                                            ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}">
+                                            ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}"
+                                            Visibility="{Binding ShowTestAction, Converter={StaticResource BoolToVis}}">
                                         <Path Width="14" Height="14" Stretch="Uniform"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                               Data="{StaticResource GeoBolt}"/>
                                     </Button>
-                                    <Button Grid.Column="2" Style="{StaticResource NetIconOpBtnWarn}"
-                                            ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}">
+                                    <Button Style="{StaticResource NetIconOpBtnWarn}"
+                                            ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}"
+                                            Grid.Column="{Binding DeleteOpColumn}"
+                                            Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
                                         <Path Width="14" Height="14" Stretch="Uniform"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                               Data="{StaticResource GeoMinus}"/>
@@ -2011,12 +2010,20 @@
                 </Grid>
             </Grid>
 
-            <!-- 底部按钮：应用 / 隐藏 / 退出 -->
-            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                <Button x:Name="ApplyBtn" Style="{StaticResource PrimaryBtn}" Content="应用" Click="Apply_Click" IsDefault="True"/>
-                <Button x:Name="HideTrayBtn" Content="隐藏到托盘" Click="Hide_Click"/>
-                <Button x:Name="ExitBtn" Content="退出" Click="Exit_Click"/>
-            </StackPanel>
+            <!-- 底部：先 Dock 右侧按钮（始终单行），左侧状态吃剩余宽度并截断 -->
+            <DockPanel Grid.Row="1" Margin="0,16,0,0" LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ApplyBtn" Style="{StaticResource PrimaryBtn}" Content="应用" Click="Apply_Click" IsDefault="True"/>
+                    <Button x:Name="HideTrayBtn" Content="隐藏到托盘" Click="Hide_Click"/>
+                    <Button x:Name="ExitBtn" Content="退出" Click="Exit_Click"/>
+                </StackPanel>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="0,0,12,0"
+                           Foreground="{DynamicResource Muted}" FontSize="11"
+                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="32"
+                           HorizontalAlignment="Stretch" TextAlignment="Left"
+                           ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                           Text="就绪"/>
+            </DockPanel>
         </Grid>
         </Grid>
     </Grid>

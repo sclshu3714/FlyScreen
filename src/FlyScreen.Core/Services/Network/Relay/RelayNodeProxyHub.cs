@@ -37,6 +37,16 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
             return RelayConnectResult.Fail("无法解析中转 WebSocket 地址");
 
         var key = SessionKey(peerName, serviceAddress);
+        // 同对端同服务已在线：复用会话，避免反复拆 WS 导致入站中继隧道超时
+        if (_sessions.TryGetValue(key, out var existing)
+            && existing.IsRegistered
+            && string.Equals(existing.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
+        {
+            existing.ClientEndpointId = (clientEndpointId ?? "").Trim();
+            existing.SetPeerDial(peerDial);
+            return existing.Snapshot(true, "已注册");
+        }
+
         if (_sessions.TryRemove(key, out var old))
         {
             old.DevicesChanged -= OnSessionDevicesChanged;
@@ -85,6 +95,28 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
             try { await session.DisposeAsync().ConfigureAwait(false); }
             catch { /* ignore */ }
         }
+    }
+
+    /// <summary>释放某信令服务上的全部代注册，并返回需通知的对端（PeerName, ClientEndpointId）。</summary>
+    public async Task<IReadOnlyList<(string PeerName, string ClientEndpointId)>> ReleaseForServiceAsync(
+        string serviceAddress)
+    {
+        var notified = new List<(string, string)>();
+        foreach (var kv in _sessions.ToArray())
+        {
+            if (!SameServiceAddress(kv.Value.ServiceAddress, serviceAddress))
+                continue;
+            if (!_sessions.TryRemove(kv.Key, out var session)) continue;
+            session.DevicesChanged -= OnSessionDevicesChanged;
+            var peer = session.PeerName;
+            var endpointId = session.ClientEndpointId;
+            try { await session.DisposeAsync().ConfigureAwait(false); }
+            catch { /* ignore */ }
+            if (!string.IsNullOrWhiteSpace(peer) && !string.IsNullOrWhiteSpace(endpointId))
+                notified.Add((peer, endpointId));
+        }
+
+        return notified;
     }
 
     public async Task ReleaseAllAsync()

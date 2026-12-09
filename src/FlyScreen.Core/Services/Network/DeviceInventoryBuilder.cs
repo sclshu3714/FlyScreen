@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using FlyScreen.Models;
 
@@ -515,19 +514,15 @@ public static class DeviceInventoryBuilder
             return false;
         try
         {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            // 走 NicService 短缓存，避免每个候选地址都 GetAllNetworkInterfaces
+            foreach (var nic in NicService.ListAnnounceIpv4Nics(includeOverlay: true))
             {
-                if (nic.OperationalStatus != OperationalStatus.Up) continue;
-                if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                foreach (var uni in nic.GetIPProperties().UnicastAddresses)
-                {
-                    if (uni.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    if (IPAddress.IsLoopback(uni.Address) || IsUnusableDisplayHost(uni.Address.ToString()))
-                        continue;
-                    var mask = uni.IPv4Mask?.ToString() ?? "255.255.255.0";
-                    if (SameIpv4Subnet(uni.Address.ToString(), mask, peerIp))
-                        return true;
-                }
+                if (string.IsNullOrWhiteSpace(nic.IPv4) || nic.IPv4 == "0.0.0.0")
+                    continue;
+                if (IsUnusableDisplayHost(nic.IPv4))
+                    continue;
+                if (SameIpv4Subnet(nic.IPv4, nic.SubnetMask, peerIp))
+                    return true;
             }
         }
         catch

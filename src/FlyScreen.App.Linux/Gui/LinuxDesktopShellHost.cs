@@ -29,7 +29,10 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
         _clipCoord = new DesktopClipboardCoordinator(host.Settings, host.Transfers, _clipSink);
         _host.ReceivingRemoteControlChanged += OnReceivingRemote;
         _host.RemotePointerMoved += OnRemotePointer;
-        _screenExtendUi = new ScreenExtendDesktopController(host.ScreenExtend);
+        _screenExtendUi = new ScreenExtendDesktopController(host.ScreenExtend)
+        {
+            ClipboardApply = _clipSink
+        };
         _host.EdgeDrag.ConfirmConflict = EdgeDragConflictPrompt.AskAsync;
     }
 

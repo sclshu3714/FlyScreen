@@ -631,9 +631,8 @@ public sealed class AppHost : IAsyncDisposable
             ScalePercent = local.ScalePercent > 0 ? local.ScalePercent : 100,
             RefreshHz = local.RefreshHz > 0 ? local.RefreshHz : 60,
             Fps = req.Fps > 0 ? req.Fps : ProjectionDisplayPresets.DefaultFps,
-            JpegQuality = req.JpegQuality > 0
-                ? ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality)
-                : ProjectionDisplayPresets.DefaultJpegQuality,
+            // 0=原画，禁止再落回「标准」
+            JpegQuality = ProjectionDisplayPresets.ClampJpegQuality(req.JpegQuality),
             CropBlackBars = req.CropBlackBars
         };
         ScreenExtendUi.SetProjectionMode(DisplayProjectionMode.Clone);

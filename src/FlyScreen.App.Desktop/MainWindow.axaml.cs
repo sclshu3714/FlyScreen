@@ -85,6 +85,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
     private string _networkSubPage = "conn";
+    private int _discoveryRefreshQueued;
     private readonly FlyBreadcrumbBar _networkBreadcrumb = new();
     private readonly FlyBreadcrumbBar _toolsBreadcrumb = new();
     private bool _toolsBreadcrumbWired;
@@ -628,15 +629,17 @@ public partial class MainWindow : Window
             StatusText.Text = $"已同步安全密钥 ← {from}";
         });
         _host.Connections.PeerLinkChanged += OnPeerLinkChanged;
-        _host.Connections.Discovery.PeersUpdated += _ => Dispatcher.UIThread.Post(RefreshDiscovery);
+        _host.Connections.Discovery.PeersUpdated += _ => Dispatcher.UIThread.Post(QueueDiscoveryRefresh);
+        _host.Connections.ConnectionEndpointsChanged += () => Dispatcher.UIThread.Post(QueueDiscoveryRefresh);
         _host.ScreenExtend.HostSessionReady += () => Dispatcher.UIThread.Post(() =>
         {
             RefreshTitleProjectButton();
             ApplyTrayLocalized();
             RefreshDiscovery();
         });
-        _host.ScreenExtend.SinkSessionReady += _ => Dispatcher.UIThread.Post(() =>
+        _host.ScreenExtend.SinkSessionReady += peer => Dispatcher.UIThread.Post(() =>
         {
+            RememberDeviceProjectMediaPeer(peer);
             RefreshTitleProjectButton();
             ApplyTrayLocalized();
             RefreshDiscovery();
@@ -3347,6 +3350,8 @@ public partial class MainWindow : Window
     }
 
     private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _deviceMgmtMediaToRemote =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
     {
@@ -3357,7 +3362,7 @@ public partial class MainWindow : Window
             if (t.Length > 0) set.Add(t);
         }
 
-        foreach (var p in _host.ScreenExtend.GetSinkPeers())
+        foreach (var p in _host.ScreenExtend.GetSinkProjectingPeers())
         {
             var t = (p ?? "").Trim();
             if (t.Length > 0) set.Add(t);
@@ -3373,6 +3378,38 @@ public partial class MainWindow : Window
     private bool IsDeviceProjectingPeer(string remote)
         => CollectDeviceProjectingPeers().Contains(remote);
 
+    private void RememberDeviceProjectMediaPeer(string? mediaPeer)
+    {
+        var media = (mediaPeer ?? "").Trim();
+        if (media.Length == 0 || _deviceMgmtMediaToRemote.ContainsKey(media)) return;
+        foreach (var remote in _deviceMgmtProjectRemotes)
+        {
+            if (_deviceMgmtMediaToRemote.Values.Any(v =>
+                    string.Equals(v, remote, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _deviceMgmtMediaToRemote[media] = remote;
+            return;
+        }
+    }
+
+    private void ClearDeviceProjectRemoteAlias(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        _deviceMgmtProjectRemotes.Remove(peer);
+        if (_deviceMgmtMediaToRemote.TryGetValue(peer, out var logical))
+        {
+            _deviceMgmtMediaToRemote.Remove(peer);
+            _deviceMgmtProjectRemotes.Remove(logical);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(logical);
+        }
+
+        foreach (var key in _deviceMgmtMediaToRemote
+                     .Where(kv => string.Equals(kv.Value, peer, StringComparison.OrdinalIgnoreCase))
+                     .Select(kv => kv.Key)
+                     .ToList())
+            _deviceMgmtMediaToRemote.Remove(key);
+    }
+
     private void OnDeviceProjectSessionEnded(string? peer = null)
     {
         if (_host.ScreenExtend.IsRelaying)
@@ -3383,7 +3420,7 @@ public partial class MainWindow : Window
 
         if (!string.IsNullOrWhiteSpace(peer))
         {
-            _deviceMgmtProjectRemotes.Remove(peer);
+            ClearDeviceProjectRemoteAlias(peer);
             _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
             RefreshDiscovery();
             return;
@@ -3400,6 +3437,7 @@ public partial class MainWindow : Window
         foreach (var n in _deviceMgmtProjectRemotes.ToList())
             _ = _host.Connections.ReleaseAdHocPeerAsync(n);
         _deviceMgmtProjectRemotes.Clear();
+        _deviceMgmtMediaToRemote.Clear();
         RefreshDiscovery();
     }
 
@@ -3448,13 +3486,25 @@ public partial class MainWindow : Window
         if (PanelDeviceMgmt != null)
             PanelDeviceMgmt.IsVisible = _networkSubPage == "devices";
         RefreshNetworkBreadcrumb();
+        // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
         if (_networkSubPage == "devices")
-            RefreshDiscovery();
+            QueueDiscoveryRefresh();
     }
 
     private void DevFilter_Changed(object? sender, RoutedEventArgs e)
     {
-        if (IsLoaded) RefreshDiscovery();
+        if (IsLoaded) QueueDiscoveryRefresh();
+    }
+
+    private void QueueDiscoveryRefresh()
+    {
+        if (Interlocked.Exchange(ref _discoveryRefreshQueued, 1) != 0)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _discoveryRefreshQueued, 0);
+            RefreshDiscovery();
+        }, DispatcherPriority.Background);
     }
 
     private void ReloadEndpointListFromSettings()
@@ -3500,17 +3550,38 @@ public partial class MainWindow : Window
         StatusText.Text = Loc.T("Net.EndpointAdded");
     }
 
-    private void EndpointKind_Click(object? sender, RoutedEventArgs e)
+    private void EndpointKind_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (sender is not Control c) return;
-        var ep = c.Tag as ConnectionEndpoint ?? c.DataContext as ConnectionEndpoint;
-        if (ep == null) return;
-        var leavingRelay = ep.Kind == ConnectionEndpoint.KindRelay;
-        ep.ToggleKind();
-        if (leavingRelay)
+        if (sender is not ComboBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box)
+            return;
+        var kind = box.SelectedValue switch
+        {
+            int i => i,
+            EndpointKindChoice choice => choice.Value,
+            _ => -1
+        };
+        if (kind < 0) return;
+        ApplyEndpointKindChange(ep, kind);
+    }
+
+    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int kind)
+    {
+        var prev = ep.Kind;
+        if (prev == kind) return;
+
+        ep.Kind = kind;
+        if (kind == ConnectionEndpoint.KindDisabled)
+        {
+            ep.ApplyDisabledLocalState();
+            _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
+        }
+        else if (prev == ConnectionEndpoint.KindRelay)
+        {
             DropRelayRegistration(ep);
+        }
+
         PersistEndpoints();
-        if (leavingRelay)
+        if (kind == ConnectionEndpoint.KindDisabled || prev == ConnectionEndpoint.KindRelay)
             RefreshDiscovery();
     }
 
@@ -3541,6 +3612,7 @@ public partial class MainWindow : Window
     {
         foreach (var ep in _endpoints.ToList())
         {
+            if (ep.Kind == ConnectionEndpoint.KindDisabled) continue;
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
             await TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
         }
@@ -3553,6 +3625,8 @@ public partial class MainWindow : Window
 
     private async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
     {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
         if (updateStatusBar)
             StatusText.Text = Loc.T("Net.TestingEndpoint");
 
@@ -3678,7 +3752,7 @@ public partial class MainWindow : Window
             }
             catch { /* ignore */ }
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             RefreshDiscovery();
             StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
             return;
@@ -3741,7 +3815,8 @@ public partial class MainWindow : Window
             StatusText.Text = Loc.T("Remote.Projecting") + " · " + remote;
             await _host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
             var st = _host.Connections.GetPeerStatus(remote);
-            if (!st.AnyAlive && !st.Bidirectional)
+            if (!st.AnyAlive && !st.Bidirectional
+                && string.IsNullOrWhiteSpace(_host.Connections.FindRelayNodeForServicePeer(remote)))
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
@@ -3761,7 +3836,7 @@ public partial class MainWindow : Window
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                _deviceMgmtProjectRemotes.Remove(remote);
+                ClearDeviceProjectRemoteAlias(remote);
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 RefreshDiscovery();
                 return;
@@ -3774,14 +3849,14 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             RefreshDiscovery();
         }

@@ -30,6 +30,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
     private string _networkSubPage = "conn";
+    private int _discoveryRefreshQueued;
     private readonly FlyBreadcrumbBar _networkBreadcrumb = new();
     private readonly FlyBreadcrumbBar _toolsBreadcrumb = new();
     private bool _toolsBreadcrumbWired;
@@ -87,6 +88,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private Action<string>? _onRemoteBindingSynced;
     private Action<string>? _onSecurityKeySynced;
     private Action<IReadOnlyList<DiscoveredPeer>>? _onPeersUpdated;
+    private Action? _onConnectionEndpointsChanged;
     private Action<string, bool, bool>? _onPeerLinkChanged;
     private Action? _onToolModuleStateChanged;
     private bool _toolUiBridgeRegistered;
@@ -230,7 +232,12 @@ public partial class MainPage : ContentPage, IWallpaperHost
             KeyEntry.Password = _host.Settings.SecurityKey ?? "";
             StatusLabel.Text = $"已同步安全密钥 ← {from}";
         });
-        _onPeersUpdated = _ => RunOnUi(RefreshDiscovery);
+        _onPeersUpdated = _ => RunOnUi(QueueDiscoveryRefresh);
+        _onConnectionEndpointsChanged = () => RunOnUi(() =>
+        {
+            BindEndpointList();
+            QueueDiscoveryRefresh();
+        });
         _onPeerLinkChanged = (_, _, _) => RunOnUi(RefreshSlotStatuses);
 
         _host.StatusMessage += _onStatusMessage;
@@ -242,6 +249,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         _host.RemoteBindingSyncedFromPeer += _onRemoteBindingSynced;
         _host.SecurityKeySyncedFromPeer += _onSecurityKeySynced;
         _host.Connections.Discovery.PeersUpdated += _onPeersUpdated;
+        _host.Connections.ConnectionEndpointsChanged += _onConnectionEndpointsChanged;
         _host.Connections.PeerLinkChanged += _onPeerLinkChanged;
         _host.ScreenExtend.HostSessionReady += OnProjectionSessionChanged;
         _host.ScreenExtend.SinkSessionReady += OnProjectionSinkReady;
@@ -463,9 +471,10 @@ public partial class MainPage : ContentPage, IWallpaperHost
         });
 
     /// <summary>从机画面已接通。只刷新标记，不能当成会话结束去拆临时连接。</summary>
-    private void OnProjectionSinkReady(string? _)
+    private void OnProjectionSinkReady(string? peer)
         => RunOnUi(() =>
         {
+            RememberDeviceProjectMediaPeer(peer);
             RefreshPhoneProjectButton();
             RefreshDiscovery();
         });
@@ -516,6 +525,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             _host.SecurityKeySyncedFromPeer -= _onSecurityKeySynced;
         if (_onPeersUpdated != null)
             _host.Connections.Discovery.PeersUpdated -= _onPeersUpdated;
+        if (_onConnectionEndpointsChanged != null)
+            _host.Connections.ConnectionEndpointsChanged -= _onConnectionEndpointsChanged;
         if (_onPeerLinkChanged != null)
             _host.Connections.PeerLinkChanged -= _onPeerLinkChanged;
         _host.ScreenExtend.HostSessionReady -= OnProjectionSessionChanged;
@@ -544,6 +555,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         _onRemoteBindingSynced = null;
         _onSecurityKeySynced = null;
         _onPeersUpdated = null;
+        _onConnectionEndpointsChanged = null;
         _onPeerLinkChanged = null;
     }
 
@@ -988,11 +1000,10 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         foreach (var el in root.Children)
         {
-            if (el is Button kindBtn && kindBtn.ClassId == "ConnKindBtn")
+            if (el is Picker kindPicker && kindPicker.ClassId == "ConnKindPicker")
             {
-                kindBtn.Padding = dense ? new Thickness(2, 0) : new Thickness(10, 0);
-                kindBtn.FontSize = dense ? 12 : 14;
-                kindBtn.HorizontalOptions = dense ? LayoutOptions.Fill : LayoutOptions.Center;
+                kindPicker.FontSize = dense ? 12 : 14;
+                kindPicker.HorizontalOptions = LayoutOptions.Fill;
             }
             else if (el is Grid statusRow && statusRow.ClassId == "ConnStatusRow")
             {
@@ -6038,13 +6049,26 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (PanelDeviceMgmt != null)
             PanelDeviceMgmt.IsVisible = _networkSubPage == "devices";
         RefreshNetworkBreadcrumb();
+        // 先切面板再排队刷清单，避免网卡枚举堵在点击同步路径上
         if (_networkSubPage == "devices")
-            RefreshDiscovery();
+            QueueDiscoveryRefresh();
     }
 
     private void DevFilter_Changed(object? sender, CheckedChangedEventArgs e)
     {
-        if (e.Value) RefreshDiscovery();
+        if (e.Value) QueueDiscoveryRefresh();
+    }
+
+    private void QueueDiscoveryRefresh()
+    {
+        if (Interlocked.Exchange(ref _discoveryRefreshQueued, 1) != 0)
+            return;
+        // 让出当前点击帧，面板先可见再刷
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), () =>
+        {
+            Interlocked.Exchange(ref _discoveryRefreshQueued, 0);
+            RefreshDiscovery();
+        });
     }
 
     private void ReloadEndpointListFromSettings()
@@ -6092,18 +6116,38 @@ public partial class MainPage : ContentPage, IWallpaperHost
         StatusLabel.Text = Loc.T("Net.EndpointAdded");
     }
 
-    private void EndpointKind_Clicked(object? sender, EventArgs e)
+    private void EndpointKind_SelectedIndexChanged(object? sender, EventArgs e)
     {
-        var ep = (sender as Button)?.CommandParameter as ConnectionEndpoint
-                 ?? (sender as Button)?.BindingContext as ConnectionEndpoint;
-        if (ep == null) return;
-        var leavingRelay = ep.Kind == ConnectionEndpoint.KindRelay;
-        ep.ToggleKind();
-        if (leavingRelay)
+        if (sender is not Picker { IsLoaded: true, BindingContext: ConnectionEndpoint ep } picker)
+            return;
+        if (picker.SelectedIndex < 0) return;
+        var kind = picker.SelectedIndex switch
+        {
+            1 => ConnectionEndpoint.KindRelay,
+            2 => ConnectionEndpoint.KindDisabled,
+            _ => ConnectionEndpoint.KindRemote
+        };
+        ApplyEndpointKindChange(ep, kind);
+    }
+
+    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int kind)
+    {
+        var prev = ep.Kind;
+        if (prev == kind) return;
+
+        ep.Kind = kind;
+        if (kind == ConnectionEndpoint.KindDisabled)
+        {
+            ep.ApplyDisabledLocalState();
+            _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
+        }
+        else if (prev == ConnectionEndpoint.KindRelay)
+        {
             DropRelayRegistration(ep);
+        }
+
         PersistEndpoints();
-        BindEndpointList();
-        if (leavingRelay)
+        if (kind == ConnectionEndpoint.KindDisabled || prev == ConnectionEndpoint.KindRelay)
             RefreshDiscovery();
     }
 
@@ -6142,6 +6186,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         foreach (var ep in _endpoints.ToList())
         {
+            if (ep.Kind == ConnectionEndpoint.KindDisabled) continue;
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
             await TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
         }
@@ -6149,6 +6194,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
     private async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
     {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
         if (updateStatusBar)
             StatusLabel.Text = Loc.T("Net.TestingEndpoint");
 
@@ -6292,6 +6339,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
     }
 
     private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _deviceMgmtMediaToRemote =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
     {
@@ -6302,7 +6351,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             if (t.Length > 0) set.Add(t);
         }
 
-        foreach (var p in _host.ScreenExtend.GetSinkPeers())
+        foreach (var p in _host.ScreenExtend.GetSinkProjectingPeers())
         {
             var t = (p ?? "").Trim();
             if (t.Length > 0) set.Add(t);
@@ -6318,13 +6367,45 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private bool IsDeviceProjectingPeer(string remote)
         => CollectDeviceProjectingPeers().Contains(remote);
 
+    private void RememberDeviceProjectMediaPeer(string? mediaPeer)
+    {
+        var media = (mediaPeer ?? "").Trim();
+        if (media.Length == 0 || _deviceMgmtMediaToRemote.ContainsKey(media)) return;
+        foreach (var remote in _deviceMgmtProjectRemotes)
+        {
+            if (_deviceMgmtMediaToRemote.Values.Any(v =>
+                    string.Equals(v, remote, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _deviceMgmtMediaToRemote[media] = remote;
+            return;
+        }
+    }
+
+    private void ClearDeviceProjectRemoteAlias(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        _deviceMgmtProjectRemotes.Remove(peer);
+        if (_deviceMgmtMediaToRemote.TryGetValue(peer, out var logical))
+        {
+            _deviceMgmtMediaToRemote.Remove(peer);
+            _deviceMgmtProjectRemotes.Remove(logical);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(logical);
+        }
+
+        foreach (var key in _deviceMgmtMediaToRemote
+                     .Where(kv => string.Equals(kv.Value, peer, StringComparison.OrdinalIgnoreCase))
+                     .Select(kv => kv.Key)
+                     .ToList())
+            _deviceMgmtMediaToRemote.Remove(key);
+    }
+
     private void OnDeviceProjectSessionEndedIfNeeded(string? peer = null)
     {
         if (_host.ScreenExtend.IsRelaying) return;
 
         if (!string.IsNullOrWhiteSpace(peer))
         {
-            _deviceMgmtProjectRemotes.Remove(peer);
+            ClearDeviceProjectRemoteAlias(peer);
             _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
             return;
         }
@@ -6337,6 +6418,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         foreach (var n in _deviceMgmtProjectRemotes.ToList())
             _ = _host.Connections.ReleaseAdHocPeerAsync(n);
         _deviceMgmtProjectRemotes.Clear();
+        _deviceMgmtMediaToRemote.Clear();
     }
 
     private async Task ToggleDeviceProjectAsync(DeviceInventoryItem item)
@@ -6353,7 +6435,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             }
             catch { /* ignore */ }
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             RefreshDiscovery();
             StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
             return;
@@ -6417,7 +6499,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
             StatusLabel.Text = Loc.T("Remote.Projecting") + " · " + remote;
             await _host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
             var st = _host.Connections.GetPeerStatus(remote);
-            if (!st.AnyAlive && !st.Bidirectional)
+            if (!st.AnyAlive && !st.Bidirectional
+                && string.IsNullOrWhiteSpace(_host.Connections.FindRelayNodeForServicePeer(remote)))
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
                 StatusLabel.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
@@ -6437,7 +6520,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                _deviceMgmtProjectRemotes.Remove(remote);
+                ClearDeviceProjectRemoteAlias(remote);
                 StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 RefreshDiscovery();
                 return;
@@ -6450,14 +6533,14 @@ public partial class MainPage : ContentPage, IWallpaperHost
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            _deviceMgmtProjectRemotes.Remove(remote);
+            ClearDeviceProjectRemoteAlias(remote);
             StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             RefreshDiscovery();
         }

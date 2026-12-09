@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Windows.Threading;
 using FlyScreen.ScreenExtend;
+using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Win32Clipboard;
 
 namespace FlyScreen.Services.ScreenExtend;
 
@@ -44,6 +46,7 @@ public sealed class ScreenExtendController : IDisposable
         _service.SessionEnded += OnSessionEnded;
         _service.FrameReceived += OnFrame;
         _service.ReverseInputReceived += OnReverseInput;
+        _service.ProjectionClipboardReceived += OnProjectionClipboard;
         _service.RemoteControlChanged += OnHostRemoteControlChanged;
         _service.ShouldAcceptOffer = (_, _) => true;
         _service.GetSinkDisplayInfo = () =>
@@ -373,11 +376,54 @@ public sealed class ScreenExtendController : IDisposable
                             Down = input.Down,
                             Extended = input.Extended
                         });
+                        // 回控复制/剪切后，把主机剪贴板同步到播放器（非穿边宣告）
+                        if (!input.Down
+                            && (input.VirtualKey is 0x43 or 0x58) // C / X
+                            && (_reverseInjectedKeys.IsDown(0x11)
+                                || _reverseInjectedKeys.IsDown(0xA2)
+                                || _reverseInjectedKeys.IsDown(0xA3)))
+                            _ = EchoHostClipboardToSinkAsync();
                     }
                     break;
             }
         }
         catch { /* ignore inject errors */ }
+    }
+
+    private void OnProjectionClipboard(ClipboardInlineData data, bool fromSink)
+    {
+        // 仅主机处理「从机→主机」粘贴前置推送；从机侧由播放器窗口订阅
+        if (!fromSink) return;
+        if (_service.Role != ScreenExtendRole.Host || !_service.RemoteControl) return;
+        try
+        {
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                try { ClipboardBridge.ApplyInlineSuppressing(data); }
+                catch { /* ignore */ }
+            });
+        }
+        catch { /* ignore */ }
+    }
+
+    private async Task EchoHostClipboardToSinkAsync()
+    {
+        try
+        {
+            await Task.Delay(80).ConfigureAwait(false);
+            ClipboardInlineData? inline = null;
+            await _dispatcher.InvokeAsync(() =>
+            {
+                try { inline = ClipboardBridge.TryCaptureInline(); }
+                catch { inline = null; }
+            });
+            if (inline == null || inline.IsEmpty) return;
+            await _service.SendProjectionClipboardAsync(inline, fromSink: false).ConfigureAwait(false);
+        }
+        catch
+        {
+            /* ignore */
+        }
     }
 
     private void OnHostRemoteControlChanged()
@@ -618,6 +664,7 @@ public sealed class ScreenExtendController : IDisposable
         _service.SessionEnded -= OnSessionEnded;
         _service.FrameReceived -= OnFrame;
         _service.ReverseInputReceived -= OnReverseInput;
+        _service.ProjectionClipboardReceived -= OnProjectionClipboard;
         _service.RemoteControlChanged -= OnHostRemoteControlChanged;
         FlushReverseInjectedKeys();
         foreach (var d in _h264ByPeer.Values) d.Dispose();

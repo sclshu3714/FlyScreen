@@ -14,8 +14,10 @@ using System.Windows.Threading;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Native;
+using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
+using FlyScreen.Win32Clipboard;
 
 namespace FlyScreen.Services.ScreenExtend;
 
@@ -86,7 +88,11 @@ public partial class ScreenExtendSinkWindow : Window
         Closed += (_, _) =>
         {
             if (_service != null)
+            {
                 _service.RemoteControlChanged -= OnRemoteControlChanged;
+                _service.ProjectionClipboardReceived -= OnProjectionClipboard;
+            }
+
             DetachCapture();
             _cursorIdle.EndSession();
             _cursorIdle.Dispose();
@@ -186,9 +192,14 @@ public partial class ScreenExtendSinkWindow : Window
     public void BindSession(ScreenExtendService service)
     {
         if (_service != null)
+        {
             _service.RemoteControlChanged -= OnRemoteControlChanged;
+            _service.ProjectionClipboardReceived -= OnProjectionClipboard;
+        }
+
         _service = service;
         _service.RemoteControlChanged += OnRemoteControlChanged;
+        _service.ProjectionClipboardReceived += OnProjectionClipboard;
         var peer = service.Peer?.Trim();
         if (!string.IsNullOrWhiteSpace(peer))
             AddOrActivateTab(peer, service);
@@ -201,6 +212,39 @@ public partial class ScreenExtendSinkWindow : Window
             DetachCapture();
             TryAttachCapture();
         });
+    }
+
+    private void OnProjectionClipboard(ClipboardInlineData data, bool fromSink)
+    {
+        // 主机复制 → 同步到播放器本机剪贴板，便于本机粘贴或再次 Ctrl+V 回写远程
+        if (fromSink || data == null || data.IsEmpty) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            try { ClipboardBridge.ApplyInlineSuppressing(data); }
+            catch { /* ignore */ }
+        });
+    }
+
+    private async Task PushLocalClipboardThenPasteKeyAsync(ushort vk, bool extended)
+    {
+        if (_service == null) return;
+        try
+        {
+            ClipboardInlineData? inline = null;
+            try { inline = ClipboardBridge.TryCaptureInline(); }
+            catch { inline = null; }
+            if (inline is { IsEmpty: false })
+                await _service.SendProjectionClipboardAsync(inline, fromSink: true).ConfigureAwait(true);
+            // 给主机一点时间写入系统剪贴板再注入 Ctrl+V
+            await Task.Delay(60).ConfigureAwait(true);
+        }
+        catch
+        {
+            /* ignore */
+        }
+
+        if (_service?.CanSendReverseInput == true)
+            await _service.SendReverseKeyAsync(vk, down: true, extended: extended).ConfigureAwait(true);
     }
 
     private SinkTabState CreateTabUi(string peer)
@@ -1063,23 +1107,41 @@ public partial class ScreenExtendSinkWindow : Window
         }
 
         if (_service?.CanSendReverseInput != true) return;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var key = ResolvePhysicalKey(e);
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
         _reverseKeys.Observe(vk, down: true, IsExtended(key));
+
+        // Ctrl+V：先把本机剪贴板推到被控主机，再注入粘贴（区别于穿边共享剪贴板）
+        if (vk is 0x56
+            && (Keyboard.Modifiers & ModifierKeys.Control) != 0
+            && (Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+        {
+            _ = PushLocalClipboardThenPasteKeyAsync(vk, IsExtended(key));
+            return;
+        }
+
         _ = _service.SendReverseKeyAsync(vk, down: true, extended: IsExtended(key));
     }
 
     private void OnPreviewKeyUp(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (_service?.CanSendReverseInput != true) return;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var key = ResolvePhysicalKey(e);
         var vk = (ushort)KeyInterop.VirtualKeyFromKey(key);
         if (vk == 0) return;
         e.Handled = true;
         _reverseKeys.Observe(vk, down: false, IsExtended(key));
         _ = _service.SendReverseKeyAsync(vk, down: false, extended: IsExtended(key));
+    }
+
+    /// <summary>中文等 IME 开启时字母键常为 ImeProcessed，需取真实物理键。</summary>
+    private static Key ResolvePhysicalKey(System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.ImeProcessed) return e.ImeProcessedKey;
+        if (e.Key == Key.System) return e.SystemKey;
+        return e.Key;
     }
 
     private static int MapButton(MouseButton button) => button switch
@@ -1119,10 +1181,14 @@ public partial class ScreenExtendSinkWindow : Window
         try
         {
             ContentHost.Focusable = true;
+            // 回控需要物理键（VK），禁止本机 IME 吞掉字母
+            InputMethod.SetIsInputMethodEnabled(ContentHost, false);
+            InputMethod.SetIsInputMethodEnabled(this, false);
             Keyboard.Focus(ContentHost);
             Dispatcher.BeginInvoke(() =>
             {
                 if (!IsActive) return;
+                InputMethod.SetIsInputMethodEnabled(ContentHost, false);
                 Keyboard.Focus(ContentHost);
             }, DispatcherPriority.Input);
         }

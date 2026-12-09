@@ -59,8 +59,8 @@ public sealed class AppSettings
     public int ScreenExtendScalePercent { get; set; }
     /// <summary>上次投影帧率；0 表示尚未选择，弹窗用默认档。</summary>
     public int ScreenExtendFps { get; set; }
-    /// <summary>上次 JPEG 画质；0 表示尚未选择。</summary>
-    public int ScreenExtendJpegQuality { get; set; }
+    /// <summary>上次 JPEG 画质档：0=原画；默认 70=标准（尚未改过时）。</summary>
+    public int ScreenExtendJpegQuality { get; set; } = 70;
     /// <summary>上次是否开启声音同步。</summary>
     public bool ScreenExtendAudioSync { get; set; }
     /// <summary>上次是否开启投影远程控制（从机播放器回控主机）。</summary>

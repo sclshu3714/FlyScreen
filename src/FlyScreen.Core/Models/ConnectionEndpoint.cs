@@ -27,14 +27,14 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     /// <summary>稳定 Id（本机生成，不参与跨机协议）。</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
-    /// <summary>0=远程（一对一） 1=服务（一对多中转）。</summary>
+    /// <summary>0=远程（一对一） 1=服务（一对多中转） 2=禁用（不测不注册）。</summary>
     public int Kind
     {
         get => _kind;
         set
         {
             // ComboBox SelectedIndex=-1 等非法值钳到远程，避免行“空白/不可用”
-            var v = value == KindRelay ? KindRelay : KindRemote;
+            var v = value is KindRelay or KindDisabled ? value : KindRemote;
             if (_kind == v) return;
             _kind = v;
             OnPropertyChanged();
@@ -42,9 +42,16 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(HasInventoryDevices));
             OnPropertyChanged(nameof(ShowRelayNodeOption));
+            OnPropertyChanged(nameof(ShowTestAction));
+            OnPropertyChanged(nameof(DeleteOpColumn));
+            OnPropertyChanged(nameof(DeleteOpColumnSpan));
+            OnPropertyChanged(nameof(IsDisabled));
+            OnPropertyChanged(nameof(KindChoice));
+            OnPropertyChanged(nameof(KindIndex));
         }
     }
 
+    /// <summary>兼容旧点击切换：远程 ↔ 服务（不含禁用）。</summary>
     public void ToggleKind()
         => Kind = Kind == KindRelay ? KindRemote : KindRelay;
 
@@ -80,7 +87,13 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     public List<RelayDiscoveredDevice> DiscoveredDevices
     {
         get => _discoveredDevices;
-        set { _discoveredDevices = value ?? []; OnPropertyChanged(); }
+        set
+        {
+            _discoveredDevices = value ?? [];
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(HasInventoryDevices));
+        }
     }
 
     /// <summary>最近一次测试延迟（毫秒）；null 表示未测。</summary>
@@ -130,8 +143,23 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     /// <summary>服务已注册，或远程已测通时显示「作为中继节点」。</summary>
     [JsonIgnore]
     public bool ShowRelayNodeOption =>
-        State == StateConnected
+        !IsDisabled
+        && State == StateConnected
         && (Kind == KindRelay || Kind == KindRemote);
+
+    /// <summary>禁用行不显示测试/注册按钮。</summary>
+    [JsonIgnore]
+    public bool ShowTestAction => Kind != KindDisabled;
+
+    [JsonIgnore]
+    public bool IsDisabled => Kind == KindDisabled;
+
+    /// <summary>操作列删除钮：有测试钮时占右格，禁用时占满。</summary>
+    [JsonIgnore]
+    public int DeleteOpColumn => ShowTestAction ? 2 : 0;
+
+    [JsonIgnore]
+    public int DeleteOpColumnSpan => ShowTestAction ? 1 : 3;
 
     [JsonIgnore]
     public string RelayNodeLabel => Loc.T("Net.RelayNode");
@@ -140,7 +168,46 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     public string RelayNodeTip => Loc.T("Net.RelayNodeTip");
 
     [JsonIgnore]
-    public string KindLabel => Kind == KindRelay ? Loc.T("Net.Kind.Service") : Loc.T("Net.Kind.Remote");
+    public string KindLabel => Kind switch
+    {
+        KindRelay => Loc.T("Net.Kind.Service"),
+        KindDisabled => Loc.T("Net.Kind.Disabled"),
+        _ => Loc.T("Net.Kind.Remote")
+    };
+
+    /// <summary>下拉选项（按语言缓存，避免 ItemsSource 反复重建）。</summary>
+    [JsonIgnore]
+    public IReadOnlyList<EndpointKindChoice> KindChoices => SharedKindChoices();
+
+    /// <summary>供 ComboBox SelectedItem 双向绑定。</summary>
+    [JsonIgnore]
+    public EndpointKindChoice KindChoice
+    {
+        get => KindChoices.FirstOrDefault(c => c.Value == Kind) ?? KindChoices[0];
+        set
+        {
+            if (value == null) return;
+            Kind = value.Value;
+        }
+    }
+
+    /// <summary>供 MAUI Picker SelectedIndex（与 KindChoices 顺序一致：远程/服务/禁用）。</summary>
+    [JsonIgnore]
+    public int KindIndex
+    {
+        get => Kind switch
+        {
+            KindRelay => 1,
+            KindDisabled => 2,
+            _ => 0
+        };
+        set => Kind = value switch
+        {
+            1 => KindRelay,
+            2 => KindDisabled,
+            _ => KindRemote
+        };
+    }
 
     [JsonIgnore]
     public string AddressPlaceholder => Loc.T("Net.AddressPlaceholder");
@@ -162,19 +229,21 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     /// 测试状态文案。● 仅表示探测通过，真正会话要等加入/绑定布局后由 ConnectionManager 建连。
     /// </summary>
     [JsonIgnore]
-    public string StatusText => State switch
-    {
-        StateConnected when Kind == KindRelay
-            => FormatRelayConnectedStatus(),
-        StateConnected => LastRttMs is int ms
-            ? Loc.T("Net.Status.TestOkMs", ms)
-            : Loc.T("Net.Status.TestOk"),
-        StateDisconnected => Loc.T("Net.Status.Untested"),
-        StateError => string.IsNullOrWhiteSpace(LastError)
-            ? Loc.T("Net.Status.CannotConnect")
-            : $"○ {LastError}",
-        _ => Loc.T("Net.Status.Untested")
-    };
+    public string StatusText => Kind == KindDisabled
+        ? Loc.T("Net.Status.Disabled")
+        : State switch
+        {
+            StateConnected when Kind == KindRelay
+                => FormatRelayConnectedStatus(),
+            StateConnected => LastRttMs is int ms
+                ? Loc.T("Net.Status.TestOkMs", ms)
+                : Loc.T("Net.Status.TestOk"),
+            StateDisconnected => Loc.T("Net.Status.Untested"),
+            StateError => string.IsNullOrWhiteSpace(LastError)
+                ? Loc.T("Net.Status.CannotConnect")
+                : $"○ {LastError}",
+            _ => Loc.T("Net.Status.Untested")
+        };
 
     /// <summary>中转是否已扫到可进设备管理的设备。远程配置永不直接进清单。</summary>
     [JsonIgnore]
@@ -185,6 +254,7 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
 
     public const int KindRemote = 0;
     public const int KindRelay = 1;
+    public const int KindDisabled = 2;
 
     public const int StateUnknown = 0;
     public const int StateConnected = 1;
@@ -203,12 +273,51 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     public void RefreshLocalized()
     {
         OnPropertyChanged(nameof(KindLabel));
+        InvalidateKindChoicesCache();
+        OnPropertyChanged(nameof(KindChoices));
+        OnPropertyChanged(nameof(KindChoice));
+        OnPropertyChanged(nameof(KindIndex));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(AddressPlaceholder));
         OnPropertyChanged(nameof(KindToggleTip));
         OnPropertyChanged(nameof(AddressTip));
         OnPropertyChanged(nameof(RelayNodeLabel));
         OnPropertyChanged(nameof(RelayNodeTip));
+    }
+
+    /// <summary>进入禁用：清验证态并断开服务注册。</summary>
+    public void ApplyDisabledLocalState()
+    {
+        ActAsRelayNode = false;
+        ClearVerification();
+        LastError = "";
+        State = StateDisconnected;
+    }
+
+    private static EndpointKindChoice[]? _kindChoicesCache;
+    private static string? _kindChoicesLang;
+
+    private static IReadOnlyList<EndpointKindChoice> SharedKindChoices()
+    {
+        var lang = Loc.Culture;
+        if (_kindChoicesCache != null
+            && string.Equals(_kindChoicesLang, lang, StringComparison.OrdinalIgnoreCase))
+            return _kindChoicesCache;
+
+        _kindChoicesLang = lang;
+        _kindChoicesCache =
+        [
+            new(KindRemote, Loc.T("Net.Kind.Remote")),
+            new(KindRelay, Loc.T("Net.Kind.Service")),
+            new(KindDisabled, Loc.T("Net.Kind.Disabled"))
+        ];
+        return _kindChoicesCache;
+    }
+
+    private static void InvalidateKindChoicesCache()
+    {
+        _kindChoicesCache = null;
+        _kindChoicesLang = null;
     }
 
     private string FormatRelayConnectedStatus()
@@ -238,6 +347,7 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
 
     public void TryInferKindFromAddress()
     {
+        if (Kind == KindDisabled) return;
         var raw = (_address ?? "").Trim();
         if (raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)
             || raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
@@ -247,4 +357,10 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged([CallerMemberName] string? name = null)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>连接配置类型下拉项。</summary>
+public sealed record EndpointKindChoice(int Value, string Label)
+{
+    public override string ToString() => Label;
 }

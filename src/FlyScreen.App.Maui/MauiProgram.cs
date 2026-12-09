@@ -140,6 +140,12 @@ public static class MauiProgram
             if (handler.PlatformView is Android.Widget.TextView tv)
                 tv.Typeface = Android.Graphics.Typeface.Monospace;
         });
+
+        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenConnKindFlat", (handler, view) =>
+        {
+            if (view is not Picker { StyleClass: { } sc } || !sc.Contains("ConnKind")) return;
+            Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
+        });
 #endif
 
 #if WINDOWS
@@ -189,9 +195,20 @@ public static class MauiProgram
             Helpers.MauiPickerChrome.PrepareBackgroundUpdate(handler.PlatformView);
             action?.Invoke(handler, view);
             Helpers.MauiPickerChrome.Apply(handler.PlatformView);
+            if (view is Picker { StyleClass: { } sc } && sc.Contains("ConnKind"))
+                Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
         });
-        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenPickerPopup", (handler, _) =>
-            Helpers.MauiPickerChrome.Apply(handler.PlatformView));
+        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenPickerPopup", (handler, view) =>
+        {
+            Helpers.MauiPickerChrome.Apply(handler.PlatformView);
+            if (view is Picker { StyleClass: { } sc } && sc.Contains("ConnKind"))
+                Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
+        });
+        Microsoft.Maui.Handlers.PickerHandler.Mapper.AppendToMapping("FlyScreenConnKindFlat", (handler, view) =>
+        {
+            if (view is not Picker { StyleClass: { } sc } || !sc.Contains("ConnKind")) return;
+            Helpers.MauiPickerChrome.ApplyConnKindFlat(handler.PlatformView);
+        });
 
         // RadioButton：Win 用 Label 刷字色；Android 须把 Label Content 收成 string（否则显示类型名）
         Microsoft.Maui.Handlers.RadioButtonHandler.Mapper.AppendToMapping("FlyScreenRadioTheme", (handler, view) =>
