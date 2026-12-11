@@ -8,6 +8,11 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
 using FlyScreen.Ui.Avalonia;
 
+using SecurePasswordBox = FlyScreen.Ui.Avalonia.Controls.PasswordBox;
+using ButtonEdit = FlyScreen.Ui.Avalonia.Controls.ButtonEdit;
+using ButtonEditItem = FlyScreen.Ui.Avalonia.Controls.ButtonEditItem;
+using ButtonEditMode = FlyScreen.Ui.Controls.ButtonEditMode;
+
 namespace FlyScreen.DesktopUi.Tools.Ui;
 
 internal static class GenericToolUninstallDialog
@@ -111,10 +116,8 @@ internal static class GenericToolUninstallDialog
                             var pwd = new SecurePasswordBox
                             {
                                 Height = 36,
-                                Placeholder = field.Label,
-                                Password = values.TryGetValue(field.Id, out var pv) ? pv : "",
-                                ShowPasswordTip = Loc.T("Sec.ShowPassword"),
-                                HidePasswordTip = Loc.T("Sec.HidePassword")
+                                Watermark = field.Label,
+                                Password = values.TryGetValue(field.Id, out var pv) ? pv : ""
                             };
                             pwd.PasswordChanged += (_, _) => values[field.Id] = pwd.Password ?? "";
                             fieldHost.Children.Add(pwd);

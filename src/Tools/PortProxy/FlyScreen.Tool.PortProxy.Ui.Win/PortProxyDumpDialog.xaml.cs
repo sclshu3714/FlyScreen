@@ -1,6 +1,6 @@
 using System.Windows;
 using FlyScreen.Helpers.Localization;
-using FlyScreen.Ui.Theme.Wpf;
+using FlyScreen.Ui.Themes;
 
 namespace FlyScreen.Tool.PortProxy.Ui.Win;
 

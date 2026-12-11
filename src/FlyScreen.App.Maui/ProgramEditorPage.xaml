@@ -2,80 +2,26 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:shapes="clr-namespace:Microsoft.Maui.Controls.Shapes;assembly=Microsoft.Maui.Controls"
-             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Theme.Maui.Icons;assembly=FlyScreen.Ui.Theme.Maui"
-             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
              x:Class="FlyScreen.AppMaui.ProgramEditorPage"
              Title="编辑程序"
              NavigationPage.HasNavigationBar="False"
              BackgroundColor="{DynamicResource WinBg}">
   <Grid x:Name="RootLayout" RowDefinitions="Auto,*,Auto" Padding="12" RowSpacing="8">
-    <!-- 单工具条：窄屏 FlexLayout 自动换行 -->
-    <FlexLayout x:Name="ToolBar" Wrap="Wrap" Direction="Row" AlignItems="Center"
-                JustifyContent="Start" AlignContent="Start">
-        <Button x:Name="BtnClose" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.ChevronLeft}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Close_Clicked"
-                ToolTipProperties.Text="关闭并返回" />
-        <Button x:Name="BtnAddFile" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Add}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="AddFile_Clicked"
-                ToolTipProperties.Text="新建" />
-        <Button x:Name="BtnSave" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Save}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Save_Clicked"
-                ToolTipProperties.Text="保存" />
-        <Button x:Name="BtnDeps" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Deps}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Deps_Clicked"
-                ToolTipProperties.Text="C# 依赖" />
-        <Button x:Name="BtnFlySettings" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Settings}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="FlySettings_Clicked"
-                ToolTipProperties.Text="fly-settings 配置" />
-        <Button x:Name="BtnFind" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Search}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Find_Clicked"
-                ToolTipProperties.Text="查找 (Ctrl+F)" />
-        <Button x:Name="BtnPaste" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Paste}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Paste_Clicked"
-                ToolTipProperties.Text="粘贴" />
-        <Button x:Name="BtnBuild" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Build}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Build_Clicked"
-                ToolTipProperties.Text="生成" />
-        <Button x:Name="BtnDebug" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Play}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Debug_Clicked"
-                ToolTipProperties.Text="调试" />
-        <Button x:Name="BtnRun" Style="{StaticResource PrimaryBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Play}"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Run_Clicked"
-                ToolTipProperties.Text="运行" />
-        <Button x:Name="BtnStop" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.Stop}"
-                ui:ButtonHelper.IconColor="#DC2626"
-                ui:ButtonHelper.ContentLayout="Left,4" ui:ButtonHelper.TextMode="Never"
-                Margin="0,0,6,6" Clicked="Stop_Clicked"
-                ToolTipProperties.Text="停止" />
-        <Button x:Name="BtnFileSwitch" Style="{StaticResource SoftBlueBtn}"
-                ui:ButtonHelper.Icon="{x:Static mauiIcons:MauiIcon.ChevronDown}"
-                ui:ButtonHelper.ContentLayout="Right,6" ui:ButtonHelper.TextMode="Always"
-                Text="main.cs" FontSize="12"
-                MinimumWidthRequest="120" MaximumWidthRequest="220"
-                Margin="0,0,0,6" Clicked="FileSwitch_Clicked"
-                ToolTipProperties.Text="切换文件" />
-    </FlexLayout>
+    <!-- 工具条：库 ui:ToolBar（MAUI 的 Items 只读，条目在 code-behind 构建） -->
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <ui:ToolBar x:Name="EditorToolBar" Grid.Column="0" DisplayMode="Auto" HorizontalOptions="Start" />
+      <ui:ButtonGroup Grid.Column="1" Spacing="6" VerticalOptions="Center">
+        <ui:ButtonGroup.Items>
+          <ui:Button x:Name="BtnRun" Appearance="Primary" Text="运行" Clicked="Run_Clicked" />
+          <ui:Button x:Name="BtnStop" Text="停止" Clicked="Stop_Clicked" />
+        </ui:ButtonGroup.Items>
+      </ui:ButtonGroup>
+      <ui:Button x:Name="BtnFileSwitch" Grid.Column="2" Text="main.cs"
+                 MinimumWidthRequest="120" MaximumWidthRequest="220"
+                 Clicked="FileSwitch_Clicked" />
+    </Grid>
 
     <Grid Grid.Row="1">
       <Border Stroke="{DynamicResource Line}" StrokeThickness="1"
@@ -88,7 +34,7 @@
     </Grid>
 
     <Grid Grid.Row="2" RowDefinitions="Auto,Auto" RowSpacing="4">
-    <Label x:Name="BpHintText"
+    <ui:TextBlock x:Name="BpHintText"
            TextColor="{DynamicResource Muted}" FontSize="11"
            HorizontalOptions="Fill" HorizontalTextAlignment="End"
            VerticalOptions="Center" Margin="2,0"
@@ -106,22 +52,22 @@
           <shapes:Path x:Name="OutputToggleGlyph" WidthRequest="10" HeightRequest="10"
                        Aspect="Uniform" Fill="{DynamicResource Muted}"
                        VerticalOptions="Center" Margin="0,0,8,0" InputTransparent="True" />
-          <Label x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontAttributes="Bold"
+          <ui:TextBlock x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontAttributes="Bold"
                  FontSize="12" VerticalOptions="Center" InputTransparent="True" />
-          <Button x:Name="OutputClearBtn" Grid.Column="2" Text="清除"
-                  Style="{StaticResource SoftBlueBtn}"
-                  HeightRequest="24" MinimumWidthRequest="52" Padding="10,0" FontSize="12"
+          <ui:Button x:Name="OutputClearBtn" Grid.Column="2" Text="清除"
+                  Appearance="SoftPrimary"
+                  HeightRequest="24" MinimumWidthRequest="52" Padding="10,0"
                   Clicked="OutputClear_Clicked" />
         </Grid>
         <Grid x:Name="OutputBody" Grid.Row="1" IsVisible="False" HeightRequest="150">
           <ScrollView x:Name="OutputScroll" BackgroundColor="{DynamicResource ListBg}"
                       VerticalOptions="Fill" HorizontalScrollBarVisibility="Never">
-            <Label x:Name="OutputLabel" StyleClass="Mono" FontSize="12"
+            <ui:TextBlock x:Name="OutputLabel" StyleClass="Mono" FontSize="12"
                    TextColor="{DynamicResource Text}"
                    LineBreakMode="WordWrap" Margin="8,4"
                    HorizontalOptions="Fill" />
           </ScrollView>
-          <Label x:Name="OutputEmptyText"
+          <ui:TextBlock x:Name="OutputEmptyText"
                  Text="运行或调试后，程序输出会显示在这里。"
                  TextColor="{DynamicResource Muted}" FontSize="12"
                  HorizontalOptions="Center" VerticalOptions="Center"

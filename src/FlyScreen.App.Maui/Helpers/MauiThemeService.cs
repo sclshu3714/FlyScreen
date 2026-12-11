@@ -1,46 +1,77 @@
 using FlyScreen.Services;
-using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Theme;
-using FlyScreen.Ui.Theme.Maui;
+using FlyScreen.Ui.Maui;
+using DialogShell = FlyScreen.Ui.Maui.Controls.DialogShell;
 
 namespace FlyScreen.AppMaui.Helpers;
 
 /// <summary>
-/// MAUI 界面主题：按 <see cref="ThemePalette"/> 已注册主题覆写 Colors 资源键；
+/// MAUI 界面主题：色值/令牌来自控件库 <see cref="ThemePalette"/>，按已注册主题覆写 Colors 资源键；
 /// Win 上同步 RequestedTheme / 标题栏，并强制刷新 RadioButton 前景。
 /// </summary>
 public static class MauiThemeService
 {
-    public const string Light = ThemePalette.LightName;
-    public const string Dark = ThemePalette.DarkName;
-    public const string Custom = ThemePalette.CustomName;
+    // 业务主题 id 仍是 Light / Dark / Custom；Custom 对应控件库 ApplicationTheme.Wallpaper
+    public const string Light = "Light";
+    public const string Dark = "Dark";
+    public const string Custom = "Custom";
 
     public static string Current { get; private set; } = Light;
 
-    public static bool IsDark(string? theme) => ThemePalette.IsDark(theme);
+    /// <summary>业务主题 id → 控件库主题。</summary>
+    public static ApplicationTheme ResolveTheme(string? theme) => theme switch
+    {
+        Dark => ApplicationTheme.Dark,
+        Custom => ApplicationTheme.Wallpaper,
+        _ => ApplicationTheme.Light
+    };
+
+    /// <summary>控件库主题 → 业务主题 id。</summary>
+    public static string ThemeId(ApplicationTheme theme) => theme switch
+    {
+        ApplicationTheme.Dark => Dark,
+        ApplicationTheme.Wallpaper => Custom,
+        _ => Light
+    };
+
+    public static bool IsDark(string? theme) => ResolveTheme(theme) == ApplicationTheme.Dark;
+
+    /// <summary>是否支持主界面背景图（仅 Custom / Wallpaper）。</summary>
+    public static bool SupportsWallpaper(string? theme) => ResolveTheme(theme) == ApplicationTheme.Wallpaper;
+
+    /// <summary>主题下拉项（业务主题 id + 本地化键）。</summary>
+    public sealed record ThemeOption(string Id, string DisplayLocKey);
+
+    public static readonly IReadOnlyList<ThemeOption> Options = new[]
+    {
+        new ThemeOption(Light, "Sys.StyleLight"),
+        new ThemeOption(Dark, "Sys.StyleDark"),
+        new ThemeOption(Custom, "Sys.StyleCustom")
+    };
 
     public static void Apply(string? theme, Page? page = null, string? wallpaperPath = null)
     {
-        var info = ThemePalette.Resolve(theme);
-        Current = info.Id;
-        MauiDialogShell.ActiveThemeId = info.Id;
-        var dark = info.IsDark;
+        var appTheme = ResolveTheme(theme);
+        Current = ThemeId(appTheme);
+        var dark = appTheme == ApplicationTheme.Dark;
+        var supportsWallpaper = appTheme == ApplicationTheme.Wallpaper;
 
         var app = Application.Current;
         if (app != null)
             app.UserAppTheme = dark ? AppTheme.Dark : AppTheme.Light;
 
-        if (app?.Resources != null)
-            MauiTheme.ApplyColors(app.Resources, info.ResolveColors(maui: true));
+        // 控件库主题服务：写入全局色板（含 ListView / TabView 别名）
+        ThemeService.Apply(appTheme, map => ApplyColors(app?.Resources, map));
 
         page ??= TryGetMainPage();
         var winBg = ColorOf("WinBg");
-        var resolved = info.SupportsWallpaper ? UiWallpaperStore.ResolveExisting(wallpaperPath) : null;
+        var resolved = supportsWallpaper ? UiWallpaperStore.ResolveExisting(wallpaperPath) : null;
         if (page != null)
         {
             if (resolved != null)
                 page.BackgroundColor = Colors.Transparent;
-            else if (info.SupportsWallpaper)
+            else if (supportsWallpaper)
                 // 自定义无图：实心浅色衬底，半透明侧栏/卡片才不会衬黑
                 page.BackgroundColor = Color.FromArgb("#F7F8FA");
             else if (winBg is { } bg)
@@ -52,7 +83,7 @@ public static class MauiThemeService
 
         MauiScrollChrome.Apply(dark);
 #if WINDOWS
-        Platforms.Windows.MauiWindowChrome.ApplyTheme(dark, translucent: info.SupportsWallpaper);
+        Platforms.Windows.MauiWindowChrome.ApplyTheme(dark, translucent: supportsWallpaper);
 #endif
 
         MauiRadioTheme.RefreshAll(page);
@@ -60,7 +91,7 @@ public static class MauiThemeService
         RefreshPickerChrome(page);
         if (page != null)
         {
-            var translucent = info.SupportsWallpaper;
+            var translucent = supportsWallpaper;
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 MauiRadioTheme.RefreshAll(page);
@@ -94,7 +125,7 @@ public static class MauiThemeService
     public static void PrepareOverlayPage(ContentPage page)
     {
         ApplyToDialog(page);
-        MauiDialogShell.PrepareOverlayPage(page, Current);
+        DialogShell.PrepareOverlayPage(page, ResolveTheme(Current));
     }
 
     /// <summary>
@@ -103,17 +134,17 @@ public static class MauiThemeService
     /// </summary>
     public static void ApplyToDialog(Page page)
     {
-        var colors = ThemePalette.ForDialog(Current, maui: true);
-        MauiTheme.ApplyColors(page.Resources, colors);
-        var winBg = Color.FromArgb(colors.WinBg);
+        var map = ThemePalette.ToColorMap(ThemePalette.ForDialog(ResolveTheme(Current)));
+        ApplyColors(page.Resources, map);
+        var winBg = Color.FromArgb(map["WinBg"]);
         page.BackgroundColor = winBg;
         if (page.Parent is NavigationPage nav)
         {
             nav.BackgroundColor = winBg;
-            MauiTheme.ApplyColors(nav.Resources, colors);
+            ApplyColors(nav.Resources, map);
         }
 
-        ForceOpaqueSurfaces(page, colors);
+        ForceOpaqueSurfaces(page, map);
         RefreshButtonChrome(page);
         MauiRadioTheme.RefreshAll(page);
 
@@ -121,36 +152,49 @@ public static class MauiThemeService
         _ = page.Dispatcher.DispatchAsync(async () =>
         {
             await Task.Yield();
-            ForceOpaqueSurfaces(page, colors);
+            ForceOpaqueSurfaces(page, map);
             if (page.Parent is NavigationPage nav2)
                 nav2.BackgroundColor = winBg;
             RefreshButtonChrome(page);
             MauiRadioTheme.RefreshAll(page);
             await Task.Delay(50);
-            ForceOpaqueSurfaces(page, colors);
+            ForceOpaqueSurfaces(page, map);
         });
     }
 
     /// <summary>窄屏抽屉菜单：自定义壁纸主题下用实心侧栏，避免透出主内容。</summary>
     public static void ApplyDrawerSurface(View drawer, bool opaque)
     {
-        if (!opaque || !ThemePalette.SupportsWallpaper(Current))
+        if (!opaque || !SupportsWallpaper(Current))
         {
             drawer.ClearValue(VisualElement.BackgroundColorProperty);
             return;
         }
 
-        var pane = Color.FromArgb(ThemePalette.ForDialog(Current, maui: true).PaneBg);
+        var map = ThemePalette.ToColorMap(ThemePalette.ForDialog(ResolveTheme(Current)));
+        var pane = Color.FromArgb(map["PaneBg"]);
         drawer.BackgroundColor = pane;
     }
 
-    private static void ForceOpaqueSurfaces(Element root, ThemeColors colors)
+    /// <summary>把控件库色板（HEX 字典）写入资源字典（Color + ColorBrush 双键）。</summary>
+    public static void ApplyColors(ResourceDictionary? resources, IReadOnlyDictionary<string, string> map)
     {
-        var winBg = Color.FromArgb(colors.WinBg);
-        var cardBg = Color.FromArgb(colors.CardBg);
-        var subtleBg = Color.FromArgb(colors.SubtleBg);
-        var paneBg = Color.FromArgb(colors.PaneBg);
-        var listBg = Color.FromArgb(colors.ListBg);
+        if (resources is null) return;
+        foreach (var (key, hex) in map)
+        {
+            var color = Color.FromArgb(hex);
+            resources[key] = color;
+            resources[$"{key}Brush"] = color;
+        }
+    }
+
+    private static void ForceOpaqueSurfaces(Element root, IReadOnlyDictionary<string, string> map)
+    {
+        var winBg = Color.FromArgb(map["WinBg"]);
+        var cardBg = Color.FromArgb(map["CardBg"]);
+        var subtleBg = Color.FromArgb(map["SubtleBg"]);
+        var paneBg = Color.FromArgb(map["PaneBg"]);
+        var listBg = Color.FromArgb(map["ListBg"]);
 
         void Walk(Element el)
         {
@@ -189,8 +233,8 @@ public static class MauiThemeService
                     }
                     case ContentView content:
                     {
-                        // MauiDialogShell 必须保持透明，遮罩由内部 BoxView 绘制
-                        if (content is MauiDialogShell)
+                        // DialogShell 必须保持透明，遮罩由内部 BoxView 绘制
+                        if (content is DialogShell)
                             break;
                         if (TryGetColor(() => content.BackgroundColor) is { } bg && IsTranslucent(bg) && !IsDimScrim(bg))
                             content.BackgroundColor = winBg;

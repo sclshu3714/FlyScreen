@@ -82,8 +82,8 @@ public sealed class UserProgram : INotifyPropertyChanged
     [JsonIgnore]
     public string ActionToggleIconCode
         => IsActivelyRunning
-            ? Ui.Theme.Icons.IconCodes.Stop
-            : Ui.Theme.Icons.IconCodes.Play;
+            ? Ui.Icons.IconCodes.Stop
+            : Ui.Icons.IconCodes.Play;
 
     /// <summary>列表行启停按钮提示。</summary>
     [JsonIgnore]

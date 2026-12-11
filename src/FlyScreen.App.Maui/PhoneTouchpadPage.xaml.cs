@@ -184,7 +184,9 @@ public partial class PhoneTouchpadPage : ContentPage
     {
         _keyboardOpen = open;
         KeyboardStrip.IsVisible = open;
-        KeyboardToggleBtn.Style = (Style)Application.Current!.Resources[open ? "SegBtnActive" : "NormalBtn"];
+        KeyboardToggleBtn.Appearance = open
+            ? FlyScreen.Ui.Appearance.ControlAppearance.SoftPrimary
+            : FlyScreen.Ui.Appearance.ControlAppearance.Secondary;
         KeyboardToggleBtn.Text = open ? "键盘·开" : "键盘";
 
         if (open)
@@ -837,7 +839,8 @@ public partial class PhoneTouchpadPage : ContentPage
         var chrome = FlyScreen.Helpers.ProjectionUi.Title(phase);
         FlyScreen.AppMaui.Helpers.MauiAppIcons.SetIconButton(
             ProjectBtn, chrome.IconCode, FlyScreen.Helpers.ProjectionUi.FormatLine(chrome), 16, 6);
-        ProjectBtn.Style = (Style)Application.Current!.Resources[
-            chrome.Emphasized ? "SegBtnActive" : "NormalBtn"];
+        ProjectBtn.Appearance = chrome.Emphasized
+            ? FlyScreen.Ui.Appearance.ControlAppearance.SoftPrimary
+            : FlyScreen.Ui.Appearance.ControlAppearance.Secondary;
     }
 }

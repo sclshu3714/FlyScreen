@@ -5,14 +5,16 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using FlyScreen.Helpers.Localization;
-using FlyScreen.Ui.Theme.Wpf;
-using FlyScreen.Ui.Wpf;
+using FlyScreen.Ui.Themes;
+using TextBlock = System.Windows.Controls.TextBlock;
 using WpfBrush = System.Windows.Media.Brush;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfButton = System.Windows.Controls.Button;
 using WpfColor = System.Windows.Media.Color;
 using WpfFontFamily = System.Windows.Media.FontFamily;
 using WpfOrientation = System.Windows.Controls.Orientation;
+
+using SecurePasswordBox = FlyScreen.Ui.Controls.PasswordBox;
 
 namespace FlyScreen.Tray;
 
@@ -171,8 +173,7 @@ public sealed class UnlockPasswordsDialog : Window
         Loaded += (_, _) =>
         {
             WpfDialogTheme.ApplyTo(this);
-            foreach (var box in _boxes.Values)
-                box.ApplyThemeFromResources();
+            // SecurePasswordBox 已被控件库 PasswordBox 取代：颜色由控件库样式/令牌驱动，无需再手动刷主题
             if (_boxes.Count > 0)
                 _boxes.Values.First().FocusInput();
         };

@@ -73,7 +73,7 @@ public partial class SharedDevicesStartDialog : Window
         ConfigureKind(KindCamera, SharedDeviceKinds.Camera, kinds);
     }
 
-    private static void ConfigureKind(System.Windows.Controls.CheckBox box, string kind, IReadOnlyList<string> kinds)
+    private static void ConfigureKind(System.Windows.Controls.Primitives.ToggleButton box, string kind, IReadOnlyList<string> kinds)
     {
         var ok = kinds.Any(k => k.Equals(kind, StringComparison.OrdinalIgnoreCase));
         box.IsEnabled = ok;

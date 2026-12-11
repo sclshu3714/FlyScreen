@@ -164,14 +164,14 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         {
             if (Kind == KindLocal)
             {
-                if (IsLocalMachine) return Ui.Theme.Icons.IconCodes.Target;
+                if (IsLocalMachine) return Ui.Icons.IconCodes.Target;
                 if (LayoutSlotIndex >= 0)
-                    return IsProjecting ? Ui.Theme.Icons.IconCodes.Stop : Ui.Theme.Icons.IconCodes.CircleOutline;
-                return Ui.Theme.Icons.IconCodes.Add;
+                    return IsProjecting ? Ui.Icons.IconCodes.Stop : Ui.Icons.IconCodes.CircleOutline;
+                return Ui.Icons.IconCodes.Add;
             }
             if (Kind is KindRemote or KindService)
-                return IsProjecting ? Ui.Theme.Icons.IconCodes.Stop : Ui.Theme.Icons.IconCodes.CircleOutline;
-            return Ui.Theme.Icons.IconCodes.Bolt;
+                return IsProjecting ? Ui.Icons.IconCodes.Stop : Ui.Icons.IconCodes.CircleOutline;
+            return Ui.Icons.IconCodes.Bolt;
         }
     }
 
@@ -180,7 +180,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         get
         {
             if (string.IsNullOrEmpty(SecondaryActionText)) return "";
-            return Ui.Theme.Icons.IconCodes.Minus;
+            return Ui.Icons.IconCodes.Minus;
         }
     }
 

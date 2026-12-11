@@ -1,5 +1,5 @@
 using System.Globalization;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.MauiCompat;
 
 namespace FlyScreen.AppMaui.Converters;
 

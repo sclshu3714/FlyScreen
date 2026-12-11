@@ -4,7 +4,7 @@ using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.DesktopUi.Shell;
 using FlyScreen.Services.ScreenExtend;
 using FlyScreen.Ui.Avalonia;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.DesktopUi;
 

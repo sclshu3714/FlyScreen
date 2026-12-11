@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+<ui:FluentWindow xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:local="clr-namespace:FlyScreen.AppMaui"
              xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
              xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
-             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
              xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
-             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Theme.Maui.Icons;assembly=FlyScreen.Ui.Theme.Maui"
-             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Theme.Icons;assembly=FlyScreen.Ui.Theme"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.MauiCompat;assembly=FlyScreen.MauiCompat"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
              x:Class="FlyScreen.AppMaui.MainPage"
              Title="玄鸟"
              Shell.NavBarIsVisible="False"
              NavigationPage.HasNavigationBar="False"
+             SurfaceOpacity="0.62"
              BackgroundColor="{DynamicResource WinBg}">
 
     <ContentPage.Resources>
@@ -21,803 +23,806 @@
     </ContentPage.Resources>
 
     <Grid>
-    <Image x:Name="WallpaperImage" Aspect="AspectFill" IsVisible="False" InputTransparent="True"
-           HorizontalOptions="Fill" VerticalOptions="Fill" ZIndex="0"/>
-    <BoxView x:Name="WallpaperScrim" Color="#10000000" IsVisible="False" InputTransparent="True"
-             HorizontalOptions="Fill" VerticalOptions="Fill" ZIndex="0"/>
-    <Grid x:Name="RootGrid" RowDefinitions="Auto,*" ZIndex="1">
-        <!-- 手机顶栏：汉堡 + 标题 + 投影（对齐电脑标题栏入口；触控板页另有同名按钮） -->
-        <Grid x:Name="PhoneTopBar" IsVisible="False" HeightRequest="48" Padding="4,0,8,0"
+        <!-- 壁纸层由控件库 FluentWindow 的 WallpaperSource + 衬底统一绘制 -->
+        <Grid x:Name="RootGrid" RowDefinitions="Auto,*" ZIndex="1">
+            <!-- 手机顶栏：汉堡 + 标题 + 投影（对齐电脑标题栏入口；触控板页另有同名按钮） -->
+            <Grid x:Name="PhoneTopBar" IsVisible="False" HeightRequest="48" Padding="4,0,8,0"
               ColumnDefinitions="Auto,*,Auto,Auto"
               BackgroundColor="{DynamicResource PaneBg}">
-            <BoxView Grid.ColumnSpan="4" HeightRequest="1" Color="{DynamicResource Line}" VerticalOptions="End" />
-            <Button x:Name="MenuBtn" Text="" Style="{StaticResource NormalBtn}"
+                <BoxView Grid.ColumnSpan="4" HeightRequest="1" Color="{DynamicResource Line}" VerticalOptions="End" />
+                <ui:Button x:Name="MenuBtn" Text="" Appearance="Secondary"
                     WidthRequest="44" MinimumWidthRequest="44" HeightRequest="40" Margin="0"
                     Padding="0" HorizontalOptions="Start" Clicked="MenuBtn_Clicked" />
-            <Label x:Name="PhoneTitleLabel" Grid.Column="1" Text="玄鸟" FontAttributes="Bold" FontSize="16"
+                <ui:TextBlock x:Name="PhoneTitleLabel" Grid.Column="1" Text="玄鸟" FontAttributes="Bold" FontSize="16"
                    HorizontalOptions="Center" VerticalOptions="Center" InputTransparent="True" />
-            <Grid Grid.Column="2" WidthRequest="44" HeightRequest="40" Margin="0,0,4,0">
-                <Button x:Name="PhoneMsgBtn" Text="" Style="{StaticResource NormalBtn}"
+                <Grid Grid.Column="2" WidthRequest="44" HeightRequest="40" Margin="0,0,4,0">
+                    <ui:Button x:Name="PhoneMsgBtn" Text="" Appearance="Secondary"
                         WidthRequest="44" MinimumWidthRequest="44" HeightRequest="40" Margin="0"
                         Padding="0" Clicked="PhoneMsg_Clicked" />
-                <Border x:Name="PhoneMsgBadge" StrokeThickness="0" WidthRequest="14" HeightRequest="14"
+                    <Border x:Name="PhoneMsgBadge" StrokeThickness="0" WidthRequest="14" HeightRequest="14"
                         HorizontalOptions="End" VerticalOptions="Start" Margin="0,2,0,0"
                         BackgroundColor="#EF4444" IsVisible="False" InputTransparent="True"
                         StrokeShape="RoundRectangle 8">
-                    <Label x:Name="PhoneMsgBadgeText" Text="0" TextColor="White" FontSize="9"
+                        <ui:TextBlock x:Name="PhoneMsgBadgeText" Text="0" TextColor="White" FontSize="9"
                            HorizontalOptions="Center" VerticalOptions="Center" HorizontalTextAlignment="Center"/>
-                </Border>
-            </Grid>
-            <Button x:Name="PhoneProjectBtn" Grid.Column="3" Text="投影"
-                    Style="{StaticResource NormalBtn}"
-                    MinimumWidthRequest="0" HeightRequest="36" Padding="12,0"
-                    VerticalOptions="Center" Clicked="PhoneProject_Clicked" />
-        </Grid>
-
-        <!-- 主内容：宽屏左侧留白给固定侧栏；窄屏全宽 -->
-        <Grid x:Name="MainPane" Grid.Row="1" Padding="16" RowDefinitions="*,Auto">
-            <Grid Grid.Row="0">
-                <!-- ===== 安全（独立页）：生成密钥在标题工具栏，输入框窄屏不被挤裁 ===== -->
-                <Grid x:Name="PageSecurity" IsVisible="False">
-                    <Border Style="{StaticResource Card}">
-                        <VerticalStackLayout Spacing="12">
-                            <Grid ColumnDefinitions="*,Auto">
-                                <Label x:Name="SecurityTitleText" Text="安全密钥" FontSize="15" FontAttributes="Bold"
-                                       VerticalOptions="Center" LineBreakMode="TailTruncation" />
-                                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
-                                    <Button x:Name="NewKeyBtn" Text="生成新密钥"
-                                            Style="{StaticResource PrimaryBtn}" Clicked="NewKey_Clicked"
-                                            VerticalOptions="Center" />
-                                    <Button x:Name="SyncKeyBtn" Text="同步密钥"
-                                            Style="{StaticResource PrimaryBtn}" Clicked="SyncKey_Clicked"
-                                            VerticalOptions="Center" />
-                                </HorizontalStackLayout>
-                            </Grid>
-                            <ui:SecurePasswordBox x:Name="KeyEntry" HeightRequest="40" HorizontalOptions="Fill" />
-                            <Label x:Name="SecurityHintText" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
-                                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
-                            <Label x:Name="SecuritySyncHintText"
-                                   Text="生成或修改密钥后点「同步密钥」，布局内已连接与因密钥不同未连上的电脑都会收到并应用。"
-                                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
-                        </VerticalStackLayout>
                     </Border>
                 </Grid>
+                <ui:Button x:Name="PhoneProjectBtn" Grid.Column="3" Text="投影"
+                    Appearance="Secondary"
+                    MinimumWidthRequest="0" HeightRequest="36" Padding="12,0"
+                    VerticalOptions="Center" Clicked="PhoneProject_Clicked" />
+            </Grid>
 
-                <!-- ===== 基础设置（电脑布局） ===== -->
-                <Grid x:Name="PageBasic" IsVisible="True">
-                    <Border Style="{StaticResource Card}">
-                        <!-- 标题 / 提示 / 工具栏 / 卡片矩阵（工具栏在卡片上方，横屏不挤压） -->
-                        <Grid x:Name="LayoutRootGrid" RowDefinitions="Auto,Auto,Auto,*">
-                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
-                                <Label x:Name="LayoutTitleText" Text="电脑布局" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
-                                <Border Grid.Column="1" BackgroundColor="{DynamicResource SubtleBg}" StrokeThickness="0"
-                                        StrokeShape="RoundRectangle 8" Padding="3" VerticalOptions="Center">
-                                    <HorizontalStackLayout>
-                                        <Button x:Name="Layout1x4Btn" Text="1×4" Style="{StaticResource SegBtn}" Clicked="LayoutMode_Clicked" />
-                                        <Button x:Name="Layout2x2Btn" Text="2×2" Style="{StaticResource SegBtnActive}" Clicked="LayoutMode_Clicked" />
+            <!-- 主内容：宽屏左侧留白给固定侧栏；窄屏全宽 -->
+            <Grid x:Name="MainPane" Grid.Row="1" Padding="16" RowDefinitions="*,Auto">
+                <Grid Grid.Row="0">
+                    <!-- ===== 安全（独立页）：生成密钥在标题工具栏，输入框窄屏不被挤裁 ===== -->
+                    <Grid x:Name="PageSecurity" IsVisible="False">
+                        <Border Style="{StaticResource Card}">
+                            <VerticalStackLayout Spacing="12">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <ui:TextBlock x:Name="SecurityTitleText" Text="安全密钥" FontSize="15" FontAttributes="Bold"
+                                       VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                                    <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                        <ui:Button x:Name="NewKeyBtn" Text="生成新密钥" Appearance="Primary"
+                                               Clicked="NewKey_Clicked" />
+                                        <ui:Button x:Name="SyncKeyBtn" Text="同步密钥" Appearance="Primary"
+                                               Clicked="SyncKey_Clicked" />
                                     </HorizontalStackLayout>
-                                </Border>
-                            </Grid>
-                            <Label x:Name="LayoutHintText" Grid.Row="1" Margin="0,0,0,8"
+                                </Grid>
+                                <ui:SecurePasswordBox x:Name="KeyEntry" HeightRequest="40" HorizontalOptions="Fill" />
+                                <ui:TextBlock x:Name="SecurityHintText" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
+                                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+                                <ui:TextBlock x:Name="SecuritySyncHintText"
+                                   Text="生成或修改密钥后点「同步密钥」，布局内已连接与因密钥不同未连上的电脑都会收到并应用。"
+                                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </Grid>
+
+                    <!-- ===== 基础设置（电脑布局） ===== -->
+                    <Grid x:Name="PageBasic" IsVisible="True">
+                        <Border Style="{StaticResource Card}">
+                            <!-- 标题 / 提示 / 工具栏 / 卡片矩阵（工具栏在卡片上方，横屏不挤压） -->
+                            <Grid x:Name="LayoutRootGrid" RowDefinitions="Auto,Auto,Auto,*">
+                                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                                    <ui:TextBlock x:Name="LayoutTitleText" Text="电脑布局" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
+                                    <!-- 布局模式：库按钮组（1×4 / 2×2 二选一） -->
+                                    <ui:ButtonGroup x:Name="LayoutSeg" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                                VerticalOptions="Center">
+                                        <ui:ButtonGroup.Items>
+                                            <ui:Button x:Name="LayoutSegOneBtn" Text="1×4" Appearance="SoftPrimary"
+                                                   Padding="14,0" HeightRequest="34" Clicked="LayoutSegOne_Clicked" />
+                                            <ui:Button x:Name="LayoutSegTwoBtn" Text="2×2" Appearance="Secondary"
+                                                   Padding="14,0" HeightRequest="34" Clicked="LayoutSegTwo_Clicked" />
+                                        </ui:ButtonGroup.Items>
+                                    </ui:ButtonGroup>
+                                </Grid>
+                                <ui:TextBlock x:Name="LayoutHintText" Grid.Row="1" Margin="0,0,0,8"
                                    Text="格子代表真实摆放位置。按住卡片拖到另一格可互换；添加/移除后点「应用」同步。双击对端卡片可移除。"
                                    TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
 
-                            <HorizontalStackLayout x:Name="LayoutActions" Grid.Row="2" Spacing="8" Margin="0,0,0,10"
-                                                   HorizontalOptions="Fill">
-                                <Label x:Name="LayoutDragTipText" Text="按住拖拽互换" TextColor="{DynamicResource Blue}" FontSize="12"
-                                       VerticalOptions="Center" Margin="0,0,4,0" />
-                                <Button x:Name="AddMachineBtn" Text="添加" Style="{StaticResource NormalBtn}"
-                                        Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
-                                        HorizontalOptions="Start" Clicked="AddPeer_Clicked" />
-                                <Button x:Name="RemoveMachineBtn" Text="移除" Style="{StaticResource NormalBtn}"
-                                        Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
-                                        HorizontalOptions="Start" Clicked="RemovePeer_Clicked" />
-                                <Button x:Name="ReconnectBtn" Text="刷新" Style="{StaticResource NormalBtn}"
-                                        Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
-                                        HorizontalOptions="Start" Clicked="Reconnect_Clicked" />
-                                <!-- 手机：按需打开触控板，控制布局中选中的对端电脑 -->
-                                <Button x:Name="TouchpadBtn" Text="触控板" Style="{StaticResource PrimaryBtn}"
-                                        Margin="0" Padding="10,0" HeightRequest="34" MinimumWidthRequest="36"
-                                        HorizontalOptions="Start" IsVisible="False"
-                                        Clicked="OpenTouchpad_Clicked" />
-                            </HorizontalStackLayout>
+                                <!-- 布局操作：库工具条，置于矩阵上方左侧 -->
+                                <Grid x:Name="LayoutActions" Grid.Row="2" Margin="0,0,0,10" ColumnDefinitions="*,Auto">
+                                    <ui:ToolBar Grid.Row="2" x:Name="LayoutActionsBar" HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
+                                            DisplayMode="IconAndText" BackgroundColor="Transparent">
+                                        <ui:ToolBarItem x:Name="AddMachineBtn" Header="添加" Clicked="AddPeer_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="Add" IconSize="16" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                        <ui:ToolBarItem x:Name="RemoveMachineBtn" Header="移除" Clicked="RemovePeer_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="Delete" IconSize="16" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                        <ui:ToolBarItem x:Name="ReconnectBtn" Header="刷新" Clicked="Reconnect_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="Refresh" IconSize="16" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                        <!-- 手机：按需打开触控板，控制布局中选中的对端电脑 -->
+                                        <ui:ToolBarItem x:Name="TouchpadBtn" Header="触控板" IsVisible="False"
+                                                    Clicked="OpenTouchpad_Clicked" />
+                                    </ui:ToolBar>
+                                </Grid>
 
-                            <Border x:Name="MatrixBorder" Grid.Row="3" BackgroundColor="{DynamicResource MatrixBg}" Stroke="{DynamicResource Line}"
+                                <Border x:Name="MatrixBorder" Grid.Row="3" BackgroundColor="{DynamicResource MatrixBg}" Stroke="{DynamicResource Line}"
                                     StrokeThickness="1" StrokeShape="RoundRectangle 10" Padding="4">
-                                <Grid x:Name="MachineMatrix" />
-                            </Border>
-                        </Grid>
-                    </Border>
-                </Grid>
+                                    <Grid x:Name="MachineMatrix" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
-                <!-- ===== 高级选项：功能卡 * 撑满；Maui-Win 默认不滚，手机仍可滚 ===== -->
-                <ScrollView x:Name="PageOptions" IsVisible="False" VerticalScrollBarVisibility="Never">
-                    <Grid x:Name="OptionsContentRoot" RowDefinitions="*,Auto" RowSpacing="8" Padding="0,0,0,4">
-                        <Border Style="{StaticResource Card}" Padding="12,8">
-                            <!-- 宽屏三列；窄屏由 ApplyOptionsPlacement 改为单列堆叠 -->
-                            <Grid x:Name="OptionsFeatGrid" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto"
+                    <!-- ===== 高级选项：功能卡 * 撑满；Maui-Win 默认不滚，手机仍可滚 ===== -->
+                    <ScrollView x:Name="PageOptions" IsVisible="False" VerticalScrollBarVisibility="Never">
+                        <Grid x:Name="OptionsContentRoot" RowDefinitions="*,Auto" RowSpacing="8" Padding="0,0,0,4">
+                            <Border Style="{StaticResource Card}" Padding="12,8">
+                                <!-- 宽屏三列；窄屏由 ApplyOptionsPlacement 改为单列堆叠 -->
+                                <Grid x:Name="OptionsFeatGrid" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto"
                                   ColumnSpacing="12" RowSpacing="8" VerticalOptions="Start">
-                                <VerticalStackLayout x:Name="FeatColumn" Spacing="0">
-                                    <Label x:Name="FeatTitleText" Text="功能" FontAttributes="Bold" Margin="0,0,0,4" />
-                                    <!-- Spacing=8；列勿锁死 20px（会裁掉勾选图标） -->
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="WrapMouseCheck" VerticalOptions="Center" />
-                                        <Label x:Name="WrapMouseLabel" Text="环形鼠标（首尾相连）" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="ShareClipboardCheck" IsChecked="True" VerticalOptions="Center" />
-                                        <Label x:Name="ShareClipboardLabel" Text="共享剪贴板" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
-                                        <CheckBox x:Name="TransferFileCheck" IsChecked="True" VerticalOptions="Center" />
-                                        <Label x:Name="TransferFileLabel" Text="启用文件传输" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="HideMouseCheck" IsChecked="True" VerticalOptions="Center" />
-                                        <Label x:Name="HideMouseLabel" Text="隐藏光标" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="DrawCursorCheck" IsChecked="True" VerticalOptions="Center" />
-                                        <Label x:Name="DrawCursorLabel" Text="绘制鼠标光标（预留）" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="SameSubnetCheck" VerticalOptions="Center" />
-                                        <Label x:Name="SameSubnetLabel" Text="仅同网段连接" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="ShowStatusCheck" IsChecked="True" VerticalOptions="Center" />
-                                        <Label x:Name="ShowStatusLabel" Text="显示状态消息" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                </VerticalStackLayout>
-                                <VerticalStackLayout x:Name="BehColumn" Grid.Column="1" Spacing="0">
-                                    <Label x:Name="BehTitleText" Text="行为" FontAttributes="Bold" Margin="0,0,0,4" />
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="AutoStartCheck" VerticalOptions="Center" />
-                                        <Label x:Name="AutoStartLabel" Text="开机自动启动并连接" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="BlockSaverCheck" IsChecked="True" VerticalOptions="Center" />
-                                        <Label x:Name="BlockSaverLabel" Text="阻止其他机器屏保" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="RelativeMouseCheck" VerticalOptions="Center" />
-                                        <Label x:Name="RelativeMouseLabel" Text="相对移动鼠标" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="BlockCornersCheck" VerticalOptions="Center" />
-                                        <Label x:Name="BlockCornersLabel" Text="屏幕四角阻挡切换" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="EasyMouseCheck" IsChecked="True" VerticalOptions="Center" />
-                                        <Label x:Name="EasyMouseLabel" Text="轻松鼠标（移出边缘切换）" VerticalOptions="Center" FontSize="13" />
-                                    </HorizontalStackLayout>
-                                    <!-- Android / iOS：通知注入。Grid 约束文本列宽，HorizontalStack 无限宽导致 WordWrap 失效 -->
-                                    <Grid x:Name="NotifyInjectRow" IsVisible="False"
+                                    <VerticalStackLayout x:Name="FeatColumn" Spacing="0">
+                                        <ui:TextBlock x:Name="FeatTitleText" Text="功能" FontAttributes="Bold" Margin="0,0,0,4" />
+                                        <!-- Spacing=8；列勿锁死 20px（会裁掉勾选图标） -->
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="WrapMouseCheck" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="WrapMouseLabel" Text="环形鼠标（首尾相连）" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="ShareClipboardCheck" IsChecked="True" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="ShareClipboardLabel" Text="共享剪贴板" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
+                                            <CheckBox x:Name="TransferFileCheck" IsChecked="True" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="TransferFileLabel" Text="启用文件传输" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="HideMouseCheck" IsChecked="True" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="HideMouseLabel" Text="隐藏光标" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="DrawCursorCheck" IsChecked="True" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="DrawCursorLabel" Text="绘制鼠标光标（预留）" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="SameSubnetCheck" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="SameSubnetLabel" Text="仅同网段连接" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="ShowStatusCheck" IsChecked="True" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="ShowStatusLabel" Text="显示状态消息" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                    </VerticalStackLayout>
+                                    <VerticalStackLayout x:Name="BehColumn" Grid.Column="1" Spacing="0">
+                                        <ui:TextBlock x:Name="BehTitleText" Text="行为" FontAttributes="Bold" Margin="0,0,0,4" />
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="AutoStartCheck" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="AutoStartLabel" Text="开机自动启动并连接" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="BlockSaverCheck" IsChecked="True" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="BlockSaverLabel" Text="阻止其他机器屏保" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="RelativeMouseCheck" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="RelativeMouseLabel" Text="相对移动鼠标" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="BlockCornersCheck" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="BlockCornersLabel" Text="屏幕四角阻挡切换" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                                            <CheckBox x:Name="EasyMouseCheck" IsChecked="True" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="EasyMouseLabel" Text="轻松鼠标（移出边缘切换）" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <!-- Android / iOS：通知注入。Grid 约束文本列宽，HorizontalStack 无限宽导致 WordWrap 失效 -->
+                                        <Grid x:Name="NotifyInjectRow" IsVisible="False"
                                           ColumnDefinitions="Auto,*" ColumnSpacing="4"
                                           MinimumHeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="NotifyInjectCheck" VerticalOptions="Start" Margin="0,2,0,0"
+                                            <CheckBox x:Name="NotifyInjectCheck" VerticalOptions="Start" Margin="0,2,0,0"
                                                   CheckedChanged="NotifyInject_Changed" />
-                                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0">
-                                            <Label x:Name="NotifyInjectLabel" Text="通知注入（子程序后台保活）"
+                                            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0">
+                                                <ui:TextBlock x:Name="NotifyInjectLabel" Text="通知注入（子程序后台保活）"
                                                    FontSize="13" LineBreakMode="WordWrap" />
-                                            <Label x:Name="NotifyInjectTipLabel"
+                                                <ui:TextBlock x:Name="NotifyInjectTipLabel"
                                                    Text="仅当有用户子程序运行时显示前台通知；无子程序时不占用通知栏。"
                                                    TextColor="{DynamicResource Muted}" FontSize="11"
                                                    LineBreakMode="WordWrap" />
-                                        </VerticalStackLayout>
-                                    </Grid>
-                                    <!-- Android / iOS：无障碍注入（iOS 受系统限制，见 tip） -->
-                                    <Grid x:Name="A11yInjectRow" IsVisible="False"
+                                            </VerticalStackLayout>
+                                        </Grid>
+                                        <!-- Android / iOS：无障碍注入（iOS 受系统限制，见 tip） -->
+                                        <Grid x:Name="A11yInjectRow" IsVisible="False"
                                           ColumnDefinitions="Auto,*" ColumnSpacing="4"
                                           MinimumHeightRequest="32" Margin="0,1">
-                                        <CheckBox x:Name="A11yInjectCheck" VerticalOptions="Start" Margin="0,2,0,0"
+                                            <CheckBox x:Name="A11yInjectCheck" VerticalOptions="Start" Margin="0,2,0,0"
                                                   CheckedChanged="A11yInject_Changed" />
-                                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0">
-                                            <Label x:Name="A11yInjectLabel" Text="无障碍注入（键鼠/程序控机）"
+                                            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0">
+                                                <ui:TextBlock x:Name="A11yInjectLabel" Text="无障碍注入（键鼠/程序控机）"
                                                    FontSize="13" LineBreakMode="WordWrap" />
-                                            <Label x:Name="A11yInjectTipLabel"
+                                                <ui:TextBlock x:Name="A11yInjectTipLabel"
                                                    Text="与「玄鸟键鼠注入」是否正在运行一致。开=跳转系统设置；关=直接停用。"
                                                    TextColor="{DynamicResource Muted}" FontSize="11"
                                                    LineBreakMode="WordWrap" />
-                                        </VerticalStackLayout>
-                                    </Grid>
-                                </VerticalStackLayout>
-                                <VerticalStackLayout x:Name="EdgeCrossColumn" Grid.Column="2" Spacing="0"
+                                            </VerticalStackLayout>
+                                        </Grid>
+                                    </VerticalStackLayout>
+                                    <VerticalStackLayout x:Name="EdgeCrossColumn" Grid.Column="2" Spacing="0"
                                                      HorizontalOptions="Fill">
-                                    <Label x:Name="EdgeCrossTitleText" Text="穿边模式" FontAttributes="Bold" Margin="0,0,0,4" />
-                                    <!-- 独立列内纵向排列，避免窄列横排挤换行 -->
-                                    <RadioButton x:Name="EdgeCrossBarrierRadio" GroupName="EdgeCross"
+                                        <ui:TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontAttributes="Bold" Margin="0,0,0,4" />
+                                        <!-- 独立列内纵向排列，避免窄列横排挤换行 -->
+                                        <RadioButton x:Name="EdgeCrossBarrierRadio" GroupName="EdgeCross"
                                                  IsChecked="True" FontSize="13" Margin="0,1"
                                                  CheckedChanged="EdgeCrossMode_Changed">
-                                        <RadioButton.Content>
-                                            <Label Text="无障碍" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
-                                        </RadioButton.Content>
-                                    </RadioButton>
-                                    <RadioButton x:Name="EdgeCrossDoubleRadio" GroupName="EdgeCross"
+                                            <RadioButton.Content>
+                                                <ui:TextBlock Text="无障碍" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                            </RadioButton.Content>
+                                        </RadioButton>
+                                        <RadioButton x:Name="EdgeCrossDoubleRadio" GroupName="EdgeCross"
                                                  FontSize="13" Margin="0,1"
                                                  CheckedChanged="EdgeCrossMode_Changed">
-                                        <RadioButton.Content>
-                                            <Label Text="双击" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
-                                        </RadioButton.Content>
-                                    </RadioButton>
-                                    <RadioButton x:Name="EdgeCrossSpeedRadio" GroupName="EdgeCross"
+                                            <RadioButton.Content>
+                                                <ui:TextBlock Text="双击" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                            </RadioButton.Content>
+                                        </RadioButton>
+                                        <RadioButton x:Name="EdgeCrossSpeedRadio" GroupName="EdgeCross"
                                                  FontSize="13" Margin="0,1"
                                                  CheckedChanged="EdgeCrossMode_Changed">
-                                        <RadioButton.Content>
-                                            <Label Text="极速" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
-                                        </RadioButton.Content>
-                                    </RadioButton>
-                                    <RadioButton x:Name="EdgeCrossHotkeyRadio" GroupName="EdgeCross"
+                                            <RadioButton.Content>
+                                                <ui:TextBlock Text="极速" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                            </RadioButton.Content>
+                                        </RadioButton>
+                                        <RadioButton x:Name="EdgeCrossHotkeyRadio" GroupName="EdgeCross"
                                                  FontSize="13" Margin="0,1,0,6"
                                                  CheckedChanged="EdgeCrossMode_Changed">
-                                        <RadioButton.Content>
-                                            <Label Text="快捷键" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
-                                        </RadioButton.Content>
-                                    </RadioButton>
-                                    <!-- 宽度由 ConstrainEdgeCrossTipWidth 按列宽写入 WidthRequest，否则 WinUI 不换行 -->
-                                    <Label x:Name="EdgeCrossTipText" Text="" TextColor="{DynamicResource Muted}"
+                                            <RadioButton.Content>
+                                                <ui:TextBlock Text="快捷键" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                            </RadioButton.Content>
+                                        </RadioButton>
+                                        <!-- 宽度由 ConstrainEdgeCrossTipWidth 按列宽写入 WidthRequest，否则 WinUI 不换行 -->
+                                        <ui:TextBlock x:Name="EdgeCrossTipText" Text="" TextColor="{DynamicResource Muted}"
                                            FontSize="11" LineBreakMode="WordWrap" MaxLines="8"
                                            HorizontalOptions="Start" VerticalOptions="Start" />
-                                </VerticalStackLayout>
-                            </Grid>
-                        </Border>
-
-                        <Grid x:Name="OptionsBottomGrid" Grid.Row="1" ColumnDefinitions="*,12,240" RowDefinitions="Auto,Auto" RowSpacing="8">
-                            <Border x:Name="HotCard" Style="{StaticResource Card}" Padding="12,8">
-                                <VerticalStackLayout Spacing="4">
-                                    <Label x:Name="HotTitleText" Text="键盘快捷键" FontAttributes="Bold" />
-                                    <Label x:Name="HotSwitchText" Text="切换机器（Ctrl+Alt+）" TextColor="{DynamicResource Muted}" FontSize="12" />
-                                    <!-- 勿用 FlexLayout：Maui-Win 显隐后 Wrap 高度常算错（留大块空白） -->
-                                    <HorizontalStackLayout x:Name="HotSwitchRow" Spacing="0" Margin="0,2,0,6">
-                                        <RadioButton x:Name="HotF" GroupName="SwHot" IsChecked="True" Margin="0,0,14,0"
-                                                     VerticalOptions="Center">
-                                            <RadioButton.Content>
-                                                <Label Text="F1–F4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
-                                            </RadioButton.Content>
-                                        </RadioButton>
-                                        <RadioButton x:Name="HotNum" GroupName="SwHot" Margin="0,0,14,0"
-                                                     VerticalOptions="Center">
-                                            <RadioButton.Content>
-                                                <Label Text="1–4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
-                                            </RadioButton.Content>
-                                        </RadioButton>
-                                        <RadioButton x:Name="HotOff" GroupName="SwHot" Margin="0"
-                                                     VerticalOptions="Center">
-                                            <RadioButton.Content>
-                                                <Label Text="禁用" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
-                                            </RadioButton.Content>
-                                        </RadioButton>
-                                    </HorizontalStackLayout>
-                                    <!-- 标签 Auto；输入 * 填满。宽屏两列，窄屏由代码改单列 -->
-                                    <Grid x:Name="HotKeysGrid" ColumnDefinitions="Auto,*,12,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
-                                          ColumnSpacing="4" RowSpacing="8" VerticalOptions="Center">
-                                        <Label x:Name="HotSettingsLabel" Text="显示设置 (Ctrl+Alt+)" VerticalOptions="Center" FontSize="12"
-                                               LineBreakMode="NoWrap" />
-                                        <Entry x:Name="HotkeySettingsEntry" Grid.Column="1" MaxLength="1" Text="M"
-                                               HeightRequest="36" MinimumWidthRequest="36"
-                                               HorizontalTextAlignment="Center" />
-                                        <Label x:Name="HotReconnectLabel" Grid.Column="3" Text="重新连接 (Ctrl+Alt+)" VerticalOptions="Center"
-                                               FontSize="12" LineBreakMode="NoWrap" />
-                                        <Entry x:Name="HotkeyReconnectEntry" Grid.Column="4" MaxLength="1" Text="R"
-                                               HeightRequest="36" MinimumWidthRequest="36"
-                                               HorizontalTextAlignment="Center" />
-                                        <Label x:Name="HotExitLabel" Grid.Row="1" Text="退出程序 (Ctrl+Alt+)" VerticalOptions="Center"
-                                               FontSize="12" LineBreakMode="NoWrap" />
-                                        <Entry x:Name="HotkeyExitEntry" Grid.Row="1" Grid.Column="1" MaxLength="1" Text="Q"
-                                               HeightRequest="36" MinimumWidthRequest="36"
-                                               HorizontalTextAlignment="Center" />
-                                        <Label x:Name="HotLockLabel" Grid.Row="1" Grid.Column="3" Text="锁定机器 (Ctrl+Alt+)" VerticalOptions="Center"
-                                               FontSize="12" LineBreakMode="NoWrap" />
-                                        <Entry x:Name="HotkeyLockEntry" Grid.Row="1" Grid.Column="4" MaxLength="1" Text="L"
-                                               HeightRequest="36" MinimumWidthRequest="36"
-                                               HorizontalTextAlignment="Center" />
-                                    </Grid>
-                                </VerticalStackLayout>
+                                    </VerticalStackLayout>
+                                </Grid>
                             </Border>
 
-                            <Border x:Name="SysCard" Grid.Column="2" Style="{StaticResource Card}" Padding="12,8">
-                                <VerticalStackLayout Spacing="8">
-                                    <Label x:Name="SysTitleText" Text="系统设置" FontAttributes="Bold" />
-                                    <!-- 标签固定宽，与选择框垂直居中同一行 -->
-                                    <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
-                                        <Label x:Name="SysStyleLabel" Text="样式" VerticalOptions="Center"
+                            <Grid x:Name="OptionsBottomGrid" Grid.Row="1" ColumnDefinitions="*,12,240" RowDefinitions="Auto,Auto" RowSpacing="8">
+                                <Border x:Name="HotCard" Style="{StaticResource Card}" Padding="12,8">
+                                    <VerticalStackLayout Spacing="4">
+                                        <ui:TextBlock x:Name="HotTitleText" Text="键盘快捷键" FontAttributes="Bold" />
+                                        <ui:TextBlock x:Name="HotSwitchText" Text="切换机器（Ctrl+Alt+）" TextColor="{DynamicResource Muted}" FontSize="12" />
+                                        <!-- 勿用 FlexLayout：Maui-Win 显隐后 Wrap 高度常算错（留大块空白） -->
+                                        <HorizontalStackLayout x:Name="HotSwitchRow" Spacing="0" Margin="0,2,0,6">
+                                            <RadioButton x:Name="HotF" GroupName="SwHot" IsChecked="True" Margin="0,0,14,0"
+                                                     VerticalOptions="Center">
+                                                <RadioButton.Content>
+                                                    <ui:TextBlock Text="F1–F4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                                </RadioButton.Content>
+                                            </RadioButton>
+                                            <RadioButton x:Name="HotNum" GroupName="SwHot" Margin="0,0,14,0"
+                                                     VerticalOptions="Center">
+                                                <RadioButton.Content>
+                                                    <ui:TextBlock Text="1–4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                                </RadioButton.Content>
+                                            </RadioButton>
+                                            <RadioButton x:Name="HotOff" GroupName="SwHot" Margin="0"
+                                                     VerticalOptions="Center">
+                                                <RadioButton.Content>
+                                                    <ui:TextBlock Text="禁用" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                                </RadioButton.Content>
+                                            </RadioButton>
+                                        </HorizontalStackLayout>
+                                        <!-- 标签 Auto；输入 * 填满。宽屏两列，窄屏由代码改单列 -->
+                                        <Grid x:Name="HotKeysGrid" ColumnDefinitions="Auto,*,12,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                                          ColumnSpacing="4" RowSpacing="8" VerticalOptions="Center">
+                                            <ui:TextBlock x:Name="HotSettingsLabel" Text="显示设置 (Ctrl+Alt+)" VerticalOptions="Center" FontSize="12"
+                                               LineBreakMode="NoWrap" />
+                                            <Entry x:Name="HotkeySettingsEntry" Grid.Column="1" MaxLength="1" Text="M"
+                                               HeightRequest="36" MinimumWidthRequest="36"
+                                               HorizontalTextAlignment="Center" />
+                                            <ui:TextBlock x:Name="HotReconnectLabel" Grid.Column="3" Text="重新连接 (Ctrl+Alt+)" VerticalOptions="Center"
+                                               FontSize="12" LineBreakMode="NoWrap" />
+                                            <Entry x:Name="HotkeyReconnectEntry" Grid.Column="4" MaxLength="1" Text="R"
+                                               HeightRequest="36" MinimumWidthRequest="36"
+                                               HorizontalTextAlignment="Center" />
+                                            <ui:TextBlock x:Name="HotExitLabel" Grid.Row="1" Text="退出程序 (Ctrl+Alt+)" VerticalOptions="Center"
+                                               FontSize="12" LineBreakMode="NoWrap" />
+                                            <Entry x:Name="HotkeyExitEntry" Grid.Row="1" Grid.Column="1" MaxLength="1" Text="Q"
+                                               HeightRequest="36" MinimumWidthRequest="36"
+                                               HorizontalTextAlignment="Center" />
+                                            <ui:TextBlock x:Name="HotLockLabel" Grid.Row="1" Grid.Column="3" Text="锁定机器 (Ctrl+Alt+)" VerticalOptions="Center"
+                                               FontSize="12" LineBreakMode="NoWrap" />
+                                            <Entry x:Name="HotkeyLockEntry" Grid.Row="1" Grid.Column="4" MaxLength="1" Text="L"
+                                               HeightRequest="36" MinimumWidthRequest="36"
+                                               HorizontalTextAlignment="Center" />
+                                        </Grid>
+                                    </VerticalStackLayout>
+                                </Border>
+
+                                <Border x:Name="SysCard" Grid.Column="2" Style="{StaticResource Card}" Padding="12,8">
+                                    <VerticalStackLayout Spacing="8">
+                                        <ui:TextBlock x:Name="SysTitleText" Text="系统设置" FontAttributes="Bold" />
+                                        <!-- 标签固定宽，与选择框垂直居中同一行 -->
+                                        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                                            <ui:TextBlock x:Name="SysStyleLabel" Text="样式" VerticalOptions="Center"
                                                VerticalTextAlignment="Center" />
-                                        <Picker x:Name="ThemePicker" Grid.Column="1"
+                                            <Picker x:Name="ThemePicker" Grid.Column="1"
                                                 HeightRequest="36" MinimumHeightRequest="34"
                                                 VerticalOptions="Center"
                                                 ItemDisplayBinding="{Binding Display}"
                                                 SelectedIndexChanged="ThemePicker_SelectedIndexChanged" />
-                                    </Grid>
-                                    <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
-                                        <Label x:Name="SysLangLabel" Text="语言" VerticalOptions="Center"
+                                        </Grid>
+                                        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                                            <ui:TextBlock x:Name="SysLangLabel" Text="语言" VerticalOptions="Center"
                                                VerticalTextAlignment="Center" />
-                                        <Picker x:Name="LanguagePicker" Grid.Column="1"
+                                            <Picker x:Name="LanguagePicker" Grid.Column="1"
                                                 HeightRequest="36" MinimumHeightRequest="34"
                                                 VerticalOptions="Center"
                                                 ItemDisplayBinding="{Binding NativeName}" />
-                                    </Grid>
-                                    <VerticalStackLayout x:Name="WallpaperPanel" IsVisible="False" Spacing="6">
-                                        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
-                                            <Label x:Name="SysWallpaperLabel" Text="背景图" VerticalOptions="Center"
-                                                   VerticalTextAlignment="Center" />
-                                            <HorizontalStackLayout Grid.Column="1" Spacing="6" VerticalOptions="Center">
-                                                <Button x:Name="WallpaperPickBtn" Text="选择…"
-                                                        Style="{StaticResource SoftBlueBtn}"
-                                                        MinimumWidthRequest="64" WidthRequest="64"
-                                                        HeightRequest="34" Padding="6,0"
-                                                        Clicked="WallpaperPick_Clicked" />
-                                                <Button x:Name="WallpaperClearBtn" Text="清除"
-                                                        Style="{StaticResource NormalBtn}"
-                                                        MinimumWidthRequest="56" WidthRequest="56"
-                                                        HeightRequest="34" Padding="6,0"
-                                                        Clicked="WallpaperClear_Clicked" />
-                                            </HorizontalStackLayout>
                                         </Grid>
-                                        <Label x:Name="WallpaperPathText" Text="未选择" Margin="64,0,0,0"
+                                        <VerticalStackLayout x:Name="WallpaperPanel" IsVisible="False" Spacing="6">
+                                            <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                                                <ui:TextBlock x:Name="SysWallpaperLabel" Text="背景图" VerticalOptions="Center"
+                                                   VerticalTextAlignment="Center" />
+                                                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                                    <ui:Button x:Name="WallpaperPickBtn" Text="选择…"
+                                                           Appearance="SoftPrimary" HeightRequest="34"
+                                                           Clicked="WallpaperPick_Clicked" />
+                                                    <ui:Button x:Name="WallpaperClearBtn" Text="清除"
+                                                           Appearance="Secondary" HeightRequest="34"
+                                                           Clicked="WallpaperClear_Clicked" />
+                                                </HorizontalStackLayout>
+                                            </Grid>
+                                            <ui:TextBlock x:Name="WallpaperPathText" Text="未选择" Margin="64,0,0,0"
                                                LineBreakMode="TailTruncation"
                                                TextColor="{DynamicResource Muted}"
                                                InputTransparent="True" />
+                                        </VerticalStackLayout>
                                     </VerticalStackLayout>
-                                </VerticalStackLayout>
-                            </Border>
+                                </Border>
+                            </Grid>
                         </Grid>
-                    </Grid>
-                </ScrollView>
+                    </ScrollView>
 
-                <!-- ===== 网络设置：卡片拉满整高（同基础/程序） ===== -->
-                <Grid x:Name="PageNetwork" RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
-                    <HorizontalStackLayout x:Name="NetworkBreadcrumbHost" />
-                    <Grid Grid.Row="1">
-                        <Border x:Name="PanelConnConfig" Style="{StaticResource Card}">
-                            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <VerticalStackLayout Spacing="4">
-                                        <Label x:Name="ConnConfigTitleText" Text="连接配置" FontSize="15" FontAttributes="Bold" />
-                                        <Label x:Name="ConnConfigHintText"
+                    <!-- ===== 网络设置：卡片拉满整高（同基础/程序） ===== -->
+                    <Grid x:Name="PageNetwork" RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
+                        <HorizontalStackLayout x:Name="NetworkBreadcrumbHost" />
+                        <Grid Grid.Row="1">
+                            <Border x:Name="PanelConnConfig" Style="{StaticResource Card}">
+                                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <VerticalStackLayout Spacing="4">
+                                            <ui:TextBlock x:Name="ConnConfigTitleText" Text="连接配置" FontSize="15" FontAttributes="Bold" />
+                                            <ui:TextBlock x:Name="ConnConfigHintText"
                                                Text="本机网卡用于局域网；可添加远程/服务（旧端忽略未知配置）。"
                                                TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
-                                    </VerticalStackLayout>
-                                    <Button x:Name="AddEndpointBtn" Grid.Column="1" Text="" Style="{StaticResource NetIconOpBtn}"
+                                        </VerticalStackLayout>
+                                        <ui:Button x:Name="AddEndpointBtn" Grid.Column="1" Text="" Appearance="Transparent"
                                             WidthRequest="96" HeightRequest="28" Margin="8,0,0,0"
                                             Clicked="AddEndpoint_Clicked" />
-                                </Grid>
-                                <Border Grid.Row="1" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
+                                    </Grid>
+                                    <Border Grid.Row="1" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
                                         StrokeThickness="1" StrokeShape="RoundRectangle 8">
-                                    <Grid RowDefinitions="Auto,Auto,*">
-                                        <Grid x:Name="ConnListHeaderGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8" Padding="12,8">
-                                            <Label x:Name="ConnColType" Text="类型" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold"
+                                        <Grid RowDefinitions="Auto,Auto,*">
+                                            <Grid x:Name="ConnListHeaderGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8" Padding="12,8">
+                                                <ui:TextBlock x:Name="ConnColType" Text="类型" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold"
                                                    HorizontalTextAlignment="Center" HorizontalOptions="Fill" />
-                                            <Label x:Name="ConnColAddr" Grid.Column="1" Text="地址" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold" />
-                                            <Label x:Name="ConnColOp" Grid.Column="2" Text="操作" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold"
+                                                <ui:TextBlock x:Name="ConnColAddr" Grid.Column="1" Text="地址" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold" />
+                                                <ui:TextBlock x:Name="ConnColOp" Grid.Column="2" Text="操作" FontSize="12" TextColor="{DynamicResource Muted}" FontAttributes="Bold"
                                                    HorizontalTextAlignment="End" />
-                                        </Grid>
-                                        <BoxView Grid.Row="1" HeightRequest="1" Color="{DynamicResource Line}" />
-                                        <ScrollView Grid.Row="2">
-                                            <VerticalStackLayout Spacing="0">
-                                                <Border x:Name="NicRowBorder" BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
+                                            </Grid>
+                                            <BoxView Grid.Row="1" HeightRequest="1" Color="{DynamicResource Line}" />
+                                            <ScrollView Grid.Row="2">
+                                                <VerticalStackLayout Spacing="0">
+                                                    <Border x:Name="NicRowBorder" BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
                                                         StrokeThickness="1" Padding="12,10">
-                                                    <Grid x:Name="NicRowGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8">
-                                                        <Label x:Name="NicTitleText" Text="本机网卡" FontAttributes="Bold" VerticalOptions="Center"
+                                                        <Grid x:Name="NicRowGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8">
+                                                            <ui:TextBlock x:Name="NicTitleText" Text="本机网卡" FontAttributes="Bold" VerticalOptions="Center"
                                                                HorizontalTextAlignment="Center" HorizontalOptions="Center" />
-                                                        <Picker x:Name="NicPicker" Grid.Column="1" HeightRequest="36"
+                                                            <Picker x:Name="NicPicker" Grid.Column="1" HeightRequest="36"
                                                                 ItemDisplayBinding="{Binding ShortDisplay}" />
-                                                        <Button x:Name="RefreshNicsBtn" Grid.Column="2" Text=""
-                                                                Style="{StaticResource NetIconOpBtn}"
+                                                            <ui:Button x:Name="RefreshNicsBtn" Grid.Column="2" Text=""
+                                                                Appearance="Transparent"
                                                                 WidthRequest="96" HorizontalOptions="Fill"
                                                                 Clicked="RefreshNics_Clicked" />
-                                                    </Grid>
-                                                </Border>
-                                                <VerticalStackLayout x:Name="EndpointList">
-                                                    <BindableLayout.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <Border BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
+                                                        </Grid>
+                                                    </Border>
+                                                    <VerticalStackLayout x:Name="EndpointList">
+                                                        <BindableLayout.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
                                                                     StrokeThickness="1" Padding="12,10"
                                                                     ClassId="ConnEndpointRow">
-                                                                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="100,*,96" ColumnSpacing="8" RowSpacing="4"
+                                                                    <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="100,*,96" ColumnSpacing="8" RowSpacing="4"
                                                                       ClassId="ConnEndpointGrid">
-                                                                    <Picker ItemsSource="{Binding KindChoices}"
+                                                                        <Picker ItemsSource="{Binding KindChoices}"
                                                                             ItemDisplayBinding="{Binding Label}"
                                                                             SelectedIndex="{Binding KindIndex, Mode=OneWay}"
                                                                             StyleClass="ConnKind"
                                                                             ClassId="ConnKindPicker"
                                                                             ToolTipProperties.Text="{Binding KindToggleTip}"
                                                                             SelectedIndexChanged="EndpointKind_SelectedIndexChanged" />
-                                                                    <Entry Grid.Column="1" Text="{Binding Address}" HeightRequest="34"
+                                                                        <Entry Grid.Column="1" Text="{Binding Address}" HeightRequest="34"
                                                                            Placeholder="{Binding AddressPlaceholder}" />
-                                                                    <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid">
-                                                                        <Grid ClassId="ConnOpCell"
+                                                                        <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid">
+                                                                            <Grid ClassId="ConnOpCell"
                                                                               IsVisible="{Binding ShowTestAction}">
-                                                                            <Button Style="{StaticResource NetIconOpBtn}" Text=""
+                                                                                <ui:Button Appearance="Transparent" Text=""
                                                                                     ClassId="ConnOpBtn"
-                                                                                    mauiIcons:MauiIconImage.IconDisplaySize="16"
-                                                                                    ImageSource="{Binding Source={x:Static iconCodes:IconCodes.Bolt}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Blue}"
+                                                                                    compat:MauiIconImage.IconDisplaySize="16"
+                                                                                    Icon="{Binding Source={x:Static iconCodes:IconCodes.Bolt}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Blue}"
                                                                                     CommandParameter="{Binding}" Clicked="TestEndpoint_Clicked" />
-                                                                        </Grid>
-                                                                        <Grid ClassId="ConnOpCell"
+                                                                            </Grid>
+                                                                            <Grid ClassId="ConnOpCell"
                                                                               Grid.Column="{Binding DeleteOpColumn}"
                                                                               Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
-                                                                            <Button Style="{StaticResource NetIconOpBtnWarn}" Text=""
+                                                                                <ui:Button Appearance="Transparent" Text=""
                                                                                     ClassId="ConnOpBtn"
-                                                                                    mauiIcons:MauiIconImage.IconDisplaySize="16"
-                                                                                    ImageSource="{Binding Source={x:Static iconCodes:IconCodes.Minus}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Warn}"
+                                                                                    compat:MauiIconImage.IconDisplaySize="16"
+                                                                                    Icon="{Binding Source={x:Static iconCodes:IconCodes.Minus}, Converter={StaticResource IconCodeToImageSource}, ConverterParameter=Warn}"
                                                                                     CommandParameter="{Binding}" Clicked="DeleteEndpoint_Clicked" />
+                                                                            </Grid>
                                                                         </Grid>
-                                                                    </Grid>
-                                                                    <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                                                                        <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="8"
                                                                           ClassId="ConnStatusRow">
-                                                                        <Label Text="{Binding StatusText}" FontSize="11"
+                                                                            <ui:TextBlock Text="{Binding StatusText}" FontSize="11"
                                                                                TextColor="{DynamicResource Muted}" VerticalOptions="Center"
                                                                                HorizontalOptions="Start" LineBreakMode="WordWrap" />
-                                                                        <HorizontalStackLayout Grid.Column="1" Spacing="4"
+                                                                            <HorizontalStackLayout Grid.Column="1" Spacing="4"
                                                                                                ClassId="ConnRelayNodeHost"
                                                                                                IsVisible="{Binding ShowRelayNodeOption}"
                                                                                                VerticalOptions="Center"
                                                                                                HorizontalOptions="End">
-                                                                            <CheckBox IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
+                                                                                <CheckBox IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
                                                                                       CheckedChanged="RelayNode_CheckedChanged"
                                                                                       VerticalOptions="Center" />
-                                                                            <Label Text="{Binding RelayNodeLabel}" FontSize="12"
+                                                                                <ui:TextBlock Text="{Binding RelayNodeLabel}" FontSize="12"
                                                                                    TextColor="{DynamicResource Text}" VerticalOptions="Center"
                                                                                    LineBreakMode="NoWrap" />
-                                                                        </HorizontalStackLayout>
+                                                                            </HorizontalStackLayout>
+                                                                        </Grid>
                                                                     </Grid>
-                                                                </Grid>
-                                                            </Border>
-                                                        </DataTemplate>
-                                                    </BindableLayout.ItemTemplate>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </BindableLayout.ItemTemplate>
+                                                    </VerticalStackLayout>
+                                                    <CollectionView x:Name="DiscoveryList" IsVisible="False" HeightRequest="0" />
                                                 </VerticalStackLayout>
-                                                <CollectionView x:Name="DiscoveryList" IsVisible="False" HeightRequest="0" />
-                                            </VerticalStackLayout>
-                                        </ScrollView>
+                                            </ScrollView>
+                                        </Grid>
+                                    </Border>
+                                    <Grid Grid.Row="2" ColumnDefinitions="Auto,100,Auto,100" ColumnSpacing="8">
+                                        <ui:TextBlock x:Name="TcpPortLabel" Text="TCP" VerticalOptions="Center" TextColor="{DynamicResource Muted}" />
+                                        <Entry x:Name="TcpPortEntry" Grid.Column="1" Keyboard="Numeric" Text="15155" HeightRequest="34" />
+                                        <ui:TextBlock x:Name="UdpPortLabel" Grid.Column="2" Text="发现" VerticalOptions="Center" TextColor="{DynamicResource Muted}" />
+                                        <Entry x:Name="UdpPortEntry" Grid.Column="3" Keyboard="Numeric" Text="15156" HeightRequest="34" />
                                     </Grid>
-                                </Border>
-                                <Grid Grid.Row="2" ColumnDefinitions="Auto,100,Auto,100" ColumnSpacing="8">
-                                    <Label x:Name="TcpPortLabel" Text="TCP" VerticalOptions="Center" TextColor="{DynamicResource Muted}" />
-                                    <Entry x:Name="TcpPortEntry" Grid.Column="1" Keyboard="Numeric" Text="15155" HeightRequest="34" />
-                                    <Label x:Name="UdpPortLabel" Grid.Column="2" Text="发现" VerticalOptions="Center" TextColor="{DynamicResource Muted}" />
-                                    <Entry x:Name="UdpPortEntry" Grid.Column="3" Keyboard="Numeric" Text="15156" HeightRequest="34" />
                                 </Grid>
-                            </Grid>
-                        </Border>
-                        <Border x:Name="PanelDeviceMgmt" Style="{StaticResource Card}" IsVisible="False">
-                            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
-                                <Grid ColumnDefinitions="*,Auto">
+                            </Border>
+                            <Border x:Name="PanelDeviceMgmt" Style="{StaticResource Card}" IsVisible="False">
+                                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
                                     <VerticalStackLayout Spacing="4">
-                                        <Label x:Name="DiscoveryTitleText" Text="设备管理" FontSize="15" FontAttributes="Bold" />
-                                        <Label x:Name="DiscoveryHintText"
-                                               Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
-                                               TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+                                        <ui:TextBlock x:Name="DiscoveryTitleText" Text="设备管理" FontSize="15" FontAttributes="Bold" />
+                                        <ui:TextBlock x:Name="DiscoveryHintText"
+                                           Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
+                                           TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
-                                    <Button x:Name="RefreshDiscoveryBtn" Grid.Column="1" Text="" WidthRequest="32" HeightRequest="28"
-                                            Padding="0" TextColor="{DynamicResource Blue}" Style="{StaticResource NormalBtn}"
-                                            Clicked="RefreshDiscovery_Clicked" />
-                                </Grid>
-                                <HorizontalStackLayout Grid.Row="1" Spacing="12">
-                                    <RadioButton x:Name="DevFilterAll" Content="全部" IsChecked="True" CheckedChanged="DevFilter_Changed" />
-                                    <RadioButton x:Name="DevFilterLocal" Content="本地" CheckedChanged="DevFilter_Changed" />
-                                    <RadioButton x:Name="DevFilterRemote" Content="远程" CheckedChanged="DevFilter_Changed" />
-                                    <RadioButton x:Name="DevFilterService" Content="服务" CheckedChanged="DevFilter_Changed" />
-                                </HorizontalStackLayout>
-                                <Border Grid.Row="2" Stroke="{DynamicResource Line}" StrokeThickness="1"
+                                    <HorizontalStackLayout Grid.Row="1" Spacing="8" VerticalOptions="Center">
+                                        <ui:Button x:Name="RefreshDiscoveryBtn" Text="刷新发现" HeightRequest="34" Padding="12,0"
+                                            Appearance="Secondary"
+                                            Clicked="RefreshDiscovery_Clicked">
+                                            <ui:Button.Icon>
+                                                <ui:SymbolIcon Symbol="Refresh" IconSize="14" />
+                                            </ui:Button.Icon>
+                                        </ui:Button>
+                                        <ui:ButtonGroup x:Name="DevFilterSeg" HorizontalOptions="Start" Orientation="Horizontal" Spacing="8"
+                                                    VerticalOptions="Center">
+                                            <ui:ButtonGroup.Items>
+                                                <ui:Button x:Name="DevFilterAll" Text="全部" Appearance="SoftPrimary"
+                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
+                                                    <ui:Button.Icon>
+                                                        <ui:SymbolIcon Symbol="List" IconSize="14" />
+                                                    </ui:Button.Icon>
+                                                </ui:Button>
+                                                <ui:Button x:Name="DevFilterLocal" Text="本地" Appearance="Secondary"
+                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
+                                                    <ui:Button.Icon>
+                                                        <ui:SymbolIcon Symbol="Computer" IconSize="14" />
+                                                    </ui:Button.Icon>
+                                                </ui:Button>
+                                                <ui:Button x:Name="DevFilterRemote" Text="远程" Appearance="Secondary"
+                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
+                                                    <ui:Button.Icon>
+                                                        <ui:SymbolIcon Symbol="Connect" IconSize="14" />
+                                                    </ui:Button.Icon>
+                                                </ui:Button>
+                                                <ui:Button x:Name="DevFilterService" Text="服务" Appearance="Secondary"
+                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
+                                                    <ui:Button.Icon>
+                                                        <ui:SymbolIcon Symbol="Network" IconSize="14" />
+                                                    </ui:Button.Icon>
+                                                </ui:Button>
+                                            </ui:ButtonGroup.Items>
+                                        </ui:ButtonGroup>
+                                    </HorizontalStackLayout>
+                                    <Border Grid.Row="2" Stroke="{DynamicResource Line}" StrokeThickness="1"
                                         BackgroundColor="{DynamicResource ListBg}"
                                         StrokeShape="RoundRectangle 8" Padding="0">
-                                    <Grid RowDefinitions="Auto,Auto,*">
-                                        <Grid x:Name="DevListHeaderGrid" Padding="12,8" ColumnDefinitions="1.4*,70,1.2*,1.6*,96"
+                                        <Grid RowDefinitions="Auto,Auto,*">
+                                            <Grid x:Name="DevListHeaderGrid" Padding="12,8" ColumnDefinitions="1.4*,70,1.2*,1.6*,96"
                                               BackgroundColor="{DynamicResource ListBg}">
-                                            <Label x:Name="DevColName" Text="设备名称" FontSize="12" FontAttributes="Bold"
+                                                <ui:TextBlock x:Name="DevColName" Text="设备名称" FontSize="12" FontAttributes="Bold"
                                                    TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
-                                            <Label x:Name="DevColKind" Grid.Column="1" Text="类型" FontSize="12" FontAttributes="Bold"
+                                                <ui:TextBlock x:Name="DevColKind" Grid.Column="1" Text="类型" FontSize="12" FontAttributes="Bold"
                                                    TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
-                                            <Label x:Name="DevColAddr" Grid.Column="2" Text="地址" FontSize="12" FontAttributes="Bold"
+                                                <ui:TextBlock x:Name="DevColAddr" Grid.Column="2" Text="地址" FontSize="12" FontAttributes="Bold"
                                                    TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
-                                            <Label x:Name="DevColStatus" Grid.Column="3" Text="状态" FontSize="12" FontAttributes="Bold"
+                                                <ui:TextBlock x:Name="DevColStatus" Grid.Column="3" Text="状态" FontSize="12" FontAttributes="Bold"
                                                    TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
-                                            <Label x:Name="DevColOp" Grid.Column="4" Text="操作" FontSize="12" FontAttributes="Bold"
+                                                <ui:TextBlock x:Name="DevColOp" Grid.Column="4" Text="操作" FontSize="12" FontAttributes="Bold"
                                                    TextColor="{DynamicResource Muted}" HorizontalTextAlignment="End" VerticalOptions="Center" />
-                                        </Grid>
-                                        <Border Grid.Row="1" HeightRequest="1" StrokeThickness="0"
+                                            </Grid>
+                                            <Border Grid.Row="1" HeightRequest="1" StrokeThickness="0"
                                                 BackgroundColor="{DynamicResource Line}" HorizontalOptions="Fill" />
-                                        <ScrollView Grid.Row="2">
-                                            <VerticalStackLayout x:Name="DeviceInventoryList" Spacing="0">
-                                                <BindableLayout.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <VerticalStackLayout Spacing="0">
-                                                            <Grid Padding="12,10" ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
-                                                            <Grid.Behaviors>
-                                                                <helpers:RowHoverBehavior />
-                                                            </Grid.Behaviors>
-                                                                <Label Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                                                <Label Grid.Column="1" Text="{Binding KindLabel}" FontAttributes="Bold"
+                                            <ScrollView Grid.Row="2">
+                                                <VerticalStackLayout x:Name="DeviceInventoryList" Spacing="0">
+                                                    <BindableLayout.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <VerticalStackLayout Spacing="0">
+                                                                <Grid Padding="12,10" ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
+                                                                    <Grid.Behaviors>
+                                                                        <helpers:RowHoverBehavior />
+                                                                    </Grid.Behaviors>
+                                                                    <ui:TextBlock Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                                    <ui:TextBlock Grid.Column="1" Text="{Binding KindLabel}" FontAttributes="Bold"
                                                                        TextColor="{DynamicResource Success}" VerticalOptions="Center">
-                                                                    <Label.Triggers>
-                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                        <Label.Triggers>
+                                                                            <DataTrigger TargetType="Label" Binding="{Binding Kind}"
                                                                                      Value="{x:Static models:DeviceInventoryItem.KindRemote}">
-                                                                            <Setter Property="TextColor" Value="{DynamicResource Blue}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                                <Setter Property="TextColor" Value="{DynamicResource Blue}" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger TargetType="Label" Binding="{Binding Kind}"
                                                                                      Value="{x:Static models:DeviceInventoryItem.KindService}">
-                                                                            <Setter Property="TextColor" Value="{DynamicResource Warn}" />
-                                                                        </DataTrigger>
-                                                                    </Label.Triggers>
-                                                                </Label>
-                                                                <Label Grid.Column="2" Text="{Binding Address}" TextColor="{DynamicResource Muted}"
+                                                                                <Setter Property="TextColor" Value="{DynamicResource Warn}" />
+                                                                            </DataTrigger>
+                                                                        </Label.Triggers>
+                                                                    </ui:TextBlock>
+                                                                    <ui:TextBlock Grid.Column="2" Text="{Binding Address}" TextColor="{DynamicResource Muted}"
                                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                                                <Label Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
+                                                                    <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
                                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                                                <Grid Grid.Column="4" ColumnDefinitions="*,6,*"
+                                                                    <Grid Grid.Column="4" ColumnDefinitions="*,6,*"
                                                                       VerticalOptions="Center" MinimumHeightRequest="36">
-                                                                    <Border IsVisible="{Binding PrimaryActionVisible}"
+                                                                        <Border IsVisible="{Binding PrimaryActionVisible}"
                                                                             BackgroundColor="{DynamicResource BlueSoft}"
                                                                             Stroke="{DynamicResource Blue}" StrokeThickness="1"
                                                                             StrokeShape="RoundRectangle 6"
                                                                             HeightRequest="32" MinimumWidthRequest="32"
                                                                             Padding="0" HorizontalOptions="Fill">
-                                                                        <Border.Triggers>
-                                                                            <DataTrigger TargetType="Border" Binding="{Binding PrimaryActionStretch}" Value="True">
-                                                                                <Setter Property="Grid.ColumnSpan" Value="3" />
-                                                                            </DataTrigger>
-                                                                        </Border.Triggers>
-                                                                        <Border.GestureRecognizers>
-                                                                            <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                            <Border.Triggers>
+                                                                                <DataTrigger TargetType="Border" Binding="{Binding PrimaryActionStretch}" Value="True">
+                                                                                    <Setter Property="Grid.ColumnSpan" Value="3" />
+                                                                                </DataTrigger>
+                                                                            </Border.Triggers>
+                                                                            <Border.GestureRecognizers>
+                                                                                <TapGestureRecognizer CommandParameter="{Binding}"
                                                                                                   Tapped="DevicePrimaryAction_Tapped" />
-                                                                        </Border.GestureRecognizers>
-                                                                        <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                            </Border.GestureRecognizers>
+                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                               InputTransparent="True"
                                                                               Fill="{DynamicResource Blue}"
                                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                                               Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
-                                                                    </Border>
-                                                                    <Border Grid.Column="2"
+                                                                        </Border>
+                                                                        <Border Grid.Column="2"
                                                                             IsVisible="{Binding SecondaryActionVisible}"
                                                                             BackgroundColor="{DynamicResource WarnSoft}"
                                                                             Stroke="{DynamicResource Warn}" StrokeThickness="1"
                                                                             StrokeShape="RoundRectangle 6"
                                                                             HeightRequest="32" MinimumWidthRequest="32"
                                                                             Padding="0" HorizontalOptions="Fill">
-                                                                        <Border.GestureRecognizers>
-                                                                            <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                            <Border.GestureRecognizers>
+                                                                                <TapGestureRecognizer CommandParameter="{Binding}"
                                                                                                   Tapped="DeviceSecondaryAction_Tapped" />
-                                                                        </Border.GestureRecognizers>
-                                                                        <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                                            </Border.GestureRecognizers>
+                                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
                                                                               InputTransparent="True"
                                                                               Fill="{DynamicResource Warn}"
                                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                                               Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
-                                                                    </Border>
+                                                                        </Border>
+                                                                    </Grid>
                                                                 </Grid>
-                                                            </Grid>
-                                                            <Border HeightRequest="1" StrokeThickness="0"
+                                                                <Border HeightRequest="1" StrokeThickness="0"
                                                                     BackgroundColor="{DynamicResource Line}" HorizontalOptions="Fill" />
-                                                        </VerticalStackLayout>
-                                                    </DataTemplate>
-                                                </BindableLayout.ItemTemplate>
-                                            </VerticalStackLayout>
-                                        </ScrollView>
-                                    </Grid>
-                                </Border>
+                                                            </VerticalStackLayout>
+                                                        </DataTemplate>
+                                                    </BindableLayout.ItemTemplate>
+                                                </VerticalStackLayout>
+                                            </ScrollView>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                        <ui:TextBlock x:Name="NicHintText" IsVisible="False" />
+                    </Grid>
+
+                    <!-- ===== 文件传输：表头固定，仅内容区滚动并填满高度 ===== -->
+                    <Grid x:Name="PageTransfer" RowDefinitions="Auto,Auto,*" RowSpacing="10" IsVisible="False">
+                        <VerticalStackLayout Spacing="4">
+                            <ui:TextBlock x:Name="XferTitleText" Text="传输列表" FontSize="15" FontAttributes="Bold" />
+                            <ui:TextBlock x:Name="XferHintText" Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
+                     TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+                        </VerticalStackLayout>
+                        <!-- 传输操作：库工具条，无底色无边框 -->
+                        <ui:ToolBar Grid.Row="1" x:Name="XferToolBarHost" HorizontalOptions="Fill" Padding="0"
+                                MinimumHeightRequest="0" BackgroundColor="Transparent"
+                                DisplayMode="IconAndText" SizeChanged="XferToolBarHost_SizeChanged">
+                            <ui:ToolBarItem x:Name="DirectTransferBtn" Header="直接传输…" Clicked="DirectTransfer_Clicked">
+                                <ui:ToolBarItem.Icon>
+                                    <ui:SymbolIcon Symbol="Upload" IconSize="16" />
+                                </ui:ToolBarItem.Icon>
+                            </ui:ToolBarItem>
+                            <ui:ToolBarItem x:Name="OpenInboxBtn" Header="打开收件箱" Clicked="OpenInbox_Clicked">
+                                <ui:ToolBarItem.Icon>
+                                    <ui:SymbolIcon Symbol="Message" IconSize="16" />
+                                </ui:ToolBarItem.Icon>
+                            </ui:ToolBarItem>
+                            <ui:ToolBarItem x:Name="ReceiveClipboardBtn" Header="接收剪贴板文件" Clicked="ReceiveClipboardFiles_Clicked">
+                                <ui:ToolBarItem.Icon>
+                                    <ui:SymbolIcon Symbol="Receive" IconSize="16" />
+                                </ui:ToolBarItem.Icon>
+                            </ui:ToolBarItem>
+                            <ui:ToolBarItem x:Name="ClearTransfersBtn" Header="清除已完成" Clicked="ClearTransfers_Clicked">
+                                <ui:ToolBarItem.Icon>
+                                    <ui:SymbolIcon Symbol="Delete" IconSize="16" />
+                                </ui:ToolBarItem.Icon>
+                            </ui:ToolBarItem>
+                        </ui:ToolBar>
+                        <Border Grid.Row="2" Style="{StaticResource CardList}">
+                            <Grid x:Name="TransferListHost" RowDefinitions="Auto,*"
+                              SizeChanged="TransferListHost_SizeChanged">
+                                <Grid x:Name="TransferListHeader" Padding="10,8" ColumnSpacing="4"
+                                  BackgroundColor="{DynamicResource SubtleBg}">
+                                    <ui:TextBlock x:Name="ColDir" Text="方向" FontAttributes="Bold" FontSize="12"
+                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                    <ui:TextBlock x:Name="ColName" Grid.Column="1" Text="文件名" FontAttributes="Bold" FontSize="12"
+                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                    <ui:TextBlock x:Name="ColPeer" Grid.Column="2" Text="对端" FontAttributes="Bold" FontSize="12"
+                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                    <ui:TextBlock x:Name="ColSize" Grid.Column="3" Text="大小" FontAttributes="Bold" FontSize="12"
+                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                    <ui:TextBlock x:Name="ColStatus" Grid.Column="4" Text="状态" FontAttributes="Bold" FontSize="12"
+                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                    <ui:TextBlock x:Name="ColOption" Grid.Column="5" Text="操作" FontAttributes="Bold" FontSize="12"
+                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                </Grid>
+                                <CollectionView x:Name="TransferList" Grid.Row="1" BackgroundColor="{DynamicResource ListBg}">
+                                    <CollectionView.EmptyView>
+                                        <ui:TextBlock x:Name="XferEmptyText" Text="暂无传输任务。" TextColor="{DynamicResource Muted}"
+                           HorizontalOptions="Center" VerticalOptions="Center" Margin="0,40" />
+                                    </CollectionView.EmptyView>
+                                    <CollectionView.ItemTemplate>
+                                        <DataTemplate x:DataType="models:TransferItem">
+                                            <local:TransferListRowView />
+                                        </DataTemplate>
+                                    </CollectionView.ItemTemplate>
+                                </CollectionView>
                             </Grid>
                         </Border>
                     </Grid>
-                    <Label x:Name="NicHintText" IsVisible="False" />
-                </Grid>
 
-                <!-- ===== 文件传输：表头固定，仅内容区滚动并填满高度 ===== -->
-                <Grid x:Name="PageTransfer" RowDefinitions="Auto,Auto,*" RowSpacing="10" IsVisible="False">
-                    <VerticalStackLayout Spacing="4">
-                        <Label x:Name="XferTitleText" Text="传输列表" FontSize="15" FontAttributes="Bold" />
-                        <Label x:Name="XferHintText" Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
-                     TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
-                    </VerticalStackLayout>
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="8,6">
-                        <HorizontalStackLayout x:Name="XferToolBarHost" Spacing="8"
-                                               SizeChanged="XferToolBarHost_SizeChanged">
-                            <Button x:Name="DirectTransferBtn" Text="直接传输…" Style="{StaticResource PrimaryBtn}"
-                                    HeightRequest="34" MinimumWidthRequest="36" Clicked="DirectTransfer_Clicked" />
-                            <BoxView x:Name="XferToolSep" WidthRequest="1" Color="{DynamicResource Line}" Margin="4,4" />
-                            <Button x:Name="OpenInboxBtn" Text="打开收件箱" Style="{StaticResource NormalBtn}"
-                                    HeightRequest="34" MinimumWidthRequest="36" Clicked="OpenInbox_Clicked" />
-                            <Button x:Name="ReceiveClipboardBtn" Text="接收剪贴板文件" Style="{StaticResource NormalBtn}"
-                                    HeightRequest="34" MinimumWidthRequest="36" Clicked="ReceiveClipboardFiles_Clicked" />
-                            <Button x:Name="ClearTransfersBtn" Text="清除已完成" Style="{StaticResource NormalBtn}"
-                                    HeightRequest="34" MinimumWidthRequest="36" Clicked="ClearTransfers_Clicked" />
-                        </HorizontalStackLayout>
-                    </Border>
-                    <Border Grid.Row="2" Style="{StaticResource CardList}">
-                        <Grid x:Name="TransferListHost" RowDefinitions="Auto,*"
-                              SizeChanged="TransferListHost_SizeChanged">
-                            <Grid x:Name="TransferListHeader" Padding="10,8" ColumnSpacing="4"
-                                  BackgroundColor="{DynamicResource SubtleBg}">
-                                <Label x:Name="ColDir" Text="方向" FontAttributes="Bold" FontSize="12"
-                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                <Label x:Name="ColName" Grid.Column="1" Text="文件名" FontAttributes="Bold" FontSize="12"
-                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                <Label x:Name="ColPeer" Grid.Column="2" Text="对端" FontAttributes="Bold" FontSize="12"
-                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                <Label x:Name="ColSize" Grid.Column="3" Text="大小" FontAttributes="Bold" FontSize="12"
-                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                <Label x:Name="ColStatus" Grid.Column="4" Text="状态" FontAttributes="Bold" FontSize="12"
-                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                <Label x:Name="ColOption" Grid.Column="5" Text="操作" FontAttributes="Bold" FontSize="12"
-                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                            </Grid>
-                            <CollectionView x:Name="TransferList" Grid.Row="1" BackgroundColor="{DynamicResource ListBg}">
-                                <CollectionView.EmptyView>
-                                    <Label x:Name="XferEmptyText" Text="暂无传输任务。" TextColor="{DynamicResource Muted}"
-                           HorizontalOptions="Center" VerticalOptions="Center" Margin="0,40" />
-                                </CollectionView.EmptyView>
-                                <CollectionView.ItemTemplate>
-                                    <DataTemplate x:DataType="models:TransferItem">
-                                        <local:TransferListRowView />
-                                    </DataTemplate>
-                                </CollectionView.ItemTemplate>
-                            </CollectionView>
-                        </Grid>
-                    </Border>
-                </Grid>
-
-                <!-- ===== 工具（目录卡片 + 内嵌工作区） ===== -->
-                <Grid x:Name="PageTools" IsVisible="False">
-                    <Border Style="{StaticResource Card}" Padding="16">
-                        <Grid RowDefinitions="Auto,Auto,Auto,*">
-                            <!-- 分列：避免与「导入」叠同一格时 PiP 缩窗后左侧量成 0 宽，面包屑消失 -->
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <HorizontalStackLayout Spacing="0" VerticalOptions="Center"
+                    <!-- ===== 工具（目录卡片 + 内嵌工作区） ===== -->
+                    <Grid x:Name="PageTools" IsVisible="False">
+                        <Border Style="{StaticResource Card}" Padding="16">
+                            <Grid RowDefinitions="Auto,Auto,Auto,*">
+                                <!-- 分列：避免与「导入」叠同一格时 PiP 缩窗后左侧量成 0 宽，面包屑消失 -->
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <HorizontalStackLayout Spacing="0" VerticalOptions="Center"
                                                        HorizontalOptions="Fill">
-                                    <Label x:Name="ToolsTitleText" Text="工具" FontSize="15" FontAttributes="Bold"
+                                        <ui:TextBlock x:Name="ToolsTitleText" Text="工具" FontSize="15" FontAttributes="Bold"
                                            VerticalOptions="Center" />
-                                    <HorizontalStackLayout x:Name="ToolsWorkspaceNavPanel" Spacing="0"
+                                        <HorizontalStackLayout x:Name="ToolsWorkspaceNavPanel" Spacing="0"
                                                            VerticalOptions="Center"
                                                            HorizontalOptions="Fill" />
-                                </HorizontalStackLayout>
-                                <Button x:Name="ToolsImportBtn" Grid.Column="1" Text="导入"
+                                    </HorizontalStackLayout>
+                                    <ui:Button x:Name="ToolsImportBtn" Grid.Column="1" Text="导入"
                                         VerticalOptions="Center"
                                         Padding="12,4" Clicked="ToolsImport_Clicked" />
-                            </Grid>
-                            <VerticalStackLayout Grid.Row="1" Spacing="8" Margin="0,4,0,8">
-                                <Label x:Name="ToolsHintText"
+                                </Grid>
+                                <VerticalStackLayout Grid.Row="1" Spacing="8" Margin="0,4,0,8">
+                                    <ui:TextBlock x:Name="ToolsHintText"
                                        TextColor="{DynamicResource Muted}" FontSize="12" />
-                            </VerticalStackLayout>
-                            <ScrollView x:Name="ToolsShortcutHost" Grid.Row="2" Orientation="Horizontal"
+                                </VerticalStackLayout>
+                                <ScrollView x:Name="ToolsShortcutHost" Grid.Row="2" Orientation="Horizontal"
                                         Margin="0,0,0,12"
                                         MinimumHeightRequest="72" HorizontalScrollBarVisibility="Default"
                                         VerticalScrollBarVisibility="Never">
-                                <HorizontalStackLayout x:Name="ToolsShortcutBar" Spacing="10"
+                                    <HorizontalStackLayout x:Name="ToolsShortcutBar" Spacing="10"
                                                        HorizontalOptions="Start" />
-                            </ScrollView>
-                            <Grid Grid.Row="3">
-                                <ScrollView x:Name="ToolsScroll"
+                                </ScrollView>
+                                <Grid Grid.Row="3">
+                                    <ScrollView x:Name="ToolsScroll"
                                             VerticalScrollBarVisibility="Default"
                                             HorizontalScrollBarVisibility="Never">
-                                    <!-- Grid 分列：避免 FlexLayout 在 ScrollView 内量宽失败导致永远一列 -->
-                                    <Grid x:Name="ToolsStack" ColumnSpacing="0" RowSpacing="0" />
-                                </ScrollView>
-                                <ContentView x:Name="ToolsWorkspaceHost" IsVisible="False"
+                                        <!-- Grid 分列：避免 FlexLayout 在 ScrollView 内量宽失败导致永远一列 -->
+                                        <Grid x:Name="ToolsStack" ColumnSpacing="0" RowSpacing="0" />
+                                    </ScrollView>
+                                    <ContentView x:Name="ToolsWorkspaceHost" IsVisible="False"
                                              VerticalOptions="Fill" HorizontalOptions="Fill" />
+                                </Grid>
                             </Grid>
-                        </Grid>
-                    </Border>
-                    <!-- Win 提权指针拖拽：只跟手小图标，盖在快捷栏之上 -->
-                    <AbsoluteLayout x:Name="ToolsDragGhostLayer"
+                        </Border>
+                        <!-- Win 提权指针拖拽：只跟手小图标，盖在快捷栏之上 -->
+                        <AbsoluteLayout x:Name="ToolsDragGhostLayer"
                                     InputTransparent="True"
                                     IsVisible="False"
                                     ZIndex="1000" />
-                </Grid>
+                    </Grid>
 
-                <!-- ===== 程序 ===== -->
-                <Grid x:Name="PagePrograms" IsVisible="False">
-                    <Border Style="{StaticResource Card}" Padding="16">
-                        <Grid RowDefinitions="Auto,Auto,Auto,*">
-                            <Label x:Name="ProgTitleText" Text="程序" FontSize="15" FontAttributes="Bold" />
-                            <Label x:Name="ProgHintText" Grid.Row="1" Text="管理可单文件运行的脚本与程序。"
+                    <!-- ===== 程序 ===== -->
+                    <Grid x:Name="PagePrograms" IsVisible="False">
+                        <Border Style="{StaticResource Card}" Padding="16">
+                            <Grid RowDefinitions="Auto,Auto,Auto,*">
+                                <ui:TextBlock x:Name="ProgTitleText" Text="程序" FontSize="15" FontAttributes="Bold" />
+                                <ui:TextBlock x:Name="ProgHintText" Grid.Row="1" Text="管理可单文件运行的脚本与程序。"
                                    TextColor="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,8" />
-                            <Grid x:Name="ProgToolBarHost" Grid.Row="2" Margin="0,0,0,8">
-                              <HorizontalStackLayout x:Name="ProgToolBar" Spacing="8" HorizontalOptions="Start">
-                                <!-- 符号与文字同一 Text，保证垂直居中（对齐 Win 语义） -->
-                                <Button x:Name="ProgAddBtn" Style="{StaticResource SoftBlueBtn}"
-                                        MinimumWidthRequest="36" Padding="10,0"
-                                        Clicked="ProgAdd_Clicked" ToolTipProperties.Text="添加程序" />
-                                <Button x:Name="ProgDeleteBtn" Style="{StaticResource SoftBlueBtn}"
-                                        MinimumWidthRequest="36" Padding="10,0"
-                                        Clicked="ProgDelete_Clicked" ToolTipProperties.Text="删除程序" />
-                                <Button x:Name="ProgStartBtn" Style="{StaticResource SoftBlueBtn}"
-                                        MinimumWidthRequest="36" Padding="10,0"
-                                        Clicked="ProgStart_Clicked" ToolTipProperties.Text="启动程序" />
-                                <Button x:Name="ProgStopBtn" Style="{StaticResource SoftBlueBtn}"
-                                        MinimumWidthRequest="36" Padding="10,0"
-                                        Clicked="ProgStop_Clicked" ToolTipProperties.Text="停止程序" />
-                              </HorizontalStackLayout>
-                            </Grid>
-                            <!-- 列宽严格等于容器宽；语言/状态/操作必显，窄屏可隐藏大小 -->
-                            <Grid x:Name="ProgListHost" Grid.Row="3" RowDefinitions="Auto,*"
+                                <ui:ToolBar x:Name="ProgToolBar" Grid.Row="2" DisplayMode="IconAndText"
+                                        HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
+                                        BackgroundColor="Transparent" Margin="0,0,0,8" />
+                                <!-- 列宽严格等于容器宽；语言/状态/操作必显，窄屏可隐藏大小 -->
+                                <Grid x:Name="ProgListHost" Grid.Row="3" RowDefinitions="Auto,*"
                                   VerticalOptions="Fill"
                                   SizeChanged="ProgListHost_SizeChanged">
-                              <Grid x:Name="ProgListHeader" Padding="4,8" ColumnSpacing="4"
+                                    <Grid x:Name="ProgListHeader" Padding="4,8" ColumnSpacing="4"
                                     BackgroundColor="{DynamicResource SubtleBg}">
-                                <CheckBox x:Name="ProgSelectAll" VerticalOptions="Center"
+                                        <CheckBox x:Name="ProgSelectAll" VerticalOptions="Center"
                                           HorizontalOptions="Center"
                                           CheckedChanged="ProgSelectAll_Changed" />
-                                <Label x:Name="ProgColName" Grid.Column="1" Text="程序名称"
+                                        <ui:TextBlock x:Name="ProgColName" Grid.Column="1" Text="程序名称"
                                        FontAttributes="Bold" FontSize="12" VerticalOptions="Center"
                                        LineBreakMode="TailTruncation" />
-                                <Label x:Name="ProgColLang" Grid.Column="2" Text="语言"
+                                        <ui:TextBlock x:Name="ProgColLang" Grid.Column="2" Text="语言"
                                        FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
-                                <Label x:Name="ProgColSize" Grid.Column="3" Text="大小"
+                                        <ui:TextBlock x:Name="ProgColSize" Grid.Column="3" Text="大小"
                                        FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
-                                <Label x:Name="ProgColStatus" Grid.Column="4" Text="状态"
+                                        <ui:TextBlock x:Name="ProgColStatus" Grid.Column="4" Text="状态"
                                        FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
-                                <Label x:Name="ProgColActions" Grid.Column="5" Text="操作"
+                                        <ui:TextBlock x:Name="ProgColActions" Grid.Column="5" Text="操作"
                                        FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
-                              </Grid>
-                              <CollectionView x:Name="ProgList" Grid.Row="1" SelectionMode="None"
+                                    </Grid>
+                                    <CollectionView x:Name="ProgList" Grid.Row="1" SelectionMode="None"
                                               BackgroundColor="{DynamicResource ListBg}">
-                                <CollectionView.ItemTemplate>
-                                  <DataTemplate>
-                                    <local:ProgListRowView />
-                                  </DataTemplate>
-                                </CollectionView.ItemTemplate>
-                              </CollectionView>
+                                        <CollectionView.ItemTemplate>
+                                            <DataTemplate>
+                                                <local:ProgListRowView />
+                                            </DataTemplate>
+                                        </CollectionView.ItemTemplate>
+                                    </CollectionView>
+                                </Grid>
                             </Grid>
-                        </Grid>
-                    </Border>
-                </Grid>
+                        </Border>
+                    </Grid>
 
-                <!-- ===== 日志 ===== -->
-                <Grid x:Name="PageLog" IsVisible="False">
-                    <Border Style="{StaticResource Card}" Padding="12">
-                        <Grid RowDefinitions="Auto,Auto,Auto,*">
-                            <Label x:Name="LogTitleText" Text="日志" FontSize="15" FontAttributes="Bold"
+                    <!-- ===== 日志 ===== -->
+                    <Grid x:Name="PageLog" IsVisible="False">
+                        <Border Style="{StaticResource Card}" Padding="12">
+                            <Grid RowDefinitions="Auto,Auto,Auto,*">
+                                <ui:TextBlock x:Name="LogTitleText" Text="日志" FontSize="15" FontAttributes="Bold"
                                    VerticalOptions="Center" Margin="0,0,0,4" />
-                            <HorizontalStackLayout x:Name="LogToolBarHost" Grid.Row="1" Spacing="3"
-                                                   Margin="0,0,0,6" SizeChanged="LogToolBarHost_SizeChanged">
-                                <Picker x:Name="LogLevelFilter" WidthRequest="96" VerticalOptions="Center"
+                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="3" Margin="0,0,0,6">
+                                    <Picker x:Name="LogLevelFilter" WidthRequest="96" VerticalOptions="Center"
                                         SelectedIndexChanged="LogFilter_Changed" />
-                                <Button x:Name="LogPrevBtn" Style="{StaticResource NormalBtn}"
-                                        HeightRequest="32" MinimumWidthRequest="30" MaximumWidthRequest="120"
-                                        Padding="6,0" Clicked="LogPrev_Clicked" />
-                                <Button x:Name="LogNextBtn" Style="{StaticResource NormalBtn}"
-                                        HeightRequest="32" MinimumWidthRequest="30" MaximumWidthRequest="120"
-                                        Padding="6,0" Clicked="LogNext_Clicked" />
-                                <Button x:Name="LogLatestBtn" Style="{StaticResource NormalBtn}"
-                                        HeightRequest="32" MinimumWidthRequest="30" MaximumWidthRequest="120"
-                                        Padding="6,0" Clicked="LogLatest_Clicked" />
-                                <Button x:Name="LogDateBtn" Style="{StaticResource NormalBtn}"
-                                        HeightRequest="32" MinimumWidthRequest="30" MaximumWidthRequest="120"
-                                        Padding="6,0" Clicked="LogDate_Clicked" />
-                                <Button x:Name="LogDownloadBtn" Style="{StaticResource NormalBtn}"
-                                        HeightRequest="32" MinimumWidthRequest="30" MaximumWidthRequest="120"
-                                        Padding="6,0" Clicked="LogDownload_Clicked" />
-                                <Button x:Name="LogCopyBtn" Style="{StaticResource NormalBtn}"
-                                        HeightRequest="32" MinimumWidthRequest="30" MaximumWidthRequest="120"
-                                        Padding="6,0" Clicked="LogCopy_Clicked" />
-                                <Button x:Name="LogClearBtn" Style="{StaticResource NormalBtn}"
-                                        HeightRequest="32" MinimumWidthRequest="30" MaximumWidthRequest="120"
-                                        Padding="6,0" Clicked="LogClear_Clicked" />
-                            </HorizontalStackLayout>
-                            <VerticalStackLayout Grid.Row="2" Spacing="2" Margin="0,0,0,8">
-                                <Label x:Name="LogPageText" TextColor="{DynamicResource Muted}" FontSize="12"
+                                    <ui:ToolBar x:Name="LogToolBar" Grid.Column="1" DisplayMode="Auto"
+                                            ButtonAppearance="Transparent" />
+                                </Grid>
+                                <VerticalStackLayout Grid.Row="2" Spacing="2" Margin="0,0,0,8">
+                                    <ui:TextBlock x:Name="LogPageText" TextColor="{DynamicResource Muted}" FontSize="12"
                                        LineBreakMode="WordWrap" />
-                                <Label x:Name="LogHintText" Text="收录运行中的状态与错误。新记录在底部。"
+                                    <ui:TextBlock x:Name="LogHintText" Text="收录运行中的状态与错误。新记录在底部。"
                                        TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
-                            </VerticalStackLayout>
-                            <!-- SelectionMode=None：Win 平台 Multiple 会自带复选框；自绘高亮点选多选 -->
-                            <CollectionView x:Name="LogList" Grid.Row="3" SelectionMode="None"
+                                </VerticalStackLayout>
+                                <!-- SelectionMode=None：Win 平台 Multiple 会自带复选框；自绘高亮点选多选 -->
+                                <CollectionView x:Name="LogList" Grid.Row="3" SelectionMode="None"
                                             Scrolled="LogList_Scrolled">
-                                <CollectionView.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Padding="6,4" Margin="0,1"
+                                    <CollectionView.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="6,4" Margin="0,1"
                                                 MinimumHeightRequest="28"
                                                 BackgroundColor="{Binding RowBg}"
                                                 StrokeThickness="0">
-                                            <Border.GestureRecognizers>
-                                                <TapGestureRecognizer Tapped="LogRow_Tapped" NumberOfTapsRequired="1" />
-                                            </Border.GestureRecognizers>
-                                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
-                                                <Label Text="{Binding TimeText}"
+                                                <Border.GestureRecognizers>
+                                                    <TapGestureRecognizer Tapped="LogRow_Tapped" NumberOfTapsRequired="1" />
+                                                </Border.GestureRecognizers>
+                                                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                                                    <ui:TextBlock Text="{Binding TimeText}"
                                                        FontSize="12"
                                                        TextColor="{DynamicResource Muted}"
                                                        VerticalOptions="Center"
                                                        VerticalTextAlignment="Center" />
-                                                <Label Grid.Column="1"
+                                                    <ui:TextBlock Grid.Column="1"
                                                        Text="{Binding LevelText}"
                                                        FontSize="12"
                                                        FontAttributes="Bold"
@@ -825,267 +830,146 @@
                                                        TextColor="{Binding Level, Converter={StaticResource LogLevelColorConverter}}"
                                                        VerticalOptions="Center"
                                                        VerticalTextAlignment="Center" />
-                                                <Label Grid.Column="2"
+                                                    <ui:TextBlock Grid.Column="2"
                                                        Text="{Binding Message}"
                                                        FontSize="12"
                                                        TextColor="{DynamicResource Text}"
                                                        LineBreakMode="WordWrap"
                                                        VerticalOptions="Center"
                                                        VerticalTextAlignment="Center" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </CollectionView.ItemTemplate>
-                            </CollectionView>
-                        </Grid>
-                    </Border>
-                </Grid>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </CollectionView.ItemTemplate>
+                                </CollectionView>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
-                <!-- ===== 关于 ===== -->
-                <Grid x:Name="PageAbout" IsVisible="False">
-                    <Border Style="{StaticResource Card}" Padding="16">
-                        <ScrollView>
-                            <VerticalStackLayout Spacing="8">
-                                <Label x:Name="AboutTitleText" Text="关于" FontSize="15" FontAttributes="Bold" />
-                                <VerticalStackLayout x:Name="AboutBodyHost" Spacing="2" />
+                    <!-- ===== 关于 ===== -->
+                    <Grid x:Name="PageAbout" IsVisible="False">
+                        <Border Style="{StaticResource Card}" Padding="16">
+                            <ScrollView>
+                                <VerticalStackLayout Spacing="8">
+                                    <ui:TextBlock x:Name="AboutTitleText" Text="关于" FontSize="15" FontAttributes="Bold" />
+                                    <VerticalStackLayout x:Name="AboutBodyHost" Spacing="2" />
+                                </VerticalStackLayout>
+                            </ScrollView>
+                        </Border>
+                    </Grid>
+
+                    <!-- ===== 帮助：工具栏 + 内容区 ===== -->
+                    <Grid x:Name="PageHelp" RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
+                        <Border Style="{StaticResource Card}" Padding="12,10">
+                            <VerticalStackLayout Spacing="10">
+                                <HorizontalStackLayout Spacing="8">
+                                    <ui:Button x:Name="HelpDocBtn" Text="帮助文本" Appearance="Secondary"
+                                           Clicked="HelpDoc_Clicked" />
+                                    <ui:Button x:Name="HelpUpdateBtn" Text="检查更新" Appearance="SoftPrimary"
+                                           Clicked="HelpUpdate_Clicked" />
+                                    <ui:Button x:Name="HelpDiagBtn" Text="问题检查" Appearance="SoftCaution"
+                                           Clicked="HelpDiag_Clicked" />
+                                    <ui:Button x:Name="HelpResetServiceBtn" Text="重置服务" Appearance="SoftCaution"
+                                           Clicked="HelpResetService_Clicked" IsVisible="False" />
+                                </HorizontalStackLayout>
+                                <ProgressBar x:Name="HelpUpdateProgressBar" HeightRequest="10" Progress="0" IsVisible="False" />
                             </VerticalStackLayout>
-                        </ScrollView>
-                    </Border>
-                </Grid>
-
-                <!-- ===== 帮助：工具栏 + 内容区 ===== -->
-                <Grid x:Name="PageHelp" RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
-                    <Border Style="{StaticResource Card}" Padding="12,10">
-                        <VerticalStackLayout Spacing="10">
-                            <FlexLayout Wrap="Wrap" AlignItems="Center">
-                                <Button x:Name="HelpDocBtn" Text="帮助文本" Style="{StaticResource NormalBtn}"
-                                        Margin="0,2,8,2" Clicked="HelpDoc_Clicked" />
-                                <Button x:Name="HelpUpdateBtn" Text="检查更新" Style="{StaticResource SoftBlueBtn}"
-                                        Margin="0,2,8,2" Clicked="HelpUpdate_Clicked" />
-                                <Button x:Name="HelpDiagBtn" Text="问题检查" Style="{StaticResource SoftWarnBtn}"
-                                        Margin="0,2,8,2" Clicked="HelpDiag_Clicked" />
-                                <Button x:Name="HelpResetServiceBtn" Text="重置服务" Style="{StaticResource SoftWarnBtn}"
-                                        Margin="0,2,0,2" Clicked="HelpResetService_Clicked"
-                                        IsVisible="False" />
-                            </FlexLayout>
-                            <ProgressBar x:Name="HelpUpdateProgressBar" HeightRequest="10" Progress="0" IsVisible="False" />
-                        </VerticalStackLayout>
-                    </Border>
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
-                        <ScrollView>
-                            <VerticalStackLayout x:Name="HelpContent" Padding="12,10" Spacing="8" />
-                        </ScrollView>
-                    </Border>
-                </Grid>
-            </Grid>
-
-            <!-- 底部：右侧按钮始终单行；左侧状态吃剩余宽度并截断 -->
-            <Grid x:Name="FooterBar" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
-                <VerticalStackLayout VerticalOptions="Center" Margin="0,0,12,0" Spacing="2">
-                    <Label x:Name="PlatformLabel" TextColor="{DynamicResource Muted}" FontSize="11"
-                           LineBreakMode="TailTruncation" MaxLines="1"
-                           HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
-                    <Label x:Name="StatusLabel" Text="就绪" TextColor="{DynamicResource Muted}" FontSize="11"
-                           LineBreakMode="TailTruncation" MaxLines="1"
-                           HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
-                </VerticalStackLayout>
-                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center"
-                                       HorizontalOptions="End">
-                    <Button x:Name="ApplyBtn" Text="应用" Style="{StaticResource PrimaryBtn}" Clicked="Apply_Clicked" />
-                    <Button x:Name="TrayBtn" Text="隐藏到托盘" Style="{StaticResource NormalBtn}" Clicked="Tray_Clicked" />
-                    <Button x:Name="ExitBtn" Text="退出" Style="{StaticResource NormalBtn}" Clicked="Exit_Clicked" />
-                </HorizontalStackLayout>
-            </Grid>
-        </Grid>
-
-        <!-- 遮罩（仅主区行，不挡顶栏汉堡；低于侧栏） -->
-        <BoxView x:Name="NavScrim" Grid.Row="1" IsVisible="False" Color="#66000000" ZIndex="40">
-            <BoxView.GestureRecognizers>
-                <TapGestureRecognizer Tapped="NavScrim_Tapped" />
-            </BoxView.GestureRecognizers>
-        </BoxView>
-
-        <!-- 侧栏：宽屏固定左侧；窄屏抽屉覆盖 -->
-            <Grid x:Name="SidePane" Grid.Row="1" BackgroundColor="{DynamicResource PaneBg}"
-              WidthRequest="168" HorizontalOptions="Start" ZIndex="50">
-            <BoxView WidthRequest="1" Color="{DynamicResource Line}" HorizontalOptions="End" InputTransparent="True" />
-            <Grid RowDefinitions="Auto,*,Auto" Padding="0,16,0,12" Margin="0,0,1,0">
-                <Border Margin="12,0,12,16" BackgroundColor="{DynamicResource SubtleBg}" StrokeThickness="0"
-                        StrokeShape="RoundRectangle 18" HeightRequest="36" Padding="12,0">
-                    <Grid ColumnDefinitions="Auto,*">
-                        <Path Data="{x:Static mauiIcons:MauiIcon.Search}" Fill="{DynamicResource Muted}"
-                              HeightRequest="14" WidthRequest="14" Aspect="Uniform"
-                              VerticalOptions="Center" Margin="0,0,6,0" InputTransparent="True" />
-                        <Entry x:Name="SearchEntry" Grid.Column="1" Placeholder="搜索设置…" Style="{StaticResource SideSearchEntry}"
-                               StyleClass="SideSearch" VerticalOptions="Center" TextChanged="Search_Changed" />
+                        </Border>
+                        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
+                            <ScrollView>
+                                <VerticalStackLayout x:Name="HelpContent" Padding="12,10" Spacing="8" />
+                            </ScrollView>
+                        </Border>
                     </Grid>
-                </Border>
+                </Grid>
 
-                <ScrollView Grid.Row="1" VerticalScrollBarVisibility="Never">
-                    <VerticalStackLayout Spacing="0">
-                        <!-- 与 WPF 一致：Path 彩标 + 文本；底层 Button 保证 Android 可点 -->
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavBasic" Style="{StaticResource SideNavBtnActive}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="basic" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavHome}"
-                                      Fill="#F59E0B" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavBasicText" Text="基础" Style="{StaticResource SideNavLabelActive}"
-                                       Margin="8,0,0,0" Padding="0,2,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavNetwork" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="network" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavNetwork}"
-                                      Fill="#2563EB" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavNetworkText" Text="网络" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavShare" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="share" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavShare}"
-                                      Fill="#10B981" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavShareText" Text="共享" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavSecurity" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="security" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavSecurity}"
-                                      Fill="#8B5CF6" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavSecurityText" Text="安全" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavAdvanced" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="advanced" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavAdvanced}"
-                                      Fill="#64748B" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavAdvancedText" Text="高级" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavPrograms" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="programs" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavPrograms}"
-                                      Fill="#14B8A6" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavProgramsText" Text="程序" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
-                        <Grid HeightRequest="40" Margin="8,2">
-                            <Button x:Name="NavTools" Style="{StaticResource SideNavBtn}" Text=" "
-                                    Margin="0" Clicked="Nav_Clicked" CommandParameter="tools" />
-                            <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                                <Path Data="{x:Static mauiIcons:MauiIcon.NavAdvanced}"
-                                      Fill="#8B5CF6" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                      VerticalOptions="Center" />
-                                <Label x:Name="NavToolsText" Text="工具" Style="{StaticResource SideNavLabel}"
-                                       Margin="8,0,0,0" />
-                            </HorizontalStackLayout>
-                        </Grid>
+                <!-- 底部：右侧按钮始终单行；左侧状态吃剩余宽度并截断 -->
+                <Grid x:Name="FooterBar" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
+                    <VerticalStackLayout VerticalOptions="Center" Margin="0,0,12,0" Spacing="2">
+                        <ui:TextBlock x:Name="PlatformLabel" TextColor="{DynamicResource Muted}" FontSize="11"
+                           LineBreakMode="TailTruncation" MaxLines="1"
+                           HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <ui:TextBlock x:Name="StatusLabel" Text="就绪" TextColor="{DynamicResource Muted}" FontSize="11"
+                           LineBreakMode="TailTruncation" MaxLines="1"
+                           HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
                     </VerticalStackLayout>
-                </ScrollView>
+                    <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center"
+                                       HorizontalOptions="End">
+                        <ui:Button x:Name="ApplyBtn" Text="应用" Appearance="Primary" Clicked="Apply_Clicked" />
+                        <ui:Button x:Name="TrayBtn" Text="隐藏到托盘" Appearance="Secondary" Clicked="Tray_Clicked" />
+                        <ui:Button x:Name="ExitBtn" Text="退出" Appearance="Secondary" Clicked="Exit_Clicked" />
+                    </HorizontalStackLayout>
+                </Grid>
+            </Grid>
 
-                <VerticalStackLayout Grid.Row="2" Margin="0,8,0,0" Spacing="0">
-                    <BoxView HeightRequest="1" Color="{DynamicResource Line}" Margin="16,0,16,6" />
-                    <Grid HeightRequest="40" Margin="8,2">
-                        <Button x:Name="NavLog" Style="{StaticResource SideNavBtn}" Text=" "
-                                Margin="0" Clicked="Nav_Clicked" CommandParameter="log" />
-                        <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                            <Path Data="{x:Static mauiIcons:MauiIcon.NavLog}"
-                                  Fill="#F97316" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                  VerticalOptions="Center" />
-                            <Label x:Name="NavLogText" Text="日志" Style="{StaticResource SideNavLabel}"
-                                   Margin="8,0,0,0" />
-                        </HorizontalStackLayout>
-                    </Grid>
-                    <Grid HeightRequest="40" Margin="8,2">
-                        <Button x:Name="NavAbout" Style="{StaticResource SideNavBtn}" Text=" "
-                                Margin="0" Clicked="Nav_Clicked" CommandParameter="about" />
-                        <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                            <Path Data="{x:Static mauiIcons:MauiIcon.NavAbout}"
-                                  Fill="#0EA5E9" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                  VerticalOptions="Center" />
-                            <Label x:Name="AboutBtnText" Text="关于" Style="{StaticResource SideNavLabel}"
-                                   Margin="8,0,0,0" />
-                        </HorizontalStackLayout>
-                    </Grid>
-                    <Grid HeightRequest="40" Margin="8,2">
-                        <Button x:Name="NavHelp" Style="{StaticResource SideNavBtn}" Text=" "
-                                Margin="0" Clicked="Nav_Clicked" CommandParameter="help" />
-                        <HorizontalStackLayout InputTransparent="True" Padding="12,0" VerticalOptions="Center">
-                            <Path Data="{x:Static mauiIcons:MauiIcon.NavHelp}"
-                                  Fill="#EC4899" Aspect="Uniform" WidthRequest="14" HeightRequest="14"
-                                  VerticalOptions="Center" />
-                            <Label x:Name="HelpBtnText" Text="帮助" Style="{StaticResource SideNavLabel}"
-                                   Margin="8,0,0,0" />
-                        </HorizontalStackLayout>
-                    </Grid>
-                </VerticalStackLayout>
+            <!-- 遮罩（仅主区行，不挡顶栏汉堡；低于侧栏） -->
+            <BoxView x:Name="NavScrim" Grid.Row="1" IsVisible="False" Color="#66000000" ZIndex="40">
+                <BoxView.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="NavScrim_Tapped" />
+                </BoxView.GestureRecognizers>
+            </BoxView>
+
+            <!-- 侧栏：宽屏固定左侧；窄屏抽屉覆盖 -->
+            <Grid x:Name="SidePane" Grid.Row="1" BackgroundColor="{DynamicResource PaneBg}"
+              HorizontalOptions="Start" ZIndex="50">
+                <BoxView WidthRequest="1" Color="{DynamicResource Line}" HorizontalOptions="End" InputTransparent="True" />
+                <Grid RowDefinitions="Auto,*,Auto" Padding="0,0,0,0" Margin="0,0,1,0">
+                    <ui:GalleryNav Grid.Row="0" Grid.RowSpan="2" x:Name="ShellNav" LayoutMode="Expanded"
+                               IsHeaderVisible="True" IsSearchEnabled="True" SearchPlaceholder="搜索设置"
+                               VerticalOptions="Fill" HorizontalOptions="Fill"
+                               SearchQueryChanged="ShellNav_SearchQueryChanged" />
+                </Grid>
             </Grid>
         </Grid>
-    </Grid>
 
-    <!-- 程序行「更多」：锚定在 ⋮ 旁的轻量菜单（非全屏弹窗） -->
-    <Grid x:Name="ProgMoreOverlay" IsVisible="False" ZIndex="1000">
-      <BoxView Color="#01000000">
-        <BoxView.GestureRecognizers>
-          <TapGestureRecognizer Tapped="ProgMoreOverlay_Tapped" />
-        </BoxView.GestureRecognizers>
-      </BoxView>
-      <Border x:Name="ProgMoreFlyout"
+        <!-- 程序行「更多」：锚定在 ⋮ 旁的轻量菜单（非全屏弹窗） -->
+        <Grid x:Name="ProgMoreOverlay" IsVisible="False" ZIndex="1000">
+            <BoxView Color="#01000000">
+                <BoxView.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="ProgMoreOverlay_Tapped" />
+                </BoxView.GestureRecognizers>
+            </BoxView>
+            <Border x:Name="ProgMoreFlyout"
               Stroke="{DynamicResource Line}" StrokeThickness="1"
               StrokeShape="RoundRectangle 10"
               BackgroundColor="{DynamicResource CardBg}"
               Padding="4" WidthRequest="112" MaximumWidthRequest="112"
               HorizontalOptions="Start" VerticalOptions="Start"
               Opacity="0">
-        <Border.Shadow>
-          <Shadow Brush="#000000" Offset="0,4" Radius="12" Opacity="0.18" />
-        </Border.Shadow>
-        <VerticalStackLayout Spacing="2">
-          <Button x:Name="ProgMoreEditBtn" Style="{StaticResource SoftBlueBtn}"
+                <Border.Shadow>
+                    <Shadow Brush="#000000" Offset="0,4" Radius="12" Opacity="0.18" />
+                </Border.Shadow>
+                <VerticalStackLayout Spacing="2">
+                    <ui:Button x:Name="ProgMoreEditBtn" Appearance="SoftPrimary"
                   HeightRequest="34" HorizontalOptions="Fill"
-                  MinimumWidthRequest="0" Padding="8,0" FontSize="13"
+                  MinimumWidthRequest="0" Padding="8,0"
                   Clicked="ProgMoreEdit_Clicked" />
-          <Button x:Name="ProgMoreLogBtn" Style="{StaticResource SoftBlueBtn}"
+                    <ui:Button x:Name="ProgMoreLogBtn" Appearance="SoftPrimary"
                   HeightRequest="34" HorizontalOptions="Fill"
-                  MinimumWidthRequest="0" Padding="8,0" FontSize="13"
+                  MinimumWidthRequest="0" Padding="8,0"
                   Clicked="ProgMoreLog_Clicked" />
-          <Button x:Name="ProgMoreShareBtn" Style="{StaticResource SoftBlueBtn}"
+                    <ui:Button x:Name="ProgMoreShareBtn" Appearance="SoftPrimary"
                   HeightRequest="34" HorizontalOptions="Fill"
-                  MinimumWidthRequest="0" Padding="8,0" FontSize="13"
+                  MinimumWidthRequest="0" Padding="8,0"
                   Clicked="ProgMoreShare_Clicked" />
-          <Button x:Name="ProgMoreSettingsBtn" Style="{StaticResource SoftBlueBtn}"
+                    <ui:Button x:Name="ProgMoreSettingsBtn" Appearance="SoftPrimary"
                   HeightRequest="34" HorizontalOptions="Fill"
-                  MinimumWidthRequest="0" Padding="8,0" FontSize="13"
+                  MinimumWidthRequest="0" Padding="8,0"
                   Clicked="ProgMoreSettings_Clicked" />
-          <Button x:Name="ProgMoreDeleteBtn" Style="{StaticResource SoftBlueBtn}"
+                    <ui:Button x:Name="ProgMoreDeleteBtn" Appearance="SoftPrimary"
                   HeightRequest="34" HorizontalOptions="Fill"
-                  MinimumWidthRequest="0" Padding="8,0" FontSize="13"
+                  MinimumWidthRequest="0" Padding="8,0"
                   Clicked="ProgMoreDelete_Clicked" />
-        </VerticalStackLayout>
-      </Border>
-    </Grid>
-    <AbsoluteLayout x:Name="ToastOverlayHost" InputTransparent="True" ZIndex="50"
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+        <AbsoluteLayout x:Name="ToastOverlayHost" InputTransparent="True" ZIndex="50"
                     HorizontalOptions="Fill" VerticalOptions="Fill"/>
     </Grid>
-</ContentPage>
+</ui:FluentWindow>
+
+
+
+
+
+

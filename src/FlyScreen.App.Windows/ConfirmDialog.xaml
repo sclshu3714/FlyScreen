@@ -1,6 +1,7 @@
 <Window x:Class="FlyScreen.ConfirmDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
         Title="确认"
         Width="420"
         MinWidth="360"
@@ -13,18 +14,16 @@
         FontFamily="Microsoft YaHei UI, Segoe UI"
         FontSize="13">
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Style="{StaticResource DlgFooter}">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button x:Name="CancelBtn" Style="{StaticResource DlgNormalBtn}" Content="取消"
-                IsCancel="True" Click="Cancel_Click"/>
-        <Button x:Name="SecondaryBtn" Style="{StaticResource DlgNormalBtn}" Content="否"
-                Click="Secondary_Click"/>
-        <Button x:Name="PrimaryBtn" Style="{StaticResource DlgPrimaryBtn}" Content="是"
-                IsDefault="True" Click="Primary_Click"/>
-      </StackPanel>
+    <Border DockPanel.Dock="Bottom" Padding="20,8,20,16">
+      <ui:ButtonGroup HorizontalAlignment="Right" Spacing="8">
+        <ui:Button x:Name="CancelBtn" Content="取消" IsCancel="True" Click="Cancel_Click"/>
+        <ui:Button x:Name="SecondaryBtn" Content="否" Click="Secondary_Click"/>
+        <ui:Button x:Name="PrimaryBtn" Content="是" Appearance="Primary"
+                   IsDefault="True" Click="Primary_Click"/>
+      </ui:ButtonGroup>
     </Border>
-    <Border Style="{StaticResource DlgCard}" Margin="20,16,20,8">
-      <TextBlock x:Name="MessageText" TextWrapping="Wrap" LineHeight="22"/>
-    </Border>
+    <ui:Card Margin="20,16,20,8" Padding="16,14">
+      <ui:TextBlock x:Name="MessageText" TextWrapping="Wrap" LineHeight="22"/>
+    </ui:Card>
   </DockPanel>
 </Window>

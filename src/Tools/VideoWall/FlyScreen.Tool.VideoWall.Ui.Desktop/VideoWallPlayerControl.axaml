@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="clr-namespace:FlyScreen.Ui.Avalonia;assembly=FlyScreen.Ui.Avalonia"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Avalonia.Controls;assembly=FlyScreen.Ui.Avalonia"
              x:Class="FlyScreen.Tool.VideoWall.Ui.Desktop.VideoWallPlayerControl"
              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
              Background="#000000"
@@ -61,15 +61,15 @@
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Button x:Name="PlaybackBackBtn" Classes="chrome"
+        <ui:Button x:Name="PlaybackBackBtn" Classes="chrome"
                 Click="PlaybackBackBtn_Click" Margin="0,0,8,0">
           <Path Width="18" Height="18" Fill="White" Stretch="Uniform"
                 Data="{StaticResource GeoBack}"/>
-        </Button>
+        </ui:Button>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
-          <TextBlock x:Name="PlaybackTitle" FontSize="15" FontWeight="SemiBold" Foreground="White"
+          <ui:TextBlock x:Name="PlaybackTitle" FontSize="15" FontWeight="SemiBold" Foreground="White"
                      TextTrimming="CharacterEllipsis" MaxWidth="520"/>
-          <TextBlock x:Name="PlaybackTitleDuration" FontSize="13" Foreground="#94A3B8"
+          <ui:TextBlock x:Name="PlaybackTitleDuration" FontSize="13" Foreground="#94A3B8"
                      FontFamily="Consolas" VerticalAlignment="Center"/>
         </StackPanel>
       </Grid>
@@ -86,7 +86,7 @@
         </LinearGradientBrush>
       </Border.Background>
       <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
-        <TextBlock x:Name="PlaybackAutoPlayCountdownText" IsVisible="False"
+        <ui:TextBlock x:Name="PlaybackAutoPlayCountdownText" IsVisible="False"
                    HorizontalAlignment="Right" TextAlignment="Right"
                    Foreground="#CCE5E7EB" FontSize="11" IsHitTestVisible="False"/>
         <Border x:Name="PlaybackAutoPlayCountdownHost" IsVisible="False" Height="0" IsHitTestVisible="False"/>
@@ -100,35 +100,35 @@
           <!-- 关键事件白点：点击跳转，右键进度条添加，右键白点删除 -->
           <Canvas x:Name="PlaybackCueLayer" Height="16" VerticalAlignment="Bottom"
                   Margin="0,0,0,8"/>
-          <TextBlock x:Name="PlaybackTimeText" Text="00:00" Foreground="#CCE5E7EB" FontSize="11"
+          <ui:TextBlock x:Name="PlaybackTimeText" Text="00:00" Foreground="#CCE5E7EB" FontSize="11"
                      FontFamily="Consolas" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                      IsHitTestVisible="False"/>
-          <TextBlock x:Name="PlaybackLengthText" Text="00:00" Foreground="#CCE5E7EB" FontSize="11"
+          <ui:TextBlock x:Name="PlaybackLengthText" Text="00:00" Foreground="#CCE5E7EB" FontSize="11"
                      FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                      IsHitTestVisible="False"/>
         </Grid>
         <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button x:Name="PlaybackPlayPauseBtn" Classes="chrome" Click="PlaybackPlayPause_Click">
+            <ui:Button x:Name="PlaybackPlayPauseBtn" Classes="chrome" Click="PlaybackPlayPause_Click">
               <Path x:Name="PlaybackPlayPauseIcon" Width="22" Height="22" Fill="White" Stretch="Uniform"
                     Data="{StaticResource GeoPause}"/>
-            </Button>
-            <Button x:Name="PlaybackSeekFwdBtn" Classes="chrome" Click="PlaybackSeekFwd_Click">
+            </ui:Button>
+            <ui:Button x:Name="PlaybackSeekFwdBtn" Classes="chrome" Click="PlaybackSeekFwd_Click">
               <Path Width="20" Height="20" Fill="White" Stretch="Uniform"
                     Data="{StaticResource GeoNext}"/>
-            </Button>
+            </ui:Button>
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
             <!-- 倍速：上拉列表点选 -->
             <Panel>
-              <Button x:Name="PlaybackSpeedBtn" Classes="chromeText" Content="倍速"
+              <ui:Button x:Name="PlaybackSpeedBtn" Classes="chromeText" Content="倍速"
                       Click="PlaybackSpeedBtn_Click"/>
               <Popup x:Name="PlaybackSpeedPopup" Placement="Top" PlacementTarget="PlaybackSpeedBtn"
                      IsLightDismissEnabled="True" Closed="MenuPopup_Closed">
                 <Border Background="#F2161B26" CornerRadius="10" Padding="8"
                         BorderBrush="#33FFFFFF" BorderThickness="1" MinWidth="120">
                   <StackPanel Spacing="4">
-                    <TextBlock x:Name="PlaybackSpeedTitle" Foreground="#94A3B8" FontSize="11"
+                    <ui:TextBlock x:Name="PlaybackSpeedTitle" Foreground="#94A3B8" FontSize="11"
                                Margin="8,2,8,0"/>
                     <StackPanel x:Name="PlaybackSpeedList" Spacing="2"/>
                   </StackPanel>
@@ -138,19 +138,19 @@
 
             <!-- 清晰度 -->
             <Panel>
-              <Button x:Name="PlaybackQualityBtn" Classes="chromeText" Content="智能"
+              <ui:Button x:Name="PlaybackQualityBtn" Classes="chromeText" Content="智能"
                       Click="PlaybackQualityBtn_Click"/>
               <Popup x:Name="PlaybackQualityPopup" Placement="Top" PlacementTarget="PlaybackQualityBtn"
                      IsLightDismissEnabled="True" Closed="MenuPopup_Closed">
                 <Border Background="#F2161B26" CornerRadius="10" Padding="8"
                         BorderBrush="#33FFFFFF" BorderThickness="1" MinWidth="140">
                   <StackPanel Spacing="6">
-                    <TextBlock x:Name="PlaybackQualityTitle" Foreground="#94A3B8" FontSize="11"
+                    <ui:TextBlock x:Name="PlaybackQualityTitle" Foreground="#94A3B8" FontSize="11"
                                Margin="8,2,8,0"/>
                     <Border Background="#22FFFFFF" CornerRadius="6" Padding="12,7">
-                      <TextBlock x:Name="PlaybackQualityAutoText" Foreground="#00D4C8" FontSize="13"/>
+                      <ui:TextBlock x:Name="PlaybackQualityAutoText" Foreground="#00D4C8" FontSize="13"/>
                     </Border>
-                    <TextBlock x:Name="PlaybackQualityCurrentText" Foreground="#CCE5E7EB" FontSize="12"
+                    <ui:TextBlock x:Name="PlaybackQualityCurrentText" Foreground="#CCE5E7EB" FontSize="12"
                                Margin="12,2,12,2"/>
                   </StackPanel>
                 </Border>
@@ -159,16 +159,16 @@
 
             <!-- 选集 -->
             <Panel>
-              <Button x:Name="PlaybackEpisodesBtn" Classes="chromeText" Content="选集"
+              <ui:Button x:Name="PlaybackEpisodesBtn" Classes="chromeText" Content="选集"
                       Click="PlaybackEpisodesBtn_Click"/>
               <Popup x:Name="PlaybackEpisodesPopup" Placement="Top" PlacementTarget="PlaybackEpisodesBtn"
                      IsLightDismissEnabled="True" Closed="MenuPopup_Closed">
                 <Border Background="#F2161B26" CornerRadius="10" Padding="8"
                         BorderBrush="#33FFFFFF" BorderThickness="1" MinWidth="200" MaxWidth="320">
                   <StackPanel Spacing="6">
-                    <TextBlock x:Name="PlaybackEpisodesTitle" Foreground="#94A3B8" FontSize="11"
+                    <ui:TextBlock x:Name="PlaybackEpisodesTitle" Foreground="#94A3B8" FontSize="11"
                                Margin="8,2,8,0"/>
-                    <ListBox x:Name="PlaybackEpisodesList" Background="Transparent" Foreground="#E5E7EB"
+                    <ui:ListBox x:Name="PlaybackEpisodesList" Background="Transparent" Foreground="#E5E7EB"
                              BorderThickness="0" MaxHeight="260"
                              SelectionChanged="PlaybackEpisodesList_SelectionChanged"/>
                   </StackPanel>
@@ -178,51 +178,51 @@
 
             <!-- 设置 -->
             <Panel>
-              <Button x:Name="PlaybackSettingsBtn" Classes="chrome" Click="PlaybackSettingsBtn_Click">
+              <ui:Button x:Name="PlaybackSettingsBtn" Classes="chrome" Click="PlaybackSettingsBtn_Click">
                 <Path Width="18" Height="18" Fill="White" Stretch="Uniform"
                       Data="{StaticResource GeoSettings}"/>
-              </Button>
+              </ui:Button>
               <Popup x:Name="PlaybackSettingsPopup" Placement="Top" PlacementTarget="PlaybackSettingsBtn"
                      IsLightDismissEnabled="True" Closed="MenuPopup_Closed">
                 <Border Background="#F2161B26" CornerRadius="12" Padding="16,14"
                         BorderBrush="#33FFFFFF" BorderThickness="1" Width="260">
                   <StackPanel Spacing="8">
-                    <TextBlock x:Name="PlaybackSettingsTitle" Foreground="White" FontSize="14"
+                    <ui:TextBlock x:Name="PlaybackSettingsTitle" Foreground="White" FontSize="14"
                                FontWeight="SemiBold"/>
                     <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock x:Name="PlaybackLoopLabel" Foreground="#E5E7EB" FontSize="13"
+                      <ui:TextBlock x:Name="PlaybackLoopLabel" Foreground="#E5E7EB" FontSize="13"
                                  VerticalAlignment="Center"/>
-                      <ToggleSwitch x:Name="PlaybackLoopSwitch" Grid.Column="1" OnContent="" OffContent=""
+                      <ui:ToggleSwitch x:Name="PlaybackLoopSwitch" Grid.Column="1" OnContent="" OffContent=""
                                     IsCheckedChanged="PlaybackLoopSwitch_Changed"/>
                     </Grid>
                     <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock x:Name="PlaybackEpisodeTitleLabel" Foreground="#E5E7EB" FontSize="13"
+                      <ui:TextBlock x:Name="PlaybackEpisodeTitleLabel" Foreground="#E5E7EB" FontSize="13"
                                  VerticalAlignment="Center"/>
-                      <ToggleSwitch x:Name="PlaybackEpisodeTitleSwitch" Grid.Column="1" OnContent="" OffContent=""
+                      <ui:ToggleSwitch x:Name="PlaybackEpisodeTitleSwitch" Grid.Column="1" OnContent="" OffContent=""
                                     IsChecked="True" IsCheckedChanged="PlaybackEpisodeTitleSwitch_Changed"/>
                     </Grid>
                     <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock x:Name="PlaybackAutoPlayNextLabel" Foreground="#E5E7EB" FontSize="13"
+                      <ui:TextBlock x:Name="PlaybackAutoPlayNextLabel" Foreground="#E5E7EB" FontSize="13"
                                  VerticalAlignment="Center"/>
-                      <ToggleSwitch x:Name="PlaybackAutoPlayNextSwitch" Grid.Column="1" OnContent="" OffContent=""
+                      <ui:ToggleSwitch x:Name="PlaybackAutoPlayNextSwitch" Grid.Column="1" OnContent="" OffContent=""
                                     IsCheckedChanged="PlaybackAutoPlayNextSwitch_Changed"/>
                     </Grid>
                     <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock x:Name="PlaybackAspectLabel" Foreground="#E5E7EB" FontSize="13"
+                      <ui:TextBlock x:Name="PlaybackAspectLabel" Foreground="#E5E7EB" FontSize="13"
                                  VerticalAlignment="Center"/>
-                      <TextBlock x:Name="PlaybackAspectValue" Grid.Column="1" Foreground="#94A3B8"
+                      <ui:TextBlock x:Name="PlaybackAspectValue" Grid.Column="1" Foreground="#94A3B8"
                                  FontSize="12" VerticalAlignment="Center"/>
                     </Grid>
                     <Border x:Name="PlaybackDiagRow" Background="Transparent" Cursor="Hand"
                             PointerReleased="PlaybackDiagRow_PointerReleased">
                       <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock x:Name="PlaybackDiagLabel" Foreground="#E5E7EB" FontSize="13"
+                        <ui:TextBlock x:Name="PlaybackDiagLabel" Foreground="#E5E7EB" FontSize="13"
                                    VerticalAlignment="Center"/>
                         <Path Grid.Column="1" Width="14" Height="14" Fill="#94A3B8" Stretch="Uniform"
                               Data="{StaticResource GeoChevronRight}"/>
                       </Grid>
                     </Border>
-                    <TextBlock x:Name="PlaybackDiagText" Foreground="#CCE5E7EB" FontSize="11"
+                    <ui:TextBlock x:Name="PlaybackDiagText" Foreground="#CCE5E7EB" FontSize="11"
                                TextWrapping="Wrap" IsVisible="False" FontFamily="Consolas"/>
                   </StackPanel>
                 </Border>
@@ -232,11 +232,11 @@
             <Panel x:Name="PlaybackVolumeHost" Width="36" Height="34"
                    PointerEntered="PlaybackVolumeHost_PointerEntered"
                    PointerExited="PlaybackVolumeHost_PointerExited">
-              <Button x:Name="PlaybackMuteBtn" Classes="chrome" Margin="0"
+              <ui:Button x:Name="PlaybackMuteBtn" Classes="chrome" Margin="0"
                       Click="PlaybackMute_Click">
                 <Path x:Name="PlaybackMuteIcon" Width="18" Height="18" Fill="White" Stretch="Uniform"
                       Data="{StaticResource GeoVolume}"/>
-              </Button>
+              </ui:Button>
               <Popup x:Name="PlaybackVolumePopup" Placement="Top"
                      PlacementTarget="PlaybackVolumeHost" IsLightDismissEnabled="False">
                 <Border x:Name="PlaybackVolumePopupPanel" Background="#E6111827" CornerRadius="10" Padding="10,12"
@@ -248,7 +248,7 @@
                     <TranslateTransform Y="18"/>
                   </Border.RenderTransform>
                   <StackPanel Spacing="8" HorizontalAlignment="Center">
-                    <TextBlock x:Name="PlaybackVolumePct" Text="100%" Foreground="White"
+                    <ui:TextBlock x:Name="PlaybackVolumePct" Text="100%" Foreground="White"
                                FontSize="11" HorizontalAlignment="Center"/>
                     <Slider x:Name="PlaybackVolumeBar" Orientation="Vertical"
                             Width="28" Height="120" Minimum="0" Maximum="100" Value="100">
@@ -266,19 +266,19 @@
                 </Border>
               </Popup>
             </Panel>
-            <Button x:Name="PlaybackPipBtn" Classes="chrome" Click="PlaybackPip_Click">
+            <ui:Button x:Name="PlaybackPipBtn" Classes="chrome" Click="PlaybackPip_Click">
               <Path Width="18" Height="18" Fill="White" Stretch="Uniform"
                     Data="{StaticResource GeoPip}"/>
-            </Button>
-            <Button x:Name="PlaybackMaximizeBtn" Classes="chrome" Click="PlaybackMaximize_Click">
+            </ui:Button>
+            <ui:Button x:Name="PlaybackMaximizeBtn" Classes="chrome" Click="PlaybackMaximize_Click">
               <Path Width="16" Height="16" Fill="White" Stretch="Uniform"
                     Data="{StaticResource GeoMaximize}"/>
-            </Button>
-            <Button x:Name="PlaybackFullscreenBtn" Classes="chrome" Margin="0"
+            </ui:Button>
+            <ui:Button x:Name="PlaybackFullscreenBtn" Classes="chrome" Margin="0"
                     Click="PlaybackFullscreen_Click">
               <Path x:Name="PlaybackFullscreenIcon" Width="16" Height="16" Fill="White" Stretch="Uniform"
                     Data="{StaticResource GeoFullscreen}"/>
-            </Button>
+            </ui:Button>
           </StackPanel>
         </Grid>
       </Grid>

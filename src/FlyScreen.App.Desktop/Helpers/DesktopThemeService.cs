@@ -5,34 +5,73 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using FlyScreen.Services;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Theme;
 
 namespace FlyScreen.DesktopUi.Helpers;
 
 /// <summary>
-/// Avalonia 界面主题：按 <see cref="ThemePalette"/> 已注册主题覆写 WinParity 画刷，并切换 Fluent RequestedThemeVariant。
+/// Avalonia 界面主题：色值/令牌来自控件库 <see cref="ThemePalette"/>，按已注册主题覆写 WinParity 画刷，
+/// 并切换 Fluent RequestedThemeVariant。
 /// </summary>
 public static class DesktopThemeService
 {
-    public const string Light = ThemePalette.LightName;
-    public const string Dark = ThemePalette.DarkName;
-    public const string Custom = ThemePalette.CustomName;
+    // 业务主题 id 仍是 Light / Dark / Custom；Custom 对应控件库 ApplicationTheme.Wallpaper
+    public const string Light = "Light";
+    public const string Dark = "Dark";
+    public const string Custom = "Custom";
 
     public static string Current { get; private set; } = Light;
 
-    public static bool IsDark(string? theme) => ThemePalette.IsDark(theme);
+    /// <summary>业务主题 id → 控件库主题。</summary>
+    public static ApplicationTheme ResolveTheme(string? theme) => theme switch
+    {
+        Dark => ApplicationTheme.Dark,
+        Custom => ApplicationTheme.Wallpaper,
+        _ => ApplicationTheme.Light
+    };
+
+    /// <summary>控件库主题 → 业务主题 id。</summary>
+    public static string ThemeId(ApplicationTheme theme) => theme switch
+    {
+        ApplicationTheme.Dark => Dark,
+        ApplicationTheme.Wallpaper => Custom,
+        _ => Light
+    };
+
+    public static bool IsDark(string? theme) => ResolveTheme(theme) == ApplicationTheme.Dark;
+
+    /// <summary>是否支持主界面背景图（仅 Custom / Wallpaper）。</summary>
+    public static bool SupportsWallpaper(string? theme) => ResolveTheme(theme) == ApplicationTheme.Wallpaper;
+
+    /// <summary>主题下拉项（业务主题 id + 本地化键）。</summary>
+    public sealed record ThemeOption(string Id, string DisplayLocKey);
+
+    public static readonly IReadOnlyList<ThemeOption> Options = new[]
+    {
+        new ThemeOption(Light, "Sys.StyleLight"),
+        new ThemeOption(Dark, "Sys.StyleDark"),
+        new ThemeOption(Custom, "Sys.StyleCustom")
+    };
 
     public static void Apply(string? theme, Window? window = null, string? wallpaperPath = null)
     {
-        var info = ThemePalette.Resolve(theme);
-        Current = info.Id;
-        var dark = info.IsDark;
+        var appTheme = ResolveTheme(theme);
+        Current = ThemeId(appTheme);
+        var dark = appTheme == ApplicationTheme.Dark;
+        var supportsWallpaper = appTheme == ApplicationTheme.Wallpaper;
 
         var app = Application.Current;
         if (app != null)
             app.RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
 
-        var map = ThemePalette.ToResourceMap(info.ResolveColors());
+        // 控件库主题服务：写入 TextPrimaryBrush / AccentBrush 等“令牌 + Brush”双键、
+        // 列表别名与尺寸令牌，并把 RequestedThemeVariant 切到对应明暗；
+        // 此前只写了现网别名键，库控件取不到 *Brush 资源。
+        if (app != null)
+            FlyScreen.Ui.Avalonia.ThemeService.Apply(appTheme, app);
+
+        var map = ThemePalette.ToColorMap(appTheme);
         foreach (var (key, hex) in map)
             Set(key, hex);
         // Fluent ComboBox 下拉用独立键；自定义壁纸主题须跟实心 PopupBg
@@ -45,11 +84,11 @@ public static class DesktopThemeService
         window.Foreground = Brush("Text") ?? window.Foreground;
         // 主窗 + 壁纸：衬底透明以透壁纸；子对话框请用 ApplyToChildWindow（实心）
         if (window.Background is not SolidColorBrush { Color.A: 0 })
-            window.Background = info.SupportsWallpaper
+            window.Background = supportsWallpaper
                 ? Brushes.Transparent
                 : Brush("WinBg") ?? window.Background;
 
-        ApplyWallpaper(window, info.SupportsWallpaper, wallpaperPath);
+        ApplyWallpaper(window, supportsWallpaper, wallpaperPath);
         window.InvalidateVisual();
     }
 
@@ -58,13 +97,17 @@ public static class DesktopThemeService
     /// </summary>
     public static void ApplyToChildWindow(Window window)
     {
-        var info = ThemePalette.Resolve(Current);
-        var colors = ThemePalette.ForDialog(Current);
-        var winBg = new SolidColorBrush(Color.Parse(colors.WinBg));
-        var cardBg = new SolidColorBrush(Color.Parse(colors.CardBg));
-        var map = ThemePalette.ToResourceMap(colors);
+        var appTheme = ResolveTheme(Current);
+        var map = ThemePalette.ToColorMap(ThemePalette.ForDialog(appTheme));
+        var winBg = new SolidColorBrush(Color.Parse(map["WinBg"]));
+        var cardBg = new SolidColorBrush(Color.Parse(map["CardBg"]));
+        var textBrush = new SolidColorBrush(Color.Parse(map["Text"]));
         foreach (var (key, hex) in map)
+        {
             window.Resources[key] = new SolidColorBrush(Color.Parse(hex));
+            // 库控件样式引用 “令牌名 + Brush”，弹窗覆盖成实心
+            window.Resources[key + "Brush"] = new SolidColorBrush(Color.Parse(hex));
+        }
         if (map.TryGetValue("PopupBg", out var popupBg))
             window.Resources["ComboBoxDropDownBackground"] = new SolidColorBrush(Color.Parse(popupBg));
 
@@ -72,13 +115,13 @@ public static class DesktopThemeService
         window.TransparencyLevelHint = [WindowTransparencyLevel.None];
         window.Opacity = 1;
         window.Background = winBg;
-        window.Foreground = new SolidColorBrush(Color.Parse(colors.Text));
+        window.Foreground = textBrush;
         if (window.FindControl<Border>("WindowFrame") is { } frame)
             frame.Background = winBg;
         if (window.FindControl<Border>("DialogCard") is { } card)
             card.Background = cardBg;
         if (Application.Current != null)
-            Application.Current.RequestedThemeVariant = info.IsDark ? ThemeVariant.Dark : ThemeVariant.Light;
+            Application.Current.RequestedThemeVariant = appTheme == ApplicationTheme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
         window.InvalidateVisual();
     }
 

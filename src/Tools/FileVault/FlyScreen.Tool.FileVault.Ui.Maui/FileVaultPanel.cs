@@ -5,8 +5,8 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
 using FlyScreen.Ui.Maui;
 using FlyScreen.Ui.Theme;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Layouts;
 using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
@@ -115,23 +115,22 @@ public sealed class FileVaultPanel : ContentView
         };
         Unloaded += OnUnloaded;
 
-        _pathBar.RootIconCode = IconCodes.Lock;
         _pathBar.SetNavTips(
             Loc.T("Tool.FileVault.Back"),
             Loc.T("Tool.FileVault.Forward"),
             Loc.T("Tool.FileVault.Up"),
             Loc.T("Tool.FileVault.Refresh"));
-        _pathBar.SegmentClicked += seg => NavigateRecording(() => _service?.NavigateTo(seg.Id));
-        _pathBar.PathCommitted += path => NavigateRecording(() => _service?.TryNavigatePath(path));
-        _pathBar.BackClicked += () => GoHistory(_backStack, _forwardStack);
-        _pathBar.ForwardClicked += () => GoHistory(_forwardStack, _backStack);
-        _pathBar.UpClicked += () => NavigateRecording(() => _service?.NavigateUp());
-        _pathBar.RefreshClicked += Refresh;
+        _pathBar.SegmentClicked += (_, e) => NavigateRecording(() => _service?.NavigateTo(e.Item.Id));
+        _pathBar.PathCommitted += (_, e) => NavigateRecording(() => _service?.TryNavigatePath(e.Path));
+        _pathBar.BackClicked += (_, _) => GoHistory(_backStack, _forwardStack);
+        _pathBar.ForwardClicked += (_, _) => GoHistory(_forwardStack, _backStack);
+        _pathBar.UpClicked += (_, _) => NavigateRecording(() => _service?.NavigateUp());
+        _pathBar.RefreshClicked += (_, _) => Refresh();
         _pathBar.SiblingProvider = parentId =>
         {
-            if (_service == null) return Array.Empty<PathBreadcrumbItem>();
+            if (_service == null) return Array.Empty<UiPathBreadcrumbItem>();
             return _service.ListFolders(parentId)
-                .Select(f => new PathBreadcrumbItem { Id = f.Id, Title = f.Name, ParentId = f.ParentId })
+                .Select(f => new UiPathBreadcrumbItem { Id = f.Id, Title = f.Name, ParentId = f.ParentId })
                 .ToList();
         };
         _searchBox.Placeholder = Loc.T("Tool.FileVault.SearchIn");
@@ -442,47 +441,36 @@ public sealed class FileVaultPanel : ContentView
         try
         {
             // 宿主 ApplyWindowTheme 会写 Page.Resources；此处再落 ForDialog 到本控件，避免独立窗缺色
-            var themeId = ResolveThemeId();
-            var colors = ThemePalette.ForDialog(themeId, maui: true);
-            foreach (var (key, hex) in ThemePalette.ToResourceMap(colors))
+            var colors = ThemePalette.ToColorMap(ThemePalette.ForDialog(ThemeService.Current));
+            foreach (var (key, hex) in colors)
                 Resources[key] = Color.FromArgb(hex);
 
-            BackgroundColor = Color.FromArgb(colors.WinBg);
+            BackgroundColor = Color.FromArgb(colors["WinBg"]);
             if (Window?.TitleBar is TitleBar caption)
                 caption.BackgroundColor = BackgroundColor;
-            _explorerHost.BackgroundColor = Color.FromArgb(colors.CardBg);
-            _explorerHost.Stroke = Color.FromArgb(colors.Line);
+            _explorerHost.BackgroundColor = Color.FromArgb(colors["CardBg"]);
+            _explorerHost.Stroke = Color.FromArgb(colors["Line"]);
             _gateHost.BackgroundColor = Colors.Transparent;
-            _gateCard.BackgroundColor = Color.FromArgb(colors.CardBg);
-            _gateCard.Stroke = Color.FromArgb(colors.Line);
-            _searchHost.Stroke = Color.FromArgb(colors.Line);
-            _searchHost.BackgroundColor = Color.FromArgb(colors.CardBg);
-            _searchBox.TextColor = Color.FromArgb(colors.Text);
-            _searchBox.PlaceholderColor = Color.FromArgb(colors.Muted);
-            _gateTitle.TextColor = Color.FromArgb(colors.Text);
-            _gateHint.TextColor = Color.FromArgb(colors.Muted);
-            _gateRequirements.TextColor = Color.FromArgb(colors.Muted);
-            _gateStrengthWeakLabel.TextColor = Color.FromArgb(colors.Muted);
-            _gateStrengthMediumLabel.TextColor = Color.FromArgb(colors.Muted);
-            _gateStrengthStrongLabel.TextColor = Color.FromArgb(colors.Muted);
-            _status.TextColor = Color.FromArgb(colors.Muted);
-            var text = Color.FromArgb(colors.Text);
-            var muted = Color.FromArgb(colors.Muted);
-            var line = Color.FromArgb(colors.Line);
-            var card = Color.FromArgb(colors.CardBg);
-            _gatePassword.ApplyTheme(text, muted, line, card);
-            _gateConfirm.ApplyTheme(text, muted, line, card);
+            _gateCard.BackgroundColor = Color.FromArgb(colors["CardBg"]);
+            _gateCard.Stroke = Color.FromArgb(colors["Line"]);
+            _searchHost.Stroke = Color.FromArgb(colors["Line"]);
+            _searchHost.BackgroundColor = Color.FromArgb(colors["CardBg"]);
+            _searchBox.TextColor = Color.FromArgb(colors["Text"]);
+            _searchBox.PlaceholderColor = Color.FromArgb(colors["Muted"]);
+            _gateTitle.TextColor = Color.FromArgb(colors["Text"]);
+            _gateHint.TextColor = Color.FromArgb(colors["Muted"]);
+            _gateRequirements.TextColor = Color.FromArgb(colors["Muted"]);
+            _gateStrengthWeakLabel.TextColor = Color.FromArgb(colors["Muted"]);
+            _gateStrengthMediumLabel.TextColor = Color.FromArgb(colors["Muted"]);
+            _gateStrengthStrongLabel.TextColor = Color.FromArgb(colors["Muted"]);
+            _status.TextColor = Color.FromArgb(colors["Muted"]);
+            // 控件库 PasswordBox 自动跟随 Application.Resources / Page.Resources 主题色
         }
         catch
         {
             // ignore
         }
     }
-
-    private static string ResolveThemeId()
-        => string.IsNullOrWhiteSpace(MauiDialogShell.ActiveThemeId)
-            ? ThemePalette.LightName
-            : MauiDialogShell.ActiveThemeId;
 
     private static View Sep() => new BoxView
     {
@@ -718,7 +706,9 @@ public sealed class FileVaultPanel : ContentView
         HideGate();
         _gateRecovery.IsVisible = false;
         var items = _service.ListCurrent();
-        _pathBar.SetItems(_service.GetPathSegments());
+        _pathBar.SetItems(_service.GetPathSegments()
+            .Select(p => new UiPathBreadcrumbItem { Id = p.Id, Title = p.Title, ParentId = p.ParentId })
+            .ToList());
         _pathBar.SetNavState(_backStack.Count > 0, _forwardStack.Count > 0, !string.IsNullOrEmpty(_service.CurrentFolderId));
         _allRows.Clear();
         foreach (var e in items)

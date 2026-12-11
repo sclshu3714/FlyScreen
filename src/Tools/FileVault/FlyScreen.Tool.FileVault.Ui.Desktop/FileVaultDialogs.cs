@@ -5,6 +5,7 @@ using Avalonia.Media;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.FileVault.Store;
 using FlyScreen.Ui.Avalonia;
+using SecurePasswordBox = FlyScreen.Ui.Avalonia.Controls.SecurePasswordBox;
 
 namespace FlyScreen.Tool.FileVault.Ui.Desktop;
 
@@ -124,9 +125,7 @@ internal static class FileVaultDialogs
         var box = new SecurePasswordBox
         {
             Margin = new Avalonia.Thickness(16),
-            Placeholder = Loc.T("Tool.FileVault.PasswordPlaceholder"),
-            ShowPasswordTip = Loc.T("Sec.ShowPassword"),
-            HidePasswordTip = Loc.T("Sec.HidePassword")
+            Watermark = Loc.T("Tool.FileVault.PasswordPlaceholder")
         };
         string? result = null;
         var ok = new Button { Content = Loc.T("Tool.FileVault.Ok"), Width = 80 };

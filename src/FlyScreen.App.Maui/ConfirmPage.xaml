@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:controls="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:controls="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
              x:Class="FlyScreen.AppMaui.ConfirmPage"
              Title="确认"
              NavigationPage.HasNavigationBar="False"
@@ -13,17 +14,20 @@
                             CloseRequested="Cancel_Clicked">
     <controls:MauiDialogShell.Body>
       <Border Style="{StaticResource DlgCard}" Margin="20,16,20,8">
-        <Label x:Name="MessageLabel" FontSize="13" TextColor="{DynamicResource Text}"
+        <ui:TextBlock x:Name="MessageLabel" FontSize="13" TextColor="{DynamicResource Text}"
                LineBreakMode="WordWrap" />
       </Border>
     </controls:MauiDialogShell.Body>
     <controls:MauiDialogShell.Footer>
-      <HorizontalStackLayout Spacing="0" HorizontalOptions="End">
-        <Button x:Name="CancelBtn" Text="取消" Style="{StaticResource DlgNormalBtn}"
+      <HorizontalStackLayout Spacing="8" HorizontalOptions="End">
+        <ui:Button x:Name="CancelBtn" Text="取消" Appearance="Secondary"
+                HeightRequest="34" Padding="14,0" MinimumWidthRequest="88"
                 Clicked="Cancel_Clicked" />
-        <Button x:Name="SecondaryBtn" Text="否" Style="{StaticResource DlgNormalBtn}"
+        <ui:Button x:Name="SecondaryBtn" Text="否" Appearance="Secondary"
+                HeightRequest="34" Padding="14,0" MinimumWidthRequest="88"
                 Clicked="Secondary_Clicked" />
-        <Button x:Name="PrimaryBtn" Text="是" Style="{StaticResource DlgPrimaryBtn}"
+        <ui:Button x:Name="PrimaryBtn" Text="是" Appearance="Primary"
+                HeightRequest="34" Padding="14,0" MinimumWidthRequest="88"
                 Clicked="Primary_Clicked" />
       </HorizontalStackLayout>
     </controls:MauiDialogShell.Footer>

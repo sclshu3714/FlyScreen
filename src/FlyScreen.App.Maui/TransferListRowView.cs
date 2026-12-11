@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using FlyScreen.Models;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 
 namespace FlyScreen.AppMaui;
 

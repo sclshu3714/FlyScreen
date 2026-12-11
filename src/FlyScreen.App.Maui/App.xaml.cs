@@ -201,7 +201,7 @@ public partial class App : Application
         var id = MauiThemeService.Current;
         Platforms.Windows.MauiWindowChrome.ApplyTheme(
             MauiThemeService.IsDark(id),
-            translucent: ThemePalette.SupportsWallpaper(id));
+            translucent: MauiThemeService.SupportsWallpaper(id));
     }
 #endif
 }

@@ -7,7 +7,7 @@ using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Programs;
 using FlyScreen.Ui.Avalonia;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.DesktopUi;
 

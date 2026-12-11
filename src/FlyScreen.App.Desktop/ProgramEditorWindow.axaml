@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:AvalonEdit="https://github.com/avaloniaui/avaloniaedit"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         x:Class="FlyScreen.DesktopUi.ProgramEditorWindow"
         Title="编辑程序"
         KeyDown="Window_KeyDown"
@@ -52,112 +53,53 @@
       <Border x:Name="ClientTitleBar" DockPanel.Dock="Top" Height="40" IsVisible="False"
               Background="{DynamicResource PaneBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
         <Grid ColumnDefinitions="*,Auto" Margin="12,0,4,0">
-          <TextBlock x:Name="ClientTitleText" Text="编辑程序" FontSize="13" FontWeight="SemiBold"
+          <ui:TextBlock x:Name="ClientTitleText" Text="编辑程序" FontSize="13" FontWeight="SemiBold"
                      VerticalAlignment="Center" IsHitTestVisible="False"
                      TextTrimming="CharacterEllipsis"/>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-            <Button x:Name="TitleMinBtn" Classes="titleBtn">
+            <ui:Button x:Name="TitleMinBtn" Classes="titleBtn">
               <Viewbox Width="12" Height="12">
                 <Path Data="{StaticResource GeoWindowMinimize}" Fill="{DynamicResource Text}"/>
               </Viewbox>
-            </Button>
-            <Button x:Name="TitleMaxBtn" Classes="titleBtn">
+            </ui:Button>
+            <ui:Button x:Name="TitleMaxBtn" Classes="titleBtn">
               <Viewbox Width="12" Height="12">
                 <Path Data="{StaticResource GeoWindowMaximize}" Fill="{DynamicResource Text}"/>
               </Viewbox>
-            </Button>
-            <Button x:Name="TitleCloseBtn" Classes="titleBtn">
+            </ui:Button>
+            <ui:Button x:Name="TitleCloseBtn" Classes="titleBtn">
               <Viewbox Width="12" Height="12">
                 <Path Data="{StaticResource GeoClose}" Fill="{DynamicResource Text}"/>
               </Viewbox>
-            </Button>
+            </ui:Button>
           </StackPanel>
         </Grid>
       </Border>
 
       <Border Padding="12">
         <DockPanel>
-          <Border x:Name="ToolBarHost" DockPanel.Dock="Top" Margin="0,0,0,8"
-                  HorizontalAlignment="Stretch"
-                  SizeChanged="ToolBarHost_SizeChanged">
-              <WrapPanel x:Name="ToolBar" Orientation="Horizontal" HorizontalAlignment="Left">
-                <Button x:Name="BtnAddFile" Classes="editorTool" Click="AddFile_Click" ToolTip.Tip="新建"
-                        Width="32" MinWidth="32" Padding="0" Margin="0,0,6,4">
-                  <Viewbox Width="18" Height="18">
-                    <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoAdd}"/>
-                  </Viewbox>
-                </Button>
-                <Button x:Name="BtnSave" Classes="editorTool" Click="Save_Click" ToolTip.Tip="保存">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
-                      <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoSave}"/>
-                    </Viewbox>
-                    <TextBlock x:Name="BtnSaveText" Text="保存" VerticalAlignment="Center" FontSize="13"/>
-                  </StackPanel>
-                </Button>
-                <Button x:Name="BtnDeps" Classes="editorTool" Click="Deps_Click" ToolTip.Tip="C# 依赖"
-                        Width="32" MinWidth="32" Padding="0" Margin="0,0,6,4">
-                  <Viewbox Width="18" Height="18">
-                    <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoDeps}"/>
-                  </Viewbox>
-                </Button>
-                <Button x:Name="BtnFlySettings" Classes="editorTool" Click="FlySettings_Click"
-                        ToolTip.Tip="fly-settings 配置" Width="32" MinWidth="32" Padding="0" Margin="0,0,6,4">
-                  <Viewbox Width="18" Height="18">
-                    <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoSettings}"/>
-                  </Viewbox>
-                </Button>
-                <Button x:Name="BtnFind" Classes="editorTool" Click="Find_Click" ToolTip.Tip="查找 (Ctrl+F)">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
-                      <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoFind}"/>
-                    </Viewbox>
-                    <TextBlock x:Name="BtnFindText" Text="查找" VerticalAlignment="Center" FontSize="13"/>
-                  </StackPanel>
-                </Button>
-                <Button x:Name="BtnBuild" Classes="editorTool" Click="Build_Click" ToolTip.Tip="生成">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
-                      <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoBuild}"/>
-                    </Viewbox>
-                    <TextBlock x:Name="BtnBuildText" Text="生成" VerticalAlignment="Center" FontSize="13"/>
-                  </StackPanel>
-                </Button>
-                <Button x:Name="BtnDebug" Classes="editorTool" Click="Debug_Click" ToolTip.Tip="调试">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
-                      <Path x:Name="BtnDebugIcon" Fill="{DynamicResource Blue}" Data="{StaticResource GeoPlay}"/>
-                    </Viewbox>
-                    <TextBlock x:Name="BtnDebugText" Text="调试" VerticalAlignment="Center" FontSize="13"/>
-                  </StackPanel>
-                </Button>
-                <Button x:Name="BtnRun" Classes="editorRun" Click="Run_Click" ToolTip.Tip="运行">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
-                      <Path Fill="White" Data="{StaticResource GeoPlayOutline}"/>
-                    </Viewbox>
-                    <TextBlock x:Name="BtnRunText" Text="运行" VerticalAlignment="Center" FontSize="13" Foreground="White"/>
-                  </StackPanel>
-                </Button>
-                <Button x:Name="BtnStop" Classes="editorTool" Click="Stop_Click" ToolTip.Tip="停止">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Viewbox Width="18" Height="18" VerticalAlignment="Center">
-                      <Path Fill="#DC2626" Data="{StaticResource GeoStopSmall}"/>
-                    </Viewbox>
-                    <TextBlock x:Name="BtnStopText" Text="停止" VerticalAlignment="Center" FontSize="13"/>
-                  </StackPanel>
-                </Button>
-                <Panel x:Name="FileSwitchHost" MinWidth="148" MaxWidth="240" Height="32" Margin="0,0,6,4">
-                  <Button x:Name="BtnFileSwitch" Classes="editorTool" Margin="0" Padding="10,0,8,0"
+          <Grid DockPanel.Dock="Top" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
+              <!-- 工具条：库 ui:ToolBar（Avalonia 的 Items 只读，条目在 code-behind 构建） -->
+              <ui:ToolBar x:Name="EditorToolBar" Grid.Column="0" DisplayMode="Auto"
+                          HorizontalAlignment="Left" Background="Transparent"
+                          BorderThickness="0" Padding="0" MinHeight="0"/>
+              <ui:ButtonGroup Grid.Column="1" Spacing="6" Margin="8,0,0,0" VerticalAlignment="Center">
+                <ui:ButtonGroup.Items>
+                  <ui:Button x:Name="BtnRun" Appearance="Primary" Content="运行" Click="Run_Click"/>
+                  <ui:Button x:Name="BtnStop" Content="停止" Click="Stop_Click"/>
+                </ui:ButtonGroup.Items>
+              </ui:ButtonGroup>
+              <Panel x:Name="FileSwitchHost" Grid.Column="2" MinWidth="148" MaxWidth="240" Height="32" Margin="8,0,0,0">
+                  <ui:Button x:Name="BtnFileSwitch" Classes="editorTool" Margin="0" Padding="10,0,8,0"
                           HorizontalContentAlignment="Stretch" Click="FileSwitch_Click" ToolTip.Tip="切换文件">
                     <DockPanel LastChildFill="True">
                       <Viewbox DockPanel.Dock="Right" Width="10" Height="10" VerticalAlignment="Center" Margin="6,0,0,0">
                         <Path Data="{StaticResource GeoChevronDown}" Fill="{DynamicResource Muted}"/>
                       </Viewbox>
-                      <TextBlock x:Name="FileSwitchLabel" Text="main.cs" VerticalAlignment="Center"
+                      <ui:TextBlock x:Name="FileSwitchLabel" Text="main.cs" VerticalAlignment="Center"
                                  TextTrimming="CharacterEllipsis" FontSize="12"/>
                     </DockPanel>
-                  </Button>
+                  </ui:Button>
                   <Popup x:Name="FileSwitchPopup" Placement="Bottom"
                          IsLightDismissEnabled="True">
                     <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
@@ -168,8 +110,7 @@
                     </Border>
                   </Popup>
                 </Panel>
-              </WrapPanel>
-          </Border>
+          </Grid>
           <Border x:Name="OutputDock" DockPanel.Dock="Bottom" Margin="0,8,0,0"
                   Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
                   BorderThickness="1" CornerRadius="8">
@@ -181,9 +122,9 @@
                   <Viewbox Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,8,0">
                     <Path x:Name="OutputToggleIcon" Data="{StaticResource GeoChevronUp}" Fill="{DynamicResource Muted}"/>
                   </Viewbox>
-                  <TextBlock x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontWeight="SemiBold"
+                  <ui:TextBlock x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontWeight="SemiBold"
                              FontSize="12" VerticalAlignment="Center"/>
-                  <Button x:Name="OutputClearBtn" Grid.Column="2" Content="清除" Padding="10,0" Height="24"
+                  <ui:Button x:Name="OutputClearBtn" Grid.Column="2" Content="清除" Padding="10,0" Height="24"
                           MinWidth="52" FontSize="12" Click="OutputClear_Click"
                           Background="Transparent" BorderThickness="0"
                           Foreground="{DynamicResource Blue}" VerticalAlignment="Center"/>
@@ -194,10 +135,10 @@
                   <ScrollViewer x:Name="OutputScroll" Background="{DynamicResource ListBg}"
                                 HorizontalScrollBarVisibility="Disabled"
                                 VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="OutputText" TextWrapping="Wrap" Margin="8,4"
+                    <ui:TextBlock x:Name="OutputText" TextWrapping="Wrap" Margin="8,4"
                                FontFamily="Consolas, Cascadia Mono, Menlo" FontSize="12"/>
                   </ScrollViewer>
-                  <TextBlock x:Name="OutputEmptyText" Text="运行或调试后，程序输出会显示在这里。"
+                  <ui:TextBlock x:Name="OutputEmptyText" Text="运行或调试后，程序输出会显示在这里。"
                              Foreground="{DynamicResource Muted}" FontSize="12"
                              HorizontalAlignment="Center" VerticalAlignment="Center"
                              IsHitTestVisible="False"/>
@@ -207,7 +148,7 @@
           </Border>
 
           <!-- 行号状态：夹在编辑器与输出卡片之间 -->
-          <TextBlock x:Name="BpHintText" DockPanel.Dock="Bottom"
+          <ui:TextBlock x:Name="BpHintText" DockPanel.Dock="Bottom"
                      Foreground="{DynamicResource Muted}" FontSize="11"
                      HorizontalAlignment="Right" Margin="0,6,2,0"
                      TextTrimming="CharacterEllipsis"/>

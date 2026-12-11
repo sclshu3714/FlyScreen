@@ -5,7 +5,7 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.VideoWall.Sources.Dlna;
 using FlyScreen.Tool.VideoWall.Wall;
 using FlyScreen.Ui.Maui;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Maui;
 

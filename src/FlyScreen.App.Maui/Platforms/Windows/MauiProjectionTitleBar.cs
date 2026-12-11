@@ -2,7 +2,7 @@
 using System.Runtime.CompilerServices;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Helpers;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

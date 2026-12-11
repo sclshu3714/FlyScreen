@@ -2,7 +2,7 @@ using System.Globalization;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
 using FlyScreen.Helpers.Localization;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.AppMaui;
 

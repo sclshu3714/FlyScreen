@@ -3,8 +3,8 @@ using System.Windows;
 using System.Windows.Controls.Primitives;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
+using FlyScreen.Ui.Controls;
 using WpfComboBox = System.Windows.Controls.ComboBox;
-using WpfDatePicker = System.Windows.Controls.DatePicker;
 using WpfTextBox = System.Windows.Controls.TextBox;
 
 namespace FlyScreen;
@@ -162,19 +162,11 @@ public partial class LogDateRangeDialog : Window
         return true;
     }
 
-    private static bool TryGetDate(WpfDatePicker picker, out DateTime date)
+    private static bool TryGetDate(CalendarDatePicker picker, out DateTime date)
     {
         if (picker.SelectedDate is DateTime selected)
         {
             date = selected.Date;
-            return true;
-        }
-
-        var text = picker.Text?.Trim();
-        if (!string.IsNullOrEmpty(text)
-            && DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var parsed))
-        {
-            date = parsed.Date;
             return true;
         }
 

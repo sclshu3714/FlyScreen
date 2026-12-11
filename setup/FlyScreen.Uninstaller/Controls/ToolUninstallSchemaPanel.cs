@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
-using FlyScreen.Ui.Wpf;
+using SecurePasswordBox = FlyScreen.Ui.Controls.SecurePasswordBox;
 using Microsoft.Win32;
 
 namespace FlyScreen.Uninstaller.Controls;

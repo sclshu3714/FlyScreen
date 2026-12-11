@@ -1,7 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using FlyScreen.Helpers.Localization;
-using FlyScreen.Ui.Wpf;
+
+using SecurePasswordBox = FlyScreen.Ui.Controls.PasswordBox;
 
 namespace FlyScreen.Tool.FileVault.Ui.Win;
 

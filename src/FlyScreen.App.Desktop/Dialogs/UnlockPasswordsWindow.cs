@@ -6,6 +6,8 @@ using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Ui.Avalonia;
 
+using SecurePasswordBox = FlyScreen.Ui.Avalonia.Controls.PasswordBox;
+
 namespace FlyScreen.DesktopUi.Dialogs;
 
 /// <summary>缺解锁密码时的设备/密码小窗（独立 Show，不挂主窗 Owner）。</summary>
@@ -83,9 +85,7 @@ public sealed class UnlockPasswordsWindow : Window
                 Height = 36,
                 Width = 200,
                 Margin = new Thickness(0, 0, 0, 6),
-                Placeholder = Loc.T("Tray.UnlockPasswords.Password"),
-                ShowPasswordTip = Loc.T("Sec.ShowPassword"),
-                HidePasswordTip = Loc.T("Sec.HidePassword")
+                Watermark = Loc.T("Tray.UnlockPasswords.Password")
             };
             _boxes[name] = box;
             Grid.SetRow(box, row);
@@ -140,8 +140,6 @@ public sealed class UnlockPasswordsWindow : Window
         Opened += (_, _) =>
         {
             DesktopThemeService.ApplyToChildWindow(this);
-            foreach (var box in _boxes.Values)
-                box.ApplyThemeFromResources();
             if (_boxes.Count > 0)
                 _boxes.Values.First().Focus();
         };

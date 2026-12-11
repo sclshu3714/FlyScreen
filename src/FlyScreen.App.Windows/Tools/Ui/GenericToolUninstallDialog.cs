@@ -2,14 +2,20 @@ using System.Windows;
 using System.Windows.Controls;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
-using FlyScreen.Ui.Theme.Wpf;
-using FlyScreen.Ui.Wpf;
+using FlyScreen.Ui.Themes;
+using TextBlock = System.Windows.Controls.TextBlock;
+using MessageBoxButton = System.Windows.MessageBoxButton;
 using Button = System.Windows.Controls.Button;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using Orientation = System.Windows.Controls.Orientation;
 using RadioButton = System.Windows.Controls.RadioButton;
 using TextBox = System.Windows.Controls.TextBox;
 using VerticalAlignment = System.Windows.VerticalAlignment;
+
+using SecurePasswordBox = FlyScreen.Ui.Controls.PasswordBox;
+using ButtonEdit = FlyScreen.Ui.Controls.ButtonEdit;
+using ButtonEditItem = FlyScreen.Ui.Controls.ButtonEditItem;
+using ButtonEditMode = FlyScreen.Ui.Controls.ButtonEditMode;
 
 namespace FlyScreen.Tools.Ui;
 

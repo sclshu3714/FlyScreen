@@ -21,8 +21,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Controls\FlyScreen.Ui.Wpf\FlyScreen.Ui.Wpf.csproj" />
-    <ProjectReference Include="..\..\src\Theme\FlyScreen.Ui.Theme.Wpf\FlyScreen.Ui.Theme.Wpf.csproj" />
+    <ProjectReference Include="..\..\src\FlyScreen.Core\FlyScreen.Core.csproj" />
+    
+    <PackageReference Include="FlyScreen.Ui.Wpf" Version="0.1.0" />
   </ItemGroup>
 
   <ItemGroup>

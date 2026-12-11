@@ -16,7 +16,8 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Services;
 using FlyScreen.Services.Programs;
 using FlyScreen.Ui.Avalonia;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
+using ToolBarItem = FlyScreen.Ui.Avalonia.Controls.ToolBarItem;
 
 namespace FlyScreen.DesktopUi;
 
@@ -30,8 +31,13 @@ public partial class ProgramEditorWindow : Window
     private SearchPanel? _searchPanel;
     private LinuxClientChrome? _chrome;
     private int _caretLine = 1;
-    private bool _toolModeUpdating;
-    private bool _toolsCompact;
+    private ToolBarItem? ItemAddFile;
+    private ToolBarItem? ItemSave;
+    private ToolBarItem? ItemDeps;
+    private ToolBarItem? ItemFlySettings;
+    private ToolBarItem? ItemFind;
+    private ToolBarItem? ItemBuild;
+    private ToolBarItem? ItemDebug;
     private bool _outputExpanded;
     private bool _outputRefreshPending;
     private bool _filePickerUpdating;
@@ -66,16 +72,9 @@ public partial class ProgramEditorWindow : Window
             && font is FontFamily ff)
             FontFamily = ff;
 
-        ToolTip.SetTip(BtnAddFile, Loc.T("Prog.NewFile"));
-        SetTool(BtnSave, BtnSaveText, "Prog.Save");
-        ToolTip.SetTip(BtnDeps, Loc.T("Prog.DepsTitle"));
-        BtnDeps.IsVisible = _program.Language == ProgramLanguage.CSharp;
-        ToolTip.SetTip(BtnFlySettings, Loc.T("Prog.FlySettingsTitle"));
-        SetTool(BtnFind, BtnFindText, "Prog.Find");
-        SetTool(BtnBuild, BtnBuildText, "Prog.Build");
-        SetTool(BtnDebug, BtnDebugText, "Prog.Debug");
-        SetTool(BtnRun, BtnRunText, "Prog.Run");
-        SetTool(BtnStop, BtnStopText, "Prog.StopRun");
+        BuildEditorToolBar();
+        BtnRun.Content = Loc.T("Prog.Run");
+        BtnStop.Content = Loc.T("Prog.StopRun");
         ToolTip.SetTip(BtnFileSwitch, Loc.T("Prog.SwitchFile"));
         OutputTitleText.Text = Loc.T("Prog.Output");
         OutputClearBtn.Content = Loc.T("Prog.OutputClear");
@@ -92,12 +91,12 @@ public partial class ProgramEditorWindow : Window
             || string.Equals(program.Id, BuiltinPrograms.GenericSwipeId, StringComparison.OrdinalIgnoreCase))
         {
             CodeEditor.IsReadOnly = true;
-            BtnSave.IsEnabled = false;
-            BtnBuild.IsEnabled = false;
-            BtnAddFile.IsEnabled = false;
-            BtnDeps.IsEnabled = false;
-            ToolTip.SetTip(BtnSave, Loc.T("Prog.BuiltinSourceReadonly"));
-            ToolTip.SetTip(BtnBuild, Loc.T("Prog.BuiltinSourceReadonly"));
+            ItemSave.IsEnabled = false;
+            ItemBuild.IsEnabled = false;
+            ItemAddFile.IsEnabled = false;
+            ItemDeps.IsEnabled = false;
+            ItemSave.Header = Loc.T("Prog.BuiltinSourceReadonly");
+            ItemBuild.Header = Loc.T("Prog.BuiltinSourceReadonly");
         }
         // Ctrl+F / Ctrl+H：内置查找/替换面板（对齐 MAUI Monaco）
         _searchPanel = SearchPanel.Install(CodeEditor);
@@ -114,7 +113,6 @@ public partial class ProgramEditorWindow : Window
         CodeEditor.TextChanged += (_, _) => RefreshBpHint();
         RefreshBpHint();
         RefreshOutput();
-        Opened += (_, _) => UpdateToolMode();
         AppLog.Changed += OnAppLogChanged;
         Closed += (_, _) => StopOnCloseIfNeeded();
     }
@@ -225,50 +223,25 @@ public partial class ProgramEditorWindow : Window
         }, DispatcherPriority.Loaded);
     }
 
-    private static void SetTool(Button button, TextBlock label, string key)
+    private void BuildEditorToolBar()
     {
-        label.Text = Loc.T(key);
-        ToolTip.SetTip(button, label.Text);
+        ItemAddFile = AddEditorTool(Symbol.Add, "Prog.NewFile", AddFile_Click);
+        ItemSave = AddEditorTool(Symbol.Save, "Prog.Save", Save_Click);
+        ItemDeps = AddEditorTool(Symbol.Tools, "Prog.DepsTitle", Deps_Click);
+        ItemFlySettings = AddEditorTool(Symbol.Settings, "Prog.FlySettingsTitle", FlySettings_Click);
+        ItemFind = AddEditorTool(Symbol.Search, "Prog.Find", Find_Click);
+        ItemBuild = AddEditorTool(Symbol.Build, "Prog.Build", Build_Click);
+        ItemDebug = AddEditorTool(Symbol.Play, "Prog.Debug", Debug_Click);
+        ItemDeps.IsVisible = _program.Language == ProgramLanguage.CSharp;
     }
 
-    private void ToolBarHost_SizeChanged(object? sender, SizeChangedEventArgs e)
-        => UpdateToolMode();
-
-    private void UpdateToolMode()
+    private ToolBarItem AddEditorTool(Symbol symbol, string headerKey, EventHandler<RoutedEventArgs> handler)
     {
-        if (!IsLoaded || _toolModeUpdating || ToolBarHost.Bounds.Width <= 1)
-            return;
-        _toolModeUpdating = true;
-        try
-        {
-            SetToolsCompact(false);
-            ToolBar.Measure(new Size(double.PositiveInfinity, 48));
-            SetToolsCompact(ToolBar.DesiredSize.Width > ToolBarHost.Bounds.Width + 0.5);
-        }
-        finally
-        {
-            _toolModeUpdating = false;
-        }
-    }
-
-    private void SetToolsCompact(bool compact)
-    {
-        if (_toolsCompact == compact && BtnSaveText.IsVisible == !compact)
-            return;
-        _toolsCompact = compact;
-        BtnSaveText.IsVisible = !compact;
-        BtnFindText.IsVisible = !compact;
-        BtnBuildText.IsVisible = !compact;
-        BtnDebugText.IsVisible = !compact;
-        BtnRunText.IsVisible = !compact;
-        BtnStopText.IsVisible = !compact;
-        var pad = compact ? new Thickness(8, 0) : new Thickness(10, 0);
-        BtnSave.Padding = pad;
-        BtnFind.Padding = pad;
-        BtnBuild.Padding = pad;
-        BtnDebug.Padding = pad;
-        BtnRun.Padding = pad;
-        BtnStop.Padding = pad;
+        var item = new ToolBarItem { Header = Loc.T(headerKey), Icon = symbol };
+        ToolTip.SetTip(item, Loc.T(headerKey));
+        item.Click += handler;
+        EditorToolBar.Items.Add(item);
+        return item;
     }
 
     private void Find_Click(object? sender, RoutedEventArgs e)
@@ -945,14 +918,14 @@ public partial class ProgramEditorWindow : Window
 
         if (!running || gate == null || gate.Phase == ProgramDebugPhase.Idle)
         {
-            SetDebugTool(Loc.T("Prog.Debug"), "GeoPlay");
+            SetDebugTool(Loc.T("Prog.Debug"), Symbol.Play);
             SetDebugLineHighlight(null);
             return;
         }
 
         if (gate.Phase == ProgramDebugPhase.Paused)
         {
-            SetDebugTool(Loc.T("Prog.Continue"), "GeoPlay");
+            SetDebugTool(Loc.T("Prog.Continue"), Symbol.Play);
             var line = gate.PausedLine;
             SetDebugLineHighlight(line is > 0 ? line : null);
             if (line is > 0)
@@ -986,7 +959,7 @@ public partial class ProgramEditorWindow : Window
 
         _lastPausedLineLogged = null;
         SetDebugLineHighlight(null);
-        SetDebugTool(Loc.T("Prog.Pause"), "GeoPauseBars");
+        SetDebugTool(Loc.T("Prog.Pause"), Symbol.Pause);
     }
 
     private void SetDebugLineHighlight(int? line)
@@ -997,12 +970,12 @@ public partial class ProgramEditorWindow : Window
         CodeEditor.TextArea.TextView.InvalidateLayer(AvaloniaEdit.Rendering.KnownLayer.Background);
     }
 
-    private void SetDebugTool(string label, string geoKey)
+    private void SetDebugTool(string label, Symbol symbol)
     {
-        BtnDebugText.Text = label;
-        ToolTip.SetTip(BtnDebug, label + " (F9 断点 · F10 逐过程 · F11 逐语句)");
-        if (this.TryGetResource(geoKey, ActualThemeVariant, out var r) && r is Geometry g)
-            BtnDebugIcon.Data = g;
+        if (ItemDebug is null) return;
+        ItemDebug.Header = label;
+        ItemDebug.Icon = symbol;
+        ToolTip.SetTip(ItemDebug, label + " (F9 断点 · F10 逐过程 · F11 逐语句)");
     }
 
     private async void Run_Click(object? sender, RoutedEventArgs e)
@@ -1033,3 +1006,4 @@ public partial class ProgramEditorWindow : Window
         _baselineText = CodeEditor.Text ?? "";
     }
 }
+

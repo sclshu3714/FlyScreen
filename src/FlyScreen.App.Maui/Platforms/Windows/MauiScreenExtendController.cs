@@ -7,7 +7,7 @@ using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 using FlyScreen.Win32Clipboard;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -1817,8 +1817,8 @@ public sealed class MauiScreenExtendSinkWindow
 
     private static Microsoft.UI.Xaml.Controls.PathIcon CreateAddMenuDeviceIcon(bool muted)
     {
-        var data = FlyScreen.Ui.Theme.Icons.IconCatalog.GetPath(
-            FlyScreen.Ui.Theme.Icons.IconCodes.Computer);
+        var data = FlyScreen.Ui.Icons.IconCatalog.GetPath(
+            FlyScreen.Ui.Icons.IconCodes.Computer);
         // 浅色菜单上用深灰图标
         var icon = new Microsoft.UI.Xaml.Controls.PathIcon
         {

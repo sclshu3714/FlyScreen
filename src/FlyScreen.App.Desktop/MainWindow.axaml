@@ -7,7 +7,7 @@
         xmlns:tools="using:FlyScreen.Services.Tools"
         xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
         xmlns:local="using:FlyScreen.DesktopUi"
-        xmlns:ui="using:FlyScreen.Ui.Avalonia"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         x:Class="FlyScreen.DesktopUi.MainWindow"
         Title="玄鸟"
         Icon="/Assets/app_icon.png"
@@ -22,8 +22,8 @@
 
   <!-- 图标：App 启动时 AvaloniaIcon.RegisterToApplication（IconCatalog / Geo*） -->
   <Window.Styles>
-    <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/ActionStyles.axaml"/>
-    <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/DialogStyles.axaml"/>
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessActionStyles.axaml"/>
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource CardBg}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
@@ -335,12 +335,11 @@
       <Setter Property="Cursor" Value="SizeAll"/>
       <Setter Property="(DragDrop.AllowDrop)" Value="True"/>
     </Style>
-    <!-- 本机：绿框；选中：蓝框（覆盖本机） -->
-    <Style Selector="Border.slot.local:not(.selected):not(.slot-drop-target)">
-      <Setter Property="BorderBrush" Value="{DynamicResource Success}"/>
-      <Setter Property="BorderThickness" Value="2"/>
-      <Setter Property="Background" Value="{DynamicResource SuccessSoft}"/>
+    <!-- 悬停：仅提亮底色，不改变语义色 -->
+    <Style Selector="Border.slot:pointerover:not(.selected):not(.slot-drop-target):not(.slot-dragging)">
+      <Setter Property="Background" Value="{DynamicResource ControlFillHover}"/>
     </Style>
+    <!-- 选中：蓝框 -->
     <Style Selector="Border.slot.selected:not(.slot-drop-target)">
       <Setter Property="BorderBrush" Value="{DynamicResource Blue}"/>
       <Setter Property="BorderThickness" Value="2"/>
@@ -399,170 +398,51 @@
   <Border x:Name="WallpaperScrim" Background="#10000000" IsVisible="False" IsHitTestVisible="False"/>
   <Border x:Name="WindowChrome" Background="Transparent">
   <DockPanel>
-    <!-- Linux/WSL：系统标题栏常因字体只画出「玄」。客户端标题栏可拖动整窗 -->
-    <Border x:Name="ClientTitleBar" DockPanel.Dock="Top" Height="40" IsVisible="False"
-            Background="{DynamicResource PaneBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"
-            PointerPressed="ClientTitleBar_PointerPressed"
-            PointerMoved="ClientTitleBar_PointerMoved"
-            PointerReleased="ClientTitleBar_PointerReleased"
-            PointerCaptureLost="ClientTitleBar_PointerCaptureLost">
-      <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,0">
-        <Border Background="Transparent" VerticalAlignment="Stretch">
-          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Image Width="18" Height="18" Source="/Assets/app_icon.png" VerticalAlignment="Center"
-                   IsHitTestVisible="False"/>
-            <TextBlock Text="玄鸟" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
-                       IsHitTestVisible="False"/>
-          </StackPanel>
-        </Border>
-        <Border Grid.Column="1" Background="Transparent"/>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+    <!-- Linux/WSL：系统标题栏常因字体只画出「玄」。客户端标题栏可拖动整窗（控件库 TitleBar 内建拖拽/双击最大化/系统键） -->
+    <ui:TitleBar x:Name="ClientTitleBar" DockPanel.Dock="Top" IsVisible="False"
+                 Title="玄鸟"
+                 Background="{DynamicResource PaneBg}"
+                 BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+      <ui:TitleBar.Icon>
+        <Image Width="18" Height="18" Source="/Assets/app_icon.png" VerticalAlignment="Center"
+               IsHitTestVisible="False"/>
+      </ui:TitleBar.Icon>
+      <ui:TitleBar.TrailingContent>
+        <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
           <!-- Mac：辅助功能 / 屏幕录制等平台操作，紧挨投影左侧 -->
           <StackPanel x:Name="TitlePlatformActionsPanel" Orientation="Horizontal" Spacing="2"
                       VerticalAlignment="Center"/>
-          <Button x:Name="TitleProjectBtn" Classes="link" MinWidth="78" Height="32" Padding="8,0"
+          <ui:Button x:Name="TitleProjectBtn" Classes="link" MinWidth="78" Height="32" Padding="8,0"
                   Click="TitleProject_Click" ToolTip.Tip="投影到电脑"/>
           <Panel Width="46" Height="32">
-            <Button x:Name="TitleMsgBtn" Classes="link" Width="46" Height="32" Padding="0"
+            <ui:Button x:Name="TitleMsgBtn" Classes="link" Width="46" Height="32" Padding="0"
                     Click="TitleMsg_Click" ToolTip.Tip="消息">
               <Viewbox Width="16" Height="16">
                 <Path Data="{StaticResource GeoMessage}" Fill="{DynamicResource Text}"/>
               </Viewbox>
-            </Button>
+            </ui:Button>
             <Border x:Name="TitleMsgBadge" Width="16" Height="16"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="0,2,4,0" CornerRadius="8" Background="#EF4444"
                     IsVisible="False" IsHitTestVisible="False">
-              <TextBlock x:Name="TitleMsgBadgeText" Text="0" Foreground="White" FontSize="9"
+              <ui:TextBlock x:Name="TitleMsgBadgeText" Text="0" Foreground="White" FontSize="9"
                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
           </Panel>
-          <Button Classes="link" Width="40" Height="32" Padding="0"
-                  Click="TitleMin_Click" ToolTip.Tip="最小化">
-            <Viewbox Width="12" Height="12">
-              <Path Data="{StaticResource GeoWindowMinimize}" Fill="{DynamicResource Text}"/>
-            </Viewbox>
-          </Button>
-          <Button Classes="link" Width="40" Height="32" Padding="0"
-                  Click="TitleMax_Click" ToolTip.Tip="最大化">
-            <Viewbox Width="12" Height="12">
-              <Path Data="{StaticResource GeoWindowMaximize}" Fill="{DynamicResource Text}"/>
-            </Viewbox>
-          </Button>
-          <Button Classes="link" Width="40" Height="32" Padding="0"
-                  Click="TitleClose_Click" ToolTip.Tip="关闭">
-            <Viewbox Width="12" Height="12">
-              <Path Data="{StaticResource GeoClose}" Fill="{DynamicResource Text}"/>
-            </Viewbox>
-          </Button>
         </StackPanel>
-      </Grid>
-    </Border>
+      </ui:TitleBar.TrailingContent>
+    </ui:TitleBar>
 
-  <Grid ColumnDefinitions="168,*">
-    <!-- 左侧：上搜索 / 中主导航 / 下日志·关于·帮助 -->
-    <Border Grid.Column="0" Background="{DynamicResource PaneBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
-      <Grid RowDefinitions="Auto,*,Auto" Margin="0,16,0,12">
-        <Border Margin="12,0,12,16" Background="{DynamicResource SubtleBg}" CornerRadius="18" Height="36">
-          <Grid Margin="12,0" ColumnDefinitions="Auto,*">
-            <Viewbox Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
-              <Path Data="{StaticResource GeoSearch}" Fill="{DynamicResource Muted}"/>
-            </Viewbox>
-            <TextBox x:Name="SearchBox" Grid.Column="1" BorderThickness="0" Background="Transparent"
-                     Watermark="搜索设置…" VerticalAlignment="Center" Height="36" Padding="0"/>
-          </Grid>
-        </Border>
-
-        <StackPanel Grid.Row="1">
-          <!-- 与 WPF 一致：Path 彩标 + 文本（勿再写 Content=，以免 MC3024） -->
-          <RadioButton x:Name="NavBasic" Classes="nav" GroupName="SideNav" IsChecked="True"
-                       IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#F59E0B" Data="{StaticResource GeoHome}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavBasicText" Classes="nav-label" Text="基础" Padding="0,4,0,0"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavNetwork" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#2563EB" Data="{StaticResource GeoNetwork}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavNetworkText" Classes="nav-label" Text="网络"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavShare" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#10B981" Data="{StaticResource GeoShare}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavShareText" Classes="nav-label" Text="共享"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavSecurity" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#8B5CF6" Data="{StaticResource GeoSecurity}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavSecurityText" Classes="nav-label" Text="安全"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavAdvanced" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#64748B" Data="{StaticResource GeoAdvanced}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavAdvancedText" Classes="nav-label" Text="高级"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavPrograms" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#14B8A6" Data="{StaticResource GeoPrograms}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavProgramsText" Classes="nav-label" Text="程序"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavTools" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#8B5CF6" Data="{StaticResource GeoAdvanced}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavToolsText" Classes="nav-label" Text="工具"/>
-            </StackPanel>
-          </RadioButton>
-        </StackPanel>
-
-        <StackPanel Grid.Row="2" Margin="0,8,0,0">
-          <Border Height="1" Background="{DynamicResource Line}" Margin="16,0,16,6"/>
-          <RadioButton x:Name="NavLog" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#F97316" Data="{StaticResource GeoLog}"/>
-              </Viewbox>
-              <TextBlock x:Name="NavLogText" Classes="nav-label" Text="日志"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavAbout" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#0EA5E9" Data="{StaticResource GeoAbout}"/>
-              </Viewbox>
-              <TextBlock x:Name="AboutBtnText" Classes="nav-label" Text="关于"/>
-            </StackPanel>
-          </RadioButton>
-          <RadioButton x:Name="NavHelp" Classes="nav" GroupName="SideNav" IsCheckedChanged="Nav_Changed">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Viewbox Classes="nav-icon">
-                <Path Fill="#EC4899" Data="{StaticResource GeoHelp}"/>
-              </Viewbox>
-              <TextBlock x:Name="HelpBtnText" Classes="nav-label" Text="帮助"/>
-            </StackPanel>
-          </RadioButton>
-        </StackPanel>
-      </Grid>
-    </Border>
+  <Grid ColumnDefinitions="Auto,*">
+    <!-- 左侧：控件库 GalleryNav（Fluent / Expanded / Compact 三态）+ 顶部搜索 -->
+    <Grid Grid.Column="0" RowDefinitions="Auto,*">
+      <ui:GalleryNav Grid.Row="0" Grid.RowSpan="2" x:Name="ShellNav" HorizontalAlignment="Left"
+                     LayoutMode="Expanded"
+                     IsHeaderVisible="True" IsSearchEnabled="True" SearchPlaceholder="搜索设置"
+                     Margin="0,0,0,0"
+                     ItemInvoked="ShellNav_ItemInvoked"
+                     SearchQueryChanged="ShellNav_SearchQueryChanged" />
+    </Grid>
 
     <!-- 主区：可滚动内容 / 底栏按钮固定（页签已并入左侧导航） -->
     <Grid Grid.Column="1" Margin="20,16" RowDefinitions="*,Auto">
@@ -576,21 +456,20 @@
             <Border Classes="card">
               <StackPanel>
                 <DockPanel Margin="0,0,0,12" LastChildFill="True">
-                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
-                    <Button x:Name="NewKeyBtn" Classes="primary" Content="生成新密钥"
-                            Click="NewKey_Click" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    <Button x:Name="SyncKeyBtn" Classes="primary" Content="同步密钥"
-                            Click="SyncKey_Click" VerticalAlignment="Center"/>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8"
+                                  VerticalAlignment="Center">
+                      <ui:Button x:Name="NewKeyBtn" Classes="primary" Content="生成新密钥" Click="NewKey_Click"/>
+                      <ui:Button x:Name="SyncKeyBtn" Classes="primary" Content="同步密钥" Click="SyncKey_Click"/>
                   </StackPanel>
-                  <TextBlock x:Name="SecurityTitleText" Text="安全密钥" FontSize="15" FontWeight="SemiBold"
+                  <ui:TextBlock x:Name="SecurityTitleText" Text="安全密钥" FontSize="15" FontWeight="SemiBold"
                              VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
                 <ui:SecurePasswordBox x:Name="SecurityKeyBox" MinWidth="120" Height="40"
-                                      InputFontFamily="Consolas" InputFontSize="14"/>
-                <TextBlock x:Name="SecurityHintText" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
+                                      FontFamily="Consolas" FontSize="14"/>
+                <ui:TextBlock x:Name="SecurityHintText" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
                            Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,10,0,0"
                            TextWrapping="Wrap"/>
-                <TextBlock x:Name="SecuritySyncHintText"
+                <ui:TextBlock x:Name="SecuritySyncHintText"
                            Text="生成或修改密钥后点「同步密钥」，布局内已连接与因密钥不同未连上的电脑都会收到并应用。"
                            Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,6,0,0"
                            TextWrapping="Wrap"/>
@@ -604,20 +483,49 @@
               <Grid RowDefinitions="Auto,Auto,*">
                 <!-- Dock=Right 须先于填充子项声明，否则 LastChildFill 会把分段控件拉满 -->
                 <DockPanel Margin="0,0,0,8" LastChildFill="True">
-                  <Border DockPanel.Dock="Right" Background="{DynamicResource SubtleBg}" CornerRadius="8" Padding="3"
-                          VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="0">
-                      <RadioButton x:Name="Layout1x4" Classes="seg" GroupName="LayoutMode" Content="1×4" IsCheckedChanged="LayoutMode_Changed"/>
-                      <RadioButton x:Name="Layout2x2" Classes="seg" GroupName="LayoutMode" Content="2×2" IsChecked="True" IsCheckedChanged="LayoutMode_Changed"/>
-                    </StackPanel>
-                  </Border>
-                  <TextBlock Text="电脑布局" FontSize="15" FontWeight="SemiBold"
+                  <!-- 布局模式：库按钮组（1×4 / 2×2 二选一） -->
+                  <ui:ButtonGroup x:Name="LayoutSeg" DockPanel.Dock="Right" Orientation="Horizontal"
+                                  Spacing="8" VerticalAlignment="Center">
+                    <ui:ButtonGroup.Items>
+                      <ui:Button x:Name="LayoutSegOneBtn" Content="1×4" Appearance="SoftPrimary"
+                                 Padding="14,0" Click="LayoutSegOne_Click"/>
+                      <ui:Button x:Name="LayoutSegTwoBtn" Content="2×2" Appearance="Secondary"
+                                 Padding="14,0" Click="LayoutSegTwo_Click"/>
+                    </ui:ButtonGroup.Items>
+                  </ui:ButtonGroup>
+                  <ui:TextBlock Text="电脑布局" FontSize="15" FontWeight="SemiBold"
                              VerticalAlignment="Center" HorizontalAlignment="Left"/>
                 </DockPanel>
-                <TextBlock Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,10"
+                <ui:TextBlock Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,10"
                            Text="格子代表真实摆放位置。单击选中，按住拖拽互换，双击移除对端。添加/移除后点「应用」会同步到已连接电脑。"/>
-                <Grid Grid.Row="2" ColumnDefinitions="*,Auto" MinHeight="180">
-                  <Border Background="{DynamicResource MatrixBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                <Grid Grid.Row="2" RowDefinitions="Auto,*" MinHeight="180">
+                  <!-- 布局操作：库工具条，置于矩阵上方左侧，透明底无边框 -->
+                  <DockPanel Margin="0,0,0,8">
+                    <ui:TextBlock x:Name="LayoutDragTipText" DockPanel.Dock="Right" Text="拖拽互换位置"
+                                  Foreground="{DynamicResource Blue}" FontSize="12"
+                                  VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <ui:ToolBar x:Name="LayoutActionsBar" DisplayMode="IconAndText" HorizontalAlignment="Stretch"
+                                Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
+                      <ui:ToolBar.Items>
+                        <ui:ToolBarItem x:Name="AddMachineBtn" Header="添加电脑" Click="AddMachine_Click">
+                          <ui:ToolBarItem.Icon>
+                            <ui:SymbolIcon Symbol="Add" IconSize="16"/>
+                          </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="RemoveMachineBtn" Header="移除电脑" Click="RemoveSelectedMachine_Click">
+                          <ui:ToolBarItem.Icon>
+                            <ui:SymbolIcon Symbol="Delete" IconSize="16"/>
+                          </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="ReconnectBtn" Header="刷新连接" Click="Reconnect_Click">
+                          <ui:ToolBarItem.Icon>
+                            <ui:SymbolIcon Symbol="Refresh" IconSize="16"/>
+                          </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                      </ui:ToolBar.Items>
+                    </ui:ToolBar>
+                  </DockPanel>
+                  <Border Grid.Row="1" Background="{DynamicResource MatrixBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                           CornerRadius="10" Padding="4">
                     <ItemsControl x:Name="MachineMatrix">
                       <ItemsControl.ItemsPanel>
@@ -640,39 +548,41 @@
                             <Grid Margin="4">
                               <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Grid>
-                                  <TextBlock Text="{Binding PositionLabel}" FontSize="11" Foreground="{DynamicResource Muted}"
+                                  <ui:TextBlock Text="{Binding PositionLabel}" FontSize="11" Foreground="{DynamicResource Muted}"
                                              HorizontalAlignment="Center" VerticalAlignment="Center"
                                              IsHitTestVisible="False"/>
-                                  <Button Width="28" Height="28" Padding="0"
+                                  <ui:Button Width="28" Height="28" Padding="0"
                                           Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top"
                                           IsVisible="{Binding ShowAsRemotePrimary}"
                                           Click="RemoteShadowMenu_Click">
                                     <Viewbox Width="16" Height="16">
                                       <Path Data="{StaticResource GeoEllipsis}" Fill="{DynamicResource Muted}"/>
                                     </Viewbox>
-                                  </Button>
+                                  </ui:Button>
                                 </Grid>
                                 <Border Width="36" Height="24" Background="#1F2937" CornerRadius="3" HorizontalAlignment="Center"
                                         BorderBrush="#111827" BorderThickness="2" IsHitTestVisible="False">
                                   <Border Background="#60A5FA" Margin="3" CornerRadius="2" Opacity="0.4"/>
                                 </Border>
-                                <TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
+                                <ui:TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
                                            TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                            IsHitTestVisible="False"/>
                                 <Panel HorizontalAlignment="Center">
-                                  <TextBlock Text="{Binding CardStatus}" Foreground="{DynamicResource Success}"
+                                  <TextBlock Text="{Binding CardStatus}"
+                                             FontFamily="Segoe UI Variable, Segoe UI, Microsoft YaHei UI"
                                              FontWeight="SemiBold" FontSize="11" TextAlignment="Center"
                                              IsHitTestVisible="False"
+                                             Foreground="{Binding Converter={x:Static local:SlotStatusBrushConverter.Instance}}"
                                              IsVisible="{Binding ShowStatusPlain}"/>
-                                  <Button Classes="slotRetry"
+                                  <ui:Button Classes="slotRetry"
                                           Content="{Binding CardStatus}"
                                           IsVisible="{Binding ShowRetryConnect}"
                                           Click="SlotRetryConnect_Click"/>
                                 </Panel>
-                                <TextBlock Text="{Binding CardEdgeHint}" Foreground="{DynamicResource Blue}"
+                                <ui:TextBlock Text="{Binding CardEdgeHint}" Foreground="{DynamicResource Blue}"
                                            FontSize="10" TextAlignment="Center"
                                            IsVisible="{Binding ShowHostHint}" IsHitTestVisible="False"/>
-                                <TextBlock Text="{Binding CardHostHint}" Foreground="{DynamicResource Muted}"
+                                <ui:TextBlock Text="{Binding CardHostHint}" Foreground="{DynamicResource Muted}"
                                            FontSize="10" TextAlignment="Center"
                                            IsVisible="{Binding ShowHostHint}" IsHitTestVisible="False"/>
                               </StackPanel>
@@ -682,24 +592,24 @@
                                       IsVisible="{Binding ShowRemoteSubCard}">
                                 <Grid RowDefinitions="Auto,*,Auto">
                                   <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock Text="{Binding ActiveRemoteStatusText}" FontSize="10"
+                                    <ui:TextBlock Text="{Binding ActiveRemoteStatusText}" FontSize="10"
                                                Foreground="{DynamicResource Success}" FontWeight="SemiBold"
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                Margin="0,0,4,0" IsHitTestVisible="False"/>
-                                    <Button Grid.Column="1" Width="28" Height="28" Padding="0"
+                                    <ui:Button Grid.Column="1" Width="28" Height="28" Padding="0"
                                             Background="Transparent"
                                             HorizontalAlignment="Right" VerticalAlignment="Top"
                                             Click="RemoteShadowMenu_Click">
                                       <Viewbox Width="16" Height="16">
                                         <Path Data="{StaticResource GeoEllipsis}" Fill="{DynamicResource Blue}"/>
                                       </Viewbox>
-                                    </Button>
+                                    </ui:Button>
                                   </Grid>
-                                  <TextBlock Grid.Row="1" Text="{Binding ActiveRemoteName}" FontSize="12"
+                                  <ui:TextBlock Grid.Row="1" Text="{Binding ActiveRemoteName}" FontSize="12"
                                              FontWeight="SemiBold" Foreground="{DynamicResource Blue}"
                                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                              Margin="0,4,0,0" IsHitTestVisible="False"/>
-                                  <TextBlock Grid.Row="2" Text="{Binding ActiveRemoteBindHint}" FontSize="9"
+                                  <ui:TextBlock Grid.Row="2" Text="{Binding ActiveRemoteBindHint}" FontSize="9"
                                              Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"
                                              IsHitTestVisible="False"/>
                                 </Grid>
@@ -710,12 +620,6 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </Border>
-                  <StackPanel Grid.Column="1" Margin="14,0,0,0" Width="100" Spacing="8">
-                    <TextBlock Text="拖拽互换位置" Foreground="{DynamicResource Blue}" FontSize="12" TextAlignment="Center"/>
-                    <Button Classes="normal" Content="添加电脑" Click="AddMachine_Click" Margin="0" Width="100" HorizontalAlignment="Center"/>
-                    <Button Classes="normal" Content="移除电脑" Click="RemoveSelectedMachine_Click" Margin="0" Width="100" HorizontalAlignment="Center"/>
-                    <Button Classes="normal" Content="刷新连接" Click="Reconnect_Click" Margin="0" Width="100" HorizontalAlignment="Center"/>
-                  </StackPanel>
                 </Grid>
               </Grid>
             </Border>
@@ -728,25 +632,25 @@
                     VerticalAlignment="Top"
                     SizeChanged="OptionsFeatGrid_SizeChanged">
                 <StackPanel x:Name="FeatColumn" Margin="0,0,8,0" Spacing="2">
-                  <TextBlock x:Name="FeatTitleText" Text="功能" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                  <CheckBox x:Name="WrapMouseCheck" Content="环形鼠标（首尾相连）"/>
-                  <CheckBox x:Name="ShareClipboardCheck" Content="共享剪贴板"/>
-                  <CheckBox x:Name="TransferFileCheck" Content="启用文件传输" Margin="20,3,0,3"/>
-                  <CheckBox x:Name="HideMouseCheck" Content="隐藏光标"/>
-                  <CheckBox x:Name="DrawCursorCheck" Content="绘制鼠标光标（预留）"/>
-                  <CheckBox x:Name="SameSubnetCheck" Content="仅同网段连接"/>
-                  <CheckBox x:Name="ShowStatusCheck" Content="显示状态消息"/>
+                  <ui:TextBlock x:Name="FeatTitleText" Text="功能" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                  <ui:CheckBox x:Name="WrapMouseCheck" Content="环形鼠标（首尾相连）"/>
+                  <ui:CheckBox x:Name="ShareClipboardCheck" Content="共享剪贴板"/>
+                  <ui:CheckBox x:Name="TransferFileCheck" Content="启用文件传输" Margin="20,3,0,3"/>
+                  <ui:CheckBox x:Name="HideMouseCheck" Content="隐藏光标"/>
+                  <ui:CheckBox x:Name="DrawCursorCheck" Content="绘制鼠标光标（预留）"/>
+                  <ui:CheckBox x:Name="SameSubnetCheck" Content="仅同网段连接"/>
+                  <ui:CheckBox x:Name="ShowStatusCheck" Content="显示状态消息"/>
                 </StackPanel>
                 <StackPanel x:Name="BehColumn" Grid.Column="1" Margin="4,0" Spacing="2">
-                  <TextBlock x:Name="BehTitleText" Text="行为" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                  <CheckBox x:Name="AutoStartCheck" Content="开机自动启动并连接"/>
-                  <CheckBox x:Name="BlockSaverCheck" Content="阻止其他机器屏保"/>
-                  <CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"/>
-                  <CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"/>
-                  <CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"/>
+                  <ui:TextBlock x:Name="BehTitleText" Text="行为" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                  <ui:CheckBox x:Name="AutoStartCheck" Content="开机自动启动并连接"/>
+                  <ui:CheckBox x:Name="BlockSaverCheck" Content="阻止其他机器屏保"/>
+                  <ui:CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"/>
+                  <ui:CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"/>
+                  <ui:CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"/>
                 </StackPanel>
                 <StackPanel x:Name="EdgeCrossColumn" Grid.Column="2" Margin="8,0,0,0" Spacing="2">
-                  <TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                  <ui:TextBlock x:Name="EdgeCrossTitleText" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,6"/>
                   <RadioButton x:Name="EdgeCrossBarrierRadio" Content="无障碍" GroupName="EdgeCross"
                                IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
                   <RadioButton x:Name="EdgeCrossDoubleRadio" Content="双击" GroupName="EdgeCross"
@@ -755,7 +659,7 @@
                                IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
                   <RadioButton x:Name="EdgeCrossHotkeyRadio" Content="快捷键" GroupName="EdgeCross" Margin="0,0,0,6"
                                IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
-                  <TextBlock x:Name="EdgeCrossTipText" Text="" TextWrapping="Wrap"
+                  <ui:TextBlock x:Name="EdgeCrossTipText" Text="" TextWrapping="Wrap"
                              Foreground="{DynamicResource Muted}" FontSize="12"/>
                 </StackPanel>
               </Grid>
@@ -763,8 +667,8 @@
             <Grid Grid.Row="1" ColumnDefinitions="*,12,260">
               <Border Classes="card">
                 <StackPanel>
-                  <TextBlock Text="键盘快捷键" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                  <TextBlock Text="切换机器（Ctrl+Alt+）" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                  <ui:TextBlock Text="键盘快捷键" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                  <ui:TextBlock Text="切换机器（Ctrl+Alt+）" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
                   <StackPanel Orientation="Horizontal" Margin="0,0,0,14" Spacing="4">
                     <RadioButton x:Name="HotF" Content="F1–F4" GroupName="Sw" IsChecked="True"/>
                     <RadioButton x:Name="HotNum" Content="1–4" GroupName="Sw"/>
@@ -772,48 +676,48 @@
                   </StackPanel>
                   <!-- 标签 Auto 完整显示；输入框 * 填满剩余，避免固定宽度被挤裁 -->
                   <Grid ColumnDefinitions="Auto,*,12,Auto,*" RowDefinitions="Auto,Auto">
-                    <TextBlock Text="显示设置 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,8"/>
-                    <TextBox x:Name="HkSettings" Grid.Column="1" MaxLength="1" MinWidth="36" Height="32"
+                    <ui:TextBlock Text="显示设置 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,8"/>
+                    <ui:TextBox x:Name="HkSettings" Grid.Column="1" MaxLength="1" MinWidth="36" Height="32"
                              Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,0,8"/>
-                    <TextBlock Grid.Column="3" Text="重新连接 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,8"/>
-                    <TextBox x:Name="HkReconnect" Grid.Column="4" MaxLength="1" MinWidth="36" Height="32"
+                    <ui:TextBlock Grid.Column="3" Text="重新连接 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,8"/>
+                    <ui:TextBox x:Name="HkReconnect" Grid.Column="4" MaxLength="1" MinWidth="36" Height="32"
                              Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,0,8"/>
-                    <TextBlock Grid.Row="1" Text="退出程序 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBox x:Name="HkExit" Grid.Row="1" Grid.Column="1" MaxLength="1" MinWidth="36" Height="32"
+                    <ui:TextBlock Grid.Row="1" Text="退出程序 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ui:TextBox x:Name="HkExit" Grid.Row="1" Grid.Column="1" MaxLength="1" MinWidth="36" Height="32"
                              Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center"/>
-                    <TextBlock Grid.Row="1" Grid.Column="3" Text="锁定机器 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBox x:Name="HkLock" Grid.Row="1" Grid.Column="4" MaxLength="1" MinWidth="36" Height="32"
+                    <ui:TextBlock Grid.Row="1" Grid.Column="3" Text="锁定机器 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ui:TextBox x:Name="HkLock" Grid.Row="1" Grid.Column="4" MaxLength="1" MinWidth="36" Height="32"
                              Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center"/>
                   </Grid>
                 </StackPanel>
               </Border>
               <Border Grid.Column="2" Classes="card" Padding="16,16,16,20">
                 <StackPanel Spacing="10">
-                  <TextBlock x:Name="SysTitleText" Text="系统设置" FontWeight="SemiBold"/>
+                  <ui:TextBlock x:Name="SysTitleText" Text="系统设置" FontWeight="SemiBold"/>
                   <!-- 标签固定宽 + 控件同行垂直居中，三行标签左缘对齐 -->
                   <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
-                    <TextBlock x:Name="SysStyleLabel" Text="样式" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="ThemeCombo" Grid.Column="1" HorizontalAlignment="Stretch"
+                    <ui:TextBlock x:Name="SysStyleLabel" Text="样式" VerticalAlignment="Center"/>
+                    <ui:ComboBox x:Name="ThemeCombo" Grid.Column="1" HorizontalAlignment="Stretch"
                               MinHeight="36" VerticalAlignment="Center"
                               SelectionChanged="ThemeCombo_SelectionChanged"/>
                   </Grid>
                   <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
-                    <TextBlock x:Name="SysLangLabel" Text="语言" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="LanguageCombo" Grid.Column="1" HorizontalAlignment="Stretch"
+                    <ui:TextBlock x:Name="SysLangLabel" Text="语言" VerticalAlignment="Center"/>
+                    <ui:ComboBox x:Name="LanguageCombo" Grid.Column="1" HorizontalAlignment="Stretch"
                               MinHeight="36" VerticalAlignment="Center"/>
                   </Grid>
                   <StackPanel x:Name="WallpaperPanel" IsVisible="False" Spacing="6">
                     <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
-                      <TextBlock x:Name="SysWallpaperLabel" Text="背景图" VerticalAlignment="Center"/>
+                      <ui:TextBlock x:Name="SysWallpaperLabel" Text="背景图" VerticalAlignment="Center"/>
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                                   VerticalAlignment="Center">
-                        <Button x:Name="WallpaperPickBtn" Classes="normal" Content="选择…"
-                                MinWidth="64" Height="32" Click="WallpaperPick_Click"/>
-                        <Button x:Name="WallpaperClearBtn" Classes="normal" Content="清除"
-                                MinWidth="56" Height="32" Click="WallpaperClear_Click"/>
+                          <ui:Button x:Name="WallpaperPickBtn" Classes="normal" Content="选择…"
+                                     Click="WallpaperPick_Click"/>
+                          <ui:Button x:Name="WallpaperClearBtn" Classes="normal" Content="清除"
+                                     Click="WallpaperClear_Click"/>
                       </StackPanel>
                     </Grid>
-                    <TextBlock x:Name="WallpaperPathText" Text="未选择" Margin="64,0,0,0"
+                    <ui:TextBlock x:Name="WallpaperPathText" Text="未选择" Margin="64,0,0,0"
                                TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
                   </StackPanel>
                 </StackPanel>
@@ -828,17 +732,17 @@
               <Border x:Name="PanelConnConfig" Classes="card">
                 <Grid RowDefinitions="Auto,*,Auto">
                   <DockPanel Margin="0,0,0,8" LastChildFill="True">
-                    <Button x:Name="AddEndpointBtn" DockPanel.Dock="Right" Width="32" Height="28" Padding="0"
+                    <ui:Button x:Name="AddEndpointBtn" DockPanel.Dock="Right" Width="32" Height="28" Padding="0"
                             Click="AddEndpoint_Click" Margin="8,0,0,0"
                             Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource Blue}" BorderThickness="1"
                             Foreground="{DynamicResource Blue}" FontWeight="SemiBold">
                       <Viewbox Width="16" Height="16">
                         <Path Data="{StaticResource GeoAdd}" Fill="{DynamicResource Blue}"/>
                       </Viewbox>
-                    </Button>
+                    </ui:Button>
                     <StackPanel>
-                      <TextBlock x:Name="ConnConfigTitleText" Text="连接配置" FontWeight="SemiBold" FontSize="15"/>
-                      <TextBlock x:Name="ConnConfigHintText"
+                      <ui:TextBlock x:Name="ConnConfigTitleText" Text="连接配置" FontWeight="SemiBold" FontSize="15"/>
+                      <ui:TextBlock x:Name="ConnConfigHintText"
                                  Text="本机网卡用于局域网；可添加远程设备或服务地址。"
                                  Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -847,12 +751,12 @@
                           BorderThickness="1" CornerRadius="8" Margin="0,0,0,8">
                     <DockPanel LastChildFill="True">
                       <Grid DockPanel.Dock="Top" Margin="12,8" ColumnDefinitions="140,*,Auto">
-                        <TextBlock x:Name="ConnColType" Text="类型" FontSize="12" FontWeight="SemiBold"
+                        <ui:TextBlock x:Name="ConnColType" Text="类型" FontSize="12" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Muted}"
                                    HorizontalAlignment="Stretch" TextAlignment="Center"/>
-                        <TextBlock x:Name="ConnColAddr" Grid.Column="1" Text="地址" FontSize="12" FontWeight="SemiBold"
+                        <ui:TextBlock x:Name="ConnColAddr" Grid.Column="1" Text="地址" FontSize="12" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Muted}"/>
-                        <TextBlock x:Name="ConnColOp" Grid.Column="2" Text="操作" FontSize="12" FontWeight="SemiBold"
+                        <ui:TextBlock x:Name="ConnColOp" Grid.Column="2" Text="操作" FontSize="12" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Muted}" Width="96" TextAlignment="Right"/>
                       </Grid>
                       <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"/>
@@ -861,22 +765,22 @@
                           <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
                                   BorderThickness="0,0,0,1" Padding="12,10">
                             <Grid ColumnDefinitions="140,*,96">
-                              <TextBlock x:Name="NicTitleText" Text="本机网卡" VerticalAlignment="Center" FontWeight="SemiBold"
+                              <ui:TextBlock x:Name="NicTitleText" Text="本机网卡" VerticalAlignment="Center" FontWeight="SemiBold"
                                          HorizontalAlignment="Center" TextAlignment="Center"/>
-                              <ComboBox x:Name="NicCombo" Grid.Column="1" HorizontalAlignment="Stretch"
+                              <ui:ComboBox x:Name="NicCombo" Grid.Column="1" HorizontalAlignment="Stretch"
                                         VerticalAlignment="Center" Margin="0,0,8,0">
                                 <ComboBox.ItemTemplate>
                                   <DataTemplate x:DataType="models:NicInfo">
-                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    <ui:TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                   </DataTemplate>
                                 </ComboBox.ItemTemplate>
-                              </ComboBox>
-                              <Button x:Name="RefreshNicsBtn" Grid.Column="2" Classes="netIconOp"
+                              </ui:ComboBox>
+                              <ui:Button x:Name="RefreshNicsBtn" Grid.Column="2" Classes="netIconOp"
                                       ToolTip.Tip="刷新网卡" Click="RefreshNics_Click" HorizontalAlignment="Stretch">
                                 <Viewbox Width="16" Height="16">
                                   <Path Data="{StaticResource GeoRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                 </Viewbox>
-                              </Button>
+                              </ui:Button>
                             </Grid>
                           </Border>
                           <ItemsControl x:Name="EndpointList">
@@ -885,7 +789,7 @@
                                 <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
                                         BorderThickness="0,0,0,1" Padding="12,10">
                                   <Grid ColumnDefinitions="140,*,96" RowDefinitions="Auto,Auto">
-                                    <ComboBox Classes="connKind"
+                                    <ui:ComboBox Classes="connKind"
                                               ItemsSource="{Binding KindChoices}"
                                               SelectedValueBinding="{Binding Value}"
                                               SelectedValue="{Binding Kind, Mode=OneWay}"
@@ -894,35 +798,35 @@
                                               ToolTip.Tip="{Binding KindToggleTip}">
                                       <ComboBox.ItemTemplate>
                                         <DataTemplate x:DataType="models:EndpointKindChoice">
-                                          <TextBlock Text="{Binding Label}"
+                                          <ui:TextBlock Text="{Binding Label}"
                                                      HorizontalAlignment="Center"
                                                      TextAlignment="Center"
                                                      VerticalAlignment="Center"/>
                                         </DataTemplate>
                                       </ComboBox.ItemTemplate>
-                                    </ComboBox>
-                                    <TextBox Grid.Column="1" Text="{Binding Address}" Margin="0,0,8,0"
+                                    </ui:ComboBox>
+                                    <ui:TextBox Grid.Column="1" Text="{Binding Address}" Margin="0,0,8,0"
                                              VerticalContentAlignment="Center"
                                              Watermark="{Binding AddressPlaceholder}"/>
                                     <Grid Grid.Column="2" ColumnDefinitions="*,6,*">
-                                      <Button Classes="netIconOp" ToolTip.Tip="测试（通过后才进入设备管理）"
+                                      <ui:Button Classes="netIconOp" ToolTip.Tip="测试（通过后才进入设备管理）"
                                               Click="TestEndpoint_Click" Tag="{Binding}"
                                               IsVisible="{Binding ShowTestAction}">
                                         <Viewbox Width="16" Height="16">
                                           <Path Data="{StaticResource GeoBolt}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                         </Viewbox>
-                                      </Button>
-                                      <Button Classes="netIconOpWarn" ToolTip.Tip="删除"
+                                      </ui:Button>
+                                      <ui:Button Classes="netIconOpWarn" ToolTip.Tip="删除"
                                               Click="DeleteEndpoint_Click" Tag="{Binding}"
                                               Grid.Column="{Binding DeleteOpColumn}"
                                               Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
                                         <Viewbox Width="16" Height="16">
                                           <Path Data="{StaticResource GeoMinus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                         </Viewbox>
-                                      </Button>
+                                      </ui:Button>
                                     </Grid>
                                     <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" LastChildFill="True">
-                                      <CheckBox DockPanel.Dock="Right"
+                                      <ui:CheckBox DockPanel.Dock="Right"
                                                 Content="{Binding RelayNodeLabel}"
                                                 ToolTip.Tip="{Binding RelayNodeTip}"
                                                 IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
@@ -930,7 +834,7 @@
                                                 IsVisible="{Binding ShowRelayNodeOption}"
                                                 VerticalAlignment="Center" FontSize="12"
                                                 Foreground="{DynamicResource Text}"/>
-                                      <TextBlock FontSize="11" VerticalAlignment="Center"
+                                      <ui:TextBlock FontSize="11" VerticalAlignment="Center"
                                                  Foreground="{DynamicResource Muted}" Text="{Binding StatusText}"/>
                                     </DockPanel>
                                   </Grid>
@@ -938,56 +842,78 @@
                               </DataTemplate>
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
-                          <ListBox x:Name="DiscoveryList" IsVisible="False" Height="0"/>
+                          <ui:ListBox x:Name="DiscoveryList" IsVisible="False" Height="0"/>
                         </StackPanel>
                       </ScrollViewer>
                     </DockPanel>
                   </Border>
                   <Grid Grid.Row="2" Margin="0,4,0,0" ColumnDefinitions="Auto,100,Auto,100,*">
-                    <TextBlock x:Name="TcpPortLabel" Text="TCP" VerticalAlignment="Center" Margin="0,0,8,0"
+                    <ui:TextBlock x:Name="TcpPortLabel" Text="TCP" VerticalAlignment="Center" Margin="0,0,8,0"
                                Foreground="{DynamicResource Muted}"/>
-                    <TextBox x:Name="TcpPortBox" Grid.Column="1" Text="15155" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="UdpPortLabel" Grid.Column="2" Text="发现" VerticalAlignment="Center" Margin="20,0,8,0"
+                    <ui:TextBox x:Name="TcpPortBox" Grid.Column="1" Text="15155" VerticalAlignment="Center"/>
+                    <ui:TextBlock x:Name="UdpPortLabel" Grid.Column="2" Text="发现" VerticalAlignment="Center" Margin="20,0,8,0"
                                Foreground="{DynamicResource Muted}"/>
-                    <TextBox x:Name="UdpPortBox" Grid.Column="3" Text="15156" VerticalAlignment="Center"/>
+                    <ui:TextBox x:Name="UdpPortBox" Grid.Column="3" Text="15156" VerticalAlignment="Center"/>
                   </Grid>
                 </Grid>
               </Border>
               <Border x:Name="PanelDeviceMgmt" Classes="card" IsVisible="False">
                 <Grid RowDefinitions="Auto,Auto,Auto,*">
-                  <DockPanel Margin="0,0,0,4" LastChildFill="True">
-                    <Button x:Name="RefreshDiscoveryBtn" DockPanel.Dock="Right" Classes="netIconOp"
-                            Width="32" Click="RefreshDiscovery_Click"
-                            ToolTip.Tip="刷新发现" Margin="8,0,0,0">
-                      <Viewbox Width="16" Height="16">
-                        <Path Data="{StaticResource GeoRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                      </Viewbox>
-                    </Button>
-                    <StackPanel>
-                      <TextBlock x:Name="DiscoveryTitleText" Text="设备管理" FontWeight="SemiBold" FontSize="15"/>
-                      <TextBlock x:Name="DiscoveryHintText"
-                                 Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
-                                 Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                    </StackPanel>
-                  </DockPanel>
-                  <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10" Spacing="12">
-                    <RadioButton x:Name="DevFilterAll" Content="全部" IsChecked="True" GroupName="DevFilter"
-                                 Checked="DevFilter_Changed"/>
-                    <RadioButton x:Name="DevFilterLocal" Content="本地" GroupName="DevFilter" Checked="DevFilter_Changed"/>
-                    <RadioButton x:Name="DevFilterRemote" Content="远程" GroupName="DevFilter" Checked="DevFilter_Changed"/>
-                    <RadioButton x:Name="DevFilterService" Content="服务" GroupName="DevFilter" Checked="DevFilter_Changed"/>
+                  <StackPanel Margin="0,0,0,4">
+                    <ui:TextBlock x:Name="DiscoveryTitleText" Text="设备管理" FontWeight="SemiBold" FontSize="15"/>
+                    <ui:TextBlock x:Name="DiscoveryHintText"
+                               Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
+                               Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" VerticalAlignment="Center">
+                    <ui:Button x:Name="RefreshDiscoveryBtn" Content="刷新发现" Appearance="Secondary" Padding="12,0"
+                            VerticalAlignment="Center" Click="RefreshDiscovery_Click"
+                            ToolTip.Tip="刷新发现">
+                      <ui:Button.Icon>
+                        <ui:SymbolIcon Symbol="Refresh" IconSize="14"/>
+                      </ui:Button.Icon>
+                    </ui:Button>
+                    <ui:ButtonGroup x:Name="DevFilterSeg" VerticalAlignment="Center"
+                                        HorizontalAlignment="Left" Orientation="Horizontal" Spacing="8">
+                      <ui:ButtonGroup.Items>
+                        <ui:Button x:Name="DevFilterAll" Content="全部" Appearance="SoftPrimary"
+                                   Padding="14,0" Tag="0" Click="DevFilter_Click">
+                          <ui:Button.Icon>
+                            <ui:SymbolIcon Symbol="List" IconSize="14"/>
+                          </ui:Button.Icon>
+                        </ui:Button>
+                        <ui:Button x:Name="DevFilterLocal" Content="本地" Appearance="Secondary"
+                                   Padding="14,0" Tag="1" Click="DevFilter_Click">
+                          <ui:Button.Icon>
+                            <ui:SymbolIcon Symbol="Computer" IconSize="14"/>
+                          </ui:Button.Icon>
+                        </ui:Button>
+                        <ui:Button x:Name="DevFilterRemote" Content="远程" Appearance="Secondary"
+                                   Padding="14,0" Tag="2" Click="DevFilter_Click">
+                          <ui:Button.Icon>
+                            <ui:SymbolIcon Symbol="Connect" IconSize="14"/>
+                          </ui:Button.Icon>
+                        </ui:Button>
+                        <ui:Button x:Name="DevFilterService" Content="服务" Appearance="Secondary"
+                                   Padding="14,0" Tag="3" Click="DevFilter_Click">
+                          <ui:Button.Icon>
+                            <ui:SymbolIcon Symbol="Network" IconSize="14"/>
+                          </ui:Button.Icon>
+                        </ui:Button>
+                      </ui:ButtonGroup.Items>
+                    </ui:ButtonGroup>
                   </StackPanel>
                   <Border Grid.Row="2" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
                           BorderThickness="1" CornerRadius="8,8,0,0" Padding="12,8">
                     <Grid ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
-                      <TextBlock x:Name="DevColName" Text="设备名称" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
-                      <TextBlock x:Name="DevColKind" Grid.Column="1" Text="类型" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
-                      <TextBlock x:Name="DevColAddr" Grid.Column="2" Text="地址" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
-                      <TextBlock x:Name="DevColStatus" Grid.Column="3" Text="状态" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
-                      <TextBlock x:Name="DevColOp" Grid.Column="4" Text="操作" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextAlignment="Right"/>
+                      <ui:TextBlock x:Name="DevColName" Text="设备名称" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
+                      <ui:TextBlock x:Name="DevColKind" Grid.Column="1" Text="类型" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
+                      <ui:TextBlock x:Name="DevColAddr" Grid.Column="2" Text="地址" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
+                      <ui:TextBlock x:Name="DevColStatus" Grid.Column="3" Text="状态" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
+                      <ui:TextBlock x:Name="DevColOp" Grid.Column="4" Text="操作" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextAlignment="Right"/>
                     </Grid>
                   </Border>
-                  <ListBox x:Name="DeviceInventoryList" Grid.Row="3"
+                  <ui:ListBox x:Name="DeviceInventoryList" Grid.Row="3"
                            BorderBrush="{DynamicResource Line}" BorderThickness="1,0,1,1"
                            Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
                            ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -1007,17 +933,17 @@
                       <DataTemplate x:DataType="models:DeviceInventoryItem">
                         <Border Classes="devRow" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10">
                           <Grid ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="{Binding KindLabel}" VerticalAlignment="Center" FontWeight="SemiBold"
+                            <ui:TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <ui:TextBlock Grid.Column="1" Text="{Binding KindLabel}" VerticalAlignment="Center" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Success}"
                                        Classes.kindRemote="{Binding IsKindRemote}"
                                        Classes.kindService="{Binding IsKindService}"/>
-                            <TextBlock Grid.Column="2" Text="{Binding Address}" Foreground="{DynamicResource Muted}"
+                            <ui:TextBlock Grid.Column="2" Text="{Binding Address}" Foreground="{DynamicResource Muted}"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"
+                            <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" FontSize="12"/>
                             <Grid Grid.Column="4" ColumnDefinitions="*,6,*">
-                              <Button Classes="netIconOp"
+                              <ui:Button Classes="netIconOp"
                                       ToolTip.Tip="{Binding PrimaryActionText}"
                                       Click="DevicePrimaryAction_Click" Tag="{Binding}"
                                       IsVisible="{Binding PrimaryActionVisible}"
@@ -1026,8 +952,8 @@
                                   <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                         Data="{Binding PrimaryActionIcon, Converter={x:Static ui:IconCodeToGeometryConverter.Instance}}"/>
                                 </Viewbox>
-                              </Button>
-                              <Button Grid.Column="2" Classes="netIconOpWarn"
+                              </ui:Button>
+                              <ui:Button Grid.Column="2" Classes="netIconOpWarn"
                                       ToolTip.Tip="{Binding SecondaryActionText}"
                                       Click="DeviceSecondaryAction_Click" Tag="{Binding}"
                                       IsVisible="{Binding SecondaryActionVisible}">
@@ -1035,36 +961,54 @@
                                   <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                         Data="{Binding SecondaryActionIcon, Converter={x:Static ui:IconCodeToGeometryConverter.Instance}}"/>
                                 </Viewbox>
-                              </Button>
+                              </ui:Button>
                             </Grid>
                           </Grid>
                         </Border>
                       </DataTemplate>
                     </ListBox.ItemTemplate>
-                  </ListBox>
+                  </ui:ListBox>
                 </Grid>
               </Border>
             </Grid>
-            <TextBlock x:Name="NicHintText" IsVisible="False"/>
+            <ui:TextBlock x:Name="NicHintText" IsVisible="False"/>
           </Grid>
 
           <!-- 文件传输 -->
           <Grid x:Name="PageTransfer" IsVisible="False" RowDefinitions="Auto,Auto,*" MinHeight="420">
             <StackPanel Margin="0,0,0,10">
-              <TextBlock x:Name="XferTitleText" Text="传输列表" FontWeight="SemiBold" FontSize="15"/>
-              <TextBlock x:Name="XferHintText"
+              <ui:TextBlock x:Name="XferTitleText" Text="传输列表" FontWeight="SemiBold" FontSize="15"/>
+              <ui:TextBlock x:Name="XferHintText"
                          Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
                          Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
             </StackPanel>
-            <Border Grid.Row="1" Classes="card" Padding="8,6" Margin="0,0,0,8">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="DirectTransferBtn" Classes="primary" Content="直接传输…" Margin="0" Click="DirectTransfer_Click"/>
-                <Border Width="1" Height="22" Background="{DynamicResource Line}" Margin="4,0" VerticalAlignment="Center"/>
-                <Button x:Name="OpenInboxBtn" Classes="normal" Content="打开收件箱" Margin="0" Click="OpenInbox_Click"/>
-                <Button x:Name="ReceiveClipboardBtn" Classes="normal" Content="接收剪贴板文件" Margin="0" Click="ReceiveClipboardFiles_Click"/>
-                <Button x:Name="ClearTransfersBtn" Classes="normal" Content="清除已完成" Margin="0" Click="ClearTransfers_Click"/>
-              </StackPanel>
-            </Border>
+            <!-- 传输操作：库工具条，无底色无边框 -->
+            <ui:ToolBar Grid.Row="1" x:Name="XferToolBar" Margin="0,0,0,8" HorizontalAlignment="Stretch"
+                        Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
+                        DisplayMode="IconAndText">
+              <ui:ToolBar.Items>
+                <ui:ToolBarItem x:Name="DirectTransferBtn" Header="直接传输…" Click="DirectTransfer_Click">
+                  <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Upload" IconSize="16"/>
+                  </ui:ToolBarItem.Icon>
+                </ui:ToolBarItem>
+                <ui:ToolBarItem x:Name="OpenInboxBtn" Header="打开收件箱" Click="OpenInbox_Click">
+                  <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Message" IconSize="16"/>
+                  </ui:ToolBarItem.Icon>
+                </ui:ToolBarItem>
+                <ui:ToolBarItem x:Name="ReceiveClipboardBtn" Header="接收剪贴板文件" Click="ReceiveClipboardFiles_Click">
+                  <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Receive" IconSize="16"/>
+                  </ui:ToolBarItem.Icon>
+                </ui:ToolBarItem>
+                <ui:ToolBarItem x:Name="ClearTransfersBtn" Header="清除已完成" Click="ClearTransfers_Click">
+                  <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Delete" IconSize="16"/>
+                  </ui:ToolBarItem.Icon>
+                </ui:ToolBarItem>
+              </ui:ToolBar.Items>
+            </ui:ToolBar>
             <Border Grid.Row="2" Classes="cardList" MinHeight="200">
               <DockPanel>
                 <!-- 表头与 Win/MAUI 对齐：方向/文件名/对端/大小/进度/状态/操作 -->
@@ -1077,15 +1021,15 @@
                     <ColumnDefinition Width="88"/>
                     <ColumnDefinition Width="40"/>
                   </Grid.ColumnDefinitions>
-                  <TextBlock x:Name="XferColDir" Text="方向" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="XferColName" Grid.Column="1" Text="文件名" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="XferColPeer" Grid.Column="2" Text="对端" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="XferColSize" Grid.Column="3" Text="大小" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="XferColStatus" Grid.Column="4" Text="状态" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="XferColAction" Grid.Column="5" Text="操作" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                  <ui:TextBlock x:Name="XferColDir" Text="方向" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                  <ui:TextBlock x:Name="XferColName" Grid.Column="1" Text="文件名" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                  <ui:TextBlock x:Name="XferColPeer" Grid.Column="2" Text="对端" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                  <ui:TextBlock x:Name="XferColSize" Grid.Column="3" Text="大小" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                  <ui:TextBlock x:Name="XferColStatus" Grid.Column="4" Text="状态" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                  <ui:TextBlock x:Name="XferColAction" Grid.Column="5" Text="操作" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
                 </Grid>
                 <Panel>
-                  <ListBox x:Name="TransferList" Classes="xferList" BorderThickness="0"
+                  <ui:ListBox x:Name="TransferList" Classes="xferList" BorderThickness="0"
                            Background="{DynamicResource ListBg}">
                     <ListBox.ItemTemplate>
                       <!-- 关闭编译绑定，避免 VS 设计器把 Progress/Tag 误解析成 MC3104 -->
@@ -1106,30 +1050,30 @@
                               <ColumnDefinition Width="88"/>
                               <ColumnDefinition Width="40"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding DirectionText}" FontSize="12" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="{Binding FileName}" FontWeight="SemiBold"
+                            <ui:TextBlock Text="{Binding DirectionText}" FontSize="12" VerticalAlignment="Center"/>
+                            <ui:TextBlock Grid.Column="1" Text="{Binding FileName}" FontWeight="SemiBold"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"
                                        Cursor="Hand" TextDecorations="Underline"
                                        PointerPressed="TransferFileName_PointerPressed"
                                        DoubleTapped="TransferFileName_DoubleTapped"
                                        ToolTip.Tip="打开所在文件夹"/>
-                            <TextBlock Grid.Column="2" Text="{Binding PeerName}" FontSize="12"
+                            <ui:TextBlock Grid.Column="2" Text="{Binding PeerName}" FontSize="12"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="3" Text="{Binding SizeText}" FontSize="12" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="4" Text="{Binding Status}" FontSize="12" VerticalAlignment="Center"/>
-                            <Button Grid.Column="5" Classes="icon-action" Tag="{Binding}"
+                            <ui:TextBlock Grid.Column="3" Text="{Binding SizeText}" FontSize="12" VerticalAlignment="Center"/>
+                            <ui:TextBlock Grid.Column="4" Text="{Binding Status}" FontSize="12" VerticalAlignment="Center"/>
+                            <ui:Button Grid.Column="5" Classes="icon-action" Tag="{Binding}"
                                     Click="DeleteTransfer_Click" ToolTip.Tip="删除"
                                     VerticalAlignment="Center" HorizontalAlignment="Center">
                               <Viewbox Width="14" Height="14">
                                 <Path Fill="#EF4444" Data="{StaticResource GeoDelete}"/>
                               </Viewbox>
-                            </Button>
+                            </ui:Button>
                           </Grid>
                         </Grid>
                       </DataTemplate>
                     </ListBox.ItemTemplate>
-                  </ListBox>
-                  <TextBlock x:Name="TransferPlaceholder"
+                  </ui:ListBox>
+                  <ui:TextBlock x:Name="TransferPlaceholder"
                              Text="暂无传输任务"
                              Foreground="{DynamicResource Muted}"
                              VerticalAlignment="Center"
@@ -1145,83 +1089,45 @@
             <Border Classes="card" Padding="16">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
-                  <TextBlock x:Name="ProgTitleText" Text="程序" FontSize="15" FontWeight="SemiBold"/>
-                  <TextBlock x:Name="ProgHintText" Text="管理可单文件运行的脚本与程序。"
+                  <ui:TextBlock x:Name="ProgTitleText" Text="程序" FontSize="15" FontWeight="SemiBold"/>
+                  <ui:TextBlock x:Name="ProgHintText" Text="管理可单文件运行的脚本与程序。"
                              Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
-                  <Border x:Name="ProgToolBarHost" HorizontalAlignment="Left"
-                          SizeChanged="ProgToolBarHost_SizeChanged">
-                    <StackPanel x:Name="ProgToolBar" Orientation="Horizontal" Spacing="8">
-                      <Button x:Name="ProgAddBtn" Classes="progTool" Click="ProgAdd_Click"
-                              ToolTip.Tip="添加程序">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          <Viewbox Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,0,2">
-                            <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoAdd}"/>
-                          </Viewbox>
-                          <TextBlock x:Name="ProgAddBtnText" Text="添加程序" VerticalAlignment="Center" FontSize="13"/>
-                        </StackPanel>
-                      </Button>
-                      <Button x:Name="ProgDeleteBtn" Classes="progTool" Click="ProgDelete_Click"
-                              ToolTip.Tip="删除程序">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          <Viewbox Width="14" Height="14" VerticalAlignment="Center">
-                            <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoDelete}"/>
-                          </Viewbox>
-                          <TextBlock x:Name="ProgDeleteBtnText" Text="删除程序" VerticalAlignment="Center" FontSize="13"/>
-                        </StackPanel>
-                      </Button>
-                      <Button x:Name="ProgStartBtn" Classes="progTool" Click="ProgStart_Click"
-                              ToolTip.Tip="启动程序">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          <Viewbox Width="14" Height="14" VerticalAlignment="Center">
-                            <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoPlay}"/>
-                          </Viewbox>
-                          <TextBlock x:Name="ProgStartBtnText" Text="启动程序" VerticalAlignment="Center" FontSize="13"/>
-                        </StackPanel>
-                      </Button>
-                      <Button x:Name="ProgStopBtn" Classes="progTool" Click="ProgStop_Click"
-                              ToolTip.Tip="停止程序">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          <Viewbox Width="14" Height="14" VerticalAlignment="Center"  Margin="0,0,0,2">
-                            <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoStop}"/>
-                          </Viewbox>
-                          <TextBlock x:Name="ProgStopBtnText" Text="停止程序" VerticalAlignment="Center" FontSize="13"/>
-                        </StackPanel>
-                      </Button>
-                    </StackPanel>
-                  </Border>
+                  <ui:ToolBar x:Name="ProgToolBar" DisplayMode="IconAndText" HorizontalAlignment="Stretch"
+                              Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
+                              Margin="0,0,0,6"/>
                 </StackPanel>
                 <Grid RowDefinitions="Auto,*">
                   <!-- 名称 *；语言略加宽适配「C# (.NET)」 -->
                   <Grid ColumnDefinitions="40,*,110,70,70,176" Margin="0,0,0,4" MinHeight="32"
                         Background="{DynamicResource SubtleBg}">
-                    <CheckBox x:Name="ProgSelectAll" Classes="progCheck"
+                    <ui:CheckBox x:Name="ProgSelectAll" Classes="progCheck"
                               IsCheckedChanged="ProgSelectAll_Changed"/>
-                    <TextBlock x:Name="ProgColName" Grid.Column="1" Text="程序名称" FontWeight="SemiBold"
+                    <ui:TextBlock x:Name="ProgColName" Grid.Column="1" Text="程序名称" FontWeight="SemiBold"
                                FontSize="12" VerticalAlignment="Center" Margin="6,0"
                                TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="ProgColLang" Grid.Column="2" Text="语言" FontWeight="SemiBold"
+                    <ui:TextBlock x:Name="ProgColLang" Grid.Column="2" Text="语言" FontWeight="SemiBold"
                                FontSize="12" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ProgColSize" Grid.Column="3" Text="大小" FontWeight="SemiBold"
+                    <ui:TextBlock x:Name="ProgColSize" Grid.Column="3" Text="大小" FontWeight="SemiBold"
                                FontSize="12" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ProgColStatus" Grid.Column="4" Text="状态" FontWeight="SemiBold"
+                    <ui:TextBlock x:Name="ProgColStatus" Grid.Column="4" Text="状态" FontWeight="SemiBold"
                                FontSize="12" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ProgColActions" Grid.Column="5" Text="操作" FontWeight="SemiBold"
+                    <ui:TextBlock x:Name="ProgColActions" Grid.Column="5" Text="操作" FontWeight="SemiBold"
                                FontSize="12" VerticalAlignment="Center"/>
                   </Grid>
-                  <ListBox x:Name="ProgList" Grid.Row="1" Classes="progList"
+                  <ui:ListBox x:Name="ProgList" Grid.Row="1" Classes="progList"
                            Background="{DynamicResource ListBg}">
                     <ListBox.ItemTemplate>
                       <DataTemplate DataType="prog:UserProgram">
                         <Grid ColumnDefinitions="40,*,110,70,70,176" MinHeight="36">
-                          <CheckBox Classes="progCheck" IsChecked="{Binding IsSelected}"/>
-                          <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="6,0"
+                          <ui:CheckBox Classes="progCheck" IsChecked="{Binding IsSelected}"/>
+                          <ui:TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="6,0"
                                      TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Grid.Column="2" Text="{Binding LanguageText}" VerticalAlignment="Center"
+                          <ui:TextBlock Grid.Column="2" Text="{Binding LanguageText}" VerticalAlignment="Center"
                                      TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Grid.Column="3" Text="{Binding SizeText}" VerticalAlignment="Center"/>
-                          <TextBlock Grid.Column="4" Text="{Binding StatusText}" VerticalAlignment="Center"/>
+                          <ui:TextBlock Grid.Column="3" Text="{Binding SizeText}" VerticalAlignment="Center"/>
+                          <ui:TextBlock Grid.Column="4" Text="{Binding StatusText}" VerticalAlignment="Center"/>
                           <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Classes="progIcon" Tag="{Binding}" Click="ProgRowStart_Click"
+                            <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowStart_Click"
                                     ToolTip.Tip="{Binding ActionToggleTip}">
                               <Panel Width="14" Height="14">
                                 <Viewbox IsVisible="{Binding IsIdleForAction}">
@@ -1231,37 +1137,37 @@
                                   <Path Fill="#DC2626" Data="{StaticResource GeoStop}"/>
                                 </Viewbox>
                               </Panel>
-                            </Button>
-                            <Button Classes="progIcon" Tag="{Binding}" Click="ProgRowEdit_Click" ToolTip.Tip="编辑">
+                            </ui:Button>
+                            <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowEdit_Click" ToolTip.Tip="编辑">
                               <Viewbox Width="14" Height="14">
                                 <Path Fill="#2563EB" Data="{StaticResource GeoEdit}"/>
                               </Viewbox>
-                            </Button>
-                            <Button Classes="progIcon" Tag="{Binding}" Click="ProgRowLog_Click" ToolTip.Tip="日志">
+                            </ui:Button>
+                            <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowLog_Click" ToolTip.Tip="日志">
                               <Viewbox Width="14" Height="14">
                                 <Path Fill="#F97316" Data="{StaticResource GeoLog}"/>
                               </Viewbox>
-                            </Button>
-                            <Button Classes="progIcon" Tag="{Binding}" Click="ProgRowShare_Click" ToolTip.Tip="共享">
+                            </ui:Button>
+                            <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowShare_Click" ToolTip.Tip="共享">
                               <Viewbox Width="14" Height="14">
                                 <Path Fill="#10B981" Data="{StaticResource GeoShare}"/>
                               </Viewbox>
-                            </Button>
-                            <Button Classes="progIcon" Tag="{Binding}" Click="ProgRowSettings_Click" ToolTip.Tip="设置">
+                            </ui:Button>
+                            <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowSettings_Click" ToolTip.Tip="设置">
                               <Viewbox Width="14" Height="14">
                                 <Path Fill="#6366F1" Data="{StaticResource GeoAdvanced}"/>
                               </Viewbox>
-                            </Button>
-                            <Button Classes="progIcon" Tag="{Binding}" Click="ProgRowDelete_Click" Margin="0" ToolTip.Tip="删除">
+                            </ui:Button>
+                            <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowDelete_Click" Margin="0" ToolTip.Tip="删除">
                               <Viewbox Width="14" Height="14">
                                 <Path Fill="#EF4444" Data="{StaticResource GeoDelete}"/>
                               </Viewbox>
-                            </Button>
+                            </ui:Button>
                           </StackPanel>
                         </Grid>
                       </DataTemplate>
                     </ListBox.ItemTemplate>
-                  </ListBox>
+                  </ui:ListBox>
                 </Grid>
               </DockPanel>
             </Border>
@@ -1271,101 +1177,38 @@
           <Grid x:Name="PageLog" IsVisible="False" MinHeight="420">
             <Border Classes="card" Padding="16">
               <DockPanel>
-                <TextBlock x:Name="LogTitleText" DockPanel.Dock="Top" Text="日志" FontSize="15" FontWeight="SemiBold"
+                <ui:TextBlock x:Name="LogTitleText" DockPanel.Dock="Top" Text="日志" FontSize="15" FontWeight="SemiBold"
                            VerticalAlignment="Center" Margin="0,0,0,6"/>
-                <Border x:Name="LogToolBarHost" DockPanel.Dock="Top" Margin="0,0,0,6" ClipToBounds="True"
-                        SizeChanged="LogToolBarHost_SizeChanged">
-                  <StackPanel x:Name="LogToolBar" Orientation="Horizontal" Spacing="3" HorizontalAlignment="Left">
-                    <ComboBox x:Name="LogLevelFilter" MinWidth="72" Width="96" VerticalAlignment="Center"
-                              SelectionChanged="LogFilter_Changed"/>
-                    <Button x:Name="LogPrevBtn" Classes="progTool" MinWidth="30" Click="LogPrev_Click"
-                            ToolTip.Tip="上一页">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
-                          <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoChevronLeft}"/>
-                        </Viewbox>
-                        <TextBlock x:Name="LogPrevBtnText" Text="上一页" VerticalAlignment="Center" FontSize="13"/>
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="LogNextBtn" Classes="progTool" MinWidth="30" Click="LogNext_Click"
-                            ToolTip.Tip="下一页">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
-                          <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoChevronRight}"/>
-                        </Viewbox>
-                        <TextBlock x:Name="LogNextBtnText" Text="下一页" VerticalAlignment="Center" FontSize="13"/>
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="LogLatestBtn" Classes="progTool" MinWidth="30" Click="LogLatest_Click"
-                            ToolTip.Tip="实时">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
-                          <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoRefresh}"/>
-                        </Viewbox>
-                        <TextBlock x:Name="LogLatestBtnText" Text="实时" VerticalAlignment="Center" FontSize="13"/>
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="LogDateBtn" Classes="progTool" MinWidth="30" Click="LogDate_Click"
-                            ToolTip.Tip="日期">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
-                          <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoCalendar}"/>
-                        </Viewbox>
-                        <TextBlock x:Name="LogDateBtnText" Text="日期" VerticalAlignment="Center" FontSize="13"/>
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="LogDownloadBtn" Classes="progTool" MinWidth="30" Click="LogDownload_Click"
-                            ToolTip.Tip="下载">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
-                          <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoDownload}"/>
-                        </Viewbox>
-                        <TextBlock x:Name="LogDownloadBtnText" Text="下载" VerticalAlignment="Center" FontSize="13"/>
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="LogCopyBtn" Classes="progTool" MinWidth="30" Click="LogCopy_Click"
-                            ToolTip.Tip="复制选中">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
-                          <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoCopy}"/>
-                        </Viewbox>
-                        <TextBlock x:Name="LogCopyBtnText" Text="复制" VerticalAlignment="Center" FontSize="13"/>
-                      </StackPanel>
-                    </Button>
-                    <Button x:Name="LogClearBtn" Classes="progTool" MinWidth="30" Click="LogClear_Click"
-                            ToolTip.Tip="清除">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Viewbox Width="13" Height="13" VerticalAlignment="Center">
-                          <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoDelete}"/>
-                        </Viewbox>
-                        <TextBlock x:Name="LogClearBtnText" Text="清除" VerticalAlignment="Center" FontSize="13"/>
-                      </StackPanel>
-                    </Button>
-                  </StackPanel>
-                </Border>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                  <ui:ComboBox x:Name="LogLevelFilter" MinWidth="72" Width="96" DockPanel.Dock="Left"
+                            VerticalAlignment="Center" SelectionChanged="LogFilter_Changed"/>
+                  <ui:ToolBar x:Name="LogToolBar" DisplayMode="Auto" HorizontalAlignment="Left"
+                              Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
+                              ButtonAppearance="Transparent"/>
+                </DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8" Spacing="2">
-                  <TextBlock x:Name="LogPageText" FontSize="12" Foreground="{DynamicResource Muted}"
+                  <ui:TextBlock x:Name="LogPageText" FontSize="12" Foreground="{DynamicResource Muted}"
                              TextWrapping="Wrap"/>
-                  <TextBlock x:Name="LogHintText" Text="收录运行中的状态与错误。新记录在底部。"
+                  <ui:TextBlock x:Name="LogHintText" Text="收录运行中的状态与错误。新记录在底部。"
                              FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                 </StackPanel>
-                <ListBox x:Name="LogList" Classes="logList" Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
+                <ui:ListBox x:Name="LogList" Classes="logList" Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
                          SelectionMode="Multiple" KeyDown="LogList_KeyDown">
                   <ListBox.ItemTemplate>
                     <DataTemplate DataType="diag:AppLogEntry">
                       <Grid Margin="0,2" ColumnDefinitions="Auto,Auto,*">
-                        <TextBlock Text="{Binding TimeText}" Margin="0,0,8,0"
+                        <ui:TextBlock Text="{Binding TimeText}" Margin="0,0,8,0"
                                    Foreground="{DynamicResource Muted}"
                                    FontFamily="Menlo, Monaco, Consolas, monospace"/>
-                        <TextBlock Grid.Column="1" Text="{Binding LevelText}" MinWidth="40"
+                        <ui:TextBlock Grid.Column="1" Text="{Binding LevelText}" MinWidth="40"
                                    Margin="0,0,8,0" FontWeight="SemiBold"
                                    Foreground="{Binding Level, Converter={x:Static local:LogLevelBrushConverter.Instance}}"/>
-                        <TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap"
+                        <ui:TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Text}"/>
                       </Grid>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
-                </ListBox>
+                </ui:ListBox>
               </DockPanel>
             </Border>
           </Grid>
@@ -1375,7 +1218,7 @@
             <Border Classes="card" Padding="16">
               <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                  <TextBlock x:Name="AboutTitleText" Text="关于" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                  <ui:TextBlock x:Name="AboutTitleText" Text="关于" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
                   <StackPanel x:Name="AboutBodyHost" Spacing="2"/>
                 </StackPanel>
               </ScrollViewer>
@@ -1386,13 +1229,14 @@
           <Grid x:Name="PageHelp" IsVisible="False" RowDefinitions="Auto,*" MinHeight="420">
             <Border Classes="card" Padding="12,10" Margin="0,0,0,10">
               <StackPanel Spacing="10">
-                <WrapPanel>
-                  <Button x:Name="HelpDocBtn" Classes="normal" Content="帮助文本" Click="HelpDoc_Click" Margin="0,0,8,0"/>
-                  <Button x:Name="HelpUpdateBtn" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click" Margin="0,0,8,0"/>
-                  <Button x:Name="HelpDiagBtn" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click" Margin="0,0,8,0"/>
-                  <Button x:Name="HelpResetServiceBtn" Classes="softWarn" Content="重置服务" Click="HelpResetService_Click" Margin="0"/>
-                </WrapPanel>
-                <ProgressBar x:Name="HelpUpdateProgressBar" Height="10" Minimum="0" Maximum="100"
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ui:Button x:Name="HelpDocBtn" Classes="normal" Content="帮助文本" Click="HelpDoc_Click"/>
+                    <ui:Button x:Name="HelpUpdateBtn" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click"/>
+                    <ui:Button x:Name="HelpDiagBtn" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click"/>
+                    <ui:Button x:Name="HelpResetServiceBtn" Classes="softWarn" Content="重置服务"
+                               Click="HelpResetService_Click"/>
+                </StackPanel>
+                <ui:ProgressBar x:Name="HelpUpdateProgressBar" Height="10" Minimum="0" Maximum="100"
                              IsVisible="False" Foreground="{DynamicResource Blue}"/>
               </StackPanel>
             </Border>
@@ -1413,15 +1257,15 @@
                 <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
                   <DockPanel LastChildFill="False">
                     <StackPanel Orientation="Horizontal" Spacing="0" DockPanel.Dock="Left">
-                      <TextBlock x:Name="ToolsTitleText" Text="工具" FontSize="15" FontWeight="SemiBold"
+                      <ui:TextBlock x:Name="ToolsTitleText" Text="工具" FontSize="15" FontWeight="SemiBold"
                                  VerticalAlignment="Center"/>
                       <StackPanel x:Name="ToolsWorkspaceNavPanel" Orientation="Horizontal" Spacing="0"
                                   VerticalAlignment="Center"/>
                     </StackPanel>
-                    <Button x:Name="ToolsImportBtn" Content="导入" DockPanel.Dock="Right"
+                    <ui:Button x:Name="ToolsImportBtn" Content="导入" DockPanel.Dock="Right"
                             Padding="12,4" Click="ToolsImport_Click"/>
                   </DockPanel>
-                  <TextBlock x:Name="ToolsHintText" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+                  <ui:TextBlock x:Name="ToolsHintText" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
                   <ScrollViewer x:Name="ToolsShortcutHost" HorizontalScrollBarVisibility="Auto"
                                 VerticalScrollBarVisibility="Disabled"
                                 MinHeight="72" HorizontalAlignment="Stretch">
@@ -1468,15 +1312,15 @@
                               </Border>
                               <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center" Spacing="4">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                  <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
+                                  <ui:TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
                                              TextTrimming="CharacterEllipsis"/>
-                                  <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{DynamicResource Muted}"
+                                  <ui:TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{DynamicResource Muted}"
                                              VerticalAlignment="Center"/>
                                 </StackPanel>
-                                <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource Muted}"
+                                <ui:TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource Muted}"
                                            TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
                               </StackPanel>
-                              <Button Grid.Column="2" Width="28" Height="28"
+                              <ui:Button Grid.Column="2" Width="28" Height="28"
                                       VerticalAlignment="Top" HorizontalAlignment="Right"
                                       Padding="0"
                                       Background="Transparent" BorderThickness="0"
@@ -1486,7 +1330,7 @@
                                 <Viewbox Width="16" Height="16">
                                   <Path Data="{StaticResource GeoEllipsis}" Fill="{DynamicResource Muted}"/>
                                 </Viewbox>
-                              </Button>
+                              </ui:Button>
                             </Grid>
                           </Panel>
                         </Border>
@@ -1505,20 +1349,17 @@
 
       <!-- 底部：先 Dock 右侧按钮（始终单行），左侧状态吃剩余宽度并截断 -->
       <DockPanel Grid.Row="1" Margin="0,12,0,0" LastChildFill="True" MinHeight="40">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="0"
-                    VerticalAlignment="Center" HorizontalAlignment="Right">
-          <Button x:Name="ApplyBtn" Classes="primary" Content="应用" Click="Apply_Click"
-                  HorizontalAlignment="Left"/>
-          <Button x:Name="HideTrayBtn" Classes="normal" Content="隐藏到托盘" Click="Hide_Click"
-                  HorizontalAlignment="Left"/>
-          <Button x:Name="ExitBtn" Classes="normal" Content="退出" Click="Exit_Click"
-                  HorizontalAlignment="Left"/>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8"
+                        VerticalAlignment="Center" HorizontalAlignment="Right">
+            <ui:Button x:Name="ApplyBtn" Classes="primary" Content="应用" Click="Apply_Click"/>
+            <ui:Button x:Name="HideTrayBtn" Classes="normal" Content="隐藏到托盘" Click="Hide_Click"/>
+            <ui:Button x:Name="ExitBtn" Classes="normal" Content="退出" Click="Exit_Click"/>
         </StackPanel>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2" ClipToBounds="True">
-          <TextBlock x:Name="PlatformStatusText" Foreground="{DynamicResource Muted}" FontSize="11"
+          <ui:TextBlock x:Name="PlatformStatusText" Foreground="{DynamicResource Muted}" FontSize="11"
                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                      HorizontalAlignment="Stretch" TextAlignment="Left"/>
-          <TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="11"
+          <ui:TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="11"
                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                      HorizontalAlignment="Stretch" TextAlignment="Left"
                      ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"
@@ -1535,3 +1376,6 @@
   <Canvas x:Name="DragGhostLayer" IsHitTestVisible="False" ZIndex="1000"/>
   </Panel>
 </Window>
+
+
+

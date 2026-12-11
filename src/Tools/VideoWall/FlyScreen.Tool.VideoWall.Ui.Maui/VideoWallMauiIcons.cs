@@ -1,4 +1,4 @@
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using Microsoft.Maui.Controls.Shapes;
 using Path = Microsoft.Maui.Controls.Shapes.Path;
 

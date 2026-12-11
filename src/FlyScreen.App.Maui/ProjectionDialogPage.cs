@@ -1,7 +1,7 @@
 using FlyScreen.Ui.Maui;
 using FlyScreen.AppMaui.Helpers;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 using FlyScreen.AppMaui.Services;
 using FlyScreen.Services.Network;
@@ -598,10 +598,7 @@ public sealed class ProjectionDialogPage : ContentPage
         _optionsSummary.TextColor = muted;
         _startProgress.TextColor = muted;
         // 关闭钮默认跟标题字色；悬停由 VisualState 刷成白底红（与主窗一致）
-        var closeBtn = _dialogShell.CloseButton;
-        if (closeBtn.BackgroundColor == Colors.Transparent
-            || closeBtn.BackgroundColor == Colors.White)
-            closeBtn.TextColor = text;
+        // 控件库 Button（Border 派系）自带主题前景色，业务侧不再覆写 TextColor
         _remoteControlTitle.TextColor = text;
 
         _dialogShell.Card.BackgroundColor = winBg;
@@ -753,7 +750,7 @@ public sealed class ProjectionDialogPage : ContentPage
     {
         _optionsExpanded = expanded;
         _optionsBody.IsVisible = expanded;
-        MauiIcon.SetData(_optionsChevron, expanded ? IconCodes.ChevronDown : IconCodes.ChevronRight);
+        _optionsChevron.Data = MauiIcon.Parse(expanded ? IconCodes.ChevronDown : IconCodes.ChevronRight);
         _optionsSummary.IsVisible = !expanded;
         if (!expanded)
             UpdateOptionsSummary();

@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         x:Class="FlyScreen.DesktopUi.ScreenExtendSinkWindow"
         Title="玄鸟投影"
         Background="#0B0B0C"
@@ -24,48 +25,48 @@
                     Margin="8,4,0,0" Spacing="0">
           <StackPanel x:Name="TabsHost" Orientation="Horizontal" Spacing="0"/>
           <Border Width="1" Height="18" Background="#3F3F46" Margin="6,0,4,4" VerticalAlignment="Bottom"/>
-          <Button x:Name="AddTabBtn" Width="28" Height="28" Margin="0,0,4,4"
+          <ui:Button x:Name="AddTabBtn" Width="28" Height="28" Margin="0,0,4,4"
                   Padding="0" Background="Transparent" BorderThickness="0"
                   Focusable="False"
                   Click="AddTab_Click" ToolTip.Tip="添加投影" VerticalAlignment="Bottom">
             <Viewbox Width="16" Height="16">
               <Path Data="{StaticResource GeoAdd}" Fill="#9CA3AF"/>
             </Viewbox>
-          </Button>
+          </ui:Button>
         </StackPanel>
 
         <!-- 中间空白：显式命中层，拖动整窗 -->
         <Border Grid.Column="1" Background="#01000000"/>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
-          <Button x:Name="FullscreenBtn" Width="46" Height="32" Background="Transparent"
+          <ui:Button x:Name="FullscreenBtn" Width="46" Height="32" Background="Transparent"
                   BorderThickness="0" Focusable="False"
                   Click="Fullscreen_Click" ToolTip.Tip="全屏" Padding="0">
             <Viewbox Width="16" Height="16">
               <Path x:Name="TitleFullscreenIcon" Data="{StaticResource GeoFullscreen}" Fill="#D1D5DB"/>
             </Viewbox>
-          </Button>
-          <Button Width="46" Height="32" Background="Transparent" BorderThickness="0"
+          </ui:Button>
+          <ui:Button Width="46" Height="32" Background="Transparent" BorderThickness="0"
                   Focusable="False"
                   Click="Minimize_Click" ToolTip.Tip="最小化" Padding="0">
             <Viewbox Width="12" Height="12">
               <Path Data="{StaticResource GeoWindowMinimize}" Fill="#D1D5DB"/>
             </Viewbox>
-          </Button>
-          <Button x:Name="MaxBtn" Width="46" Height="32" Background="Transparent"
+          </ui:Button>
+          <ui:Button x:Name="MaxBtn" Width="46" Height="32" Background="Transparent"
                   BorderThickness="0" Focusable="False"
                   Click="Maximize_Click" ToolTip.Tip="最大化" Padding="0">
             <Viewbox Width="12" Height="12">
               <Path x:Name="MaxBtnIcon" Data="{StaticResource GeoWindowMaximize}" Fill="#D1D5DB"/>
             </Viewbox>
-          </Button>
-          <Button Width="46" Height="32" Background="Transparent" BorderThickness="0"
+          </ui:Button>
+          <ui:Button Width="46" Height="32" Background="Transparent" BorderThickness="0"
                   Focusable="False"
                   Click="WindowClose_Click" ToolTip.Tip="关闭" Padding="0">
             <Viewbox Width="12" Height="12">
               <Path Data="{StaticResource GeoClose}" Fill="#D1D5DB"/>
             </Viewbox>
-          </Button>
+          </ui:Button>
         </StackPanel>
       </Grid>
     </Border>
@@ -75,7 +76,7 @@
           PointerMoved="ContentHost_PointerMoved">
       <Image x:Name="FrameImage" Stretch="Uniform"
              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-      <TextBlock x:Name="WaitingText" Text="等待投影画面…" FontSize="18" Opacity="0.7" Foreground="White"
+      <ui:TextBlock x:Name="WaitingText" Text="等待投影画面…" FontSize="18" Opacity="0.7" Foreground="White"
                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Grid>
 
@@ -92,36 +93,36 @@
               PointerEntered="FsToolbar_PointerEntered"
               PointerExited="FsToolbar_PointerExited">
         <StackPanel Orientation="Horizontal" Spacing="0">
-          <Button x:Name="FsGripBtn" Width="28" Height="28" Padding="0"
+          <ui:Button x:Name="FsGripBtn" Width="28" Height="28" Padding="0"
                   Background="Transparent" BorderThickness="0"
                   Focusable="False" IsHitTestVisible="False"
                   ToolTip.Tip="延迟测量中…">
             <Viewbox Width="14" Height="14">
               <Path Data="{StaticResource GeoSwap}" Fill="#C8C8CE"/>
             </Viewbox>
-          </Button>
+          </ui:Button>
           <StackPanel x:Name="FsToolbarExtra" Orientation="Horizontal" Spacing="0">
-            <Button x:Name="FsNextTabBtn" Width="28" Height="28" Padding="0"
+            <ui:Button x:Name="FsNextTabBtn" Width="28" Height="28" Padding="0"
                     Background="Transparent" BorderThickness="0" Focusable="False"
                     Click="NextTab_Click" ToolTip.Tip="切换标签">
               <Viewbox Width="14" Height="14">
                 <Path Data="{StaticResource GeoSwap}" Fill="#C8C8CE"/>
               </Viewbox>
-            </Button>
-            <Button Width="28" Height="28" Padding="0" Background="Transparent"
+            </ui:Button>
+            <ui:Button Width="28" Height="28" Padding="0" Background="Transparent"
                     BorderThickness="0" Focusable="False"
                     Click="Fullscreen_Click" ToolTip.Tip="退出全屏">
               <Viewbox Width="14" Height="14">
                 <Path Data="{StaticResource GeoFullscreenExit}" Fill="#C8C8CE"/>
               </Viewbox>
-            </Button>
-            <Button Width="28" Height="28" Padding="0" Background="Transparent"
+            </ui:Button>
+            <ui:Button Width="28" Height="28" Padding="0" Background="Transparent"
                     BorderThickness="0" Focusable="False"
                     Click="CloseCurrentTab_Click" ToolTip.Tip="结束投影">
               <Viewbox Width="14" Height="14">
                 <Path Data="{StaticResource GeoClose}" Fill="#C8C8CE"/>
               </Viewbox>
-            </Button>
+            </ui:Button>
           </StackPanel>
         </StackPanel>
       </Border>

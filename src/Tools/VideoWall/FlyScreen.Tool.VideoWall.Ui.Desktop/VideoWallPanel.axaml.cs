@@ -12,6 +12,7 @@ using FlyScreen.Tool.VideoWall.Contracts;
 using FlyScreen.Tool.VideoWall.Sources;
 using FlyScreen.Tool.VideoWall.Wall;
 using FlyScreen.Ui.Avalonia;
+using LoadingOverlay = FlyScreen.Ui.Avalonia.Controls.LoadingOverlay;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Desktop;
 

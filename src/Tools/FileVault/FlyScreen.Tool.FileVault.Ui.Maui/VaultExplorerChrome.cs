@@ -1,7 +1,8 @@
 using FlyScreen.Helpers.Localization;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Theme;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 using Microsoft.Maui.Controls.Shapes;
 using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 
@@ -1007,7 +1008,7 @@ internal static class VaultExplorerChrome
     {
         if (Application.Current?.Resources.TryGetValue(key, out var v) == true && v is Color c)
             return c;
-        var map = ThemePalette.ToResourceMap(ThemePalette.ForDialog(ThemePalette.LightName, maui: true));
+        var map = ThemePalette.ToColorMap(ThemePalette.ForDialog(ApplicationTheme.Light));
         return map.TryGetValue(key, out var hex) ? Color.FromArgb(hex) : Colors.Gray;
     }
 }

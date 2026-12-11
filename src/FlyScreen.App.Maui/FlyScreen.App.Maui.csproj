@@ -8,6 +8,8 @@
     官方 26.2 要求 Xcode 26.2；与 26.0.1 混用时 ValidateXcodeVersion=false。
     覆盖：FLYSCREEN_XCODE_SDK / FlyScreenIosTfm。
   -->
+  <Import Project="..\..\build\UiMauiGlobalUsings.props" />
+
   <PropertyGroup>
     <FlyScreenAppleSdk Condition="'$(FlyScreenAppleSdk)' == ''">26.0</FlyScreenAppleSdk>
     <_FsXcodeDeveloperDir>$(DEVELOPER_DIR)</_FsXcodeDeveloperDir>
@@ -42,7 +44,7 @@
     <TargetFrameworks Condition="'$(FlyScreenMauiTfms)' == 'windows'">net10.0-windows10.0.19041.0</TargetFrameworks>
 
     <OutputType>Exe</OutputType>
-    <RootNamespace>FlyScreen.AppMaui</RootNamespace>
+<RootNamespace>FlyScreen.AppMaui</RootNamespace>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -157,36 +159,25 @@
 
   <!-- Android：把 FlyScreen.Core.dll 打进 assets，供脚本编译 RegisterReferenceImage。
        After ResolveAssemblyReferences（勿 Before PrepareForBuild，否则 MSB4006 循环依赖）。 -->
-  <Target Name="FlyScreen_PackScriptHostRefs"
-          AfterTargets="ResolveAssemblyReferences"
-          DependsOnTargets="ResolveAssemblyReferences"
-          BeforeTargets="_ComputeAndroidAssetsPaths"
-          Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+  <Target Name="FlyScreen_PackScriptHostRefs" AfterTargets="ResolveAssemblyReferences" DependsOnTargets="ResolveAssemblyReferences" BeforeTargets="_ComputeAndroidAssetsPaths" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <PropertyGroup>
       <_FsScriptRefStaging>$(IntermediateOutputPath)script-refs\</_FsScriptRefStaging>
       <_FsCoreOutHint>$(MSBuildThisFileDirectory)..\FlyScreen.Core\bin\$(Configuration)\net10.0\FlyScreen.Core.dll</_FsCoreOutHint>
     </PropertyGroup>
     <ItemGroup>
       <_FsScriptHostDll Include="@(ReferencePath)" Condition="'%(Filename)%(Extension)' == 'FlyScreen.Core.dll'" />
-      <_FsScriptHostDll Include="$(_FsCoreOutHint)"
-                        Condition="'@(_FsScriptHostDll)' == '' and Exists('$(_FsCoreOutHint)')" />
+      <_FsScriptHostDll Include="$(_FsCoreOutHint)" Condition="'@(_FsScriptHostDll)' == '' and Exists('$(_FsCoreOutHint)')" />
     </ItemGroup>
     <MakeDir Directories="$(_FsScriptRefStaging)" Condition="'@(_FsScriptHostDll)' != ''" />
-    <Copy SourceFiles="@(_FsScriptHostDll)"
-          DestinationFiles="$(_FsScriptRefStaging)FlyScreen.Core.dll"
-          SkipUnchangedFiles="true"
-          Condition="'@(_FsScriptHostDll)' != ''" />
+    <Copy SourceFiles="@(_FsScriptHostDll)" DestinationFiles="$(_FsScriptRefStaging)FlyScreen.Core.dll" SkipUnchangedFiles="true" Condition="'@(_FsScriptHostDll)' != ''" />
     <ItemGroup Condition="Exists('$(_FsScriptRefStaging)FlyScreen.Core.dll')">
       <AndroidAsset Include="$(_FsScriptRefStaging)FlyScreen.Core.dll">
         <Link>ScriptRefs\FlyScreen.Core.dll</Link>
       </AndroidAsset>
       <FileWrites Include="$(_FsScriptRefStaging)FlyScreen.Core.dll" />
     </ItemGroup>
-    <Warning Text="FlyScreen_PackScriptHostRefs: 未解析到 FlyScreen.Core.dll，Android C# 脚本可能缺宿主引用。"
-             Condition="'@(_FsScriptHostDll)' == ''" />
-    <Message Importance="High"
-             Text="FlyScreen_PackScriptHostRefs: 已加入 AndroidAsset ScriptRefs/FlyScreen.Core.dll"
-             Condition="Exists('$(_FsScriptRefStaging)FlyScreen.Core.dll')" />
+    <Warning Text="FlyScreen_PackScriptHostRefs: 未解析到 FlyScreen.Core.dll，Android C# 脚本可能缺宿主引用。" Condition="'@(_FsScriptHostDll)' == ''" />
+    <Message Importance="High" Text="FlyScreen_PackScriptHostRefs: 已加入 AndroidAsset ScriptRefs/FlyScreen.Core.dll" Condition="Exists('$(_FsScriptRefStaging)FlyScreen.Core.dll')" />
   </Target>
 
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
@@ -201,6 +192,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\FlyScreen.MauiCompat\FlyScreen.MauiCompat.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.20" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
   </ItemGroup>
@@ -241,13 +233,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Controls\FlyScreen.Ui.Maui\FlyScreen.Ui.Maui.csproj" />
     <ProjectReference Include="..\FlyScreen.Assets\FlyScreen.Assets.csproj" />
     <ProjectReference Include="..\FlyScreen.Core\FlyScreen.Core.csproj" />
     <ProjectReference Include="..\FlyScreen.H264\FlyScreen.H264.csproj" />
     <ProjectReference Include="..\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
-    <ProjectReference Include="..\Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj" />
-    <ProjectReference Include="..\Theme\FlyScreen.Ui.Theme.Maui\FlyScreen.Ui.Theme.Maui.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -325,4 +314,9 @@
     <Message Importance="High" Text="Apple SDK pin：FlyScreenAppleSdk=$(_FsAppleSdk) → iOS=$(_FsIosTfm) MacCatalyst=$(_FsMacCatalystTfm)（ValidateXcodeVersion=$(ValidateXcodeVersion)）。" />
   </Target>
 
+
+  <!-- 玄鸟控件库：改由 FlyScreen.Ui 本地 NuGet 包提供（artifacts/nuget），不再引用仓库内 src/Controls、src/Theme -->
+  <ItemGroup>
+    <PackageReference Include="FlyScreen.Ui.Maui" Version="0.1.0" />
+  </ItemGroup>
 </Project>

@@ -98,9 +98,7 @@ public partial class AddSourceWindow : Window
         NameBox.Watermark = Loc.T("Tool.VideoWall.Field.Name");
         AddressBox.Watermark = Loc.T("Tool.VideoWall.Field.Address");
         UserBox.Watermark = Loc.T("Tool.VideoWall.Field.Username");
-        PassBox.Placeholder = Loc.T("Tool.VideoWall.Field.Password");
-        PassBox.ShowPasswordTip = Loc.T("Tool.VideoWall.ShowPassword");
-        PassBox.HidePasswordTip = Loc.T("Tool.VideoWall.HidePassword");
+        PassBox.Watermark = Loc.T("Tool.VideoWall.Field.Password");
         HeadersLabel.Text = Loc.T("Tool.VideoWall.Field.Headers");
         HeadersHint.Text = Loc.T("Tool.VideoWall.Hint.Headers");
         BrowseBtn.Content = "…";

@@ -8,13 +8,17 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Wpf;
-using FlyScreen.Ui.Theme.Wpf.Icons;
-using FlyScreen.Ui.Wpf;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Themes;
+using FlyScreen.Ui.Icons;
 using Microsoft.Win32;
 using System.Windows.Media;
 using System.Windows.Shapes;
+
+using FlyPathBreadcrumbBar = FlyScreen.Ui.Controls.PathBreadcrumbBar;
+using UiPathBreadcrumbItem = FlyScreen.Ui.Navigation.PathBreadcrumbItem;
+
+using IconCodeToGeometryConverter = FlyScreen.Ui.Controls.IconCodeToGeometryConverter;
 
 namespace FlyScreen.Tool.FileVault.Ui.Win;
 
@@ -52,17 +56,17 @@ public partial class FileVaultPanel : UserControl
         // 锁形根图标（对齐「此电脑」位）
         _pathBar.RootIconGeometry =
             "M12,1 C8.7,1 6,3.7 6,7 L6,9 L4,9 L4,21 L20,21 L20,9 L18,9 L18,7 C18,3.7 15.3,1 12,1 Z M12,3 C14.2,3 16,4.8 16,7 L16,9 L8,9 L8,7 C8,4.8 9.8,3 12,3 Z";
-        _pathBar.SegmentClicked += OnPathSegmentClicked;
-        _pathBar.PathCommitted += OnPathCommitted;
-        _pathBar.BackClicked += () => GoHistory(_backStack, _forwardStack);
-        _pathBar.ForwardClicked += () => GoHistory(_forwardStack, _backStack);
-        _pathBar.UpClicked += () => NavigateRecording(() => _service?.NavigateUp());
-        _pathBar.RefreshClicked += RefreshUi;
+        _pathBar.SegmentClicked += (_, e) => OnPathSegmentClicked(e.Item);
+        _pathBar.PathCommitted += (_, e) => OnPathCommitted(e.Path);
+        _pathBar.BackClicked += (_, _) => GoHistory(_backStack, _forwardStack);
+        _pathBar.ForwardClicked += (_, _) => GoHistory(_forwardStack, _backStack);
+        _pathBar.UpClicked += (_, _) => NavigateRecording(() => _service?.NavigateUp());
+        _pathBar.RefreshClicked += (_, _) => RefreshUi();
         _pathBar.SiblingProvider = parentId =>
         {
-            if (_service == null) return Array.Empty<PathBreadcrumbItem>();
+            if (_service == null) return Array.Empty<UiPathBreadcrumbItem>();
             return _service.ListFolders(parentId)
-                .Select(f => new PathBreadcrumbItem
+                .Select(f => new UiPathBreadcrumbItem
                 {
                     Id = f.Id,
                     Title = f.Name,
@@ -198,7 +202,7 @@ public partial class FileVaultPanel : UserControl
         }
     }
 
-    private void OnPathSegmentClicked(PathBreadcrumbItem seg)
+    private void OnPathSegmentClicked(UiPathBreadcrumbItem seg)
         => NavigateRecording(() => _service?.NavigateTo(seg.Id));
 
     private void OnPathCommitted(string path)
@@ -372,7 +376,9 @@ public partial class FileVaultPanel : UserControl
         HideGate();
         GateRecoveryBtn.Visibility = Visibility.Collapsed;
         var items = _service.ListCurrent();
-        _pathBar.SetItems(_service.GetPathSegments());
+        _pathBar.SetItems(_service.GetPathSegments()
+            .Select(p => new UiPathBreadcrumbItem { Id = p.Id, Title = p.Title, ParentId = p.ParentId })
+            .ToList());
         _pathBar.SetNavState(
             canBack: _backStack.Count > 0,
             canForward: _forwardStack.Count > 0,
@@ -636,7 +642,7 @@ public partial class FileVaultPanel : UserControl
         {
             var brush = (TryFindResource("Muted") as System.Windows.Media.Brush)
                         ?? System.Windows.Media.Brushes.Gray;
-            item.Icon = FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.Create(iconCode, brush, 16);
+            item.Icon = WpfIcon.Create(iconCode, brush, 16);
         }
         catch
         {
@@ -1201,7 +1207,7 @@ public partial class FileVaultPanel : UserControl
         {
             var brush = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(entry.IconColor));
             brush.Freeze();
-            item.Icon = FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.Create(entry.IconCode, brush, 16);
+            item.Icon = WpfIcon.Create(entry.IconCode, brush, 16);
         }
         catch
         {

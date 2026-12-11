@@ -12,7 +12,10 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
 using FlyScreen.ToolSdk;
 using FlyScreen.Ui.Avalonia;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
+using FlyPathBreadcrumbBar = FlyScreen.Ui.Avalonia.Controls.FlyPathBreadcrumbBar;
+using SecurePasswordBox = FlyScreen.Ui.Avalonia.Controls.SecurePasswordBox;
+using UiPathBreadcrumbItem = FlyScreen.Ui.Navigation.PathBreadcrumbItem;
 
 namespace FlyScreen.Tool.FileVault.Ui.Desktop;
 
@@ -110,24 +113,23 @@ public sealed class FileVaultPanel : UserControl
         _addFileBtn.Click += async (_, _) => await Safe(ImportFileAsync);
         _addFolderBtn.Click += async (_, _) => await Safe(ImportFolderAsync);
 
-        _pathBar.RootIconCode = IconCodes.Lock;
         _pathBar.Margin = new Thickness(8, 8, 8, 6);
         _pathBar.SetNavTips(
             Loc.T("Tool.FileVault.Back"),
             Loc.T("Tool.FileVault.Forward"),
             Loc.T("Tool.FileVault.Up"),
             Loc.T("Tool.FileVault.Refresh"));
-        _pathBar.SegmentClicked += seg => NavigateRecording(() => _service?.NavigateTo(seg.Id));
-        _pathBar.PathCommitted += path => NavigateRecording(() => _service?.TryNavigatePath(path));
-        _pathBar.BackClicked += () => GoHistory(_backStack, _forwardStack);
-        _pathBar.ForwardClicked += () => GoHistory(_forwardStack, _backStack);
-        _pathBar.UpClicked += () => NavigateRecording(() => _service?.NavigateUp());
-        _pathBar.RefreshClicked += Refresh;
+        _pathBar.SegmentClicked += (_, e) => NavigateRecording(() => _service?.NavigateTo(e.Item.Id));
+        _pathBar.PathCommitted += (_, e) => NavigateRecording(() => _service?.TryNavigatePath(e.Path));
+        _pathBar.BackClicked += (_, _) => GoHistory(_backStack, _forwardStack);
+        _pathBar.ForwardClicked += (_, _) => GoHistory(_forwardStack, _backStack);
+        _pathBar.UpClicked += (_, _) => NavigateRecording(() => _service?.NavigateUp());
+        _pathBar.RefreshClicked += (_, _) => Refresh();
         _pathBar.SiblingProvider = parentId =>
         {
-            if (_service == null) return Array.Empty<PathBreadcrumbItem>();
+            if (_service == null) return Array.Empty<UiPathBreadcrumbItem>();
             return _service.ListFolders(parentId)
-                .Select(f => new PathBreadcrumbItem { Id = f.Id, Title = f.Name, ParentId = f.ParentId })
+                .Select(f => new UiPathBreadcrumbItem { Id = f.Id, Title = f.Name, ParentId = f.ParentId })
                 .ToList();
         };
 
@@ -217,12 +219,8 @@ public sealed class FileVaultPanel : UserControl
             catch (Exception ex) { _gateError.Text = ex.Message; Refresh(); }
         };
         StylePrimary(_gateAction);
-        _gatePassword.Placeholder = Loc.T("Tool.FileVault.PasswordPlaceholder");
-        _gateConfirm.Placeholder = Loc.T("Tool.FileVault.ConfirmPlaceholder");
-        _gatePassword.ShowPasswordTip = Loc.T("Sec.ShowPassword");
-        _gatePassword.HidePasswordTip = Loc.T("Sec.HidePassword");
-        _gateConfirm.ShowPasswordTip = Loc.T("Sec.ShowPassword");
-        _gateConfirm.HidePasswordTip = Loc.T("Sec.HidePassword");
+        _gatePassword.Watermark = Loc.T("Tool.FileVault.PasswordPlaceholder");
+        _gateConfirm.Watermark = Loc.T("Tool.FileVault.ConfirmPlaceholder");
         _gateRequirements.Text = Loc.T("Tool.FileVault.PasswordRequirements");
         _gateStrengthWeakLabel.Text = Loc.T("Tool.FileVault.StrengthWeak");
         _gateStrengthMediumLabel.Text = Loc.T("Tool.FileVault.StrengthMedium");
@@ -702,7 +700,9 @@ public sealed class FileVaultPanel : UserControl
         HideGate();
         _gateRecovery.IsVisible = false;
         var items = _service.ListCurrent();
-        _pathBar.SetItems(_service.GetPathSegments());
+        _pathBar.SetItems(_service.GetPathSegments()
+            .Select(p => new UiPathBreadcrumbItem { Id = p.Id, Title = p.Title, ParentId = p.ParentId })
+            .ToList());
         _pathBar.SetNavState(_backStack.Count > 0, _forwardStack.Count > 0, !string.IsNullOrEmpty(_service.CurrentFolderId));
         _allRows.Clear();
         _allRows.AddRange(items.Select(e => new EntryRow(

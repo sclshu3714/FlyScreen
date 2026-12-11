@@ -9,7 +9,7 @@ using Avalonia.Threading;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Network;
 using FlyScreen.Ui.Avalonia;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.DesktopUi.Services;
 

@@ -13,6 +13,10 @@
     <ProjectReference Include="..\..\..\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
     <ProjectReference Include="..\..\..\FlyScreen.Core\FlyScreen.Core.csproj" />
     <ProjectReference Include="..\..\..\FlyScreen.Windows\FlyScreen.Windows.csproj" />
-    <ProjectReference Include="..\..\..\Theme\FlyScreen.Ui.Theme.Wpf\FlyScreen.Ui.Theme.Wpf.csproj" />
+  </ItemGroup>
+
+  <!-- 玄鸟控件库：改由 FlyScreen.Ui 本地 NuGet 包提供（artifacts/nuget），不再引用仓库内 src/Controls、src/Theme -->
+  <ItemGroup>
+    <PackageReference Include="FlyScreen.Ui.Wpf" Version="0.1.0" />
   </ItemGroup>
 </Project>

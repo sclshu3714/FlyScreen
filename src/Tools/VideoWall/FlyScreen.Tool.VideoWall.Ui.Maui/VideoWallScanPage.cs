@@ -63,7 +63,6 @@ public sealed class VideoWallScanPage : ContentPage
             ShowPasswordTip = Loc.T("Tool.VideoWall.ShowPassword"),
             HidePasswordTip = Loc.T("Tool.VideoWall.HidePassword")
         };
-        _pass.ApplyTheme(text, muted, line, card);
         _vendor = new Picker
         {
             Title = vendorTitle,

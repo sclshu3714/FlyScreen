@@ -1,6 +1,7 @@
 <Window x:Class="FlyScreen.RemoteBindDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
         Title="投影到电脑"
         Width="440"
         MinWidth="380"
@@ -13,27 +14,26 @@
         FontFamily="Microsoft YaHei UI, Segoe UI"
         FontSize="13">
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Style="{StaticResource DlgFooter}">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button x:Name="CancelBtn" Style="{StaticResource DlgNormalBtn}" Content="取消"
-                IsCancel="True" Click="Cancel_Click"/>
-        <Button x:Name="OkBtn" Style="{StaticResource DlgPrimaryBtn}" Content="投影"
-                IsDefault="True" Click="Ok_Click"/>
-      </StackPanel>
+    <Border DockPanel.Dock="Bottom" Padding="20,4,20,16">
+      <ui:ButtonGroup HorizontalAlignment="Right" Spacing="8">
+        <ui:Button x:Name="CancelBtn" Content="取消" IsCancel="True" Click="Cancel_Click"/>
+        <ui:Button x:Name="OkBtn" Content="投影" Appearance="Primary"
+                   IsDefault="True" Click="Ok_Click"/>
+      </ui:ButtonGroup>
     </Border>
     <ScrollViewer Padding="20,16,20,8" VerticalScrollBarVisibility="Auto">
-      <Border Style="{StaticResource DlgCard}" Margin="0">
+      <ui:Card Padding="16,14">
         <StackPanel>
-          <TextBlock x:Name="HintText" Style="{StaticResource DlgHint}" Margin="0,0,0,14"/>
-          <TextBlock x:Name="TargetLabel" Text="接收端" Style="{StaticResource DlgSectionTitle}"/>
-          <ComboBox x:Name="TargetCombo" DisplayMemberPath="Label" Margin="0,0,0,10"/>
-          <CheckBox x:Name="RelayCheck" Content="经本机中继（投到未直连的设备）"
-                    Margin="0,0,0,8" Checked="RelayCheck_Changed" Unchecked="RelayCheck_Changed"/>
-          <CheckBox x:Name="PrivacyCheck" Content="启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"
-                    Margin="0,0,0,14"
-                    ToolTip="投影源电脑仅显示风景隐私屏，本地无法操作；不影响投屏画面、远程控制与声音同步。任意断开将结束隐私屏并锁屏。"/>
+          <ui:TextBlock x:Name="HintText" FontTypography="Caption" Margin="0,0,0,14"/>
+          <ui:TextBlock x:Name="TargetLabel" Text="接收端" FontTypography="BodyStrong" Margin="0,0,0,6"/>
+          <ui:ComboBox x:Name="TargetCombo" DisplayMemberPath="Label" Margin="0,0,0,12"/>
+          <ui:CheckBox x:Name="RelayCheck" Content="经本机中继（投到未直连的设备）"
+                       Margin="0,0,0,8" Checked="RelayCheck_Changed" Unchecked="RelayCheck_Changed"/>
+          <ui:CheckBox x:Name="PrivacyCheck" Content="启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"
+                       Margin="0,0,0,14"
+                       ToolTip="投影源电脑仅显示风景隐私屏，本地无法操作；不影响投屏画面、远程控制与声音同步。任意断开将结束隐私屏并锁屏。"/>
 
-          <Grid Margin="0,0,0,0">
+          <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="10"/>
@@ -46,18 +46,18 @@
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <TextBlock x:Name="ResolutionLabel" Text="投影分辨率" FontSize="11"
-                       Foreground="{DynamicResource Muted}" Grid.Row="0" Grid.Column="0" Margin="0,0,0,3"/>
-            <TextBlock x:Name="BitrateLabel" Text="码率" FontSize="11"
-                       Foreground="{DynamicResource Muted}" Grid.Row="0" Grid.Column="2" Margin="0,0,0,3"/>
-            <ComboBox x:Name="ResolutionCombo" Grid.Row="1" Grid.Column="0"/>
-            <ComboBox x:Name="BitrateCombo" Grid.Row="1" Grid.Column="2"/>
-            <TextBlock x:Name="QualityLabel" Text="质量" FontSize="11"
-                       Foreground="{DynamicResource Muted}" Grid.Row="3" Grid.Column="0" Margin="0,0,0,3"/>
-            <ComboBox x:Name="QualityCombo" Grid.Row="4" Grid.Column="0"/>
+            <ui:TextBlock x:Name="ResolutionLabel" Text="投影分辨率" FontTypography="Caption"
+                          Foreground="{DynamicResource Muted}" Grid.Row="0" Grid.Column="0" Margin="0,0,0,4"/>
+            <ui:TextBlock x:Name="BitrateLabel" Text="码率" FontTypography="Caption"
+                          Foreground="{DynamicResource Muted}" Grid.Row="0" Grid.Column="2" Margin="0,0,0,4"/>
+            <ui:ComboBox x:Name="ResolutionCombo" Grid.Row="1" Grid.Column="0"/>
+            <ui:ComboBox x:Name="BitrateCombo" Grid.Row="1" Grid.Column="2"/>
+            <ui:TextBlock x:Name="QualityLabel" Text="质量" FontTypography="Caption"
+                          Foreground="{DynamicResource Muted}" Grid.Row="3" Grid.Column="0" Margin="0,0,0,4"/>
+            <ui:ComboBox x:Name="QualityCombo" Grid.Row="4" Grid.Column="0"/>
           </Grid>
         </StackPanel>
-      </Border>
+      </ui:Card>
     </ScrollViewer>
   </DockPanel>
 </Window>

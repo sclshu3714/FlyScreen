@@ -15,7 +15,6 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using FlyScreen.App.Desktop.Controls;
 using FlyScreen.DesktopUi.Dialogs;
 using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.DesktopUi.Services;
@@ -34,8 +33,14 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
 using FlyScreen.Ui.Avalonia;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Theme;
+using BreadcrumbSegment = FlyScreen.Ui.Navigation.CapsuleBreadcrumbSegment;
+using FlyBreadcrumbBar = FlyScreen.Ui.Avalonia.Controls.CapsuleBreadcrumbBar;
+using GalleryNavEntry = FlyScreen.Ui.Navigation.GalleryNavEntry;
+using GalleryNavItemEventArgs = FlyScreen.Ui.Navigation.GalleryNavItemEventArgs;
+using ToolBarItem = FlyScreen.Ui.Avalonia.Controls.ToolBarItem;
 
 namespace FlyScreen.DesktopUi;
 
@@ -63,8 +68,6 @@ public partial class MainWindow : Window
     private UpdateCheckResult? _helpLastCheck;
     private bool _helpUpdateReady;
     private bool _helpFixReady;
-    private bool _progToolModeUpdating;
-    private bool _progToolsCompact;
     private bool _optionsFeatStacked;
     private string? _logProgramId;
     private string? _logProgramName;
@@ -77,8 +80,6 @@ public partial class MainWindow : Window
     private bool _logFilterReady;
     private int _logKnownTotal;
     private AppLogEntry? _logWatermark;
-    private bool _logToolModeUpdating;
-    private bool _logToolsCompact;
     private bool _openProgramLog;
     private EdgeFileDragOverlay? _edgeFileDrag;
     private TrayIcon? _trayIcon;
@@ -136,6 +137,29 @@ public partial class MainWindow : Window
         };
         Opened += OnOpened;
         Closing += OnClosing;
+
+        // 库 ToolBar 在 Relayout/换肤时会重设底色与下边线；本窗口内要求「无底色无边框」，此处守住
+        FlattenToolBar(LayoutActionsBar);
+        FlattenToolBar(XferToolBar);
+    }
+
+    /// <summary>让库 ToolBar 保持透明无边框（库 ApplyChrome 会写回 Layer 底色 + 1px 下边线）。</summary>
+    private static void FlattenToolBar(FlyScreen.Ui.Avalonia.Controls.ToolBar? bar)
+    {
+        if (bar is null) return;
+        void Sync()
+        {
+            if (!bar.Background.Equals(Brushes.Transparent))
+                bar.Background = Brushes.Transparent;
+            if (bar.BorderThickness != default)
+                bar.BorderThickness = default;
+        }
+        bar.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Border.BackgroundProperty || e.Property == Border.BorderThicknessProperty)
+                Sync();
+        };
+        Sync();
     }
 
     /// <summary>
@@ -573,7 +597,7 @@ public partial class MainWindow : Window
         DeviceInventoryList.ItemsSource = _deviceInventory;
         NetworkBreadcrumbHost.Children.Clear();
         NetworkBreadcrumbHost.Children.Add(_networkBreadcrumb);
-        _networkBreadcrumb.SegmentClicked += OnNetworkBreadcrumbClick;
+        _networkBreadcrumb.SegmentClicked += (_, e) => OnNetworkBreadcrumbClick(e.Segment);
         RefreshNetworkBreadcrumb();
         TransferList.ItemsSource = _host.TransferItems;
         _host.TransferItems.CollectionChanged += (_, _) =>
@@ -1017,9 +1041,7 @@ public partial class MainWindow : Window
         s.EnsureLocalMachineSlot();
         SetSecurityKey(s.SecurityKey);
         _twoRowLayout = s.TwoRow;
-        Layout2x2.IsChecked = _twoRowLayout;
-        Layout1x4.IsChecked = !_twoRowLayout;
-
+        SetLayoutSegIndex(_twoRowLayout ? 1 : 0, apply: false);
         WrapMouseCheck.IsChecked = s.WrapMouse;
         ShareClipboardCheck.IsChecked = s.ShareClipboard;
         TransferFileCheck.IsChecked = s.TransferFile;
@@ -1067,7 +1089,7 @@ public partial class MainWindow : Window
         BindThemeCombo(s.UiTheme);
         UiWallpaperStore.ApplyThemePolicy(
             s,
-            ThemePalette.SupportsWallpaper(s.UiTheme),
+            DesktopThemeService.SupportsWallpaper(s.UiTheme),
             switchedOntoWallpaperTheme: false);
         DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
         RefreshWallpaperUi();
@@ -1092,7 +1114,7 @@ public partial class MainWindow : Window
             });
         }
 
-        SecurityKeyBox.IsRevealed = false;
+        SecurityKeyBox.IsPasswordRevealed = false;
         ApplyLayoutGrid();
         RefreshPositionLabels();
         RefreshSlotBoundRemotes();
@@ -1103,59 +1125,23 @@ public partial class MainWindow : Window
 
     private void ApplyLocalizedChrome()
     {
-        NavBasicText.Text = Loc.T("Nav.Basic");
-        NavNetworkText.Text = Loc.T("Nav.Network");
-        NavShareText.Text = Loc.T("Nav.Share");
-        NavSecurityText.Text = Loc.T("Nav.Security");
-        NavAdvancedText.Text = Loc.T("Nav.Advanced");
-        NavProgramsText.Text = Loc.T("Nav.Programs");
-        NavToolsText.Text = Loc.T("Nav.Tools");
+        BuildNavItems();
         ToolsTitleText.Text = Loc.T("Tool.Title");
         ToolsHintText.Text = Loc.T("Tool.Hint");
         if (ToolsImportBtn != null)
             ToolsImportBtn.Content = Loc.T("Tool.Import");
-        NavLogText.Text = Loc.T("Nav.Log");
-        AboutBtnText.Text = Loc.T("Btn.About");
         LogTitleText.Text = Loc.T("Log.Title");
         RefreshToolsPage();
-        LogDownloadBtnText.Text = Loc.T("Log.Download");
-        LogCopyBtnText.Text = Loc.T("Log.Copy");
-        LogClearBtnText.Text = Loc.T("Log.Clear");
-        LogPrevBtnText.Text = Loc.T("Log.Prev");
-        LogNextBtnText.Text = Loc.T("Log.Next");
-        LogLatestBtnText.Text = Loc.T("Log.Latest");
-        LogDateBtnText.Text = Loc.T("Log.Date");
-        ToolTip.SetTip(LogDownloadBtn, Loc.T("Log.Download"));
-        ToolTip.SetTip(LogCopyBtn, Loc.T("Log.SelectTip"));
-        ToolTip.SetTip(LogClearBtn, Loc.T("Log.Clear"));
-        ToolTip.SetTip(LogPrevBtn, Loc.T("Log.Prev"));
-        ToolTip.SetTip(LogNextBtn, Loc.T("Log.Next"));
-        ToolTip.SetTip(LogLatestBtn, Loc.T("Log.Latest"));
-        ToolTip.SetTip(LogDateBtn, Loc.T("Log.Date"));
+        BuildToolBars();
         EnsureLogLevelFilterItems();
         RefreshLogHint();
-        Dispatcher.UIThread.Post(UpdateLogToolMode, DispatcherPriority.Loaded);
         ProgTitleText.Text = Loc.T("Prog.Title");
         ProgHintText.Text = Loc.T("Prog.Hint");
-        ProgAddBtnText.Text = Loc.T("Prog.Add");
-        ProgDeleteBtnText.Text = Loc.T("Prog.Delete");
-        ProgStartBtnText.Text = Loc.T("Prog.Start");
-        ProgStopBtnText.Text = Loc.T("Prog.Stop");
-        ToolTip.SetTip(ProgAddBtn, Loc.T("Prog.Add"));
-        ToolTip.SetTip(ProgDeleteBtn, Loc.T("Prog.Delete"));
-        ToolTip.SetTip(ProgStartBtn, Loc.T("Prog.Start"));
-        ToolTip.SetTip(ProgStopBtn, Loc.T("Prog.Stop"));
         ProgColName.Text = Loc.T("Prog.ColName");
         ProgColLang.Text = Loc.T("Prog.ColLang");
         ProgColSize.Text = Loc.T("Prog.ColSize");
         ProgColStatus.Text = Loc.T("Prog.ColStatus");
         ProgColActions.Text = Loc.T("Prog.ColActions");
-        ToolTip.SetTip(ProgAddBtn, ProgAddBtnText.Text);
-        ToolTip.SetTip(ProgDeleteBtn, ProgDeleteBtnText.Text);
-        ToolTip.SetTip(ProgStartBtn, ProgStartBtnText.Text);
-        ToolTip.SetTip(ProgStopBtn, ProgStopBtnText.Text);
-        UpdateProgToolMode();
-        HelpBtnText.Text = Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", "");
         HelpDocBtn.Content = Loc.T("Help.ShowDoc");
         RefreshHelpToolbarLabels();
         RefreshAboutPage();
@@ -1179,10 +1165,10 @@ public partial class MainWindow : Window
         ApplyTrayLocalized();
         if (XferTitleText != null) XferTitleText.Text = Loc.T("Xfer.Title");
         if (XferHintText != null) XferHintText.Text = Loc.T("Xfer.Hint");
-        if (DirectTransferBtn != null) DirectTransferBtn.Content = Loc.T("Xfer.Direct");
-        if (OpenInboxBtn != null) OpenInboxBtn.Content = Loc.T("Xfer.OpenInbox");
-        if (ReceiveClipboardBtn != null) ReceiveClipboardBtn.Content = Loc.T("Xfer.ReceiveClipboard");
-        if (ClearTransfersBtn != null) ClearTransfersBtn.Content = Loc.T("Xfer.ClearDone");
+        if (DirectTransferBtn != null) DirectTransferBtn.Header = Loc.T("Xfer.Direct");
+        if (OpenInboxBtn != null) OpenInboxBtn.Header = Loc.T("Xfer.OpenInbox");
+        if (ReceiveClipboardBtn != null) ReceiveClipboardBtn.Header = Loc.T("Xfer.ReceiveClipboard");
+        if (ClearTransfersBtn != null) ClearTransfersBtn.Header = Loc.T("Xfer.ClearDone");
         if (XferColDir != null) XferColDir.Text = Loc.T("Xfer.Col.Dir");
         if (XferColName != null) XferColName.Text = Loc.T("Xfer.Col.Name");
         if (XferColPeer != null) XferColPeer.Text = Loc.T("Xfer.Col.Peer");
@@ -1203,6 +1189,7 @@ public partial class MainWindow : Window
         if (DiscoveryTitleText != null) DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
         if (DiscoveryHintText != null) DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
         if (RefreshDiscoveryBtn != null) ToolTip.SetTip(RefreshDiscoveryBtn, Loc.T("Net.RefreshDiscovery"));
+        if (RefreshDiscoveryBtn != null) RefreshDiscoveryBtn.Content = Loc.T("Net.RefreshDiscovery");
         if (DevFilterAll != null) DevFilterAll.Content = Loc.T("Net.Filter.All");
         if (DevFilterLocal != null) DevFilterLocal.Content = Loc.T("Net.Filter.Local");
         if (DevFilterRemote != null) DevFilterRemote.Content = Loc.T("Net.Filter.Remote");
@@ -1215,11 +1202,6 @@ public partial class MainWindow : Window
         RefreshNetworkBreadcrumb();
         Title = Loc.T("App.Name");
         if (SecurityTitleText != null) SecurityTitleText.Text = Loc.T("Sec.Title");
-        if (SecurityKeyBox != null)
-        {
-            SecurityKeyBox.ShowPasswordTip = Loc.T("Sec.ShowPassword");
-            SecurityKeyBox.HidePasswordTip = Loc.T("Sec.HidePassword");
-        }
         if (SecurityHintText != null) SecurityHintText.Text = Loc.T("Sec.Hint");
         if (NewKeyBtn != null) NewKeyBtn.Content = Loc.T("Sec.NewKey");
         if (SyncKeyBtn != null) SyncKeyBtn.Content = Loc.T("Sec.SyncKey");
@@ -1405,9 +1387,9 @@ public partial class MainWindow : Window
             : DesktopThemeService.Light;
         UiWallpaperStore.ApplyThemePolicy(
             s,
-            ThemePalette.SupportsWallpaper(s.UiTheme),
-            switchedOntoWallpaperTheme: !ThemePalette.SupportsWallpaper(prevTheme)
-                && ThemePalette.SupportsWallpaper(s.UiTheme));
+            DesktopThemeService.SupportsWallpaper(s.UiTheme),
+            switchedOntoWallpaperTheme: !DesktopThemeService.SupportsWallpaper(prevTheme)
+                && DesktopThemeService.SupportsWallpaper(s.UiTheme));
         DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
         RefreshWallpaperUi();
         Loc.SetCulture(s.UiLanguage);
@@ -1482,31 +1464,61 @@ public partial class MainWindow : Window
         });
     }
 
-    private void Nav_Changed(object? sender, RoutedEventArgs e)
+    private static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools"];
+
+    /// <summary>构建左侧 GalleryNav 条目（库控件，支持 Fluent/Expanded/Compact）。</summary>
+    private void BuildNavItems()
     {
-        if (_syncingNav) return;
-        // IsCheckedChanged 在勾选/取消时都会触发，只处理变为选中。
-        // 此时同组旧项仍为选中（组管理器在事件之后才取消），不能按控件顺序扫 IsChecked，
-        // 否则第一次点击会被判回当前页，要点第二次才切走。
-        if (sender is not RadioButton { IsChecked: true } rb) return;
-        var index = NavPageIndex(rb);
+        if (ShellNav is null) return;
+
+        var current = ShellNav.SelectedKey;
+        ShellNav.Items.Clear();
+        ShellNav.Items.Add(GalleryNavEntry.Create("Basic", Loc.T("Nav.Basic"), Symbol.Home));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Network", Loc.T("Nav.Network"), Symbol.Network));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Security", Loc.T("Nav.Security"), Symbol.Security));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Advanced", Loc.T("Nav.Advanced"), Symbol.Advanced));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Log", Loc.T("Nav.Log"), Symbol.Log, footer: true));
+        ShellNav.Items.Add(GalleryNavEntry.Create("About", Loc.T("Btn.About"), Symbol.About, footer: true));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));
+
+        if (string.IsNullOrEmpty(current) || Array.IndexOf(NavOrder, current) < 0)
+            current = "Basic";
+        ShellNav.SelectedKey = current;
+    }
+
+    private void ShellNav_ItemInvoked(object? sender, GalleryNavItemEventArgs e)
+    {
+        if (e.Entry.CyclesLayout || _syncingNav) return;
+        var index = Array.IndexOf(NavOrder, e.Entry.Key);
         if (index >= 0)
             ShowPage(index);
     }
 
-    private int NavPageIndex(RadioButton rb)
+    private void ShellNav_SearchQueryChanged(object? sender, FlyScreen.Ui.Navigation.GalleryNavSearchEventArgs e)
+        => NavigateBySearch(e.Query);
+
+    private void NavigateBySearch(string? query)
     {
-        if (ReferenceEquals(rb, NavBasic)) return 0;
-        if (ReferenceEquals(rb, NavAdvanced)) return 1;
-        if (ReferenceEquals(rb, NavNetwork)) return 2;
-        if (ReferenceEquals(rb, NavShare)) return 3;
-        if (ReferenceEquals(rb, NavSecurity)) return 4;
-        if (ReferenceEquals(rb, NavAbout)) return 5;
-        if (ReferenceEquals(rb, NavHelp)) return 6;
-        if (ReferenceEquals(rb, NavLog)) return 7;
-        if (ReferenceEquals(rb, NavPrograms)) return 8;
-        if (ReferenceEquals(rb, NavTools)) return 9;
-        return -1;
+        var q = (query ?? "").Trim();
+        if (string.IsNullOrEmpty(q)) return;
+        if (q.Contains("传输") || q.Contains("文件") || q.Contains("共享") || q.Contains("剪贴")) ShowPage(3);
+        else if (q.Contains("网络") || q.Contains("发现") || q.Contains("网卡") || q.Contains("端口")) ShowPage(2);
+        else if (q.Contains("高级") || q.Contains("热键") || q.Contains("选项") || q.Contains("主题")) ShowPage(1);
+        else if (q.Contains("密钥") || q.Contains("安全")) ShowPage(4);
+        else if (q.Contains("程序") || q.Contains("脚本") || q.Contains("python")) ShowPage(8);
+        else if (q.Contains("工具") || q.Contains("共享设备") || q.Contains("摄像头") || q.Contains("麦克风") || q.Contains("扬声器")) ShowPage(9);
+        else if (q.Contains("日志") || q.Contains("错误")) ShowPage(7);
+        else if (q.Contains("关于") || q.Contains("版本")) ShowPage(5);
+        else if (q.Contains("帮助") || q.Contains("更新") || q.Contains("诊断") || q.Contains("修复")) ShowPage(6);
+        else if (q.Contains("布局") || q.Contains("基础")) ShowPage(0);
+    }
+
+    private void Nav_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_syncingNav) return;
     }
 
     private void ShowPage(int index)
@@ -1525,16 +1537,8 @@ public partial class MainWindow : Window
             PagePrograms.IsVisible = index == 8;
             PageTools.IsVisible = index == 9;
 
-            NavBasic.IsChecked = index == 0;
-            NavAdvanced.IsChecked = index == 1;
-            NavNetwork.IsChecked = index == 2;
-            NavShare.IsChecked = index == 3;
-            NavSecurity.IsChecked = index == 4;
-            NavAbout.IsChecked = index == 5;
-            NavHelp.IsChecked = index == 6;
-            NavLog.IsChecked = index == 7;
-            NavPrograms.IsChecked = index == 8;
-            NavTools.IsChecked = index == 9;
+            if (index >= 0 && index < NavOrder.Length)
+                ShellNav.SelectedKey = NavOrder[index];
         }
         finally
         {
@@ -1559,7 +1563,6 @@ public partial class MainWindow : Window
         else if (index == 8)
         {
             RefreshProgramsPage();
-            Dispatcher.UIThread.Post(UpdateProgToolMode, DispatcherPriority.Loaded);
         }
         else if (index == 9)
             RefreshToolsPage();
@@ -1843,15 +1846,17 @@ public partial class MainWindow : Window
 
         if (!_toolsBreadcrumbWired)
         {
-            _toolsBreadcrumb.SegmentClicked += seg =>
+            _toolsBreadcrumb.SegmentClicked += (_, e) =>
             {
+                var seg = e.Segment;
                 if (string.IsNullOrEmpty(seg.Id))
                     ToolService.Instance.Workspace.ShowCatalog();
                 else
                     ToolService.Instance.Workspace.Activate(seg.Id);
             };
-            _toolsBreadcrumb.SegmentCloseClicked += async seg =>
+            _toolsBreadcrumb.SegmentCloseClicked += async (_, e) =>
             {
+                var seg = e.Segment;
                 if (string.IsNullOrEmpty(seg.Id)) return;
                 var module = ToolService.Instance.Host.Get(seg.Id);
                 if (module != null)
@@ -2180,45 +2185,55 @@ public partial class MainWindow : Window
             p.IsSelected = on;
     }
 
-    private void ProgToolBarHost_SizeChanged(object? sender, SizeChangedEventArgs e)
-        => UpdateProgToolMode();
-
-    /// <summary>程序页工具栏：放得下时图标+文字，放不下时只留图标。</summary>
-    private void UpdateProgToolMode()
+    /// <summary>程序/日志工具条：由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多）。</summary>
+    private void BuildToolBars()
     {
-        if (!IsLoaded || _progToolModeUpdating || ProgToolBarHost.Bounds.Width <= 1)
-            return;
-        _progToolModeUpdating = true;
-        try
-        {
-            var available = ProgToolBarHost.Bounds.Width;
-            // 先显示文字再测；否则 DesiredSize 偏小，永远不切回宽屏
-            SetProgToolCompact(false);
-            ProgToolBar.Measure(new Size(double.PositiveInfinity, 48));
-            var need = ProgToolBar.DesiredSize.Width;
-            SetProgToolCompact(need > available + 0.5);
-        }
-        finally
-        {
-            _progToolModeUpdating = false;
-        }
+        BuildProgToolBar();
+        BuildLogToolBar();
     }
 
-    private void SetProgToolCompact(bool compact)
+    private void BuildProgToolBar()
     {
-        if (_progToolsCompact == compact && ProgAddBtnText.IsVisible == !compact)
-            return;
-        _progToolsCompact = compact;
-        ProgAddBtnText.IsVisible = !compact;
-        ProgDeleteBtnText.IsVisible = !compact;
-        ProgStartBtnText.IsVisible = !compact;
-        ProgStopBtnText.IsVisible = !compact;
-        var pad = compact ? new Thickness(8, 0) : new Thickness(10, 0);
-        ProgAddBtn.Padding = pad;
-        ProgDeleteBtn.Padding = pad;
-        ProgStartBtn.Padding = pad;
-        ProgStopBtn.Padding = pad;
+        if (ProgToolBar is null) return;
+
+        ProgToolBar.Items.Clear();
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Add, Loc.T("Prog.Add"), ProgAdd_Click));
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Prog.Delete"), ProgDelete_Click));
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Play, Loc.T("Prog.Start"), ProgStart_Click));
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Stop, Loc.T("Prog.Stop"), ProgStop_Click));
     }
+
+    private void BuildLogToolBar()
+    {
+        if (LogToolBar is null) return;
+
+        LogToolBar.Items.Clear();
+        LogPrevItem = CreateToolItem(Symbol.ChevronLeft, Loc.T("Log.Prev"), LogPrev_Click);
+        LogNextItem = CreateToolItem(Symbol.ChevronRight, Loc.T("Log.Next"), LogNext_Click);
+        LogLatestItem = CreateToolItem(Symbol.Refresh, Loc.T("Log.Latest"), LogLatest_Click);
+        LogToolBar.Items.Add(LogPrevItem);
+        LogToolBar.Items.Add(LogNextItem);
+        LogToolBar.Items.Add(LogLatestItem);
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Calendar, Loc.T("Log.Date"), LogDate_Click));
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Download, Loc.T("Log.Download"), LogDownload_Click));
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Copy, Loc.T("Log.Copy"), LogCopy_Click,
+            toolTip: Loc.T("Log.SelectTip")));
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Log.Clear"), LogClear_Click));
+    }
+
+    private static ToolBarItem CreateToolItem(
+        Symbol symbol, string header, EventHandler<RoutedEventArgs>? clicked, string? toolTip = null)
+    {
+        var item = new ToolBarItem { Header = header, Icon = symbol };
+        ToolTip.SetTip(item, toolTip ?? header);
+        if (clicked is not null)
+            item.Click += clicked;
+        return item;
+    }
+
+    private ToolBarItem? LogPrevItem;
+    private ToolBarItem? LogNextItem;
+    private ToolBarItem? LogLatestItem;
 
     private async void ProgAdd_Click(object? sender, RoutedEventArgs e)
     {
@@ -2327,10 +2342,7 @@ public partial class MainWindow : Window
         _logProgramName = prog.Name;
         _logPageFromLatest = 0;
         _openProgramLog = true;
-        if (NavLog.IsChecked == true)
-            ShowPage(7);
-        else
-            NavLog.IsChecked = true;
+        ShowPage(7);
     }
 
     private async void ProgRowShare_Click(object? sender, RoutedEventArgs e)
@@ -2402,9 +2414,9 @@ public partial class MainWindow : Window
         _logTotalPages = page.TotalPages;
         _logKnownTotal = page.TotalCount;
         LogPageText.Text = FormatLogPageText(page.TotalCount, page.PageFromLatest, page.TotalPages);
-        LogPrevBtn.IsEnabled = page.HasOlder;
-        LogNextBtn.IsEnabled = page.HasNewer;
-        LogLatestBtn.IsEnabled = page.HasNewer || _logFrom != null || _logTo != null;
+        if (LogPrevItem is not null) LogPrevItem.IsEnabled = page.HasOlder;
+        if (LogNextItem is not null) LogNextItem.IsEnabled = page.HasNewer;
+        if (LogLatestItem is not null) LogLatestItem.IsEnabled = page.HasNewer || _logFrom != null || _logTo != null;
     }
 
     private string FormatLogPageText(int totalCount, int pageFromLatest, int totalPages)
@@ -2434,51 +2446,7 @@ public partial class MainWindow : Window
             _logItems.Add(e);
     }
 
-    private void LogToolBarHost_SizeChanged(object? sender, SizeChangedEventArgs e)
-        => UpdateLogToolMode();
-
-    private void UpdateLogToolMode()
-    {
-        if (!IsLoaded || _logToolModeUpdating || LogToolBarHost.Bounds.Width <= 1)
-            return;
-        _logToolModeUpdating = true;
-        try
-        {
-            var available = LogToolBarHost.Bounds.Width;
-            SetLogToolCompact(false);
-            LogToolBar.Measure(new Size(double.PositiveInfinity, 48));
-            SetLogToolCompact(LogToolBar.DesiredSize.Width > available + 0.5);
-        }
-        finally
-        {
-            _logToolModeUpdating = false;
-        }
-    }
-
-    private void SetLogToolCompact(bool compact)
-    {
-        if (_logToolsCompact == compact && LogPrevBtnText.IsVisible == !compact)
-            return;
-        _logToolsCompact = compact;
-        LogPrevBtnText.IsVisible = !compact;
-        LogNextBtnText.IsVisible = !compact;
-        LogLatestBtnText.IsVisible = !compact;
-        LogDateBtnText.IsVisible = !compact;
-        LogDownloadBtnText.IsVisible = !compact;
-        LogCopyBtnText.IsVisible = !compact;
-        LogClearBtnText.IsVisible = !compact;
-        var pad = compact ? new Thickness(0) : new Thickness(8, 0);
-        var w = compact ? 30.0 : double.NaN;
-        foreach (var b in new[] { LogPrevBtn, LogNextBtn, LogLatestBtn, LogDateBtn, LogDownloadBtn, LogCopyBtn, LogClearBtn })
-        {
-            b.Padding = pad;
-            b.MinWidth = 30;
-            b.Width = w;
-        }
-        var avail = LogToolBarHost.Bounds.Width;
-        LogLevelFilter.Width = compact ? (avail < 240 ? 72 : 84) : 96;
-    }
-
+    /// <summary>日志工具条由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多）。</summary>
     private void ScrollLogToEndQuiet()
     {
         var sv = LogList.FindDescendantOfType<ScrollViewer>();
@@ -2527,9 +2495,9 @@ public partial class MainWindow : Window
             return;
 
         LogPageText.Text = FormatLogPageText(_logKnownTotal, 0, _logTotalPages);
-        LogPrevBtn.IsEnabled = _logKnownTotal > AppLog.DefaultPageSize || _logTotalPages > 1;
-        LogNextBtn.IsEnabled = false;
-        LogLatestBtn.IsEnabled = false;
+        if (LogPrevItem is not null) LogPrevItem.IsEnabled = _logKnownTotal > AppLog.DefaultPageSize || _logTotalPages > 1;
+        if (LogNextItem is not null) LogNextItem.IsEnabled = false;
+        if (LogLatestItem is not null) LogLatestItem.IsEnabled = false;
 
         _logStickToBottom = stick;
         if (stick)
@@ -2629,9 +2597,9 @@ public partial class MainWindow : Window
         _logWatermark = null;
         _logItems.Clear();
         LogPageText.Text = Loc.T("Log.Empty");
-        LogPrevBtn.IsEnabled = false;
-        LogNextBtn.IsEnabled = false;
-        LogLatestBtn.IsEnabled = false;
+        if (LogPrevItem is not null) LogPrevItem.IsEnabled = false;
+        if (LogNextItem is not null) LogNextItem.IsEnabled = false;
+        if (LogLatestItem is not null) LogLatestItem.IsEnabled = false;
     }
 
     private async void LogDownload_Click(object? sender, RoutedEventArgs e)
@@ -3147,24 +3115,31 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LayoutMode_Changed(object? sender, RoutedEventArgs e)
+    private void LayoutSegOne_Click(object? sender, RoutedEventArgs e) => SetLayoutSegIndex(0);
+
+    private void LayoutSegTwo_Click(object? sender, RoutedEventArgs e) => SetLayoutSegIndex(1);
+
+    private void SetLayoutSegIndex(int index, bool apply = true)
     {
+        if (LayoutSegOneBtn != null)
+            LayoutSegOneBtn.Appearance = index == 0 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        if (LayoutSegTwoBtn != null)
+            LayoutSegTwoBtn.Appearance = index == 1 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        if (!apply) return;
         if (_syncingLayout) return;
-        // 只在「选中」时应用，避免 Unchecked 瞬间两边都为 false 导致状态错乱
-        if (sender is not RadioButton { IsChecked: true } rb) return;
-        _twoRowLayout = ReferenceEquals(rb, Layout2x2);
+        _twoRowLayout = index == 1;
         ApplyLayoutGrid();
     }
 
     private void ApplyLayoutGrid()
     {
-        if (Layout1x4 == null || Layout2x2 == null || MachineMatrix == null) return;
+        if (MachineMatrix == null) return;
 
         _syncingLayout = true;
         try
         {
-            Layout1x4.IsChecked = !_twoRowLayout;
-            Layout2x2.IsChecked = _twoRowLayout;
+            var index = _twoRowLayout ? 1 : 0;
+            SetLayoutSegIndex(index, apply: false);
         }
         finally
         {
@@ -3203,8 +3178,7 @@ public partial class MainWindow : Window
         var s = _host.Settings;
         s.EnsureLocalMachineSlot();
         _twoRowLayout = s.TwoRow;
-        Layout2x2.IsChecked = _twoRowLayout;
-        Layout1x4.IsChecked = !_twoRowLayout;
+        SetLayoutSegIndex(_twoRowLayout ? 1 : 0, apply: false);
 
         for (var i = 0; i < 4; i++)
         {
@@ -3249,7 +3223,7 @@ public partial class MainWindow : Window
     private void NewKey_Click(object? sender, RoutedEventArgs e)
     {
         SetSecurityKey(AppSettings.GenerateKey());
-        SecurityKeyBox.IsRevealed = true;
+        SecurityKeyBox.IsPasswordRevealed = true;
     }
 
     private async void SyncKey_Click(object? sender, RoutedEventArgs e)
@@ -3335,10 +3309,13 @@ public partial class MainWindow : Window
             _host.Connections.LocalAnnounceIp,
             _host.Connections.BuildPeerPathContext());
 
-        var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
-            : DevFilterService?.IsChecked == true ? DeviceInventoryItem.KindService
-            : DevFilterLocal?.IsChecked == true ? DeviceInventoryItem.KindLocal
-            : (int?)null;
+        var filter = _devFilterIndex switch
+        {
+            2 => DeviceInventoryItem.KindRemote,
+            3 => DeviceInventoryItem.KindService,
+            1 => DeviceInventoryItem.KindLocal,
+            _ => (int?)null
+        };
 
         var filtered = filter is int kind
             ? items.Where(i => i.Kind == kind).ToList()
@@ -3491,8 +3468,25 @@ public partial class MainWindow : Window
             QueueDiscoveryRefresh();
     }
 
-    private void DevFilter_Changed(object? sender, RoutedEventArgs e)
+    private void DevFilter_Click(object? sender, RoutedEventArgs e)
     {
+        if (sender is not Control c || c.Tag is not string tag || !int.TryParse(tag, out var index))
+            return;
+        SetDeviceFilter(index);
+    }
+
+    /// <summary>设备筛选当前项（0 全部 / 1 本地 / 2 远程 / 3 服务）。</summary>
+    private int _devFilterIndex;
+
+    private void SetDeviceFilter(int index)
+    {
+        _devFilterIndex = index;
+        var map = new[] { DevFilterAll, DevFilterLocal, DevFilterRemote, DevFilterService };
+        for (var i = 0; i < map.Length; i++)
+        {
+            if (map[i] is { } btn)
+                btn.Appearance = i == index ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        }
         if (IsLoaded) QueueDiscoveryRefresh();
     }
 
@@ -4785,7 +4779,7 @@ public partial class MainWindow : Window
 
     private void BindThemeCombo(string? selectedId)
     {
-        var items = ThemePalette.All
+        var items = DesktopThemeService.Options
             .Select(t => new ThemeListItem(t.Id, Loc.T(t.DisplayLocKey)))
             .ToList();
         ThemeCombo.ItemsSource = items;
@@ -4807,7 +4801,7 @@ public partial class MainWindow : Window
     {
         if (WallpaperPanel == null || WallpaperPathText == null) return;
         var themeId = ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
-        WallpaperPanel.IsVisible = ThemePalette.SupportsWallpaper(themeId);
+        WallpaperPanel.IsVisible = DesktopThemeService.SupportsWallpaper(themeId);
         var name = UiWallpaperStore.DisplayName(_host.Settings.UiWallpaperPath);
         WallpaperPathText.Text = string.IsNullOrEmpty(name) ? Loc.T("Sys.WallpaperNone") : name;
     }
@@ -4843,7 +4837,7 @@ public partial class MainWindow : Window
         _host.Settings.Save();
         RefreshWallpaperUi();
         var themeId = ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
-        if (ThemePalette.SupportsWallpaper(themeId))
+        if (DesktopThemeService.SupportsWallpaper(themeId))
             DesktopThemeService.Apply(themeId, this, _host.Settings.UiWallpaperPath);
     }
 
@@ -4863,3 +4857,4 @@ public partial class MainWindow : Window
         public override string ToString() => Display;
     }
 }
+

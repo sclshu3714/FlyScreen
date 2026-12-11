@@ -1,14 +1,18 @@
 <Window x:Class="FlyScreen.ProgramSettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
         Title="设置" Height="520" Width="420"
         WindowStartupLocation="CenterOwner"
-        Background="#F8FAFC">
+        Background="{DynamicResource WinBg}"
+        Foreground="{DynamicResource Text}"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontSize="13">
   <DockPanel Margin="16">
-    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-      <Button Content="取消" Width="88" Margin="0,0,8,0" Click="Cancel_Click"/>
-      <Button Content="保存" Width="88" IsDefault="True" Click="Save_Click"/>
-    </StackPanel>
+    <ui:ButtonGroup DockPanel.Dock="Bottom" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
+      <ui:Button Content="取消" Click="Cancel_Click"/>
+      <ui:Button Content="保存" Appearance="Primary" IsDefault="True" Click="Save_Click"/>
+    </ui:ButtonGroup>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="FieldsHost"/>
     </ScrollViewer>

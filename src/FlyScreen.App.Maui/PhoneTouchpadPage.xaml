@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
              xmlns:local="clr-namespace:FlyScreen.AppMaui"
              x:Class="FlyScreen.AppMaui.PhoneTouchpadPage"
              Title="触控板"
@@ -11,24 +12,24 @@
 
     <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
       <VerticalStackLayout Spacing="2" VerticalOptions="Center">
-        <Label Text="玄鸟 · 触控板" FontSize="18" FontAttributes="Bold" />
-        <Label x:Name="StatusLabel" Text="连接桌面后即可控制"
+        <ui:TextBlock Text="玄鸟 · 触控板" FontSize="18" FontAttributes="Bold" />
+        <ui:TextBlock x:Name="StatusLabel" Text="连接桌面后即可控制"
                TextColor="{StaticResource Muted}" FontSize="11" LineBreakMode="TailTruncation" />
       </VerticalStackLayout>
 
-      <Button x:Name="KeyboardToggleBtn" Grid.Column="1" Text="键盘"
-              Style="{StaticResource NormalBtn}"
+      <ui:Button x:Name="KeyboardToggleBtn" Grid.Column="1" Text="键盘"
+              Appearance="Secondary"
               MinimumWidthRequest="0" HeightRequest="34" Padding="12,0"
               VerticalOptions="Center" Clicked="KeyboardToggle_Clicked" />
 
       <!-- 对齐电脑端标题栏「投影」：手机无自定义标题栏，放在触控板顶栏 -->
-      <Button x:Name="ProjectBtn" Grid.Column="2" Text="投影"
-              Style="{StaticResource NormalBtn}"
+      <ui:Button x:Name="ProjectBtn" Grid.Column="2" Text="投影"
+              Appearance="Secondary"
               MinimumWidthRequest="0" HeightRequest="34" Padding="12,0"
               VerticalOptions="Center" Clicked="OpenProjection_Clicked" />
 
-      <Button x:Name="BackBtn" Grid.Column="3" Text="返回"
-              Style="{StaticResource NormalBtn}"
+      <ui:Button x:Name="BackBtn" Grid.Column="3" Text="返回"
+              Appearance="Secondary"
               MinimumWidthRequest="0" HeightRequest="34" Padding="10,0"
               VerticalOptions="Center" Clicked="Back_Clicked" />
     </Grid>
@@ -38,11 +39,11 @@
               Stroke="{StaticResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 12">
         <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="4"
                              InputTransparent="True">
-          <Label Text="⬤" FontSize="10" TextColor="{StaticResource Blue}"
+          <ui:TextBlock Text="⬤" FontSize="10" TextColor="{StaticResource Blue}"
                  HorizontalTextAlignment="Center" />
-          <Label Text="左键" FontSize="15" FontAttributes="Bold"
+          <ui:TextBlock Text="左键" FontSize="15" FontAttributes="Bold"
                  HorizontalTextAlignment="Center" />
-          <Label Text="点击" FontSize="11" TextColor="{StaticResource Muted}"
+          <ui:TextBlock Text="点击" FontSize="11" TextColor="{StaticResource Muted}"
                  HorizontalTextAlignment="Center" />
         </VerticalStackLayout>
       </Border>
@@ -51,13 +52,13 @@
               Stroke="{StaticResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 12">
         <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="2"
                              InputTransparent="True">
-          <Label Text="↑" FontSize="14" TextColor="{StaticResource Muted}"
+          <ui:TextBlock Text="↑" FontSize="14" TextColor="{StaticResource Muted}"
                  HorizontalTextAlignment="Center" />
-          <Label Text="滚轮" FontSize="15" FontAttributes="Bold"
+          <ui:TextBlock Text="滚轮" FontSize="15" FontAttributes="Bold"
                  HorizontalTextAlignment="Center" />
-          <Label Text="轻点中键 · 上下滑滚轮" FontSize="11" TextColor="{StaticResource Muted}"
+          <ui:TextBlock Text="轻点中键 · 上下滑滚轮" FontSize="11" TextColor="{StaticResource Muted}"
                  HorizontalTextAlignment="Center" />
-          <Label Text="↓" FontSize="14" TextColor="{StaticResource Muted}"
+          <ui:TextBlock Text="↓" FontSize="14" TextColor="{StaticResource Muted}"
                  HorizontalTextAlignment="Center" />
         </VerticalStackLayout>
       </Border>
@@ -66,11 +67,11 @@
               Stroke="{StaticResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 12">
         <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="4"
                              InputTransparent="True">
-          <Label Text="⬤" FontSize="10" TextColor="{StaticResource Muted}"
+          <ui:TextBlock Text="⬤" FontSize="10" TextColor="{StaticResource Muted}"
                  HorizontalTextAlignment="Center" />
-          <Label Text="右键" FontSize="15" FontAttributes="Bold"
+          <ui:TextBlock Text="右键" FontSize="15" FontAttributes="Bold"
                  HorizontalTextAlignment="Center" />
-          <Label Text="点击" FontSize="11" TextColor="{StaticResource Muted}"
+          <ui:TextBlock Text="点击" FontSize="11" TextColor="{StaticResource Muted}"
                  HorizontalTextAlignment="Center" />
         </VerticalStackLayout>
       </Border>
@@ -83,9 +84,9 @@
         <Grid x:Name="PadArea" BackgroundColor="Transparent">
           <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center"
                                Spacing="6" InputTransparent="True">
-            <Label Text="触控板" FontSize="16" FontAttributes="Bold"
+            <ui:TextBlock Text="触控板" FontSize="16" FontAttributes="Bold"
                    TextColor="{StaticResource Muted}" HorizontalTextAlignment="Center" />
-            <Label Text="滑动移动 · 轻点=左键 · 「键盘」直发电脑"
+            <ui:TextBlock Text="滑动移动 · 轻点=左键 · 「键盘」直发电脑"
                    FontSize="12" TextColor="{StaticResource Muted}"
                    HorizontalTextAlignment="Center" />
           </VerticalStackLayout>
@@ -112,7 +113,7 @@
                  IsSpellCheckEnabled="True"
                  BackgroundColor="Transparent"
                  Completed="KeyboardEntry_Completed" />
-          <Button Grid.Column="1" Text="收起" Style="{StaticResource NormalBtn}"
+          <ui:Button Grid.Column="1" Text="收起" Appearance="Secondary"
                   MinimumWidthRequest="56" Padding="10,0" Clicked="DismissKeyboard_Clicked" />
         </Grid>
       </Grid>

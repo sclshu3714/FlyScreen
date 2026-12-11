@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Text;
-using FlyScreen.AppMaui.Controls;
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
 using FlyScreen.AppMaui.Services;
@@ -15,15 +14,19 @@ using FlyScreen.Services.ScreenExtend;
 using FlyScreen.Services.Tools;
 using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Theme;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 using Microsoft.Maui.Controls.Shapes;
 using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 
+using BreadcrumbSegment = FlyScreen.Ui.Navigation.CapsuleBreadcrumbSegment;
+using MauiUiProfile = FlyScreen.AppMaui.Helpers.MauiUiProfile;
+
 namespace FlyScreen.AppMaui;
 
-public partial class MainPage : ContentPage, IWallpaperHost
+public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpaperHost
 {
     private readonly MauiAppHost _host;
     private ObservableCollection<DiscoveredPeer> _discovery = [];
@@ -41,6 +44,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
     private int _pageIndex;
     private bool _initialPageChosen;
     private bool _twoRow = true;
+    private bool _syncingLayoutSeg;
+    private int _devFilterIndex;
     private MachineSlot? _selected;
     private IDispatcherTimer? _statusTimer;
     private const string DragSlotKey = "FlyScreen.MachineSlot";
@@ -137,6 +142,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             DeviceInfo.Platform == DevicePlatform.Android
             && (DeviceInfo.Idiom == DeviceIdiom.Phone || DeviceInfo.Idiom == DeviceIdiom.Tablet);
         AutoStartCheck.IsEnabled = _host.Platform.SupportsAutoStart;
+        ShellNav.ItemInvoked += ShellNav_ItemInvoked;
         Loaded += OnLoaded;
         SizeChanged += OnPageSizeChanged;
         Unloaded += OnUnloaded;
@@ -159,7 +165,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         Loc.SetCulture(_host.Settings.UiLanguage);
         UiWallpaperStore.ApplyThemePolicy(
             _host.Settings,
-            ThemePalette.SupportsWallpaper(_host.Settings.UiTheme),
+            MauiThemeService.SupportsWallpaper(_host.Settings.UiTheme),
             switchedOntoWallpaperTheme: false);
         MauiThemeService.Apply(_host.Settings.UiTheme, this, _host.Settings.UiWallpaperPath);
         LoadUi();
@@ -765,14 +771,16 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (!compact)
             _navOpen = false;
 
-        SidePane.WidthRequest = compact ? 260 : 168;
+        // 侧栏宽度由控件库 GalleryNav 的 LayoutMode 决定（Expanded/Fluent/Compact）
+        var paneWidth = ShellNav.PaneWidth;
+        SidePane.WidthRequest = compact ? Math.Max(paneWidth, 240) : paneWidth;
         SidePane.IsVisible = !compact || _navOpen;
         NavScrim.IsVisible = compact && _navOpen;
         // 自定义壁纸 + 窄屏抽屉：侧栏实心，避免菜单透出主内容
         MauiThemeService.ApplyDrawerSurface(SidePane, opaque: compact && _navOpen);
 
         // 宽屏：主区左侧让出固定侧栏；窄屏主区全宽
-        MainPane.Margin = compact ? new Thickness(0) : new Thickness(168, 0, 0, 0);
+        MainPane.Margin = compact ? new Thickness(0) : new Thickness(paneWidth, 0, 0, 0);
         MainPane.Padding = new Thickness(metrics.PagePad);
 
         ApplyUiChrome(metrics);
@@ -780,8 +788,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
         ApplyLayoutActionsPlacement(compact);
         ApplyOptionsPlacement(compact);
         EnsureOptionsScrollPolicy();
-        ApplyProgToolbarLabels(iconOnly: compact || width < 560 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
-        ApplyLogToolbarLabels(iconOnly: compact || width < 720 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
         ApplyXferToolbarLabels(iconOnly: compact || width < 640 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
         ApplyProgListColumns();
         ApplyXferListColumns();
@@ -871,7 +877,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (RefreshDiscoveryBtn != null)
         {
             RefreshDiscoveryBtn.HeightRequest = m.ConnBtn;
-            RefreshDiscoveryBtn.WidthRequest = m.ConnBtn;
+            RefreshDiscoveryBtn.WidthRequest = -1;
         }
     }
 
@@ -1174,38 +1180,15 @@ public partial class MainPage : ContentPage, IWallpaperHost
         ApplyXferToolbarLabels(forceIcon);
     }
 
-    /// <summary>传输工具栏：窄屏只留符号，避免按钮被裁切。</summary>
+    /// <summary>传输按钮组：文字由控件库 ButtonGroup/Button 自适应换行，这里只刷新文案。</summary>
     private void ApplyXferToolbarLabels(bool iconOnly)
     {
         if (DirectTransferBtn == null) return;
-        if (iconOnly)
-        {
-            MauiAppIcons.SetIconOnly(DirectTransferBtn, IconCodes.Upload);
-            MauiAppIcons.SetIconOnly(OpenInboxBtn, IconCodes.FileFolder);
-            MauiAppIcons.SetIconOnly(ReceiveClipboardBtn, IconCodes.Download);
-            MauiAppIcons.SetIconOnly(ClearTransfersBtn, IconCodes.Close);
-        }
-        else
-        {
-            MauiAppIcons.SetIconButton(DirectTransferBtn, IconCodes.Upload, Loc.T("Xfer.Direct"));
-            MauiAppIcons.SetIconButton(OpenInboxBtn, IconCodes.FileFolder, Loc.T("Xfer.OpenInbox"));
-            MauiAppIcons.SetIconButton(ReceiveClipboardBtn, IconCodes.Download, Loc.T("Xfer.ReceiveClipboard"));
-            MauiAppIcons.SetIconButton(ClearTransfersBtn, IconCodes.Close, Loc.T("Xfer.ClearDone"));
-        }
 
-        var pad = iconOnly ? new Thickness(0) : new Thickness(10, 0);
-        var btnH = _ui.IconToolBtn;
-        foreach (var b in new[] { DirectTransferBtn, OpenInboxBtn, ReceiveClipboardBtn, ClearTransfersBtn })
-        {
-            b.Padding = pad;
-            b.HeightRequest = btnH;
-            b.MinimumWidthRequest = iconOnly ? btnH : 36;
-            b.MaximumWidthRequest = iconOnly ? btnH : 160;
-            b.WidthRequest = iconOnly ? btnH : -1;
-        }
-
-        if (XferToolSep != null)
-            XferToolSep.IsVisible = !iconOnly;
+        DirectTransferBtn.Header = Loc.T("Xfer.Direct");
+        OpenInboxBtn.Header = Loc.T("Xfer.OpenInbox");
+        ReceiveClipboardBtn.Header = Loc.T("Xfer.ReceiveClipboard");
+        ClearTransfersBtn.Header = Loc.T("Xfer.ClearDone");
 
         ToolTipProperties.SetText(DirectTransferBtn, Loc.T("Xfer.Direct"));
         ToolTipProperties.SetText(OpenInboxBtn, Loc.T("Xfer.OpenInbox"));
@@ -1747,91 +1730,73 @@ public partial class MainPage : ContentPage, IWallpaperHost
         // 窄宽或矮屏：隐藏提示文字、按钮只留符号
         var narrow = compact || Width < 520 || shortH || (Height > 0 && Height < 420);
         LayoutDragTipText.IsVisible = !narrow && _ui.ShowPageHints;
-        ApplyLayoutToolbarLabels(iconOnly: narrow);
 
-        var btnH = _ui.IconToolBtn;
-        foreach (var b in new[] { AddMachineBtn, RemoveMachineBtn, ReconnectBtn, TouchpadBtn })
-        {
-            if (b == null) continue;
-            b.HeightRequest = btnH;
-            if (narrow)
-            {
-                b.WidthRequest = btnH;
-                b.MinimumWidthRequest = btnH;
-            }
-            else
-            {
-                b.ClearValue(VisualElement.WidthRequestProperty);
-                b.MinimumWidthRequest = 36;
-            }
-        }
+        // 工具条由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多），不再逐个改按钮宽高
     }
 
     private void ApplyLayoutToolbarLabels(bool iconOnly)
     {
         if (AddMachineBtn == null) return;
-        if (iconOnly)
-        {
-            MauiAppIcons.SetIconOnly(AddMachineBtn, IconCodes.Add);
-            MauiAppIcons.SetIconOnly(RemoveMachineBtn, IconCodes.Minus);
-            MauiAppIcons.SetIconOnly(ReconnectBtn, IconCodes.Refresh);
-            if (TouchpadBtn != null && TouchpadBtn.IsVisible)
-                MauiAppIcons.SetIconOnly(TouchpadBtn, IconCodes.Keyboard);
-        }
-        else
-        {
-            MauiAppIcons.SetIconButton(AddMachineBtn, IconCodes.Add, Loc.T("Layout.AddTool"));
-            MauiAppIcons.SetIconButton(RemoveMachineBtn, IconCodes.Minus, Loc.T("Layout.RemoveTool"));
-            MauiAppIcons.SetIconButton(ReconnectBtn, IconCodes.Refresh, Loc.T("Layout.ReconnectTool"));
-            if (TouchpadBtn != null && TouchpadBtn.IsVisible)
-                MauiAppIcons.SetIconButton(TouchpadBtn, IconCodes.Keyboard, "触控板");
-        }
-        var layoutPad = iconOnly ? new Thickness(0) : new Thickness(10, 0);
-        AddMachineBtn.Padding = layoutPad;
-        RemoveMachineBtn.Padding = layoutPad;
-        ReconnectBtn.Padding = layoutPad;
+        // 文案走 ToolBarItem.Header，宽度与图标折叠交给 ToolBar.DisplayMode
+        AddMachineBtn.Header = Loc.T("Layout.Add");
+        RemoveMachineBtn.Header = Loc.T("Layout.Remove");
+        ReconnectBtn.Header = Loc.T("Layout.Reconnect");
+        ToolTipProperties.SetText(AddMachineBtn, Loc.T("Layout.AddTool"));
+        ToolTipProperties.SetText(RemoveMachineBtn, Loc.T("Layout.RemoveTool"));
+        ToolTipProperties.SetText(ReconnectBtn, Loc.T("Layout.ReconnectTool"));
         if (TouchpadBtn != null)
-            TouchpadBtn.Padding = layoutPad;
+            ToolTipProperties.SetText(TouchpadBtn, "触控板");
     }
 
     private bool _logToolsIconOnly;
 
-    /// <summary>程序页工具栏：宽屏符号+文字，窄屏只留符号（垂直天然居中）。</summary>
-    private void ApplyProgToolbarLabels(bool iconOnly)
+    /// <summary>程序/日志工具条：由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多）。</summary>
+    private void BuildToolBars()
     {
-        if (ProgAddBtn == null) return;
-        if (iconOnly)
-        {
-            MauiAppIcons.SetIconOnly(ProgAddBtn, IconCodes.Add);
-            MauiAppIcons.SetIconOnly(ProgDeleteBtn, IconCodes.Delete);
-            MauiAppIcons.SetIconOnly(ProgStartBtn, IconCodes.Play);
-            MauiAppIcons.SetIconOnly(ProgStopBtn, IconCodes.Stop);
-        }
-        else
-        {
-            MauiAppIcons.SetIconButton(ProgAddBtn, IconCodes.Add, Loc.T("Prog.Add"));
-            MauiAppIcons.SetIconButton(ProgDeleteBtn, IconCodes.Delete, Loc.T("Prog.Delete"));
-            MauiAppIcons.SetIconButton(ProgStartBtn, IconCodes.Play, Loc.T("Prog.Start"));
-            MauiAppIcons.SetIconButton(ProgStopBtn, IconCodes.Stop, Loc.T("Prog.Stop"));
-        }
-        var pad = iconOnly ? new Thickness(0) : new Thickness(10, 0);
-        var btnH = _ui.IconToolBtn;
-        foreach (var b in new[] { ProgAddBtn, ProgDeleteBtn, ProgStartBtn, ProgStopBtn })
-        {
-            b.Padding = pad;
-            b.HeightRequest = btnH;
-            if (iconOnly)
-            {
-                b.WidthRequest = btnH;
-                b.MinimumWidthRequest = btnH;
-            }
-            else
-            {
-                b.ClearValue(VisualElement.WidthRequestProperty);
-                b.MinimumWidthRequest = 36;
-            }
-        }
+        BuildProgToolBar();
+        BuildLogToolBar();
     }
+
+    private void BuildProgToolBar()
+    {
+        if (ProgToolBar is null) return;
+
+        ProgToolBar.Items.Clear();
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Add, Loc.T("Prog.Add"), (_, _) => ProgAdd_Clicked(null, EventArgs.Empty)));
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Prog.Delete"), (_, _) => ProgDelete_Clicked(null, EventArgs.Empty)));
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Play, Loc.T("Prog.Start"), (_, _) => ProgStart_Clicked(null, EventArgs.Empty)));
+        ProgToolBar.Items.Add(CreateToolItem(Symbol.Stop, Loc.T("Prog.Stop"), (_, _) => ProgStop_Clicked(null, EventArgs.Empty)));
+    }
+
+    private void BuildLogToolBar()
+    {
+        if (LogToolBar is null) return;
+
+        LogToolBar.Items.Clear();
+        LogPrevItem = CreateToolItem(Symbol.ChevronLeft, Loc.T("Log.Prev"), (_, _) => LogPrev_Clicked(null, EventArgs.Empty));
+        LogNextItem = CreateToolItem(Symbol.ChevronRight, Loc.T("Log.Next"), (_, _) => LogNext_Clicked(null, EventArgs.Empty));
+        LogLatestItem = CreateToolItem(Symbol.Refresh, Loc.T("Log.Latest"), (_, _) => LogLatest_Clicked(null, EventArgs.Empty));
+        LogToolBar.Items.Add(LogPrevItem);
+        LogToolBar.Items.Add(LogNextItem);
+        LogToolBar.Items.Add(LogLatestItem);
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Calendar, Loc.T("Log.Date"), (_, _) => LogDate_Clicked(null, EventArgs.Empty)));
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Download, Loc.T("Log.Download"), (_, _) => LogDownload_Clicked(null, EventArgs.Empty)));
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Copy, Loc.T("Log.Copy"), (_, _) => LogCopy_Clicked(null, EventArgs.Empty)));
+        LogToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Log.Clear"), (_, _) => LogClear_Clicked(null, EventArgs.Empty)));
+    }
+
+    private static FlyScreen.Ui.Maui.Controls.ToolBarItem CreateToolItem(
+        Symbol symbol, string header, EventHandler? clicked)
+    {
+        var item = new FlyScreen.Ui.Maui.Controls.ToolBarItem { Header = header, Icon = symbol };
+        if (clicked is not null)
+            item.Clicked += clicked;
+        return item;
+    }
+
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? LogPrevItem;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? LogNextItem;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? LogLatestItem;
 
     private void MenuBtn_Clicked(object? sender, EventArgs e)
     {
@@ -1847,38 +1812,24 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
     private void ApplyNavButtonTexts()
     {
-        NavBasicText.Text = Loc.T("Nav.Basic");
-        NavNetworkText.Text = Loc.T("Nav.Network");
-        NavShareText.Text = Loc.T("Nav.Share");
-        NavSecurityText.Text = Loc.T("Nav.Security");
-        NavAdvancedText.Text = Loc.T("Nav.Advanced");
-        NavProgramsText.Text = Loc.T("Nav.Programs");
-        NavToolsText.Text = Loc.T("Nav.Tools");
+        BuildNavItems();
         ToolsTitleText.Text = Loc.T("Tool.Title");
         ToolsHintText.Text = Loc.T("Tool.Hint");
         if (ToolsImportBtn != null)
             ToolsImportBtn.Text = Loc.T("Tool.Import");
-        NavLogText.Text = Loc.T("Nav.Log");
-        AboutBtnText.Text = Loc.T("Btn.About");
         LogTitleText.Text = Loc.T("Log.Title");
         RefreshToolsPage();
         EnsureLogLevelFilterItems();
-        ApplyLogToolbarLabels(_logToolsIconOnly);
+        BuildToolBars();
         RefreshLogHint();
         ProgTitleText.Text = Loc.T("Prog.Title");
         ProgHintText.Text = Loc.T(
             InProcessProgramExecutor.IsMobileHost ? "Prog.HintMobile" : "Prog.Hint");
-        ToolTipProperties.SetText(ProgAddBtn, Loc.T("Prog.Add"));
-        ToolTipProperties.SetText(ProgDeleteBtn, Loc.T("Prog.Delete"));
-        ToolTipProperties.SetText(ProgStartBtn, Loc.T("Prog.Start"));
-        ToolTipProperties.SetText(ProgStopBtn, Loc.T("Prog.Stop"));
         ProgColName.Text = Loc.T("Prog.ColName");
         ProgColLang.Text = Loc.T("Prog.ColLang");
         ProgColSize.Text = Loc.T("Prog.ColSize");
         ProgColStatus.Text = Loc.T("Prog.ColStatus");
         ProgColActions.Text = Loc.T("Prog.ColActions");
-        ApplyProgToolbarLabels(_compactLayout || Width > 0 && Width < 560);
-        HelpBtnText.Text = Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", "");
     }
 
     private void LoadUi()
@@ -1887,8 +1838,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
         s.EnsureLocalMachineSlot();
         KeyEntry.Password = s.SecurityKey ?? "";
         KeyEntry.IsRevealed = false;
-        KeyEntry.InnerEntry.StyleClass = new List<string> { "Mono" };
-        KeyEntry.InnerEntry.FontSize = 14;
+        KeyEntry.StyleClass = new List<string> { "Mono" };
         _twoRow = s.TwoRow;
         ApplyLayoutModeButtons();
 
@@ -1946,7 +1896,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         Title = Loc.T("App.Name");
         PhoneTitleLabel.Text = Loc.T("App.Name");
-        SearchEntry.Placeholder = Loc.T("Search.Placeholder") + "…";
+        ShellNav.SearchPlaceholder = Loc.T("Search.Placeholder");
 
         ApplyNavButtonTexts();
         HelpDocBtn.Text = Loc.T("Help.ShowDoc");
@@ -2035,11 +1985,11 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (ConnColOp != null) ConnColOp.Text = Loc.T("Net.Col.Action");
         DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
         DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
-        MauiAppIcons.SetIconOnly(RefreshDiscoveryBtn, IconCodes.Refresh, 16);
-        if (DevFilterAll != null) DevFilterAll.Content = Loc.T("Net.Filter.All");
-        if (DevFilterLocal != null) DevFilterLocal.Content = Loc.T("Net.Filter.Local");
-        if (DevFilterRemote != null) DevFilterRemote.Content = Loc.T("Net.Filter.Remote");
-        if (DevFilterService != null) DevFilterService.Content = Loc.T("Net.Filter.Service");
+        MauiAppIcons.SetIconButton(RefreshDiscoveryBtn, IconCodes.Refresh, Loc.T("Net.RefreshDiscovery"), 16, 6);
+        if (DevFilterAll != null) DevFilterAll.Text = Loc.T("Net.Filter.All");
+        if (DevFilterLocal != null) DevFilterLocal.Text = Loc.T("Net.Filter.Local");
+        if (DevFilterRemote != null) DevFilterRemote.Text = Loc.T("Net.Filter.Remote");
+        if (DevFilterService != null) DevFilterService.Text = Loc.T("Net.Filter.Service");
         if (DevColName != null) DevColName.Text = Loc.T("Net.Col.DeviceName");
         if (DevColKind != null) DevColKind.Text = Loc.T("Net.Col.Kind");
         if (DevColAddr != null) DevColAddr.Text = Loc.T("Net.Col.Address");
@@ -2245,23 +2195,24 @@ public partial class MainPage : ContentPage, IWallpaperHost
             return;
         }
 
-        if (slot.IsLocal)
-        {
-            border.StrokeThickness = 2;
-            border.Stroke = (Color)resources["Success"];
-            border.BackgroundColor = resources.ContainsKey("SuccessSoft")
-                ? (Color)resources["SuccessSoft"]
-                : Color.FromArgb("#ECFDF5");
-            border.Opacity = slot.Enabled ? 1 : 0.9;
-            return;
-        }
-
         border.StrokeThickness = 1;
         border.Stroke = (Color)resources["Line"];
         border.BackgroundColor = slot.Enabled
             ? (Color)resources["CardBg"]
             : (Color)resources["MatrixBg"];
         border.Opacity = slot.Enabled ? 1 : 0.9;
+    }
+
+    /// <summary>鼠标悬停：仅提亮底色，不改变语义色（选中/拖拽落点优先）。</summary>
+    private static void ApplySlotHoverChrome(Border border, MachineSlot slot)
+    {
+        if (!slot.Enabled || slot.IsSelected || slot.IsDropTarget)
+            return;
+
+        var resources = Application.Current!.Resources;
+        border.BackgroundColor = resources.ContainsKey("ControlFillHover")
+            ? (Color)resources["ControlFillHover"]
+            : Color.FromArgb("#334155");
     }
 
     private void RestoreMatrixDragVisual(MachineSlot slot, bool dragging, Point pos)
@@ -2297,9 +2248,11 @@ public partial class MainPage : ContentPage, IWallpaperHost
         };
         ApplySlotCardChrome(border, slot);
 
-        var statusColor = slot.IsLocal || slot.OutboundOk || slot.InboundOk
+        var statusColor = slot.IsLinkActive
             ? (Color)Application.Current!.Resources["Success"]
-            : (Color)Application.Current!.Resources["Muted"];
+            : slot.IsLinkOneWay
+                ? (Color)Application.Current!.Resources["Blue"]
+                : (Color)Application.Current!.Resources["Muted"];
 
         View main;
         if (_twoRow)
@@ -2432,7 +2385,25 @@ public partial class MainPage : ContentPage, IWallpaperHost
             border.Content = main;
         }
         AttachSlotGestures(border, slot);
+        AttachSlotHover(border, slot);
         return border;
+    }
+
+    /// <summary>桌面端指针悬停（手机无鼠标，手势不会触发）。</summary>
+    private void AttachSlotHover(Border border, MachineSlot slot)
+    {
+        var hover = new PointerGestureRecognizer();
+        hover.PointerEntered += (_, _) =>
+        {
+            if (!_matrixDragging)
+                ApplySlotHoverChrome(border, slot);
+        };
+        hover.PointerExited += (_, _) =>
+        {
+            if (!_matrixDragging)
+                ApplySlotCardChrome(border, slot);
+        };
+        border.GestureRecognizers.Add(hover);
     }
 
     private View CreateRemoteMenuButton(MachineSlot slot)
@@ -3179,16 +3150,31 @@ public partial class MainPage : ContentPage, IWallpaperHost
         RebuildMatrix();
     }
 
-    private void ApplyLayoutModeButtons()
+    private void ApplyLayoutModeButtons() => SetLayoutSegIndex(_twoRow ? 1 : 0);
+
+    /// <summary>布局模式当前项（0=1×4，1=2×2）；按钮组无 SelectedIndex，由外观态体现。</summary>
+    private void SetLayoutSegIndex(int index)
     {
-        try
+        if (LayoutSegOneBtn == null || LayoutSegTwoBtn == null) return;
+        LayoutSegOneBtn.Appearance = index == 0 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        LayoutSegTwoBtn.Appearance = index == 1 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+    }
+
+    private void LayoutSegOne_Clicked(object? sender, EventArgs e) => SetLayoutMode(twoRow: false);
+
+    private void LayoutSegTwo_Clicked(object? sender, EventArgs e) => SetLayoutMode(twoRow: true);
+
+    private void SetLayoutMode(bool twoRow)
+    {
+        if (_twoRow == twoRow)
         {
-            var active = (Style)Application.Current!.Resources["SegBtnActive"];
-            var normal = (Style)Application.Current!.Resources["SegBtn"];
-            Layout1x4Btn.Style = _twoRow ? normal : active;
-            Layout2x2Btn.Style = _twoRow ? active : normal;
+            SetLayoutSegIndex(twoRow ? 1 : 0);
+            return;
         }
-        catch { /* ignore */ }
+        _twoRow = twoRow;
+        SetLayoutSegIndex(twoRow ? 1 : 0);
+        foreach (var s in _slots) s.SetLayoutHint(_twoRow);
+        RebuildMatrix();
     }
 
     private void ShowPage(int index)
@@ -3212,27 +3198,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         try
         {
-            var normal = (Style)Application.Current!.Resources["SideNavBtn"];
-            var active = (Style)Application.Current!.Resources["SideNavBtnActive"];
-            var labelNormal = (Style)Application.Current!.Resources["SideNavLabel"];
-            var labelActive = (Style)Application.Current!.Resources["SideNavLabelActive"];
-
-            void SetNav(Button btn, Label label, bool on)
-            {
-                btn.Style = on ? active : normal;
-                label.Style = on ? labelActive : labelNormal;
-            }
-
-            SetNav(NavBasic, NavBasicText, index == 0);
-            SetNav(NavAdvanced, NavAdvancedText, index == 1);
-            SetNav(NavNetwork, NavNetworkText, index == 2);
-            SetNav(NavShare, NavShareText, index == 3);
-            SetNav(NavSecurity, NavSecurityText, index == 4);
-            SetNav(NavAbout, AboutBtnText, index == 5);
-            SetNav(NavHelp, HelpBtnText, index == 6);
-            SetNav(NavLog, NavLogText, index == 7);
-            SetNav(NavPrograms, NavProgramsText, index == 8);
-            SetNav(NavTools, NavToolsText, index == 9);
+            if (index >= 0 && index < NavOrder.Length)
+                ShellNav.SelectedKey = NavOrder[index];
         }
         catch { /* ignore */ }
 
@@ -3282,9 +3249,12 @@ public partial class MainPage : ContentPage, IWallpaperHost
         }
     }
 
-    private void Search_Changed(object? sender, TextChangedEventArgs e)
+    private void ShellNav_SearchQueryChanged(object? sender, FlyScreen.Ui.Navigation.GalleryNavSearchEventArgs e)
+        => NavigateBySearch(e.Query);
+
+    private void NavigateBySearch(string? query)
     {
-        var q = (e.NewTextValue ?? "").Trim();
+        var q = (query ?? "").Trim();
         if (string.IsNullOrEmpty(q)) return;
         if (q.Contains("传输") || q.Contains("文件") || q.Contains("共享")) ShowPage(3);
         else if (q.Contains("网络") || q.Contains("发现") || q.Contains("网卡") || q.Contains("端口")) ShowPage(2);
@@ -3296,6 +3266,39 @@ public partial class MainPage : ContentPage, IWallpaperHost
         else if (q.Contains("关于") || q.Contains("版本")) ShowPage(5);
         else if (q.Contains("帮助") || q.Contains("更新") || q.Contains("诊断") || q.Contains("修复")) ShowPage(6);
         else if (q.Contains("布局") || q.Contains("基础")) ShowPage(0);
+    }
+
+    private static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools"];
+
+    /// <summary>构建左侧 GalleryNav 条目（控件库，支持 Fluent/Expanded/Compact）。</summary>
+    private void BuildNavItems()
+    {
+        if (ShellNav is null) return;
+
+        var current = ShellNav.SelectedKey;
+        ShellNav.Items.Clear();
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Basic", Loc.T("Nav.Basic"), Symbol.Home));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Network", Loc.T("Nav.Network"), Symbol.Network));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Security", Loc.T("Nav.Security"), Symbol.Security));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Advanced", Loc.T("Nav.Advanced"), Symbol.Advanced));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Log", Loc.T("Nav.Log"), Symbol.Log, footer: true));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("About", Loc.T("Btn.About"), Symbol.About, footer: true));
+        ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));
+
+        if (string.IsNullOrEmpty(current) || Array.IndexOf(NavOrder, current) < 0)
+            current = "Basic";
+        ShellNav.SelectedKey = current;
+    }
+
+    private void ShellNav_ItemInvoked(object? sender, FlyScreen.Ui.Navigation.GalleryNavItemEventArgs e)
+    {
+        if (e.Entry.CyclesLayout) return;
+        var index = Array.IndexOf(NavOrder, e.Entry.Key);
+        if (index >= 0)
+            ShowPage(index);
     }
 
     private void Nav_Clicked(object? sender, EventArgs e)
@@ -3437,15 +3440,17 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
         if (!_toolsBreadcrumbWired)
         {
-            _toolsBreadcrumb.SegmentClicked += seg =>
+            _toolsBreadcrumb.SegmentClicked += (_, e) =>
             {
+                var seg = e.Segment;
                 if (string.IsNullOrEmpty(seg.Id))
                     ToolService.Instance.Workspace.ShowCatalog();
                 else
                     ToolService.Instance.Workspace.Activate(seg.Id);
             };
-            _toolsBreadcrumb.SegmentCloseClicked += async seg =>
+            _toolsBreadcrumb.SegmentCloseClicked += async (_, e) =>
             {
+                var seg = e.Segment;
                 if (string.IsNullOrEmpty(seg.Id)) return;
                 var module = ToolService.Instance.Host.Get(seg.Id);
                 if (module != null)
@@ -4895,9 +4900,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
         _logTotalPages = page.TotalPages;
         _logKnownTotal = page.TotalCount;
         LogPageText.Text = FormatLogPageText(page.TotalCount, page.PageFromLatest, page.TotalPages);
-        LogPrevBtn.IsEnabled = page.HasOlder;
-        LogNextBtn.IsEnabled = page.HasNewer;
-        LogLatestBtn.IsEnabled = page.HasNewer || _logFrom != null || _logTo != null;
+        LogPrevItem?.IsEnabled = page.HasOlder;
+        LogNextItem?.IsEnabled = page.HasNewer;
+        LogLatestItem?.IsEnabled = page.HasNewer || _logFrom != null || _logTo != null;
     }
 
     private string FormatLogPageText(int totalCount, int pageFromLatest, int totalPages)
@@ -4927,66 +4932,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             _logItems.Add(new LogListItem(e));
     }
 
-    private void ApplyLogToolbarLabels(bool iconOnly)
-    {
-        if (LogPrevBtn == null) return;
-        _logToolsIconOnly = iconOnly;
-        if (iconOnly)
-        {
-            MauiAppIcons.SetIconOnly(LogPrevBtn, IconCodes.ChevronLeft);
-            MauiAppIcons.SetIconOnly(LogNextBtn, IconCodes.ChevronRight);
-            MauiAppIcons.SetIconOnly(LogLatestBtn, IconCodes.Refresh);
-            MauiAppIcons.SetIconOnly(LogDateBtn, IconCodes.Calendar);
-            MauiAppIcons.SetIconOnly(LogDownloadBtn, IconCodes.Download);
-            MauiAppIcons.SetIconOnly(LogCopyBtn, IconCodes.Copy);
-            MauiAppIcons.SetIconOnly(LogClearBtn, IconCodes.Close);
-        }
-        else
-        {
-            MauiAppIcons.SetIconButton(LogPrevBtn, IconCodes.ChevronLeft, Loc.T("Log.Prev"));
-            MauiAppIcons.SetIconButton(LogNextBtn, IconCodes.ChevronRight, Loc.T("Log.Next"));
-            MauiAppIcons.SetIconButton(LogLatestBtn, IconCodes.Refresh, Loc.T("Log.Latest"));
-            MauiAppIcons.SetIconButton(LogDateBtn, IconCodes.Calendar, Loc.T("Log.Date"));
-            MauiAppIcons.SetIconButton(LogDownloadBtn, IconCodes.Download, Loc.T("Log.Download"));
-            MauiAppIcons.SetIconButton(LogCopyBtn, IconCodes.Copy, Loc.T("Log.Copy"));
-            MauiAppIcons.SetIconButton(LogClearBtn, IconCodes.Close, Loc.T("Log.Clear"));
-        }
-        // 覆盖 NormalBtn 默认 MinimumWidthRequest=88；高度跟 UiProfile
-        var btnH = Math.Min(30, _ui.IconToolBtn);
-        var minW = iconOnly ? btnH : 0.0;
-        var maxW = iconOnly ? btnH : 120.0;
-        var pad = iconOnly ? new Thickness(0) : new Thickness(8, 0);
-        foreach (var b in new[] { LogPrevBtn, LogNextBtn, LogLatestBtn, LogDateBtn, LogDownloadBtn, LogCopyBtn, LogClearBtn })
-        {
-            b.Padding = pad;
-            b.HeightRequest = btnH;
-            b.MinimumWidthRequest = minW;
-            b.MaximumWidthRequest = maxW;
-            b.WidthRequest = iconOnly ? btnH : -1;
-        }
-        var hostW = LogToolBarHost?.Width ?? 0;
-        LogLevelFilter.WidthRequest = iconOnly
-            ? (hostW > 0 && hostW < 240 ? 72 : 84)
-            : 96;
-        ToolTipProperties.SetText(LogPrevBtn, Loc.T("Log.Prev"));
-        ToolTipProperties.SetText(LogNextBtn, Loc.T("Log.Next"));
-        ToolTipProperties.SetText(LogLatestBtn, Loc.T("Log.Latest"));
-        ToolTipProperties.SetText(LogDateBtn, Loc.T("Log.Date"));
-        ToolTipProperties.SetText(LogDownloadBtn, Loc.T("Log.Download"));
-        ToolTipProperties.SetText(LogCopyBtn, Loc.T("Log.SelectTip"));
-        ToolTipProperties.SetText(LogClearBtn, Loc.T("Log.Clear"));
-    }
-
-    private void LogToolBarHost_SizeChanged(object? sender, EventArgs e)
-    {
-        if (LogToolBarHost == null || Width <= 1) return;
-        // 整行工具栏（标题已分行）：约 5×30+筛选 仍放不下时再压图标
-        var forceIcon = _compactLayout || Width < 720
-                        || _ui.Kind == MauiUiProfileKind.PhoneLandscape
-                        || (LogToolBarHost.Width > 1 && LogToolBarHost.Width < 360);
-        ApplyLogToolbarLabels(forceIcon);
-    }
-
+    /// <summary>日志工具条由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多）。</summary>
     private void ScrollLogToEnd()
     {
         if (_logItems.Count == 0) return;
@@ -5042,9 +4988,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
             return;
 
         LogPageText.Text = FormatLogPageText(_logKnownTotal, 0, _logTotalPages);
-        LogPrevBtn.IsEnabled = _logKnownTotal > AppLog.DefaultPageSize || _logTotalPages > 1;
-        LogNextBtn.IsEnabled = false;
-        LogLatestBtn.IsEnabled = false;
+        LogPrevItem?.IsEnabled = _logKnownTotal > AppLog.DefaultPageSize || _logTotalPages > 1;
+        LogNextItem?.IsEnabled = false;
+        LogLatestItem?.IsEnabled = false;
 
         _logStickToBottom = stick;
         if (stick)
@@ -5161,9 +5107,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
         _logWatermark = null;
         _logItems.Clear();
         LogPageText.Text = Loc.T("Log.Empty");
-        LogPrevBtn.IsEnabled = false;
-        LogNextBtn.IsEnabled = false;
-        LogLatestBtn.IsEnabled = false;
+        LogPrevItem?.IsEnabled = false;
+        LogNextItem?.IsEnabled = false;
+        LogLatestItem?.IsEnabled = false;
     }
 
     private async void LogCopy_Clicked(object? sender, EventArgs e)
@@ -5470,14 +5416,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
 #endif
     }
 
-    private void LayoutMode_Clicked(object? sender, EventArgs e)
-    {
-        _twoRow = ReferenceEquals(sender, Layout2x2Btn);
-        foreach (var s in _slots) s.SetLayoutHint(_twoRow);
-        ApplyLayoutModeButtons();
-        RebuildMatrix();
-    }
-
     private void NewKey_Clicked(object? sender, EventArgs e)
     {
         KeyEntry.Password = AppSettings.GenerateKey();
@@ -5571,9 +5509,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
         Loc.SetCulture(lang);
         UiWallpaperStore.ApplyThemePolicy(
             _host.Settings,
-            ThemePalette.SupportsWallpaper(theme),
-            switchedOntoWallpaperTheme: !ThemePalette.SupportsWallpaper(prevTheme)
-                && ThemePalette.SupportsWallpaper(theme));
+            MauiThemeService.SupportsWallpaper(theme),
+            switchedOntoWallpaperTheme: !MauiThemeService.SupportsWallpaper(prevTheme)
+                && MauiThemeService.SupportsWallpaper(theme));
         _host.Settings.Save();
         MauiThemeService.Apply(theme, this, _host.Settings.UiWallpaperPath);
         ApplyResponsiveLayout(Width);
@@ -5684,8 +5622,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
         var phase = ProjectionUi.Resolve(_host.ScreenExtend);
         var chrome = ProjectionUi.Title(phase);
         MauiAppIcons.SetIconButton(PhoneProjectBtn, chrome.IconCode, ProjectionUi.FormatLine(chrome), 16, 3);
-        PhoneProjectBtn.Style = (Style)Application.Current!.Resources[
-            chrome.Emphasized ? "SegBtnActive" : "NormalBtn"];
+        PhoneProjectBtn.Appearance = chrome.Emphasized
+            ? FlyScreen.Ui.Appearance.ControlAppearance.SoftPrimary
+            : FlyScreen.Ui.Appearance.ControlAppearance.Secondary;
         ToolTipProperties.SetText(PhoneProjectBtn,
             phase == ProjectionUiPhase.Relaying
                 ? ProjectionUi.RelayTooltip(_host.ScreenExtend)
@@ -5983,10 +5922,13 @@ public partial class MainPage : ContentPage, IWallpaperHost
             _host.Connections.LocalAnnounceIp,
             _host.Connections.BuildPeerPathContext());
 
-        var filter = DevFilterRemote?.IsChecked == true ? DeviceInventoryItem.KindRemote
-            : DevFilterService?.IsChecked == true ? DeviceInventoryItem.KindService
-            : DevFilterLocal?.IsChecked == true ? DeviceInventoryItem.KindLocal
-            : (int?)null;
+        var filter = _devFilterIndex switch
+        {
+            2 => DeviceInventoryItem.KindRemote,
+            3 => DeviceInventoryItem.KindService,
+            1 => DeviceInventoryItem.KindLocal,
+            _ => (int?)null
+        };
 
         // 内容未变则跳过 Clear/Add，避免闪烁与点击落空；WinUI 勿反复替换 ItemsSource
         var filtered = filter is int kind
@@ -6019,8 +5961,9 @@ public partial class MainPage : ContentPage, IWallpaperHost
         if (_networkBreadcrumbWired || NetworkBreadcrumbHost == null) return;
         NetworkBreadcrumbHost.Children.Clear();
         NetworkBreadcrumbHost.Children.Add(_networkBreadcrumb);
-        _networkBreadcrumb.SegmentClicked += seg =>
+        _networkBreadcrumb.SegmentClicked += (_, e) =>
         {
+            var seg = e.Segment;
             if (seg.Id is "network" or "conn")
                 ShowNetworkSubPage("conn");
             else if (seg.Id == "devices")
@@ -6054,9 +5997,29 @@ public partial class MainPage : ContentPage, IWallpaperHost
             QueueDiscoveryRefresh();
     }
 
-    private void DevFilter_Changed(object? sender, CheckedChangedEventArgs e)
+    private void DevFilter_Clicked(object? sender, EventArgs e)
     {
-        if (e.Value) QueueDiscoveryRefresh();
+        var index = sender switch
+        {
+            _ when ReferenceEquals(sender, DevFilterLocal) => 1,
+            _ when ReferenceEquals(sender, DevFilterRemote) => 2,
+            _ when ReferenceEquals(sender, DevFilterService) => 3,
+            _ => 0
+        };
+        SetDeviceFilter(index);
+    }
+
+    /// <summary>设备筛选当前项（0 全部 / 1 本地 / 2 远程 / 3 服务）。</summary>
+    private void SetDeviceFilter(int index)
+    {
+        _devFilterIndex = index;
+        var map = new[] { DevFilterAll, DevFilterLocal, DevFilterRemote, DevFilterService };
+        for (var i = 0; i < map.Length; i++)
+        {
+            if (map[i] is { } btn)
+                btn.Appearance = i == index ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        }
+        if (IsLoaded) QueueDiscoveryRefresh();
     }
 
     private void QueueDiscoveryRefresh()
@@ -7087,10 +7050,8 @@ public partial class MainPage : ContentPage, IWallpaperHost
         HelpDiagBtn.Text = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
         if (HelpResetServiceBtn != null)
             HelpResetServiceBtn.Text = Loc.T("Help.ResetService");
-        HelpUpdateBtn.Style = (Style)Application.Current!.Resources[
-            _helpUpdateReady ? "PrimaryBtn" : "SoftBlueBtn"];
-        HelpDiagBtn.Style = (Style)Application.Current!.Resources[
-            _helpFixReady ? "PrimaryBtn" : "SoftWarnBtn"];
+        HelpUpdateBtn.Appearance = _helpUpdateReady ? FlyScreen.Ui.Appearance.ControlAppearance.Primary : FlyScreen.Ui.Appearance.ControlAppearance.SoftPrimary;
+        HelpDiagBtn.Appearance = _helpFixReady ? FlyScreen.Ui.Appearance.ControlAppearance.Primary : FlyScreen.Ui.Appearance.ControlAppearance.SoftCaution;
     }
 
     private void HelpDoc_Clicked(object? sender, EventArgs e) => ShowHelpDocument();
@@ -7460,7 +7421,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
     private void BindThemePicker(string? selectedId)
     {
-        var items = ThemePalette.All
+        var items = MauiThemeService.Options
             .Select(t => new ThemeListItem(t.Id, Loc.T(t.DisplayLocKey)))
             .ToList();
         ThemePicker.ItemsSource = items;
@@ -7482,7 +7443,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
     {
         if (WallpaperPanel == null || WallpaperPathText == null) return;
         var themeId = ThemePicker.SelectedItem is ThemeListItem ti ? ti.Id : MauiThemeService.Current;
-        WallpaperPanel.IsVisible = ThemePalette.SupportsWallpaper(themeId);
+        WallpaperPanel.IsVisible = MauiThemeService.SupportsWallpaper(themeId);
         var name = UiWallpaperStore.DisplayName(_host.Settings.UiWallpaperPath);
         WallpaperPathText.Text = string.IsNullOrEmpty(name) ? Loc.T("Sys.WallpaperNone") : name;
         // 面板显隐后重测高级页高度，避免 Win 禁用滚动时底部按钮落在裁切区外
@@ -7495,24 +7456,18 @@ public partial class MainPage : ContentPage, IWallpaperHost
 
     public void ApplyWallpaper(string? absolutePath)
     {
-        if (WallpaperImage == null || WallpaperScrim == null) return;
+        // 壁纸交给控件库 FluentWindow（WallpaperSource + SurfaceOpacity 衬底），端内不再自绘图层
         if (!string.IsNullOrWhiteSpace(absolutePath) && File.Exists(absolutePath))
         {
             try
             {
-                WallpaperImage.Source = ImageSource.FromFile(absolutePath);
-                WallpaperImage.IsVisible = true;
-                WallpaperImage.InputTransparent = true;
-                WallpaperScrim.IsVisible = true;
-                WallpaperScrim.InputTransparent = true;
+                WallpaperSource = ImageSource.FromFile(absolutePath);
                 return;
             }
             catch { /* fall through */ }
         }
 
-        WallpaperImage.Source = null;
-        WallpaperImage.IsVisible = false;
-        WallpaperScrim.IsVisible = false;
+        WallpaperSource = null;
     }
 
     private async void WallpaperPick_Clicked(object? sender, EventArgs e)
@@ -7556,7 +7511,7 @@ public partial class MainPage : ContentPage, IWallpaperHost
             var themeId = ThemePicker.SelectedItem is ThemeListItem ti
                 ? ti.Id
                 : MauiThemeService.Current;
-            if (ThemePalette.SupportsWallpaper(themeId))
+            if (MauiThemeService.SupportsWallpaper(themeId))
                 MauiThemeService.Apply(themeId, this, _host.Settings.UiWallpaperPath);
         }
         catch (Exception ex)
@@ -7617,3 +7572,6 @@ public partial class MainPage : ContentPage, IWallpaperHost
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     }
 }
+
+
+

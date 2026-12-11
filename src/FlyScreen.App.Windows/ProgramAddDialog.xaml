@@ -1,6 +1,7 @@
 <Window x:Class="FlyScreen.ProgramAddDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
         Title="添加程序"
         Height="400" Width="440"
         MinHeight="360" MinWidth="360"
@@ -13,16 +14,15 @@
         FontFamily="Microsoft YaHei UI, Segoe UI"
         FontSize="13">
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Style="{StaticResource DlgFooter}">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button x:Name="CancelBtn" Content="取消" Style="{StaticResource DlgNormalBtn}"
-                IsCancel="True" Click="Cancel_Click"/>
-        <Button x:Name="SaveBtn" Content="保存" Style="{StaticResource DlgPrimaryBtn}"
-                IsDefault="True" Click="Save_Click"/>
-      </StackPanel>
+    <Border DockPanel.Dock="Bottom" Padding="20,4,20,16">
+      <ui:ButtonGroup HorizontalAlignment="Right" Spacing="8">
+        <ui:Button x:Name="CancelBtn" Content="取消" IsCancel="True" Click="Cancel_Click"/>
+        <ui:Button x:Name="SaveBtn" Content="保存" Appearance="Primary"
+                   IsDefault="True" Click="Save_Click"/>
+      </ui:ButtonGroup>
     </Border>
     <ScrollViewer Padding="20,16,20,8" VerticalScrollBarVisibility="Auto">
-      <Border Style="{StaticResource DlgCard}" Margin="0">
+      <ui:Card Padding="16,14">
         <Grid>
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -38,53 +38,50 @@
             <ColumnDefinition Width="*"/>
           </Grid.ColumnDefinitions>
 
-          <TextBlock x:Name="LblName" Grid.Row="0" Text="程序名称" VerticalAlignment="Center" Margin="0,0,0,10"/>
-          <TextBox x:Name="NameBox" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" Height="32"
-                   VerticalContentAlignment="Center" TextChanged="NameBox_TextChanged"/>
+          <ui:TextBlock x:Name="LblName" Grid.Row="0" Text="程序名称" VerticalAlignment="Center" Margin="0,0,0,10"/>
+          <ui:TextBox x:Name="NameBox" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10"
+                      TextChanged="NameBox_TextChanged"/>
 
-          <TextBlock x:Name="LblLang" Grid.Row="1" Text="开发语言" VerticalAlignment="Center" Margin="0,0,0,10"/>
+          <ui:TextBlock x:Name="LblLang" Grid.Row="1" Text="开发语言" VerticalAlignment="Center" Margin="0,0,0,10"/>
           <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" LastChildFill="True">
-            <Button x:Name="DetectBtn" DockPanel.Dock="Right" Content="环境检测"
-                    Style="{StaticResource DlgNormalBtn}" Margin="8,0,0,0" Height="32"
-                    Click="Detect_Click" VerticalAlignment="Center"/>
-            <ComboBox x:Name="LangCombo" Height="32" VerticalAlignment="Center"
-                      SelectionChanged="LangCombo_SelectionChanged">
-              <ComboBox.ItemTemplate>
+            <ui:Button x:Name="DetectBtn" DockPanel.Dock="Right" Content="环境检测"
+                       Margin="8,0,0,0" VerticalAlignment="Center" Click="Detect_Click"/>
+            <ui:ComboBox x:Name="LangCombo" VerticalAlignment="Center"
+                         SelectionChanged="LangCombo_SelectionChanged">
+              <ui:ComboBox.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding Display}" VerticalAlignment="Center"/>
+                  <ui:TextBlock Text="{Binding Display}" VerticalAlignment="Center"/>
                 </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
+              </ui:ComboBox.ItemTemplate>
+            </ui:ComboBox>
           </DockPanel>
 
-          <TextBlock x:Name="LblNs" Grid.Row="2" Text="命名空间" VerticalAlignment="Center" Margin="0,0,0,10"/>
-          <TextBox x:Name="NamespaceBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,10" Height="32"
-                   VerticalContentAlignment="Center"/>
+          <ui:TextBlock x:Name="LblNs" Grid.Row="2" Text="命名空间" VerticalAlignment="Center" Margin="0,0,0,10"/>
+          <ui:TextBox x:Name="NamespaceBox" Grid.Row="2" Grid.Column="1" Margin="0,0,0,10"/>
 
-          <TextBlock x:Name="LblFile" Grid.Row="3" Text="文件名称" VerticalAlignment="Center" Margin="0,0,0,10"/>
-          <TextBox x:Name="FileNameBox" Grid.Row="3" Grid.Column="1" Margin="0,0,0,10" Height="32"
-                   VerticalContentAlignment="Center"/>
+          <ui:TextBlock x:Name="LblFile" Grid.Row="3" Text="文件名称" VerticalAlignment="Center" Margin="0,0,0,10"/>
+          <ui:TextBox x:Name="FileNameBox" Grid.Row="3" Grid.Column="1" Margin="0,0,0,10"/>
 
           <StackPanel x:Name="UiOptionsPanel" Grid.Row="4" Grid.ColumnSpan="2" Margin="0,0,0,10" Visibility="Collapsed">
-            <CheckBox x:Name="EnableUiCheck" Content="启用 UI" Margin="0,0,0,4"
-                      Checked="EnableUi_Changed" Unchecked="EnableUi_Changed"/>
-            <TextBlock x:Name="UiKindHint" TextWrapping="Wrap" Style="{StaticResource DlgHint}" Margin="0"/>
+            <ui:CheckBox x:Name="EnableUiCheck" Content="启用 UI" Margin="0,0,0,4"
+                         Checked="EnableUi_Changed" Unchecked="EnableUi_Changed"/>
+            <ui:TextBlock x:Name="UiKindHint" TextWrapping="Wrap" FontTypography="Caption" Margin="0"/>
           </StackPanel>
 
-          <TextBlock x:Name="ExternalDevHint" Grid.Row="5" Grid.ColumnSpan="2"
-                     TextWrapping="Wrap" Style="{StaticResource DlgHint}" Margin="0,0,0,10"/>
+          <ui:TextBlock x:Name="ExternalDevHint" Grid.Row="5" Grid.ColumnSpan="2"
+                        TextWrapping="Wrap" FontTypography="Caption" Margin="0,0,0,10"/>
 
           <StackPanel Grid.Row="6" Grid.ColumnSpan="2">
-            <TextBlock x:Name="DetectStatus" TextWrapping="Wrap" Style="{StaticResource DlgHint}" Margin="0"/>
-            <StackPanel x:Name="DetectActions" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
-              <Button x:Name="DetectAutoBtn" Content="自动修复" Style="{StaticResource DlgNormalBtn}"
-                      Height="28" Click="DetectAuto_Click"/>
-              <Button x:Name="DetectOpenBtn" Content="打开安装页" Style="{StaticResource DlgNormalBtn}"
-                      Height="28" Margin="0" Click="DetectOpen_Click"/>
+            <ui:TextBlock x:Name="DetectStatus" TextWrapping="Wrap" FontTypography="Caption" Margin="0"/>
+            <StackPanel x:Name="DetectActions" Margin="0,8,0,0" Visibility="Collapsed">
+              <ui:ButtonGroup Spacing="8">
+                <ui:Button x:Name="DetectAutoBtn" Content="自动修复" Click="DetectAuto_Click"/>
+                <ui:Button x:Name="DetectOpenBtn" Content="打开安装页" Click="DetectOpen_Click"/>
+              </ui:ButtonGroup>
             </StackPanel>
           </StackPanel>
         </Grid>
-      </Border>
+      </ui:Card>
     </ScrollViewer>
   </DockPanel>
 </Window>

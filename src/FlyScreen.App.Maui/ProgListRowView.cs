@@ -1,6 +1,6 @@
 using FlyScreen.Services.Programs;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
 
 namespace FlyScreen.AppMaui;
@@ -119,7 +119,7 @@ public sealed class ProgListRowView : ContentView
     {
         var running = _bound?.IsActivelyRunning == true;
         var color = Color.FromArgb(running ? "#DC2626" : "#059669");
-        MauiIcon.SetData(_toggleIcon, running ? IconCodes.Stop : IconCodes.Play);
+        _toggleIcon.Data = MauiIcon.Parse(running ? IconCodes.Stop : IconCodes.Play);
         _toggleIcon.Fill = color;
         // 勿在状态切换时改 ToolTip：Windows WinRT MapToolTip 会抛 HR 异常
     }

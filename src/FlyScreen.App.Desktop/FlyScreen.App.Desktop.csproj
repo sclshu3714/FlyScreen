@@ -23,13 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Controls\FlyScreen.Ui.Avalonia\FlyScreen.Ui.Avalonia.csproj" />
     <ProjectReference Include="..\FlyScreen.Assets\FlyScreen.Assets.csproj" />
     <ProjectReference Include="..\FlyScreen.Core\FlyScreen.Core.csproj" />
     <ProjectReference Include="..\FlyScreen.H264\FlyScreen.H264.csproj" />
     <ProjectReference Include="..\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
-    <ProjectReference Include="..\Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj" />
-    <ProjectReference Include="..\Theme\FlyScreen.Ui.Theme.Avalonia\FlyScreen.Ui.Theme.Avalonia.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -39,12 +36,16 @@
     <AvaloniaResource Include="$(FlyScreenAppIco)">
       <Link>Assets\wlogo_tu.ico</Link>
     </AvaloniaResource>
+    <!-- 主题样式（ActionStyles / ScrollBar / DialogStyles）改由 FlyScreen.Ui.Avalonia 包内的
+         avares://FlyScreen.Ui.Avalonia/Themes/*.axaml 提供，这里只保留本端自有样式 -->
     <AvaloniaResource Include="Themes\**" />
-    <AvaloniaResource Include="..\Theme\FlyScreen.Ui.Theme.Avalonia\Styles\ActionStyles.axaml" Link="Themes\ActionStyles.axaml" />
-    <AvaloniaResource Include="..\Theme\FlyScreen.Ui.Theme.Avalonia\Styles\ScrollBar.axaml" Link="Themes\ScrollBar.axaml" />
-    <AvaloniaResource Include="..\Theme\FlyScreen.Ui.Theme.Avalonia\Styles\DialogStyles.axaml" Link="Themes\DialogStyles.axaml" />
   </ItemGroup>
 
   <Import Project="..\..\build\FlyScreen.BundleFlyTools.targets" />
 
+
+  <!-- 玄鸟控件库：改由 FlyScreen.Ui 本地 NuGet 包提供（artifacts/nuget），不再引用仓库内 src/Controls、src/Theme -->
+  <ItemGroup>
+    <PackageReference Include="FlyScreen.Ui.Avalonia" Version="0.1.0" />
+  </ItemGroup>
 </Project>

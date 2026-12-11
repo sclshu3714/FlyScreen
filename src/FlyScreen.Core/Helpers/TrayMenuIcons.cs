@@ -1,4 +1,4 @@
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.Helpers;
 

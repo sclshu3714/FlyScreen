@@ -1,8 +1,8 @@
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.SharedDevices;
 using FlyScreen.ToolSdk;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace FlyScreen.Tool.SharedDevices.Ui.Maui;

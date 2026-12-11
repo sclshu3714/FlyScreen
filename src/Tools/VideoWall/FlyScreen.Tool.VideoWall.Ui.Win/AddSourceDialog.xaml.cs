@@ -5,9 +5,10 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.VideoWall.Contracts;
 using FlyScreen.Tool.VideoWall.Sources;
 using FlyScreen.Tool.VideoWall.Wall;
-using FlyScreen.Ui.Theme.Wpf;
-using FlyScreen.Ui.Wpf;
+using FlyScreen.Ui.Themes;
 using Microsoft.Win32;
+
+using SecurePasswordBox = FlyScreen.Ui.Controls.PasswordBox;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Win;
 

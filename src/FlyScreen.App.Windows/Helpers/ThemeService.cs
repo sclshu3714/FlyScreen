@@ -4,8 +4,10 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FlyScreen.Native;
 using FlyScreen.Services;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Theme;
-using FlyScreen.Ui.Theme.Wpf;
+using FlyScreen.Ui.Themes;
+using UiThemeService = FlyScreen.Ui.Themes.ThemeService;
 using Media = System.Windows.Media;
 using WpfControls = System.Windows.Controls;
 using WpfImage = System.Windows.Controls.Image;
@@ -18,23 +20,60 @@ namespace FlyScreen.Helpers;
 /// </summary>
 public static class ThemeService
 {
-    public const string Light = ThemePalette.LightName;
-    public const string Dark = ThemePalette.DarkName;
-    public const string Custom = ThemePalette.CustomName;
+    // 业务主题 id 仍是 Light / Dark / Custom；着色与令牌全部来自控件库 FlyScreen.Ui
+    // （Custom 对应控件库 ApplicationTheme.Wallpaper）。
+    public const string Light = "Light";
+    public const string Dark = "Dark";
+    public const string Custom = "Custom";
 
     public static string Current { get; private set; } = Light;
 
-    public static bool IsDark(string? theme) => ThemePalette.IsDark(theme);
+    /// <summary>业务主题 id → 控件库主题。</summary>
+    public static ApplicationTheme ResolveTheme(string? theme) => theme switch
+    {
+        Dark => ApplicationTheme.Dark,
+        Custom => ApplicationTheme.Wallpaper,
+        _ => ApplicationTheme.Light
+    };
+
+    /// <summary>控件库主题 → 业务主题 id。</summary>
+    public static string ThemeId(ApplicationTheme theme) => theme switch
+    {
+        ApplicationTheme.Dark => Dark,
+        ApplicationTheme.Wallpaper => Custom,
+        _ => Light
+    };
+
+    public static bool IsDark(string? theme) => ResolveTheme(theme) == ApplicationTheme.Dark;
+
+    /// <summary>是否支持主界面背景图（仅 Custom / Wallpaper 主题）。</summary>
+    public static bool SupportsWallpaper(string? theme) => ResolveTheme(theme) == ApplicationTheme.Wallpaper;
+
+    /// <summary>主题下拉项（业务主题 id + 本地化键）。</summary>
+    public sealed record ThemeOption(string Id, string DisplayLocKey);
+
+    public static readonly IReadOnlyList<ThemeOption> Options = new[]
+    {
+        new ThemeOption(Light, "Sys.StyleLight"),
+        new ThemeOption(Dark, "Sys.StyleDark"),
+        new ThemeOption(Custom, "Sys.StyleCustom")
+    };
 
     public static void Apply(string? theme, FrameworkElement? root = null, string? wallpaperPath = null)
     {
-        var info = ThemePalette.Resolve(theme);
-        Current = info.Id;
-        WpfDialogTheme.ActiveThemeId = info.Id;
+        var appTheme = ResolveTheme(theme);
+        Current = ThemeId(appTheme);
+
+        // ① 先走控件库主题服务：切换 ThemesDictionary（Colors.* 的 Color/StaticResource 令牌）
+        //    并重写 AccentBrush / TextPrimaryBrush 等库控件真正消费的 Color+Brush 双键，
+        //    否则库控件会一直停在浅色（此前只写了现网别名键，深色下文字与底色对不上）。
+        UiThemeService.Apply(appTheme, root);
+
+        WpfDialogTheme.ActiveTheme = appTheme;
         if (Application.Current?.Resources is { } appRd)
-            appRd[WpfDialogTheme.ThemeIdResourceKey] = info.Id;
-        var dark = info.IsDark;
-        var map = ThemePalette.ToResourceMap(info.ResolveColors());
+            appRd[WpfDialogTheme.ThemeIdResourceKey] = Current;
+        var dark = appTheme == ApplicationTheme.Dark;
+        var map = ThemePalette.ToColorMap(appTheme);
 
         root ??= Application.Current?.MainWindow;
         if (root == null) return;
@@ -53,9 +92,9 @@ public static class ThemeService
         if (root is Window win)
         {
             // 自定义无壁纸时用实心浅色衬底，避免半透明色板衬系统黑底
-            if (info.SupportsWallpaper && UiWallpaperStore.ResolveExisting(wallpaperPath) == null)
+            if (appTheme == ApplicationTheme.Wallpaper && UiWallpaperStore.ResolveExisting(wallpaperPath) == null)
                 win.Background = new Media.SolidColorBrush(Media.Color.FromRgb(0xF7, 0xF8, 0xFA));
-            else if (info.SupportsWallpaper)
+            else if (appTheme == ApplicationTheme.Wallpaper)
                 win.Background = Media.Brushes.Transparent;
             else
                 win.Background = BrushOf(rd, "WinBg");
@@ -65,7 +104,7 @@ public static class ThemeService
             OverrideListSystemColors(win, rd);
         }
 
-        ApplyWallpaper(root, info.SupportsWallpaper, wallpaperPath, rd);
+        ApplyWallpaper(root, appTheme, appTheme == ApplicationTheme.Wallpaper, wallpaperPath, rd);
 
         root.InvalidateVisual();
         root.InvalidateArrange();
@@ -73,7 +112,7 @@ public static class ThemeService
 
     /// <summary>仅 SupportsWallpaper 主题铺图；淡色/深色必清壁纸层。标题/外框跟 PaneBg/WinBg（可含 Alpha）。</summary>
     private static void ApplyWallpaper(
-        FrameworkElement root, bool supportsWallpaper, string? wallpaperPath, ResourceDictionary rd)
+        FrameworkElement root, ApplicationTheme appTheme, bool supportsWallpaper, string? wallpaperPath, ResourceDictionary rd)
     {
         var image = FindName<WpfImage>(root, "WallpaperImage");
         var scrim = FindName<WpfBorder>(root, "WallpaperScrim");
@@ -82,6 +121,38 @@ public static class ThemeService
         var winBg = BrushOf(rd, "WinBg");
         var paneBg = BrushOf(rd, "PaneBg");
         var path = supportsWallpaper ? UiWallpaperStore.ResolveExisting(wallpaperPath) : null;
+
+        // 把壁纸同步给控件库：由其按亮度重算高对比文字色（Custom 主题才有意义）
+        UiThemeService.SetWallpaper(path);
+
+        // 控件库 FluentWindow 自带壁纸层与描边，走官方接口而非端内手绘层
+        if (root is FlyScreen.Ui.Controls.FluentWindow fluent)
+        {
+            Media.ImageSource? wallpaper = null;
+            if (path != null)
+            {
+                try
+                {
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.UriSource = new Uri(path, UriKind.Absolute);
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    wallpaper = bmp;
+                }
+                catch
+                {
+                    wallpaper = null;
+                }
+            }
+
+            fluent.WallpaperSource = wallpaper;
+            fluent.ApplyThemeChrome(appTheme, wallpaper);
+            if (FindName<System.Windows.Controls.Control>(fluent, "AppTitleBar") is { } bar)
+                bar.Background = wallpaper != null ? paneBg : winBg;
+            return;
+        }
 
         if (image == null && scrim == null) return;
 
@@ -147,7 +218,7 @@ public static class ThemeService
     public static void SyncSubtree(FrameworkElement? root)
     {
         if (root is null) return;
-        var map = ThemePalette.ToResourceMap(ThemePalette.Resolve(Current).ResolveColors());
+        var map = ThemePalette.ToColorMap(ResolveTheme(Current));
         SyncVisualTreeResources(root, map);
         if (Application.Current?.MainWindow is { } main)
             OverrideListSystemColors(root, main.Resources);
@@ -258,14 +329,18 @@ public static class ThemeService
     /// </summary>
     public static void ApplyToChildWindow(Window child)
     {
-        var info = ThemePalette.Resolve(Current);
-        WpfDialogTheme.ActiveThemeId = info.Id;
-        var dark = info.IsDark;
-        var map = ThemePalette.ToResourceMap(ThemePalette.ForDialog(Current));
+        var appTheme = ResolveTheme(Current);
+        WpfDialogTheme.ActiveTheme = appTheme;
+        var dark = appTheme == ApplicationTheme.Dark;
+        var map = ThemePalette.ToColorMap(ThemePalette.ForDialog(appTheme));
 
         var rd = child.Resources;
         foreach (var (key, hex) in map)
+        {
             Set(rd, key, hex);
+            // 库控件样式一律吃 “令牌名 + Brush” 双键，弹窗要覆盖成实心色
+            Set(rd, key + "Brush", hex);
+        }
         SyncDictionary(rd, map);
         OverrideSystemColorsOn(rd, dark);
         SyncVisualTreeResources(child, map);

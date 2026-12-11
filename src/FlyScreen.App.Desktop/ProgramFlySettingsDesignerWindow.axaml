@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:prog="clr-namespace:FlyScreen.Services.Programs;assembly=FlyScreen.Core"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         x:Class="FlyScreen.DesktopUi.ProgramFlySettingsDesignerWindow"
         Title="fly-settings 配置"
         Width="820" Height="380"
@@ -9,7 +10,7 @@
         Background="{DynamicResource WinBg}"
         Foreground="{DynamicResource Text}">
   <Window.Styles>
-    <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/DialogStyles.axaml"/>
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
     <Style Selector="Button.titleBtn">
       <Setter Property="Background" Value="Transparent"/>
@@ -32,24 +33,24 @@
     <DockPanel>
       <Border x:Name="ClientTitleBar" DockPanel.Dock="Top" Classes="dlgTitleBar" IsVisible="False">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock x:Name="ClientTitleText" Text="fly-settings 配置" Classes="dlgTitleText" IsHitTestVisible="False"/>
-          <Button x:Name="TitleCloseBtn" Grid.Column="1" Classes="titleBtn">
+          <ui:TextBlock x:Name="ClientTitleText" Text="fly-settings 配置" Classes="dlgTitleText" IsHitTestVisible="False"/>
+          <ui:Button x:Name="TitleCloseBtn" Grid.Column="1" Classes="titleBtn">
             <Viewbox Width="12" Height="12">
               <Path Data="{StaticResource GeoClose}" Fill="{DynamicResource Text}"/>
             </Viewbox>
-          </Button>
+          </ui:Button>
         </Grid>
       </Border>
       <Border DockPanel.Dock="Bottom" Classes="dlgFooter">
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="0">
-          <Button x:Name="BtnCancel" Classes="dlgNormal" Content="取消" Click="Cancel_Click"/>
-          <Button x:Name="BtnSave" Classes="dlgPrimary" Content="保存" Click="Save_Click"/>
+          <ui:Button x:Name="BtnCancel" Classes="dlgNormal" Content="取消" Click="Cancel_Click"/>
+          <ui:Button x:Name="BtnSave" Classes="dlgPrimary" Content="保存" Click="Save_Click"/>
         </StackPanel>
       </Border>
       <Grid Margin="16,12" RowDefinitions="Auto,*">
         <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
-          <Button x:Name="BtnAdd" Classes="dlgPrimary" Content="添加" Height="32" Click="Add_Click"/>
-          <Button x:Name="BtnRemove" Classes="dlgNormal" Content="删除" Height="32" Click="BatchRemove_Click"/>
+          <ui:Button x:Name="BtnAdd" Classes="dlgPrimary" Content="添加" Height="32" Click="Add_Click"/>
+          <ui:Button x:Name="BtnRemove" Classes="dlgNormal" Content="删除" Height="32" Click="BatchRemove_Click"/>
         </StackPanel>
         <!-- 占满中间区域；行数超出时 DataGrid 内纵向滚动 -->
         <DataGrid x:Name="FieldGrid"
@@ -71,11 +72,11 @@
           <DataGrid.Columns>
             <DataGridTemplateColumn Width="44">
               <DataGridTemplateColumn.Header>
-                <CheckBox x:Name="HeaderCheck" IsCheckedChanged="HeaderCheck_Changed"/>
+                <ui:CheckBox x:Name="HeaderCheck" IsCheckedChanged="HeaderCheck_Changed"/>
               </DataGridTemplateColumn.Header>
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="prog:FlySettingsFieldEdit" x:CompileBindings="False">
-                  <CheckBox IsChecked="{Binding IsSelected}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <ui:CheckBox IsChecked="{Binding IsSelected}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
@@ -87,26 +88,26 @@
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="prog:FlySettingsFieldEdit" x:CompileBindings="False">
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
-                    <Button Classes="iconOp" Tag="{Binding}" Click="RowEdit_Click" ToolTip.Tip="编辑">
+                    <ui:Button Classes="iconOp" Tag="{Binding}" Click="RowEdit_Click" ToolTip.Tip="编辑">
                       <Viewbox Width="14" Height="14">
                         <Path Fill="{DynamicResource Blue}" Data="{StaticResource GeoEdit}"/>
                       </Viewbox>
-                    </Button>
-                    <Button Classes="iconOp" Tag="{Binding}" Click="RowUp_Click" ToolTip.Tip="上移">
+                    </ui:Button>
+                    <ui:Button Classes="iconOp" Tag="{Binding}" Click="RowUp_Click" ToolTip.Tip="上移">
                       <Viewbox Width="14" Height="14">
                         <Path Data="{StaticResource GeoArrowUp}" Fill="{DynamicResource Blue}"/>
                       </Viewbox>
-                    </Button>
-                    <Button Classes="iconOp" Tag="{Binding}" Click="RowDown_Click" ToolTip.Tip="下移">
+                    </ui:Button>
+                    <ui:Button Classes="iconOp" Tag="{Binding}" Click="RowDown_Click" ToolTip.Tip="下移">
                       <Viewbox Width="14" Height="14">
                         <Path Data="{StaticResource GeoArrowDown}" Fill="{DynamicResource Blue}"/>
                       </Viewbox>
-                    </Button>
-                    <Button Classes="iconOp" Tag="{Binding}" Click="RowDelete_Click" ToolTip.Tip="删除">
+                    </ui:Button>
+                    <ui:Button Classes="iconOp" Tag="{Binding}" Click="RowDelete_Click" ToolTip.Tip="删除">
                       <Viewbox Width="14" Height="14">
                         <Path Fill="#EF4444" Data="{StaticResource GeoDelete}"/>
                       </Viewbox>
-                    </Button>
+                    </ui:Button>
                   </StackPanel>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>

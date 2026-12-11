@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:FlyScreen.Ui.Avalonia.Themes;assembly=FlyScreen.Ui.Avalonia"
              x:Class="FlyScreen.LinuxApp.Gui.App"
              RequestedThemeVariant="Light"
              Name="玄鸟">
@@ -13,9 +14,11 @@
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <!-- 控件库样式入口：不加这条，ui:* 控件全部拿不到模板（只剩 Fluent 原生外观） -->
+    <themes:ControlsDictionary />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
     <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/ScrollBar.axaml" />
-    <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/DialogStyles.axaml" />
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml" />
     <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/ComboBoxWheel.axaml" />
   </Application.Styles>
 </Application>

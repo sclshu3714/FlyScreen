@@ -169,6 +169,15 @@ public sealed class MachineSlot : INotifyPropertyChanged
     /// <summary>与 <see cref="ShowRetryConnect"/> 互斥，供 Avalonia/绑定无需取反。</summary>
     public bool ShowStatusPlain => !ShowRetryConnect;
 
+    /// <summary>卡片状态色：本机 / 双向已连接 → 绿色。</summary>
+    public bool IsLinkActive => IsLocal || (OutboundOk && InboundOk);
+
+    /// <summary>卡片状态色：仅单向连通 → 蓝色。</summary>
+    public bool IsLinkOneWay => !IsLocal && (OutboundOk ^ InboundOk);
+
+    /// <summary>卡片状态色：未连接 → 灰色。</summary>
+    public bool IsLinkIdle => !IsLinkActive && !IsLinkOneWay;
+
     public string ResolvedIp
     {
         get => _resolvedIp;
@@ -333,6 +342,9 @@ public sealed class MachineSlot : INotifyPropertyChanged
         OnPropertyChanged(nameof(CardStatus));
         OnPropertyChanged(nameof(CardHostHint));
         OnPropertyChanged(nameof(CardEdgeHint));
+        OnPropertyChanged(nameof(IsLinkActive));
+        OnPropertyChanged(nameof(IsLinkOneWay));
+        OnPropertyChanged(nameof(IsLinkIdle));
     }
 
     public string DisplaySubtitle => IsLocal ? Loc.T("Slot.Local") : StatusText;
@@ -345,12 +357,17 @@ public sealed class MachineSlot : INotifyPropertyChanged
             OnPropertyChanged(nameof(DisplaySubtitle));
             OnPropertyChanged(nameof(ShowRetryConnect));
             OnPropertyChanged(nameof(ShowStatusPlain));
+            OnPropertyChanged(nameof(IsLinkActive));
+            OnPropertyChanged(nameof(IsLinkOneWay));
+            OnPropertyChanged(nameof(IsLinkIdle));
             return;
         }
 
-        // 单 TCP 全双工：任一方向已连通即视为布局「双向」
-        if (OutboundOk || InboundOk)
+        // 双向 TCP 都通才是「双向已连接」；只通一侧是「单向已连接」（蓝色）
+        if (OutboundOk && InboundOk)
             StatusText = Loc.T("Slot.Both");
+        else if (OutboundOk || InboundOk)
+            StatusText = Loc.T("Slot.OneWay");
         else if (IsEmpty)
             StatusText = Loc.T("Slot.Disconnected");
         else
@@ -359,6 +376,9 @@ public sealed class MachineSlot : INotifyPropertyChanged
         OnPropertyChanged(nameof(DisplaySubtitle));
         OnPropertyChanged(nameof(ShowRetryConnect));
         OnPropertyChanged(nameof(ShowStatusPlain));
+        OnPropertyChanged(nameof(IsLinkActive));
+        OnPropertyChanged(nameof(IsLinkOneWay));
+        OnPropertyChanged(nameof(IsLinkIdle));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

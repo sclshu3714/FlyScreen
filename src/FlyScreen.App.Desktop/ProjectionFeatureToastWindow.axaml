@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         x:Class="FlyScreen.DesktopUi.ProjectionFeatureToastWindow"
         Width="320" Height="140"
         WindowStartupLocation="Manual"
@@ -11,13 +12,13 @@
   <Border Background="#F21F1F23" BorderBrush="#3F3F46" BorderThickness="1"
           CornerRadius="10" Padding="14,12" Margin="8">
     <StackPanel>
-      <TextBlock x:Name="TitleText" Text="投影申请" FontSize="13" FontWeight="SemiBold"
+      <ui:TextBlock x:Name="TitleText" Text="投影申请" FontSize="13" FontWeight="SemiBold"
                  Foreground="#F3F4F6" Margin="0,0,0,6"/>
-      <TextBlock x:Name="BodyText" Text="" FontSize="12" Foreground="#D1D5DB"
+      <ui:TextBlock x:Name="BodyText" Text="" FontSize="12" Foreground="#D1D5DB"
                  TextWrapping="Wrap" Margin="0,0,0,12"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-        <Button Content="拒绝" Width="64" Height="28" Click="Reject_Click"/>
-        <Button Content="同意" Width="64" Height="28" Click="Accept_Click"/>
+        <ui:Button Content="拒绝" Width="64" Height="28" Click="Reject_Click"/>
+        <ui:Button Content="同意" Width="64" Height="28" Click="Accept_Click"/>
       </StackPanel>
     </StackPanel>
   </Border>

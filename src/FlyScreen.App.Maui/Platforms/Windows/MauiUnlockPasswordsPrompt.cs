@@ -156,11 +156,11 @@ public static class MauiUnlockPasswordsPrompt
             Title = Loc.T("Tray.UnlockPasswords.Title");
             MauiThemeService.ApplyToDialog(this);
 
-            var colors = ThemePalette.ForDialog(MauiThemeService.Current, maui: true);
-            var text = Color.FromArgb(colors.Text);
-            var muted = Color.FromArgb(colors.Muted);
-            var line = Color.FromArgb(colors.ControlBorder);
-            var controlBg = Color.FromArgb(colors.ControlBg);
+            var colors = ThemePalette.ToColorMap(ThemePalette.ForDialog(MauiThemeService.ResolveTheme(MauiThemeService.Current)));
+            var text = Color.FromArgb(colors["Text"]);
+            var muted = Color.FromArgb(colors["Muted"]);
+            var line = Color.FromArgb(colors["ControlBorder"]);
+            var controlBg = Color.FromArgb(colors["ControlBg"]);
 
             var grid = new Grid
             {
@@ -212,7 +212,6 @@ public static class MauiUnlockPasswordsPrompt
                     HeightRequest = 40,
                     WidthRequest = 200
                 };
-                entry.ApplyTheme(text, muted, line, controlBg);
                 _entries[name] = entry;
                 grid.Add(entry, 1, row);
             }
@@ -269,12 +268,7 @@ public static class MauiUnlockPasswordsPrompt
                 }
             };
 
-            Appearing += (_, _) =>
-            {
-                MauiThemeService.ApplyToDialog(this);
-                foreach (var entry in _entries.Values)
-                    entry.ApplyTheme(text, muted, line, controlBg);
-            };
+            Appearing += (_, _) => MauiThemeService.ApplyToDialog(this);
         }
     }
 }

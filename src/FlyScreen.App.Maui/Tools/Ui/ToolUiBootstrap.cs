@@ -1,7 +1,9 @@
 using FlyScreen.Services;
 using FlyScreen.Services.Tools;
 using FlyScreen.ToolSdk;
+using FlyScreen.AppMaui.Helpers;
 using FlyScreen.Ui.Maui;
+using DialogShell = FlyScreen.Ui.Maui.Controls.DialogShell;
 
 namespace FlyScreen.AppMaui.Tools.Ui;
 
@@ -35,7 +37,7 @@ public static class ToolUiBootstrap
         {
             case Window win:
                 if (win.Page is Page page)
-                    MauiDialogShell.ApplyForDialogColors(page, MauiDialogShell.ActiveThemeId);
+                    DialogShell.ApplyForDialogColors(page, MauiThemeService.ResolveTheme(MauiThemeService.Current));
                 CenterMauiWindow(win);
 #if WINDOWS
                 Platforms.Windows.MauiToolWindowChrome.Apply(win);
@@ -43,10 +45,10 @@ public static class ToolUiBootstrap
                 break;
             case ContentPage contentPage:
                 // 工具模态页走遮罩弹层（壳外透明），与添加程序 / 投影对话框一致
-                MauiDialogShell.PrepareOverlayPage(contentPage, MauiDialogShell.ActiveThemeId);
+                DialogShell.PrepareOverlayPage(contentPage, MauiThemeService.ResolveTheme(MauiThemeService.Current));
                 break;
             case Page p:
-                MauiDialogShell.ApplyForDialogColors(p, MauiDialogShell.ActiveThemeId);
+                DialogShell.ApplyForDialogColors(p, MauiThemeService.ResolveTheme(MauiThemeService.Current));
                 break;
         }
     }

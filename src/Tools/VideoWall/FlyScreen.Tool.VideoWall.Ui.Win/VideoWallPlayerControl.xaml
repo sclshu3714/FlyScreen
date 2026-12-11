@@ -1,18 +1,14 @@
 <UserControl x:Class="FlyScreen.Tool.VideoWall.Ui.Win.VideoWallPlayerControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="clr-namespace:FlyScreen.Ui.Wpf;assembly=FlyScreen.Ui.Wpf"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
              Background="#000000"
              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
              MouseMove="Root_MouseMove"
              SizeChanged="Root_SizeChanged">
     <UserControl.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <theme:WpfTheme xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"/>
-            </ResourceDictionary.MergedDictionaries>
-
-            <LinearGradientBrush x:Key="TitleChromeBrush" StartPoint="0,0" EndPoint="0,1">
+<LinearGradientBrush x:Key="TitleChromeBrush" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Color="#F20B1220" Offset="0"/>
                 <GradientStop Color="#CC0B1220" Offset="0.55"/>
                 <GradientStop Color="#000B1220" Offset="1"/>
@@ -194,17 +190,17 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <Button x:Name="PlaybackBackBtn" Style="{StaticResource ChromeIconBtn}" Margin="0,0,8,0"
+                                <ui:Button x:Name="PlaybackBackBtn" Style="{StaticResource ChromeIconBtn}" Margin="0,0,8,0"
                 VerticalAlignment="Center" Click="PlaybackBackBtn_Click">
                                     <Viewbox Width="18" Height="18">
                                         <Path Data="{StaticResource GeoBack}" Fill="White"/>
                                     </Viewbox>
-                                </Button>
+                                </ui:Button>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="PlaybackTitle"
+                                    <ui:TextBlock x:Name="PlaybackTitle"
                      FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"
                      Foreground="White" MaxWidth="520"/>
-                                    <TextBlock x:Name="PlaybackTitleDuration" FontSize="13" Foreground="#94A3B8"
+                                    <ui:TextBlock x:Name="PlaybackTitleDuration" FontSize="13" Foreground="#94A3B8"
                      Margin="10,0,0,0" VerticalAlignment="Center"
                      FontFamily="Consolas, Cascadia Mono, monospace"/>
                                 </StackPanel>
@@ -223,7 +219,7 @@
                                     </Grid.RowDefinitions>
 
                                     <!-- 自动下一集：小字靠右，进度条上方，不挡画面 -->
-                                    <TextBlock x:Name="PlaybackAutoPlayCountdownText"
+                                    <ui:TextBlock x:Name="PlaybackAutoPlayCountdownText"
                                                Visibility="Collapsed"
                                                HorizontalAlignment="Right"
                                                TextAlignment="Right"
@@ -248,11 +244,11 @@
                     SizeChanged="PlaybackSeekBar_SizeChanged"/>
                                         <Canvas x:Name="PlaybackCueLayer" Height="16" VerticalAlignment="Bottom"
                     Margin="0,0,0,8" ClipToBounds="False"/>
-                                        <TextBlock x:Name="PlaybackTimeText" Text="00:00"
+                                        <ui:TextBlock x:Name="PlaybackTimeText" Text="00:00"
                        HorizontalAlignment="Left" VerticalAlignment="Bottom"
                        Foreground="#CCE5E7EB" FontSize="11" Margin="0,0,0,0"
                        FontFamily="Consolas, Cascadia Mono, monospace" IsHitTestVisible="False"/>
-                                        <TextBlock x:Name="PlaybackLengthText" Text="00:00"
+                                        <ui:TextBlock x:Name="PlaybackLengthText" Text="00:00"
                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
                        Foreground="#CCE5E7EB" FontSize="11"
                        FontFamily="Consolas, Cascadia Mono, monospace" IsHitTestVisible="False"/>
@@ -266,29 +262,29 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button x:Name="PlaybackPlayPauseBtn" Style="{StaticResource ChromeIconBtn}"
+                                            <ui:Button x:Name="PlaybackPlayPauseBtn" Style="{StaticResource ChromeIconBtn}"
                       Margin="0,0,6,0" Click="PlaybackPlayPause_Click">
                                                 <Viewbox Width="22" Height="22">
                                                     <Path x:Name="PlaybackPlayPauseIcon" Data="{StaticResource GeoPause}" Fill="White"/>
                                                 </Viewbox>
-                                            </Button>
-                                            <Button x:Name="PlaybackSeekFwdBtn" Style="{StaticResource ChromeIconBtn}"
+                                            </ui:Button>
+                                            <ui:Button x:Name="PlaybackSeekFwdBtn" Style="{StaticResource ChromeIconBtn}"
                       Click="PlaybackSeekFwd_Click">
                                                 <Viewbox Width="20" Height="20">
                                                     <Path Data="{StaticResource GeoNext}" Fill="White"/>
                                                 </Viewbox>
-                                            </Button>
+                                            </ui:Button>
                                             <!-- 保留隐藏入口，避免破坏现有事件/本地化引用 -->
-                                            <Button x:Name="PlaybackSeekBackBtn" Style="{StaticResource ChromeIconBtn}"
+                                            <ui:Button x:Name="PlaybackSeekBackBtn" Style="{StaticResource ChromeIconBtn}"
                       Visibility="Collapsed" Click="PlaybackSeekBack_Click"/>
-                                            <Button x:Name="PlaybackStopBtn" Style="{StaticResource ChromeIconBtn}"
+                                            <ui:Button x:Name="PlaybackStopBtn" Style="{StaticResource ChromeIconBtn}"
                       Visibility="Collapsed" Click="PlaybackStop_Click"/>
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                             <!-- 倍速：上拉列表点选 -->
                                             <Grid>
-                                                <Button x:Name="PlaybackSpeedBtn" Style="{StaticResource ChromeTextBtn}"
+                                                <ui:Button x:Name="PlaybackSpeedBtn" Style="{StaticResource ChromeTextBtn}"
                         Content="倍速" Click="PlaybackSpeedBtn_Click"/>
                                                 <Popup x:Name="PlaybackSpeedPopup" Placement="Top"
                        AllowsTransparency="True" StaysOpen="False" VerticalOffset="-8"
@@ -296,7 +292,7 @@
                                                     <Border Background="#F2161B26" CornerRadius="10" Padding="8"
                           BorderBrush="#33FFFFFF" BorderThickness="1" MinWidth="120">
                                                         <StackPanel>
-                                                            <TextBlock x:Name="PlaybackSpeedTitle" Foreground="#94A3B8" FontSize="11"
+                                                            <ui:TextBlock x:Name="PlaybackSpeedTitle" Foreground="#94A3B8" FontSize="11"
                                  Margin="8,2,8,6"/>
                                                             <StackPanel x:Name="PlaybackSpeedList"/>
                                                         </StackPanel>
@@ -306,7 +302,7 @@
 
                                             <!-- 清晰度 -->
                                             <Grid>
-                                                <Button x:Name="PlaybackQualityBtn" Style="{StaticResource ChromeTextBtn}"
+                                                <ui:Button x:Name="PlaybackQualityBtn" Style="{StaticResource ChromeTextBtn}"
                         Content="智能" Click="PlaybackQualityBtn_Click"/>
                                                 <Popup x:Name="PlaybackQualityPopup" Placement="Top"
                        AllowsTransparency="True" StaysOpen="False" VerticalOffset="-8"
@@ -314,12 +310,12 @@
                                                     <Border Background="#F2161B26" CornerRadius="10" Padding="8"
                           BorderBrush="#33FFFFFF" BorderThickness="1" MinWidth="140">
                                                         <StackPanel>
-                                                            <TextBlock x:Name="PlaybackQualityTitle" Foreground="#94A3B8" FontSize="11"
+                                                            <ui:TextBlock x:Name="PlaybackQualityTitle" Foreground="#94A3B8" FontSize="11"
                                  Margin="8,2,8,6"/>
                                                             <Border Background="#22FFFFFF" CornerRadius="6" Padding="12,7">
-                                                                <TextBlock x:Name="PlaybackQualityAutoText" Foreground="#00D4C8" FontSize="13"/>
+                                                                <ui:TextBlock x:Name="PlaybackQualityAutoText" Foreground="#00D4C8" FontSize="13"/>
                                                             </Border>
-                                                            <TextBlock x:Name="PlaybackQualityCurrentText" Foreground="#CCE5E7EB" FontSize="12"
+                                                            <ui:TextBlock x:Name="PlaybackQualityCurrentText" Foreground="#CCE5E7EB" FontSize="12"
                                  Margin="12,8,12,2"/>
                                                         </StackPanel>
                                                     </Border>
@@ -328,7 +324,7 @@
 
                                             <!-- 选集 -->
                                             <Grid>
-                                                <Button x:Name="PlaybackEpisodesBtn" Style="{StaticResource ChromeTextBtn}"
+                                                <ui:Button x:Name="PlaybackEpisodesBtn" Style="{StaticResource ChromeTextBtn}"
                         Content="选集" Click="PlaybackEpisodesBtn_Click"/>
                                                 <Popup x:Name="PlaybackEpisodesPopup" Placement="Top"
                        AllowsTransparency="True" StaysOpen="False" VerticalOffset="-8"
@@ -336,9 +332,9 @@
                                                     <Border Background="#F2161B26" CornerRadius="10" Padding="8"
                           BorderBrush="#33FFFFFF" BorderThickness="1" MinWidth="200" MaxWidth="320">
                                                         <StackPanel>
-                                                            <TextBlock x:Name="PlaybackEpisodesTitle" Foreground="#94A3B8" FontSize="11"
+                                                            <ui:TextBlock x:Name="PlaybackEpisodesTitle" Foreground="#94A3B8" FontSize="11"
                                  Margin="8,2,8,6"/>
-                                                            <ListBox x:Name="PlaybackEpisodesList" Background="Transparent" BorderThickness="0"
+                                                            <ui:ListBox x:Name="PlaybackEpisodesList" Background="Transparent" BorderThickness="0"
                                MaxHeight="260" ItemContainerStyle="{StaticResource ChromeListItem}"
                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                SelectionChanged="PlaybackEpisodesList_SelectionChanged"/>
@@ -349,57 +345,57 @@
 
                                             <!-- 设置 -->
                                             <Grid>
-                                                <Button x:Name="PlaybackSettingsBtn" Style="{StaticResource ChromeIconBtn}"
+                                                <ui:Button x:Name="PlaybackSettingsBtn" Style="{StaticResource ChromeIconBtn}"
                         Click="PlaybackSettingsBtn_Click">
                                                     <Viewbox Width="18" Height="18">
                                                         <Path Data="{StaticResource GeoSettings}" Fill="White"/>
                                                     </Viewbox>
-                                                </Button>
+                                                </ui:Button>
                                                 <Popup x:Name="PlaybackSettingsPopup" Placement="Top"
                        AllowsTransparency="True" StaysOpen="False" VerticalOffset="-8"
                        Closed="MenuPopup_Closed">
                                                     <Border Background="#F2161B26" CornerRadius="12" Padding="16,14"
                           BorderBrush="#33FFFFFF" BorderThickness="1" Width="260">
                                                         <StackPanel>
-                                                            <TextBlock x:Name="PlaybackSettingsTitle" Foreground="White" FontSize="14"
+                                                            <ui:TextBlock x:Name="PlaybackSettingsTitle" Foreground="White" FontSize="14"
                                  FontWeight="SemiBold" Margin="0,0,0,10"/>
                                                             <Grid Margin="0,4">
-                                                                <TextBlock x:Name="PlaybackLoopLabel" Foreground="#E5E7EB" FontSize="13"
+                                                                <ui:TextBlock x:Name="PlaybackLoopLabel" Foreground="#E5E7EB" FontSize="13"
                                    VerticalAlignment="Center"/>
                                                                 <ToggleButton x:Name="PlaybackLoopSwitch" Style="{StaticResource ChromeSwitch}"
                                       HorizontalAlignment="Right" Click="PlaybackLoopSwitch_Click"/>
                                                             </Grid>
                                                             <Grid Margin="0,4">
-                                                                <TextBlock x:Name="PlaybackEpisodeTitleLabel" Foreground="#E5E7EB" FontSize="13"
+                                                                <ui:TextBlock x:Name="PlaybackEpisodeTitleLabel" Foreground="#E5E7EB" FontSize="13"
                                    VerticalAlignment="Center"/>
                                                                 <ToggleButton x:Name="PlaybackEpisodeTitleSwitch" Style="{StaticResource ChromeSwitch}"
                                       HorizontalAlignment="Right" IsChecked="True"
                                       Click="PlaybackEpisodeTitleSwitch_Click"/>
                                                             </Grid>
                                                             <Grid Margin="0,4">
-                                                                <TextBlock x:Name="PlaybackAutoPlayNextLabel" Foreground="#E5E7EB" FontSize="13"
+                                                                <ui:TextBlock x:Name="PlaybackAutoPlayNextLabel" Foreground="#E5E7EB" FontSize="13"
                                    VerticalAlignment="Center"/>
                                                                 <ToggleButton x:Name="PlaybackAutoPlayNextSwitch" Style="{StaticResource ChromeSwitch}"
                                       HorizontalAlignment="Right"
                                       Click="PlaybackAutoPlayNextSwitch_Click"/>
                                                             </Grid>
                                                             <Grid Margin="0,4">
-                                                                <TextBlock x:Name="PlaybackAspectLabel" Foreground="#E5E7EB" FontSize="13"
+                                                                <ui:TextBlock x:Name="PlaybackAspectLabel" Foreground="#E5E7EB" FontSize="13"
                                    VerticalAlignment="Center"/>
-                                                                <TextBlock x:Name="PlaybackAspectValue" Foreground="#94A3B8" FontSize="12"
+                                                                <ui:TextBlock x:Name="PlaybackAspectValue" Foreground="#94A3B8" FontSize="12"
                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                                             </Grid>
                                                             <Border Background="Transparent" Cursor="Hand" Margin="0,4"
                               MouseLeftButtonUp="PlaybackDiagRow_MouseLeftButtonUp">
                                                                 <Grid>
-                                                                    <TextBlock x:Name="PlaybackDiagLabel" Foreground="#E5E7EB" FontSize="13"
+                                                                    <ui:TextBlock x:Name="PlaybackDiagLabel" Foreground="#E5E7EB" FontSize="13"
                                      VerticalAlignment="Center"/>
                                                                     <Viewbox Width="14" Height="14" HorizontalAlignment="Right">
                                                                         <Path Data="{StaticResource GeoChevronRight}" Fill="#94A3B8"/>
                                                                     </Viewbox>
                                                                 </Grid>
                                                             </Border>
-                                                            <TextBlock x:Name="PlaybackDiagText" Foreground="#CCE5E7EB" FontSize="11"
+                                                            <ui:TextBlock x:Name="PlaybackDiagText" Foreground="#CCE5E7EB" FontSize="11"
                                  TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
                                  FontFamily="Consolas, Cascadia Mono, monospace"/>
                                                         </StackPanel>
@@ -410,12 +406,12 @@
                                             <Grid x:Name="PlaybackVolumeHost" Width="36" Height="34" Margin="4,0"
                     MouseEnter="PlaybackVolumeHost_MouseEnter"
                     MouseLeave="PlaybackVolumeHost_MouseLeave">
-                                                <Button x:Name="PlaybackMuteBtn" Style="{StaticResource ChromeIconBtn}" Margin="0"
+                                                <ui:Button x:Name="PlaybackMuteBtn" Style="{StaticResource ChromeIconBtn}" Margin="0"
                         Click="PlaybackMute_Click">
                                                     <Viewbox Width="18" Height="18">
                                                         <Path x:Name="PlaybackMuteIcon" Data="{StaticResource GeoVolume}" Fill="White"/>
                                                     </Viewbox>
-                                                </Button>
+                                                </ui:Button>
                                                 <Popup x:Name="PlaybackVolumePopup" Placement="Top"
                        AllowsTransparency="True" StaysOpen="True"
                        VerticalOffset="-6">
@@ -428,7 +424,7 @@
                                                             <TranslateTransform x:Name="PlaybackVolumeFlyTransform" Y="18"/>
                                                         </Border.RenderTransform>
                                                         <StackPanel HorizontalAlignment="Center">
-                                                            <TextBlock x:Name="PlaybackVolumePct" Text="100%" Foreground="White"
+                                                            <ui:TextBlock x:Name="PlaybackVolumePct" Text="100%" Foreground="White"
                                  FontSize="11" HorizontalAlignment="Center" Margin="0,0,0,8"/>
                                                             <Slider x:Name="PlaybackVolumeBar"
                               Style="{StaticResource PlaybackVolumeVerticalSlider}"
@@ -440,24 +436,24 @@
                                                     </Border>
                                                 </Popup>
                                             </Grid>
-                                            <Button x:Name="PlaybackPipBtn" Style="{StaticResource ChromeIconBtn}"
+                                            <ui:Button x:Name="PlaybackPipBtn" Style="{StaticResource ChromeIconBtn}"
                       Click="PlaybackPip_Click">
                                                 <Viewbox Width="18" Height="18">
                                                     <Path Data="{StaticResource GeoPip}" Fill="White"/>
                                                 </Viewbox>
-                                            </Button>
-                                            <Button x:Name="PlaybackMaximizeBtn" Style="{StaticResource ChromeIconBtn}"
+                                            </ui:Button>
+                                            <ui:Button x:Name="PlaybackMaximizeBtn" Style="{StaticResource ChromeIconBtn}"
                       Click="PlaybackMaximize_Click">
                                                 <Viewbox Width="16" Height="16">
                                                     <Path Data="{StaticResource GeoMaximize}" Fill="White"/>
                                                 </Viewbox>
-                                            </Button>
-                                            <Button x:Name="PlaybackFullscreenBtn" Style="{StaticResource ChromeIconBtn}" Margin="0"
+                                            </ui:Button>
+                                            <ui:Button x:Name="PlaybackFullscreenBtn" Style="{StaticResource ChromeIconBtn}" Margin="0"
                       Click="PlaybackFullscreen_Click">
                                                 <Viewbox Width="16" Height="16">
                                                     <Path x:Name="PlaybackFullscreenIcon" Data="{StaticResource GeoFullscreen}" Fill="White"/>
                                                 </Viewbox>
-                                            </Button>
+                                            </ui:Button>
                                         </StackPanel>
                                     </Grid>
                                 </Grid>

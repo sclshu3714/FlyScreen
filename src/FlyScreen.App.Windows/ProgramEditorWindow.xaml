@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:FlyScreen"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
         xmlns:avalonEdit="http://icsharpcode.net/sharpdevelop/avalonedit"
         Title="编辑程序"
         Height="560" Width="780"
@@ -13,90 +14,10 @@
         FontSize="13">
   <Window.Resources>
     <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <theme:WpfTheme xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"/>
-      </ResourceDictionary.MergedDictionaries>
-    <Style TargetType="TextBlock">
+<Style TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
     </Style>
-    <Style x:Key="EditorToolBtn" TargetType="Button">
-      <Setter Property="Height" Value="32"/>
-      <Setter Property="MinWidth" Value="32"/>
-      <Setter Property="Padding" Value="10,0"/>
-      <Setter Property="Margin" Value="0,0,6,0"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource Blue}"
-                    BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                  Content="{TemplateBinding Content}"
-                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                  TextBlock.Foreground="{TemplateBinding Foreground}"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BlueHover}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="EditorRunBtn" TargetType="Button" BasedOn="{StaticResource EditorToolBtn}">
-      <Setter Property="Foreground" Value="White"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Bd" Background="{DynamicResource Blue}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-              <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                  Content="{TemplateBinding Content}"
-                                  ContentTemplate="{TemplateBinding ContentTemplate}"
-                                  TextBlock.Foreground="White"/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BluePress}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="EditorToolIcon" TargetType="Viewbox">
-      <Setter Property="Width" Value="18"/>
-      <Setter Property="Height" Value="18"/>
-      <Setter Property="Stretch" Value="Uniform"/>
-      <Setter Property="HorizontalAlignment" Value="Center"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="Margin" Value="0,0,5,5"/>
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding ToolsCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-          <Setter Property="Margin" Value="0"/>
-        </DataTrigger>
-      </Style.Triggers>
-    </Style>
-    <Style x:Key="EditorToolLabel" TargetType="TextBlock">
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="HorizontalAlignment" Value="Center"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="LineHeight" Value="14"/>
-      <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
-      <Setter Property="Padding" Value="0"/>
-      <Style.Triggers>
-        <DataTrigger Binding="{Binding ToolsCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-          <Setter Property="Visibility" Value="Collapsed"/>
-        </DataTrigger>
-      </Style.Triggers>
-    </Style>
-    <Style TargetType="TextBox">
+<Style TargetType="TextBox">
       <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}"/>
@@ -123,99 +44,88 @@
 
   <Border Background="{DynamicResource WinBg}" Padding="12">
     <DockPanel>
-      <Grid x:Name="ToolBarHost" DockPanel.Dock="Top" Margin="0,0,0,8" SizeChanged="ToolBarHost_SizeChanged">
-          <!-- 窄窗时 WrapPanel 自动换两行；ToolsCompact 先藏文案减宽 -->
-          <WrapPanel x:Name="ToolBar" Orientation="Horizontal" HorizontalAlignment="Left">
-            <Button x:Name="BtnAddFile" Style="{StaticResource EditorToolBtn}" Click="AddFile_Click"
-                    ToolTip="新建" Width="32" MinWidth="32" Padding="0" Margin="0,0,6,4">
-              <Viewbox Width="18" Height="18">
-                <Path Data="{StaticResource GeoAdd}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-              </Viewbox>
-            </Button>
-            <Button x:Name="BtnSave" Style="{StaticResource EditorToolBtn}" Click="Save_Click" ToolTip="保存">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox Style="{StaticResource EditorToolIcon}">
-                  <Path Data="{StaticResource GeoSave}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Viewbox>
-                <TextBlock x:Name="BtnSaveText" Text="保存" Style="{StaticResource EditorToolLabel}"/>
-              </StackPanel>
-            </Button>
-            <Button x:Name="BtnDeps" Style="{StaticResource EditorToolBtn}" Click="Deps_Click"
-                    ToolTip="C# 依赖" Width="32" MinWidth="32" Padding="0" Margin="0,0,6,4">
-              <Viewbox Width="18" Height="18">
-                <Path Data="{StaticResource GeoDeps}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-              </Viewbox>
-            </Button>
-            <Button x:Name="BtnFlySettings" Style="{StaticResource EditorToolBtn}" Click="FlySettings_Click"
-                    ToolTip="fly-settings 配置" Width="32" MinWidth="32" Padding="0" Margin="0,0,6,4">
-              <Viewbox Width="18" Height="18">
-                <Path Data="{StaticResource GeoSettings}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-              </Viewbox>
-            </Button>
-            <Button x:Name="BtnFind" Style="{StaticResource EditorToolBtn}" Click="Find_Click" ToolTip="查找 (Ctrl+F)">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox Style="{StaticResource EditorToolIcon}">
-                  <Path Data="{StaticResource GeoFind}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Viewbox>
-                <TextBlock x:Name="BtnFindText" Text="查找" Style="{StaticResource EditorToolLabel}"/>
-              </StackPanel>
-            </Button>
-            <Button x:Name="BtnBuild" Style="{StaticResource EditorToolBtn}" Click="Build_Click" ToolTip="生成">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox Style="{StaticResource EditorToolIcon}">
-                  <Path Data="{StaticResource GeoBuild}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Viewbox>
-                <TextBlock x:Name="BtnBuildText" Text="生成" Style="{StaticResource EditorToolLabel}"/>
-              </StackPanel>
-            </Button>
-            <Button x:Name="BtnDebug" Style="{StaticResource EditorToolBtn}" Click="Debug_Click" ToolTip="调试">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox Style="{StaticResource EditorToolIcon}">
-                  <Path x:Name="BtnDebugIcon" Data="{StaticResource GeoPlay}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Viewbox>
-                <TextBlock x:Name="BtnDebugText" Text="调试" Style="{StaticResource EditorToolLabel}"/>
-              </StackPanel>
-            </Button>
-            <Button x:Name="BtnRun" Style="{StaticResource EditorRunBtn}" Click="Run_Click" ToolTip="运行">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox Style="{StaticResource EditorToolIcon}">
-                  <Path Data="{StaticResource GeoPlayOutline}" Fill="White"/>
-                </Viewbox>
-                <TextBlock x:Name="BtnRunText" Text="运行" Style="{StaticResource EditorToolLabel}"/>
-              </StackPanel>
-            </Button>
-            <Button x:Name="BtnStop" Style="{StaticResource EditorToolBtn}" Click="Stop_Click" ToolTip="停止">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Viewbox Style="{StaticResource EditorToolIcon}">
-                  <Path Data="{StaticResource GeoStopSmall}" Fill="#DC2626"/>
-                </Viewbox>
-                <TextBlock x:Name="BtnStopText" Text="停止" Style="{StaticResource EditorToolLabel}"/>
-              </StackPanel>
-            </Button>
-            <!-- 文件切换：下拉列表 + 行内 X 删除 -->
-            <Grid x:Name="FileSwitchHost" MinWidth="148" MaxWidth="240" Height="32" Margin="0,0,6,4">
-              <Button x:Name="BtnFileSwitch" Style="{StaticResource EditorToolBtn}" Margin="0"
-                      HorizontalContentAlignment="Stretch" Padding="10,0,8,0"
-                      Click="FileSwitch_Click" ToolTip="切换文件">
-                <DockPanel LastChildFill="True">
-                  <Path DockPanel.Dock="Right" Data="{StaticResource GeoChevronDown}" Width="10" Height="10"
-                        Stretch="Uniform" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-                  <TextBlock x:Name="FileSwitchLabel" Text="main.cs" VerticalAlignment="Center"
-                             TextTrimming="CharacterEllipsis" FontSize="12"/>
-                </DockPanel>
-              </Button>
-              <Popup x:Name="FileSwitchPopup" Placement="Bottom"
-                     StaysOpen="False" AllowsTransparency="True">
-                <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource ControlBorder}"
-                        BorderThickness="1" CornerRadius="10" Padding="6" MinWidth="220" MaxHeight="320"
-                        SnapsToDevicePixels="True">
-                  <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="300">
-                    <StackPanel x:Name="FileSwitchList" />
-                  </ScrollViewer>
-                </Border>
-              </Popup>
-            </Grid>
-          </WrapPanel>
+      <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <!-- 工具条：库 ui:ToolBar，Auto 模式自动在图文 / 仅图标 / 更多 之间切换 -->
+        <ui:ToolBar x:Name="EditorToolBar" Grid.Column="0"
+                    DisplayMode="Auto" HorizontalAlignment="Stretch"
+                    Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
+          <ui:ToolBarItem x:Name="ItemAddFile" Header="新建" Click="AddFile_Click">
+            <ui:ToolBarItem.Icon>
+              <ui:SymbolIcon Symbol="Add" FontSize="16"/>
+            </ui:ToolBarItem.Icon>
+          </ui:ToolBarItem>
+          <ui:ToolBarItem x:Name="ItemSave" Header="保存" Click="Save_Click">
+            <ui:ToolBarItem.Icon>
+              <ui:SymbolIcon Symbol="Save" FontSize="16"/>
+            </ui:ToolBarItem.Icon>
+          </ui:ToolBarItem>
+          <ui:ToolBarItem x:Name="ItemDeps" Header="依赖" Click="Deps_Click">
+            <ui:ToolBarItem.Icon>
+              <ui:SymbolIcon Symbol="Tools" FontSize="16"/>
+            </ui:ToolBarItem.Icon>
+          </ui:ToolBarItem>
+          <ui:ToolBarItem x:Name="ItemFlySettings" Header="配置" Click="FlySettings_Click">
+            <ui:ToolBarItem.Icon>
+              <ui:SymbolIcon Symbol="Settings" FontSize="16"/>
+            </ui:ToolBarItem.Icon>
+          </ui:ToolBarItem>
+          <ui:ToolBarItem x:Name="ItemFind" Header="查找" Click="Find_Click">
+            <ui:ToolBarItem.Icon>
+              <ui:SymbolIcon Symbol="Search" FontSize="16"/>
+            </ui:ToolBarItem.Icon>
+          </ui:ToolBarItem>
+          <ui:ToolBarItem x:Name="ItemBuild" Header="生成" Click="Build_Click">
+            <ui:ToolBarItem.Icon>
+              <ui:SymbolIcon Symbol="Build" FontSize="16"/>
+            </ui:ToolBarItem.Icon>
+          </ui:ToolBarItem>
+          <ui:ToolBarItem x:Name="ItemDebug" Header="调试" Click="Debug_Click">
+            <ui:ToolBarItem.Icon>
+              <ui:SymbolIcon x:Name="ItemDebugIcon" Symbol="Play" FontSize="16"/>
+            </ui:ToolBarItem.Icon>
+          </ui:ToolBarItem>
+        </ui:ToolBar>
+        <!-- 运行/停止：库按钮组，主操作单独强调 -->
+        <ui:ButtonGroup Grid.Column="1" Spacing="6" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
+          <ui:Button x:Name="BtnRun" Appearance="Primary" Content="运行" Click="Run_Click" ToolTip="运行">
+            <ui:Button.Icon>
+              <ui:SymbolIcon Symbol="Play" FontSize="14"/>
+            </ui:Button.Icon>
+          </ui:Button>
+          <ui:Button x:Name="BtnStop" Content="停止" Click="Stop_Click" ToolTip="停止">
+            <ui:Button.Icon>
+              <ui:SymbolIcon Symbol="Stop" FontSize="14"/>
+            </ui:Button.Icon>
+          </ui:Button>
+        </ui:ButtonGroup>
+        <!-- 文件切换：下拉列表 + 行内 X 删除 -->
+        <Grid x:Name="FileSwitchHost" Grid.Column="2" MinWidth="148" MaxWidth="240" Height="32" Margin="8,0,0,0">
+          <ui:Button x:Name="BtnFileSwitch" Appearance="Transparent" Margin="0"
+                  HorizontalContentAlignment="Stretch" Padding="10,0,8,0"
+                  Click="FileSwitch_Click" ToolTip="切换文件">
+            <DockPanel LastChildFill="True">
+              <Path DockPanel.Dock="Right" Data="{StaticResource GeoChevronDown}" Width="10" Height="10"
+                    Stretch="Uniform" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="6,6,0,0"/>
+              <ui:TextBlock x:Name="FileSwitchLabel" Text="main.cs" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" FontSize="12"/>
+            </DockPanel>
+          </ui:Button>
+          <Popup x:Name="FileSwitchPopup" Placement="Bottom"
+                 StaysOpen="False" AllowsTransparency="True">
+            <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource ControlBorder}"
+                    BorderThickness="1" CornerRadius="10" Padding="6" MinWidth="220" MaxHeight="320"
+                    SnapsToDevicePixels="True">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="300">
+                <StackPanel x:Name="FileSwitchList" />
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
       </Grid>
       <!-- 底部可折叠输出停靠窗 -->
       <Border x:Name="OutputDock" DockPanel.Dock="Bottom" Margin="0,8,0,0"
@@ -233,9 +143,9 @@
               </Grid.ColumnDefinitions>
               <Path x:Name="OutputToggleGlyph" Data="{StaticResource GeoChevronUp}" Width="10" Height="10"
                     Stretch="Uniform" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBlock x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontWeight="SemiBold"
+              <ui:TextBlock x:Name="OutputTitleText" Grid.Column="1" Text="输出" FontWeight="SemiBold"
                          FontSize="12" VerticalAlignment="Center"/>
-              <Button x:Name="OutputClearBtn" Grid.Column="2" Content="清除" Padding="10,0" Height="24"
+              <ui:Button x:Name="OutputClearBtn" Grid.Column="2" Content="清除" Padding="10,0" Height="24"
                       MinWidth="52" FontSize="12" Click="OutputClear_Click"
                       Background="Transparent" BorderThickness="0" Cursor="Hand"
                       Foreground="{DynamicResource Blue}" VerticalAlignment="Center"/>
@@ -244,12 +154,12 @@
           <Border x:Name="OutputBody" Height="150" Visibility="Collapsed">
             <Grid>
               <!-- 只读 TextBox + AppendText：避免 ListBox 集合变更整表重绘闪烁 -->
-              <TextBox x:Name="OutputBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+              <ui:TextBox x:Name="OutputBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                        BorderThickness="0" Background="{DynamicResource ListBg}"
                        FontFamily="Consolas, Cascadia Mono" FontSize="12" Padding="8,4"
                        Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Text}"/>
-              <TextBlock x:Name="OutputEmptyText" Text="运行或调试后，程序输出会显示在这里。"
+              <ui:TextBlock x:Name="OutputEmptyText" Text="运行或调试后，程序输出会显示在这里。"
                          Foreground="{DynamicResource Muted}" FontSize="12"
                          HorizontalAlignment="Center" VerticalAlignment="Center"
                          IsHitTestVisible="False"/>
@@ -259,7 +169,7 @@
       </Border>
 
       <!-- 行号状态：夹在编辑器与输出卡片之间 -->
-      <TextBlock x:Name="BpHintText" DockPanel.Dock="Bottom"
+      <ui:TextBlock x:Name="BpHintText" DockPanel.Dock="Bottom"
                  Foreground="{DynamicResource Muted}" FontSize="11"
                  HorizontalAlignment="Right" Margin="0,6,2,0"
                  TextTrimming="CharacterEllipsis"/>

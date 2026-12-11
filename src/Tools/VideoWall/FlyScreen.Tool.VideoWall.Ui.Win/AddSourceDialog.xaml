@@ -1,6 +1,7 @@
 <Window x:Class="FlyScreen.Tool.VideoWall.Ui.Win.AddSourceDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
         Title="" Width="480" MinHeight="320" MaxHeight="560"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
@@ -11,10 +12,7 @@
         FontSize="13">
   <Window.Resources>
     <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <theme:WpfTheme xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"/>
-      </ResourceDictionary.MergedDictionaries>
-    </ResourceDictionary>
+</ResourceDictionary>
   </Window.Resources>
 
   <Grid Margin="16">
@@ -26,18 +24,18 @@
     </Grid.RowDefinitions>
 
     <StackPanel Margin="0,0,0,8">
-      <TextBlock x:Name="TypeLabel" Margin="0,0,0,6" FontSize="12" Foreground="{DynamicResource Muted}"/>
+      <ui:TextBlock x:Name="TypeLabel" Margin="0,0,0,6" FontSize="12" Foreground="{DynamicResource Muted}"/>
       <StackPanel x:Name="TypePanel" Orientation="Horizontal"/>
     </StackPanel>
     <ScrollViewer Grid.Row="1" MaxHeight="360"
                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="FieldsPanel" Margin="0,0,8,8"/>
     </ScrollViewer>
-    <TextBlock x:Name="ErrorText" Grid.Row="2" Foreground="#DC2626" TextWrapping="Wrap" Margin="0,0,0,8"/>
+    <ui:TextBlock x:Name="ErrorText" Grid.Row="2" Foreground="#DC2626" TextWrapping="Wrap" Margin="0,0,0,8"/>
     <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-      <Button x:Name="CancelBtn" Style="{StaticResource DlgNormalBtn}" Margin="0,0,8,0"
+      <ui:Button x:Name="CancelBtn" Style="{StaticResource DlgNormalBtn}" Margin="0,0,8,0"
               IsCancel="True" Click="CancelBtn_Click"/>
-      <Button x:Name="SaveBtn" Style="{StaticResource DlgPrimaryBtn}"
+      <ui:Button x:Name="SaveBtn" Style="{StaticResource DlgPrimaryBtn}"
               IsDefault="True" Click="SaveBtn_Click"/>
     </StackPanel>
   </Grid>

@@ -6,7 +6,7 @@ using System.Windows.Controls;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.VideoWall.Sources;
 using FlyScreen.Tool.VideoWall.Wall;
-using FlyScreen.Ui.Theme.Wpf;
+using FlyScreen.Ui.Themes;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Win;
 

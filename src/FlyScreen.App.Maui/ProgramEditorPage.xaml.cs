@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using FlyScreen.AppMaui.Helpers;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Maui;
-using FlyScreen.Ui.Theme.Maui.Icons;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services;
 using FlyScreen.Services.Programs;
@@ -25,6 +24,15 @@ public partial class ProgramEditorPage : ContentPage
     private readonly TaskCompletionSource _closed = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _valueWaiters = new();
     private int _caretLine = 1;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemClose;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemAddFile;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemSave;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemDeps;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemFlySettings;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemFind;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemPaste;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemBuild;
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? ItemDebug;
     private int _lineCount = 1;
     private bool _toolsCompact;
     private bool _editorReady;
@@ -72,18 +80,9 @@ public partial class ProgramEditorPage : ContentPage
         _runLabel = Loc.T("Prog.Run");
         _stopLabel = Loc.T("Prog.StopRun");
         ApplyToolLabels(compact: false);
-        ToolTipProperties.SetText(BtnClose, "关闭并返回");
-        ToolTipProperties.SetText(BtnSave, _saveLabel);
-        ToolTipProperties.SetText(BtnFind, _findLabel + " (Ctrl+F)");
-        ToolTipProperties.SetText(BtnPaste, "粘贴");
-        ToolTipProperties.SetText(BtnBuild, _buildLabel);
-        ToolTipProperties.SetText(BtnDebug, _debugLabel);
-        ToolTipProperties.SetText(BtnRun, _runLabel);
-        ToolTipProperties.SetText(BtnStop, _stopLabel);
-        ToolTipProperties.SetText(BtnAddFile, Loc.T("Prog.NewFile"));
-        ToolTipProperties.SetText(BtnDeps, Loc.T("Prog.DepsTitle"));
-        BtnDeps.IsVisible = _program.Language == ProgramLanguage.CSharp;
-        ToolTipProperties.SetText(BtnFlySettings, Loc.T("Prog.FlySettingsTitle"));
+        BuildEditorToolBar();
+        BtnRun.Text = _runLabel;
+        BtnStop.Text = _stopLabel;
         ToolTipProperties.SetText(BtnFileSwitch, Loc.T("Prog.SwitchFile"));
         OutputTitleText.Text = Loc.T("Prog.Output");
         OutputClearBtn.Text = Loc.T("Prog.OutputClear");
@@ -91,14 +90,11 @@ public partial class ProgramEditorPage : ContentPage
         ApplyOutputExpanded(false);
         if (IsSourceReadOnly)
         {
-            BtnSave.IsEnabled = false;
-            BtnBuild.IsEnabled = false;
-            BtnPaste.IsEnabled = false;
-            BtnAddFile.IsEnabled = false;
-            BtnDeps.IsEnabled = false;
-            ToolTipProperties.SetText(BtnSave, Loc.T("Prog.BuiltinSourceReadonly"));
-            ToolTipProperties.SetText(BtnBuild, Loc.T("Prog.BuiltinSourceReadonly"));
-            ToolTipProperties.SetText(BtnPaste, Loc.T("Prog.BuiltinSourceReadonly"));
+            if (ItemSave is not null) { ItemSave.IsEnabled = false; ItemSave.Header = Loc.T("Prog.BuiltinSourceReadonly"); }
+            if (ItemBuild is not null) { ItemBuild.IsEnabled = false; ItemBuild.Header = Loc.T("Prog.BuiltinSourceReadonly"); }
+            if (ItemPaste is not null) { ItemPaste.IsEnabled = false; ItemPaste.Header = Loc.T("Prog.BuiltinSourceReadonly"); }
+            if (ItemAddFile is not null) ItemAddFile.IsEnabled = false;
+            if (ItemDeps is not null) ItemDeps.IsEnabled = false;
         }
 
         RefreshFilePicker();
@@ -581,6 +577,33 @@ public partial class ProgramEditorPage : ContentPage
                 catch { /* ignore */ }
             }
         });
+    }
+
+    private void BuildEditorToolBar()
+    {
+        EditorToolBar.Items.Clear();
+        ItemClose = AddEditorTool(Symbol.ChevronLeft, "关闭并返回", Close_Clicked);
+        ItemAddFile = AddEditorTool(Symbol.Add, Loc.T("Prog.NewFile"), AddFile_Clicked);
+        ItemSave = AddEditorTool(Symbol.Save, _saveLabel, Save_Clicked);
+        ItemDeps = AddEditorTool(Symbol.Tools, Loc.T("Prog.DepsTitle"), Deps_Clicked);
+        ItemFlySettings = AddEditorTool(Symbol.Settings, Loc.T("Prog.FlySettingsTitle"), FlySettings_Clicked);
+        ItemFind = AddEditorTool(Symbol.Search, _findLabel, Find_Clicked);
+        ItemPaste = AddEditorTool(Symbol.Paste, "粘贴", Paste_Clicked);
+        ItemBuild = AddEditorTool(Symbol.Build, _buildLabel, Build_Clicked);
+        ItemDebug = AddEditorTool(Symbol.Play, _debugLabel, Debug_Clicked);
+        if (ItemDeps is not null)
+            ItemDeps.IsVisible = _program.Language == ProgramLanguage.CSharp;
+    }
+
+    private FlyScreen.Ui.Maui.Controls.ToolBarItem? AddEditorTool(
+        Symbol symbol, string header, EventHandler handler)
+    {
+        if (EditorToolBar is null) return null;
+        var item = new FlyScreen.Ui.Maui.Controls.ToolBarItem { Header = header, Icon = symbol };
+        ToolTipProperties.SetText(item, header);
+        item.Clicked += handler;
+        EditorToolBar.Items.Add(item);
+        return item;
     }
 
     private void ApplyToolLabels(bool compact)
@@ -1120,9 +1143,10 @@ public partial class ProgramEditorPage : ContentPage
 
     private void SetDebugIcon(bool pausedBars, string tip, string colorHex)
     {
-        ButtonHelper.SetIcon(BtnDebug, pausedBars ? MauiIcon.Pause : MauiIcon.Play);
-        ButtonHelper.SetIconColor(BtnDebug, Color.FromArgb(colorHex));
-        ToolTipProperties.SetText(BtnDebug, tip);
+        if (ItemDebug is null) return;
+        ItemDebug.Header = tip;
+        ItemDebug.Icon = pausedBars ? Symbol.Pause : Symbol.Play;
+        ToolTipProperties.SetText(ItemDebug, tip);
     }
 
     private void TryStep(bool over)

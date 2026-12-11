@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         x:Class="FlyScreen.DesktopUi.LogDateRangeDialog"
         Title="选择时间范围"
         Width="440"
@@ -12,45 +13,45 @@
         FontFamily="{DynamicResource UiFont}"
         FontSize="13">
   <Window.Styles>
-    <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/DialogStyles.axaml"/>
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
   </Window.Styles>
   <DockPanel>
     <Border DockPanel.Dock="Top" Classes="dlgTitleBar">
-      <TextBlock x:Name="TitleText" Text="选择时间范围" Classes="dlgTitleText"/>
+      <ui:TextBlock x:Name="TitleText" Text="选择时间范围" Classes="dlgTitleText"/>
     </Border>
     <Border DockPanel.Dock="Bottom" Classes="dlgFooter">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="0">
-        <Button x:Name="ClearBtn" Classes="dlgNormal" Content="清除筛选" Click="Clear_Click"/>
-        <Button x:Name="CancelBtn" Classes="dlgNormal" Content="取消" Click="Cancel_Click"/>
-        <Button x:Name="OkBtn" Classes="dlgPrimary" Content="确定" Click="Ok_Click"/>
+        <ui:Button x:Name="ClearBtn" Classes="dlgNormal" Content="清除筛选" Click="Clear_Click"/>
+        <ui:Button x:Name="CancelBtn" Classes="dlgNormal" Content="取消" Click="Cancel_Click"/>
+        <ui:Button x:Name="OkBtn" Classes="dlgPrimary" Content="确定" Click="Ok_Click"/>
       </StackPanel>
     </Border>
 
     <Border Classes="dlgCard" Margin="20,16,20,8">
       <Grid RowDefinitions="Auto,Auto,Auto">
         <Grid ColumnDefinitions="48,*,118" Margin="0,0,0,10">
-          <TextBlock x:Name="FromLabel" Text="起始" VerticalAlignment="Center"
+          <ui:TextBlock x:Name="FromLabel" Text="起始" VerticalAlignment="Center"
                      Foreground="{DynamicResource Muted}"/>
           <CalendarDatePicker x:Name="FromDate" Grid.Column="1" Margin="0,0,8,0"
                               HorizontalAlignment="Stretch"/>
           <Grid Grid.Column="2">
-            <TextBox x:Name="FromTime" Watermark="HH:mm" MaxLength="5"
+            <ui:TextBox x:Name="FromTime" Watermark="HH:mm" MaxLength="5"
                      Padding="6,0,28,0" VerticalContentAlignment="Center"/>
-            <Button Width="26" Height="26" HorizontalAlignment="Right" Margin="0,0,3,0"
+            <ui:Button Width="26" Height="26" HorizontalAlignment="Right" Margin="0,0,3,0"
                     Padding="0" Background="Transparent" BorderThickness="0"
                     Click="FromTimePick_Click" ToolTip.Tip="选择时间">
               <Viewbox Width="14" Height="14">
                 <Path Fill="{DynamicResource Muted}" Data="{StaticResource GeoClock}"/>
               </Viewbox>
-            </Button>
+            </ui:Button>
             <Popup x:Name="FromTimePopup" Placement="Bottom" IsLightDismissEnabled="True">
               <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
                       BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,4,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <ComboBox x:Name="FromHour" Width="64" MinHeight="32"
+                  <ui:ComboBox x:Name="FromHour" Width="64" MinHeight="32"
                             SelectionChanged="FromTimeCombo_Changed"/>
-                  <TextBlock Text=":" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                  <ComboBox x:Name="FromMinute" Width="64" MinHeight="32"
+                  <ui:TextBlock Text=":" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                  <ui:ComboBox x:Name="FromMinute" Width="64" MinHeight="32"
                             SelectionChanged="FromTimeCombo_Changed"/>
                 </StackPanel>
               </Border>
@@ -59,28 +60,28 @@
         </Grid>
 
         <Grid Grid.Row="1" ColumnDefinitions="48,*,118" Margin="0,0,0,8">
-          <TextBlock x:Name="ToLabel" Text="结束" VerticalAlignment="Center"
+          <ui:TextBlock x:Name="ToLabel" Text="结束" VerticalAlignment="Center"
                      Foreground="{DynamicResource Muted}"/>
           <CalendarDatePicker x:Name="ToDate" Grid.Column="1" Margin="0,0,8,0"
                               HorizontalAlignment="Stretch"/>
           <Grid Grid.Column="2">
-            <TextBox x:Name="ToTime" Watermark="HH:mm" MaxLength="5"
+            <ui:TextBox x:Name="ToTime" Watermark="HH:mm" MaxLength="5"
                      Padding="6,0,28,0" VerticalContentAlignment="Center"/>
-            <Button Width="26" Height="26" HorizontalAlignment="Right" Margin="0,0,3,0"
+            <ui:Button Width="26" Height="26" HorizontalAlignment="Right" Margin="0,0,3,0"
                     Padding="0" Background="Transparent" BorderThickness="0"
                     Click="ToTimePick_Click" ToolTip.Tip="选择时间">
               <Viewbox Width="14" Height="14">
                 <Path Fill="{DynamicResource Muted}" Data="{StaticResource GeoClock}"/>
               </Viewbox>
-            </Button>
+            </ui:Button>
             <Popup x:Name="ToTimePopup" Placement="Bottom" IsLightDismissEnabled="True">
               <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
                       BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,4,0,0">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <ComboBox x:Name="ToHour" Width="64" MinHeight="32"
+                  <ui:ComboBox x:Name="ToHour" Width="64" MinHeight="32"
                             SelectionChanged="ToTimeCombo_Changed"/>
-                  <TextBlock Text=":" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                  <ComboBox x:Name="ToMinute" Width="64" MinHeight="32"
+                  <ui:TextBlock Text=":" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                  <ui:ComboBox x:Name="ToMinute" Width="64" MinHeight="32"
                             SelectionChanged="ToTimeCombo_Changed"/>
                 </StackPanel>
               </Border>
@@ -88,7 +89,7 @@
           </Grid>
         </Grid>
 
-        <TextBlock x:Name="ErrorText" Grid.Row="2" Foreground="#DC2626" FontSize="12"
+        <ui:TextBlock x:Name="ErrorText" Grid.Row="2" Foreground="#DC2626" FontSize="12"
                    TextWrapping="Wrap" IsVisible="False"/>
       </Grid>
     </Border>

@@ -2,18 +2,15 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-             xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"
-             xmlns:ui="clr-namespace:FlyScreen.Ui.Wpf;assembly=FlyScreen.Ui.Wpf"
+             xmlns:theme="clr-namespace:FlyScreen.Ui.Themes;assembly=FlyScreen.Ui.Wpf"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
              Background="{DynamicResource WinBg}"
              Foreground="{DynamicResource Text}"
              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
              Loaded="OnLoaded" Unloaded="OnUnloaded">
   <UserControl.Resources>
     <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <theme:WpfTheme/>
-      </ResourceDictionary.MergedDictionaries>
-    <!-- Win11 Explorer 命令按钮：图标在左、文字在右 -->
+<!-- Win11 Explorer 命令按钮：图标在左、文字在右 -->
     <Style x:Key="ExplorerCmdBtn" TargetType="Button">
       <Setter Property="MinHeight" Value="32"/>
       <Setter Property="Padding" Value="8,4"/>
@@ -173,14 +170,14 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <Path Data="{StaticResource GeoVault}" Width="14" Height="14" Stretch="Uniform"
                     Fill="{DynamicResource Muted}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-              <TextBlock x:Name="TabTitleText" Text="文件保险箱" FontSize="12" VerticalAlignment="Center"
+              <ui:TextBlock x:Name="TabTitleText" Text="文件保险箱" FontSize="12" VerticalAlignment="Center"
                          Foreground="{DynamicResource Text}"/>
-              <Button x:Name="TabCloseBtn" Style="{StaticResource VaultSearchBtn}" Width="22" Height="22"
+              <ui:Button x:Name="TabCloseBtn" Style="{StaticResource VaultSearchBtn}" Width="22" Height="22"
                       Margin="8,0,0,0" Click="TabCloseBtn_Click" ToolTip="关闭"
                       shell:WindowChrome.IsHitTestVisibleInChrome="True">
                 <Path Data="{StaticResource GeoClose}" Width="10" Height="10" Stretch="Uniform"
                       Fill="{DynamicResource Muted}"/>
-              </Button>
+              </ui:Button>
             </StackPanel>
           </Border>
           <Path Data="{StaticResource GeoAdd}" Width="14" Height="14" Stretch="Uniform" Opacity="0.4"
@@ -189,27 +186,27 @@
         <!-- 中间空白：WindowChrome 原生拖窗 -->
         <Border Grid.Column="1" Background="#01000000" IsHitTestVisible="False"/>
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch">
-          <Button x:Name="ChromeMinBtn" Width="46" MinWidth="0" Height="40" Padding="0"
+          <ui:Button x:Name="ChromeMinBtn" Width="46" MinWidth="0" Height="40" Padding="0"
                   Background="Transparent" BorderThickness="0" Cursor="Hand"
                   Click="ChromeMinBtn_Click" ToolTip="最小化"
                   shell:WindowChrome.IsHitTestVisibleInChrome="True"
                   Foreground="{DynamicResource Muted}">
             <Path Data="{StaticResource GeoWindowMinimize}" Width="12" Height="12" Stretch="Uniform"
                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-          </Button>
-          <Button x:Name="ChromeMaxBtn" Width="46" MinWidth="0" Height="40" Padding="0"
+          </ui:Button>
+          <ui:Button x:Name="ChromeMaxBtn" Width="46" MinWidth="0" Height="40" Padding="0"
                   Background="Transparent" BorderThickness="0" Cursor="Hand"
                   Click="ChromeMaxBtn_Click" ToolTip="最大化"
                   shell:WindowChrome.IsHitTestVisibleInChrome="True"
                   Foreground="{DynamicResource Muted}"/>
-          <Button x:Name="ChromeCloseBtn" Width="46" MinWidth="0" Height="40" Padding="0"
+          <ui:Button x:Name="ChromeCloseBtn" Width="46" MinWidth="0" Height="40" Padding="0"
                   Background="Transparent" BorderThickness="0" Cursor="Hand"
                   Click="ChromeCloseBtn_Click" ToolTip="关闭"
                   shell:WindowChrome.IsHitTestVisibleInChrome="True"
                   Foreground="{DynamicResource Muted}">
             <Path Data="{StaticResource GeoClose}" Width="12" Height="12" Stretch="Uniform"
                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-          </Button>
+          </ui:Button>
         </StackPanel>
       </Grid>
     </Border>
@@ -228,15 +225,15 @@
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
-          <TextBox x:Name="SearchBox" Grid.Column="0" BorderThickness="0" Background="Transparent"
+          <ui:TextBox x:Name="SearchBox" Grid.Column="0" BorderThickness="0" Background="Transparent"
                    VerticalContentAlignment="Center" FontSize="13" Padding="6,0,4,0"
                    CaretBrush="{DynamicResource Text}" Foreground="{DynamicResource Text}"
                    TextChanged="SearchBox_TextChanged"/>
-          <Button x:Name="SearchBtn" Grid.Column="1" Style="{StaticResource VaultSearchBtn}"
+          <ui:Button x:Name="SearchBtn" Grid.Column="1" Style="{StaticResource VaultSearchBtn}"
                   ToolTip="搜索" Click="SearchBtn_Click">
             <Path Data="{StaticResource GeoSearch}" Width="14" Height="14" Stretch="Uniform"
                   Fill="{DynamicResource Muted}" VerticalAlignment="Center"/>
-          </Button>
+          </ui:Button>
         </Grid>
       </Border>
     </Grid>
@@ -244,59 +241,59 @@
     <!-- 命令栏：对齐资源管理器 -->
     <Border Grid.Row="2" Padding="6,2,8,6" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <Button x:Name="NewFolderBtn" Style="{StaticResource ExplorerCmdBtn}" Click="NewMenu_Click">
+        <ui:Button x:Name="NewFolderBtn" Style="{StaticResource ExplorerCmdBtn}" Click="NewMenu_Click">
           <Button.ContextMenu>
             <ContextMenu x:Name="NewMenu" Placement="Bottom" Opened="NewMenu_Opened"/>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal">
             <Path Data="{StaticResource GeoAdd}" Width="14" Height="14" Stretch="Uniform"
                   Fill="{DynamicResource Blue}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-            <TextBlock x:Name="NewFolderBtnText" Text="新建" VerticalAlignment="Center"/>
+            <ui:TextBlock x:Name="NewFolderBtnText" Text="新建" VerticalAlignment="Center"/>
             <Path Data="{StaticResource GeoChevronDown}" Width="10" Height="10" Stretch="Uniform"
                   Fill="{DynamicResource Muted}" Margin="6,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
-        </Button>
+        </ui:Button>
         <Border Width="1" Height="20" Background="{DynamicResource Line}" Margin="8,0" VerticalAlignment="Center"/>
-        <Button x:Name="AddFileBtn" Style="{StaticResource ExplorerCmdBtn}" Width="36" Padding="0"
+        <ui:Button x:Name="AddFileBtn" Style="{StaticResource ExplorerCmdBtn}" Width="36" Padding="0"
                 ToolTip="添加文件" Click="ImportBtn_Click">
           <Path Data="{StaticResource GeoFileGeneric}" Width="16" Height="16" Stretch="Uniform"
                 Fill="{DynamicResource Text}" HorizontalAlignment="Center"/>
-        </Button>
-        <Button x:Name="AddFolderBtn" Style="{StaticResource ExplorerCmdBtn}" Width="36" Padding="0"
+        </ui:Button>
+        <ui:Button x:Name="AddFolderBtn" Style="{StaticResource ExplorerCmdBtn}" Width="36" Padding="0"
                 ToolTip="添加文件夹" Click="ImportFolderBtn_Click">
           <Path Data="{StaticResource GeoFileFolder}" Width="16" Height="16" Stretch="Uniform"
                 Fill="{DynamicResource Text}" HorizontalAlignment="Center"/>
-        </Button>
-        <Button x:Name="DeleteCmdBtn" Style="{StaticResource ExplorerCmdBtn}" Width="36" Padding="0"
+        </ui:Button>
+        <ui:Button x:Name="DeleteCmdBtn" Style="{StaticResource ExplorerCmdBtn}" Width="36" Padding="0"
                 ToolTip="删除" Click="DeleteBtn_Click">
           <Path Data="{StaticResource GeoDelete}" Width="16" Height="16" Stretch="Uniform"
                 Fill="{DynamicResource Text}" HorizontalAlignment="Center"/>
-        </Button>
+        </ui:Button>
         <Border Width="1" Height="20" Background="{DynamicResource Line}" Margin="8,0" VerticalAlignment="Center"/>
-        <Button x:Name="SortBtn" Style="{StaticResource ExplorerCmdBtn}" Click="SortBtn_Click">
+        <ui:Button x:Name="SortBtn" Style="{StaticResource ExplorerCmdBtn}" Click="SortBtn_Click">
           <Button.ContextMenu>
             <ContextMenu x:Name="SortMenu" Placement="Bottom" Opened="SortMenu_Opened"/>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal">
             <Path Data="{StaticResource GeoSort}" Width="14" Height="14" Stretch="Uniform" Fill="{DynamicResource Text}"
                   Margin="0,0,4,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SortBtnText" Text="排序" VerticalAlignment="Center"/>
+            <ui:TextBlock x:Name="SortBtnText" Text="排序" VerticalAlignment="Center"/>
             <Path Data="{StaticResource GeoChevronDown}" Width="10" Height="10" Stretch="Uniform"
                   Fill="{DynamicResource Muted}" Margin="4,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
-        </Button>
-        <Button x:Name="ViewBtn" Style="{StaticResource ExplorerCmdBtn}" Click="ViewBtn_Click">
+        </ui:Button>
+        <ui:Button x:Name="ViewBtn" Style="{StaticResource ExplorerCmdBtn}" Click="ViewBtn_Click">
           <Button.ContextMenu>
             <ContextMenu x:Name="ViewMenu" Placement="Bottom" Opened="ViewMenu_Opened"/>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal">
             <Path Data="{StaticResource GeoMenu}" Width="14" Height="14" Stretch="Uniform" Fill="{DynamicResource Text}"
                   Margin="0,0,4,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="ViewBtnText" Text="查看" VerticalAlignment="Center"/>
+            <ui:TextBlock x:Name="ViewBtnText" Text="查看" VerticalAlignment="Center"/>
             <Path Data="{StaticResource GeoChevronDown}" Width="10" Height="10" Stretch="Uniform"
                   Fill="{DynamicResource Muted}" Margin="4,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
-        </Button>
+        </ui:Button>
       </StackPanel>
     </Border>
 
@@ -313,7 +310,7 @@
         <TreeView x:Name="NavTree" Grid.Column="0" Width="180" Margin="0,0,1,0"
                   Visibility="Collapsed" BorderThickness="0"
                   Background="Transparent" SelectedItemChanged="NavTree_SelectedItemChanged"/>
-        <ListView x:Name="EntryList" Grid.Column="1" BorderThickness="0" Background="Transparent"
+        <ui:ListView x:Name="EntryList" Grid.Column="1" BorderThickness="0" Background="Transparent"
                 SelectionMode="Extended"
                 SelectionChanged="EntryList_SelectionChanged"
                 MouseDoubleClick="EntryList_MouseDoubleClick"
@@ -321,57 +318,57 @@
         <ListView.ContextMenu>
           <ContextMenu x:Name="VaultMenu" Style="{StaticResource VaultContextMenu}" Opened="VaultMenu_Opened">
             <!-- Win11 顶栏：剪切/复制/重命名/删除 -->
-            <MenuItem Style="{StaticResource VaultMenuItem}" IsEnabled="False" Header="顶栏" Visibility="Collapsed"/>
-            <MenuItem x:Name="MiTopBar" Style="{StaticResource VaultMenuItem}" StaysOpenOnClick="True">
+            <ui:MenuItem Style="{StaticResource VaultMenuItem}" IsEnabled="False" Header="顶栏" Visibility="Collapsed"/>
+            <ui:MenuItem x:Name="MiTopBar" Style="{StaticResource VaultMenuItem}" StaysOpenOnClick="True">
               <MenuItem.Header>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Stretch" Margin="4,2">
-                  <Button x:Name="MiCutBtn" Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="MiCut_Click">
-                    <StackPanel><Path Data="{StaticResource GeoCut}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><TextBlock x:Name="MiCutText" Text="剪切" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
-                  </Button>
-                  <Button x:Name="MiCopyBtn" Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="MiCopy_Click">
-                    <StackPanel><Path Data="{StaticResource GeoCopy}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><TextBlock x:Name="MiCopyText" Text="复制" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
-                  </Button>
-                  <Button x:Name="MiRenameBtn" Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="MiRename_Click">
-                    <StackPanel><Path Data="{StaticResource GeoEdit}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><TextBlock x:Name="MiRenameText" Text="重命名" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
-                  </Button>
-                  <Button Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="DeleteBtn_Click">
-                    <StackPanel><Path Data="{StaticResource GeoDelete}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><TextBlock x:Name="MiDeleteTopText" Text="删除" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
-                  </Button>
+                  <ui:Button x:Name="MiCutBtn" Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="MiCut_Click">
+                    <StackPanel><Path Data="{StaticResource GeoCut}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><ui:TextBlock x:Name="MiCutText" Text="剪切" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
+                  </ui:Button>
+                  <ui:Button x:Name="MiCopyBtn" Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="MiCopy_Click">
+                    <StackPanel><Path Data="{StaticResource GeoCopy}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><ui:TextBlock x:Name="MiCopyText" Text="复制" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
+                  </ui:Button>
+                  <ui:Button x:Name="MiRenameBtn" Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="MiRename_Click">
+                    <StackPanel><Path Data="{StaticResource GeoEdit}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><ui:TextBlock x:Name="MiRenameText" Text="重命名" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
+                  </ui:Button>
+                  <ui:Button Style="{StaticResource ExplorerCmdBtn}" Width="56" Click="DeleteBtn_Click">
+                    <StackPanel><Path Data="{StaticResource GeoDelete}" Width="16" Height="16" Stretch="Uniform" Fill="{DynamicResource Blue}" HorizontalAlignment="Center"/><ui:TextBlock x:Name="MiDeleteTopText" Text="删除" FontSize="11" HorizontalAlignment="Center"/></StackPanel>
+                  </ui:Button>
                 </StackPanel>
               </MenuItem.Header>
-            </MenuItem>
+            </ui:MenuItem>
             <Separator Style="{StaticResource VaultMenuSep}"/>
-            <MenuItem x:Name="MiOpen" Style="{StaticResource VaultMenuItem}" Click="MiOpen_Click"/>
-            <MenuItem x:Name="MiPaste" Style="{StaticResource VaultMenuItem}" Click="MiPaste_Click"/>
+            <ui:MenuItem x:Name="MiOpen" Style="{StaticResource VaultMenuItem}" Click="MiOpen_Click"/>
+            <ui:MenuItem x:Name="MiPaste" Style="{StaticResource VaultMenuItem}" Click="MiPaste_Click"/>
             <Separator Style="{StaticResource VaultMenuSep}"/>
-            <MenuItem x:Name="MiDelete" Style="{StaticResource VaultMenuItem}" Click="DeleteBtn_Click"/>
+            <ui:MenuItem x:Name="MiDelete" Style="{StaticResource VaultMenuItem}" Click="DeleteBtn_Click"/>
             <Separator Style="{StaticResource VaultMenuSep}"/>
-            <MenuItem x:Name="MiImport" Style="{StaticResource VaultMenuItem}">
-              <MenuItem x:Name="MiImportFile" Style="{StaticResource VaultMenuItem}" Click="ImportBtn_Click"/>
-              <MenuItem x:Name="MiImportFolder" Style="{StaticResource VaultMenuItem}" Click="ImportFolderBtn_Click"/>
-              <MenuItem x:Name="MiImportBackup" Style="{StaticResource VaultMenuItem}" Click="RestoreBtn_Click"/>
-            </MenuItem>
-            <MenuItem x:Name="MiExport" Style="{StaticResource VaultMenuItem}">
-              <MenuItem x:Name="MiExportFile" Style="{StaticResource VaultMenuItem}" Click="ExportFile_Click"/>
-              <MenuItem x:Name="MiExportFolder" Style="{StaticResource VaultMenuItem}" Click="ExportFolder_Click"/>
-              <MenuItem x:Name="MiExportBackup" Style="{StaticResource VaultMenuItem}" Click="BackupBtn_Click"/>
-            </MenuItem>
+            <ui:MenuItem x:Name="MiImport" Style="{StaticResource VaultMenuItem}">
+              <ui:MenuItem x:Name="MiImportFile" Style="{StaticResource VaultMenuItem}" Click="ImportBtn_Click"/>
+              <ui:MenuItem x:Name="MiImportFolder" Style="{StaticResource VaultMenuItem}" Click="ImportFolderBtn_Click"/>
+              <ui:MenuItem x:Name="MiImportBackup" Style="{StaticResource VaultMenuItem}" Click="RestoreBtn_Click"/>
+            </ui:MenuItem>
+            <ui:MenuItem x:Name="MiExport" Style="{StaticResource VaultMenuItem}">
+              <ui:MenuItem x:Name="MiExportFile" Style="{StaticResource VaultMenuItem}" Click="ExportFile_Click"/>
+              <ui:MenuItem x:Name="MiExportFolder" Style="{StaticResource VaultMenuItem}" Click="ExportFolder_Click"/>
+              <ui:MenuItem x:Name="MiExportBackup" Style="{StaticResource VaultMenuItem}" Click="BackupBtn_Click"/>
+            </ui:MenuItem>
             <Separator Style="{StaticResource VaultMenuSep}"/>
-            <MenuItem x:Name="MiIdleLock" Style="{StaticResource VaultMenuItem}" Click="MiIdleLock_Click"/>
+            <ui:MenuItem x:Name="MiIdleLock" Style="{StaticResource VaultMenuItem}" Click="MiIdleLock_Click"/>
           </ContextMenu>
         </ListView.ContextMenu>
         <ListView.View>
           <GridView>
             <GridViewColumn x:Name="ColName" Width="320">
               <GridViewColumn.Header>
-                <TextBlock x:Name="ColNameHeader" Text="名称"/>
+                <ui:TextBlock x:Name="ColNameHeader" Text="名称"/>
               </GridViewColumn.Header>
               <GridViewColumn.CellTemplate>
                 <DataTemplate>
                   <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding Icon}" Width="22" Margin="0,0,8,0"
+                    <ui:TextBlock Text="{Binding Icon}" Width="22" Margin="0,0,8,0"
                                VerticalAlignment="Center" FontSize="15"/>
-                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <ui:TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock">
                           <Style.Triggers>
@@ -381,36 +378,36 @@
                           </Style.Triggers>
                         </Style>
                       </TextBlock.Style>
-                    </TextBlock>
+                    </ui:TextBlock>
                   </StackPanel>
                 </DataTemplate>
               </GridViewColumn.CellTemplate>
             </GridViewColumn>
             <GridViewColumn x:Name="ColModified" Width="150" DisplayMemberBinding="{Binding ModifiedText}">
               <GridViewColumn.Header>
-                <TextBlock x:Name="ColModifiedHeader" Text="修改日期"/>
+                <ui:TextBlock x:Name="ColModifiedHeader" Text="修改日期"/>
               </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn x:Name="ColType" Width="110" DisplayMemberBinding="{Binding TypeText}">
               <GridViewColumn.Header>
-                <TextBlock x:Name="ColTypeHeader" Text="类型"/>
+                <ui:TextBlock x:Name="ColTypeHeader" Text="类型"/>
               </GridViewColumn.Header>
             </GridViewColumn>
             <GridViewColumn x:Name="ColSize" Width="90" DisplayMemberBinding="{Binding SizeText}">
               <GridViewColumn.Header>
-                <TextBlock x:Name="ColSizeHeader" Text="大小"/>
+                <ui:TextBlock x:Name="ColSizeHeader" Text="大小"/>
               </GridViewColumn.Header>
             </GridViewColumn>
           </GridView>
         </ListView.View>
-      </ListView>
+      </ui:ListView>
         <Border x:Name="SidePane" Grid.Column="2" Width="220" Margin="1,0,0,0"
                 Visibility="Collapsed" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0"
                 Background="{DynamicResource CardBg}" Padding="12">
           <StackPanel>
             <ContentControl x:Name="SideIcon" HorizontalAlignment="Center" Margin="0,8,0,8"/>
-            <TextBlock x:Name="SideTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
-            <TextBlock x:Name="SideMeta" FontSize="12" Foreground="{DynamicResource Muted}"
+            <ui:TextBlock x:Name="SideTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <ui:TextBlock x:Name="SideMeta" FontSize="12" Foreground="{DynamicResource Muted}"
                        Margin="0,8,0,0" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
@@ -426,11 +423,11 @@
               Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
               BorderThickness="1" CornerRadius="12">
         <StackPanel>
-          <TextBlock x:Name="GateTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
+          <ui:TextBlock x:Name="GateTitle" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
                      Foreground="{DynamicResource Text}" Margin="0,0,0,10"/>
-          <TextBlock x:Name="GateHint" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
+          <ui:TextBlock x:Name="GateHint" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
                      Foreground="{DynamicResource Muted}" Margin="0,0,0,10"/>
-          <TextBlock x:Name="GateRequirements" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
+          <ui:TextBlock x:Name="GateRequirements" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
                      Foreground="{DynamicResource Muted}" Margin="0,0,0,14" Visibility="Collapsed"/>
           <ui:SecurePasswordBox x:Name="GatePassword" Height="36" Margin="0,0,0,10"/>
           <ui:SecurePasswordBox x:Name="GatePasswordConfirm" Height="36" Margin="0,0,0,12"/>
@@ -463,27 +460,27 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="*"/>
               </Grid.ColumnDefinitions>
-              <TextBlock x:Name="GateStrengthWeakLabel" Grid.Column="0" FontSize="11"
+              <ui:TextBlock x:Name="GateStrengthWeakLabel" Grid.Column="0" FontSize="11"
                          Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
-              <TextBlock x:Name="GateStrengthMediumLabel" Grid.Column="1" FontSize="11"
+              <ui:TextBlock x:Name="GateStrengthMediumLabel" Grid.Column="1" FontSize="11"
                          Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
-              <TextBlock x:Name="GateStrengthStrongLabel" Grid.Column="2" FontSize="11"
+              <ui:TextBlock x:Name="GateStrengthStrongLabel" Grid.Column="2" FontSize="11"
                          Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
             </Grid>
           </StackPanel>
-          <Button x:Name="GateActionBtn" Style="{StaticResource ExplorerPrimaryBtn}"
+          <ui:Button x:Name="GateActionBtn" Style="{StaticResource ExplorerPrimaryBtn}"
                   HorizontalAlignment="Stretch" Click="GateActionBtn_Click"/>
-          <Button x:Name="GateRecoveryBtn" Style="{StaticResource ExplorerCmdBtn}"
+          <ui:Button x:Name="GateRecoveryBtn" Style="{StaticResource ExplorerCmdBtn}"
                   HorizontalAlignment="Stretch" Margin="0,8,0,0" Visibility="Collapsed"
                   Click="GateRecoveryBtn_Click"/>
-          <TextBlock x:Name="GateError" Foreground="#EF4444" FontSize="12" TextWrapping="Wrap"
+          <ui:TextBlock x:Name="GateError" Foreground="#EF4444" FontSize="12" TextWrapping="Wrap"
                      Margin="0,12,0,0" TextAlignment="Center"/>
         </StackPanel>
       </Border>
     </Border>
 
     <Border Grid.Row="4" Padding="12,6" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
-      <TextBlock x:Name="StatusText" FontSize="12" Foreground="{DynamicResource Muted}"/>
+      <ui:TextBlock x:Name="StatusText" FontSize="12" Foreground="{DynamicResource Muted}"/>
     </Border>
   </Grid>
 </UserControl>

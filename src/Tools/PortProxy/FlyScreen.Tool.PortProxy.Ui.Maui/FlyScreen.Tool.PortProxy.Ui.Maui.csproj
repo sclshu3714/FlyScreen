@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="..\..\..\..\build\UiMauiGlobalUsings.props" />
+
   <PropertyGroup>
     <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
     <Nullable>enable</Nullable>
@@ -9,13 +11,17 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\..\FlyScreen.MauiCompat\FlyScreen.MauiCompat.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.20" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\FlyScreen.Tool.PortProxy\FlyScreen.Tool.PortProxy.csproj" />
     <ProjectReference Include="..\..\..\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
     <ProjectReference Include="..\..\..\FlyScreen.Core\FlyScreen.Core.csproj" />
-    <ProjectReference Include="..\..\..\Theme\FlyScreen.Ui.Theme.Maui\FlyScreen.Ui.Theme.Maui.csproj" />
-    <ProjectReference Include="..\..\..\Controls\FlyScreen.Ui.Maui\FlyScreen.Ui.Maui.csproj" />
+  </ItemGroup>
+
+  <!-- 玄鸟控件库：改由 FlyScreen.Ui 本地 NuGet 包提供（artifacts/nuget），不再引用仓库内 src/Controls、src/Theme -->
+  <ItemGroup>
+    <PackageReference Include="FlyScreen.Ui.Maui" Version="0.1.0" />
   </ItemGroup>
 </Project>

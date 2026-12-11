@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         x:Class="FlyScreen.DesktopUi.RemoteBindDialog"
         Title="投影到电脑"
         Width="440"
@@ -12,7 +13,7 @@
         FontFamily="{DynamicResource UiFont}"
         FontSize="13">
   <Window.Styles>
-    <StyleInclude Source="avares://FlyScreen.App.Desktop/Themes/DialogStyles.axaml"/>
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
     <Style Selector="ComboBox">
       <Setter Property="MinHeight" Value="36"/>
       <Setter Property="Height" Value="36"/>
@@ -33,35 +34,35 @@
 
   <DockPanel>
     <Border DockPanel.Dock="Top" Classes="dlgTitleBar">
-      <TextBlock x:Name="TitleText" Text="投影到电脑" Classes="dlgTitleText"/>
+      <ui:TextBlock x:Name="TitleText" Text="投影到电脑" Classes="dlgTitleText"/>
     </Border>
     <Border DockPanel.Dock="Bottom" Classes="dlgFooter">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="0">
-        <Button x:Name="CancelBtn" Classes="dlgNormal" Content="取消" Click="Cancel_Click"/>
-        <Button x:Name="OkBtn" Classes="dlgPrimary" Content="投影" Click="Ok_Click"/>
+        <ui:Button x:Name="CancelBtn" Classes="dlgNormal" Content="取消" Click="Cancel_Click"/>
+        <ui:Button x:Name="OkBtn" Classes="dlgPrimary" Content="投影" Click="Ok_Click"/>
       </StackPanel>
     </Border>
     <ScrollViewer Padding="20,16,20,8">
       <Border Classes="dlgCard" Margin="0">
         <StackPanel Spacing="0">
-          <TextBlock x:Name="HintText" Classes="dlgHint" Margin="0,0,0,14"/>
-          <TextBlock x:Name="TargetLabel" Text="接收端" Classes="dlgSectionTitle"/>
-          <ComboBox x:Name="TargetCombo" Margin="0,0,0,10"/>
-          <CheckBox x:Name="RelayCheck" Content="经本机中继（投到未直连的设备）" Margin="0,0,0,8"/>
-          <CheckBox x:Name="PrivacyCheck" Content="启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"
+          <ui:TextBlock x:Name="HintText" Classes="dlgHint" Margin="0,0,0,14"/>
+          <ui:TextBlock x:Name="TargetLabel" Text="接收端" Classes="dlgSectionTitle"/>
+          <ui:ComboBox x:Name="TargetCombo" Margin="0,0,0,10"/>
+          <ui:CheckBox x:Name="RelayCheck" Content="经本机中继（投到未直连的设备）" Margin="0,0,0,8"/>
+          <ui:CheckBox x:Name="PrivacyCheck" Content="启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"
                     Margin="0,0,0,14"
                     ToolTip.Tip="投影源电脑仅显示风景隐私屏，本地无法操作；不影响投屏画面、远程控制与声音同步。任意断开将结束隐私屏并锁屏。"/>
 
           <Grid ColumnDefinitions="*,10,*" RowDefinitions="Auto,Auto,10,Auto,Auto">
-            <TextBlock x:Name="ResolutionLabel" Text="投影分辨率" FontSize="11"
+            <ui:TextBlock x:Name="ResolutionLabel" Text="投影分辨率" FontSize="11"
                        Foreground="{DynamicResource Muted}" Grid.Row="0" Grid.Column="0" Margin="0,0,0,3"/>
-            <TextBlock x:Name="BitrateLabel" Text="码率" FontSize="11"
+            <ui:TextBlock x:Name="BitrateLabel" Text="码率" FontSize="11"
                        Foreground="{DynamicResource Muted}" Grid.Row="0" Grid.Column="2" Margin="0,0,0,3"/>
-            <ComboBox x:Name="ResolutionCombo" Grid.Row="1" Grid.Column="0"/>
-            <ComboBox x:Name="BitrateCombo" Grid.Row="1" Grid.Column="2"/>
-            <TextBlock x:Name="QualityLabel" Text="质量" FontSize="11"
+            <ui:ComboBox x:Name="ResolutionCombo" Grid.Row="1" Grid.Column="0"/>
+            <ui:ComboBox x:Name="BitrateCombo" Grid.Row="1" Grid.Column="2"/>
+            <ui:TextBlock x:Name="QualityLabel" Text="质量" FontSize="11"
                        Foreground="{DynamicResource Muted}" Grid.Row="3" Grid.Column="0" Margin="0,0,0,3"/>
-            <ComboBox x:Name="QualityCombo" Grid.Row="4" Grid.Column="0"/>
+            <ui:ComboBox x:Name="QualityCombo" Grid.Row="4" Grid.Column="0"/>
           </Grid>
         </StackPanel>
       </Border>

@@ -1,6 +1,6 @@
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.ScreenExtend;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.Helpers;
 

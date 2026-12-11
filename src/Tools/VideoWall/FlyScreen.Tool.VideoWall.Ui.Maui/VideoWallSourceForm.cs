@@ -3,8 +3,8 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.VideoWall.Contracts;
 using FlyScreen.Tool.VideoWall.Sources;
 using FlyScreen.Ui.Maui;
-using FlyScreen.Ui.Theme.Icons;
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Maui;
 
@@ -225,7 +225,6 @@ internal sealed class VideoWallSourceForm : VerticalStackLayout
             HidePasswordTip = Loc.T("Tool.VideoWall.HidePassword"),
             HorizontalOptions = LayoutOptions.Fill
         };
-        box.ApplyTheme(_text, _muted, _line, _card);
         box.PasswordChanged += (_, _) => _values[field.Key] = box.Password;
         return box;
     }

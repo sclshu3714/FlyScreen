@@ -55,8 +55,7 @@ public partial class ScanDevicesWindow : Window
         ToolTip.SetTip(VendorCombo, Loc.T("Tool.VideoWall.Scan.Vendor"));
         UserBox.Watermark = Loc.T("Tool.VideoWall.Scan.Username");
         ToolTip.SetTip(UserBox, Loc.T("Tool.VideoWall.Scan.Username"));
-        PassBox.ShowPasswordTip = Loc.T("Tool.VideoWall.ShowPassword");
-        PassBox.HidePasswordTip = Loc.T("Tool.VideoWall.HidePassword");
+        PassBox.Watermark = Loc.T("Tool.VideoWall.Scan.Password");
         ToolTip.SetTip(PassBox, Loc.T("Tool.VideoWall.Scan.Password"));
         RescanBtn.Content = Loc.T("Tool.VideoWall.Scan.Rescan");
         CloseBtn.Content = Loc.T("Tool.VideoWall.Scan.Close");

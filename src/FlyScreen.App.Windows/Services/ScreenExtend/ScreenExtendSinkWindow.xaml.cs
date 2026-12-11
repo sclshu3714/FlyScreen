@@ -978,8 +978,8 @@ public partial class ScreenExtendSinkWindow : Window
     private static System.Windows.Controls.Viewbox CreateAddMenuDeviceIcon(bool muted)
     {
         var stroke = muted ? ThemeBrush("Muted", "#6B7280") : ThemeBrush("Text", "#111827");
-        var path = FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.Create(
-            FlyScreen.Ui.Theme.Icons.IconCodes.Computer, stroke, 14);
+        var path = WpfIcon.Create(
+            FlyScreen.Ui.Icons.IconCodes.Computer, stroke, 14);
         return new System.Windows.Controls.Viewbox
         {
             Width = 14,
@@ -1692,8 +1692,8 @@ public partial class ScreenExtendSinkWindow : Window
         if (MaxIcon == null) return;
         var restored = _workAreaFilled || WindowState == WindowState.Maximized;
         MaxIcon.Data = restored
-            ? FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.GeometryOf(FlyScreen.Ui.Theme.Icons.IconCodes.WindowRestore)
-            : FlyScreen.Ui.Theme.Wpf.Icons.WpfIcon.GeometryOf(FlyScreen.Ui.Theme.Icons.IconCodes.WindowMaximize);
+            ? WpfIcon.GeometryOf(FlyScreen.Ui.Icons.IconCodes.WindowRestore)
+            : WpfIcon.GeometryOf(FlyScreen.Ui.Icons.IconCodes.WindowMaximize);
         MaxBtn.ToolTip = restored ? "还原" : "最大化";
     }
 

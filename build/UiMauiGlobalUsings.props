@@ -1,0 +1,29 @@
+<Project>
+  <!--
+    控件库 MAUI 类型别名（全局 using）。
+    迁移前业务代码通过 `using FlyScreen.Ui.Maui.Controls;` 获得这些控件；
+    控件库的 Microsoft.Maui.Controls 同名类型（Label/Button/CheckBox…）会与之冲突，
+    故统一改为按需类型别名，避免全局引入 FlyScreen.Ui.Maui.Controls 命名空间。
+  -->
+  <ItemGroup>
+    <Using Include="FlyScreen.Ui.Maui.Controls.MauiDialogShell" Alias="MauiDialogShell" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.DialogShell" Alias="UiDialogShell" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.SecurePasswordBox" Alias="SecurePasswordBox" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.DialogSize" Alias="MauiDialogSize" />
+    <Using Include="FlyScreen.Ui.Controls.ButtonEditMode" Alias="ButtonEditMode" />
+    <Using Include="FlyScreen.MauiCompat" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.FlyBreadcrumbBar" Alias="FlyBreadcrumbBar" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.FlyPathBreadcrumbBar" Alias="FlyPathBreadcrumbBar" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.PathBreadcrumbBar" Alias="UiPathBreadcrumbBar" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.LoadingOverlay" Alias="LoadingOverlay" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.TitleBar" Alias="FlyTitleBar" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.ButtonEdit" Alias="ButtonEdit" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.ButtonEditItem" Alias="ButtonEditItem" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.ContentDialog" Alias="UiContentDialog" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.EmptyState" Alias="UiEmptyState" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.Card" Alias="UiCard" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.InfoBar" Alias="UiInfoBar" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.SymbolIcon" Alias="UiSymbolIcon" />
+    <Using Include="FlyScreen.Ui.Navigation.PathBreadcrumbItem" Alias="UiPathBreadcrumbItem" />
+  </ItemGroup>
+</Project>

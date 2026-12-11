@@ -11,7 +11,8 @@ using FlyScreen.Tool.VideoWall.Contracts;
 using FlyScreen.Tool.VideoWall.Sources;
 using FlyScreen.Tool.VideoWall.Wall;
 using FlyScreen.ToolSdk;
-using FlyScreen.Ui.Wpf;
+
+using LoadingOverlay = FlyScreen.Ui.Controls.LoadingOverlay;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Win;
 

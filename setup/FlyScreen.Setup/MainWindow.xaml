@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="clr-namespace:FlyScreen.Setup.Models"
-        xmlns:ui="clr-namespace:FlyScreen.Ui.Wpf;assembly=FlyScreen.Ui.Wpf"
-        xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"
+        xmlns:uic="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
+        
         Title="玄鸟发布工具"
         Height="760" Width="1100"
         MinHeight="640" MinWidth="960"
@@ -13,7 +13,9 @@
   <Window.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <theme:WpfTheme/>
+        <!-- 主题色板与控件样式来自控件库 FlyScreen.Ui / FlyScreen.Ui.Wpf -->
+        <ui:ThemesDictionary xmlns:ui="clr-namespace:FlyScreen.Ui.Themes;assembly=FlyScreen.Ui.Wpf" Theme="Light"/>
+        <ui:ControlsDictionary xmlns:ui="clr-namespace:FlyScreen.Ui.Themes;assembly=FlyScreen.Ui.Wpf"/>
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Window.Resources>
@@ -299,15 +301,15 @@
                                      Text="密钥" VerticalAlignment="Center"
                                      Width="36" Foreground="{StaticResource MutedBrush}"/>
                           <Grid HorizontalAlignment="Stretch" VerticalAlignment="Center">
-                            <ui:ButtonEdit x:Name="DockerKeyBox" Visibility="Collapsed"
+                            <uic:ButtonEdit x:Name="DockerKeyBox" Visibility="Collapsed"
                                            HorizontalAlignment="Stretch"
                                            Placeholder="私钥路径"
                                            ToolTip="SSH.NET 私钥路径（无需本机 OpenSSH）">
-                              <ui:ButtonEditItem Content="浏览" Mode="OpenFile"
+                              <uic:ButtonEditItem Content="浏览" Mode="OpenFile"
                                                  Tip="选择 SSH 私钥"
                                                  FileFilter="密钥文件|*.*;id_rsa;id_ed25519;id_ecdsa|所有文件|*.*"/>
-                            </ui:ButtonEdit>
-                            <ui:SecurePasswordBox x:Name="DockerPasswordBox" Visibility="Collapsed"
+                            </uic:ButtonEdit>
+                            <uic:SecurePasswordBox x:Name="DockerPasswordBox" Visibility="Collapsed"
                                                   HorizontalAlignment="Stretch"
                                                   Placeholder="SSH 密码"
                                                   ShowPasswordTip="显示密码"

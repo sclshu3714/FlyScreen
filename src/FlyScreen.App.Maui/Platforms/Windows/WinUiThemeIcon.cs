@@ -1,5 +1,5 @@
 #if WINDOWS
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using WinPath = Microsoft.UI.Xaml.Shapes.Path;
 using WinBrush = Microsoft.UI.Xaml.Media.Brush;
 using WinButton = Microsoft.UI.Xaml.Controls.Button;

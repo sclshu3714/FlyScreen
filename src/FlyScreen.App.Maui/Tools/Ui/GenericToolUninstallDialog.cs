@@ -284,19 +284,8 @@ internal static class GenericToolUninstallDialog
 
     private static void TryThemePassword(SecurePasswordBox pwd)
     {
-        try
-        {
-            var themeId = string.IsNullOrWhiteSpace(MauiDialogShell.ActiveThemeId)
-                ? ThemePalette.LightName
-                : MauiDialogShell.ActiveThemeId;
-            var colors = ThemePalette.ForDialog(themeId, maui: true);
-            pwd.ApplyTheme(
-                Color.FromArgb(colors.Text),
-                Color.FromArgb(colors.Muted),
-                Color.FromArgb(colors.Line),
-                Color.FromArgb(colors.CardBg));
-        }
-        catch { /* ignore */ }
+        // 控件库 PasswordBox 自行跟随 Application.Resources 主题色，业务侧不再逐控件覆写
+        _ = pwd;
     }
 
     private static void ApplyDlgButtonStyles(Button ok, Button cancel)

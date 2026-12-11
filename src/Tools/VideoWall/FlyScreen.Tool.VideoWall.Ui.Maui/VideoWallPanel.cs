@@ -6,7 +6,7 @@ using FlyScreen.Tool.VideoWall.Sources;
 using FlyScreen.Tool.VideoWall.Wall;
 using FlyScreen.ToolSdk;
 using FlyScreen.Ui.Maui;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Layouts;
 using Grid = Microsoft.Maui.Controls.Grid;

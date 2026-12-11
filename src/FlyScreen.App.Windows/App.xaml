@@ -1,13 +1,18 @@
-﻿<Application x:Class="FlyScreen.App"
+<Application x:Class="FlyScreen.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
              StartupUri="MainWindow.xaml"
              ShutdownMode="OnExplicitShutdown">
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <theme:WpfTheme xmlns:theme="clr-namespace:FlyScreen.Ui.Theme.Wpf;assembly=FlyScreen.Ui.Theme.Wpf"/>
+        <uis:ThemesDictionary xmlns:uis="clr-namespace:FlyScreen.Ui.Themes;assembly=FlyScreen.Ui.Wpf" Theme="Light"/>
+        <uis:ControlsDictionary xmlns:uis="clr-namespace:FlyScreen.Ui.Themes;assembly=FlyScreen.Ui.Wpf"/>
       </ResourceDictionary.MergedDictionaries>
+      <!-- 库的 SegmentedControlItem 派生自 Button 但无独立隐式样式（WPF 隐式样式按精确类型匹配），
+           不 BasisOn 会拿不到模板 → 分段项不渲染，只剩一个空外框 -->
+      <Style TargetType="{x:Type ui:SegmentedControlItem}" BasedOn="{StaticResource {x:Type ui:Button}}"/>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

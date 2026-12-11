@@ -3,7 +3,7 @@ using System.Windows.Shell;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Tools;
 using FlyScreen.ToolSdk;
-using FlyScreen.Ui.Theme.Wpf;
+using FlyScreen.Ui.Themes;
 using Microsoft.Win32;
 
 namespace FlyScreen.Tool.FileVault.Ui.Win;

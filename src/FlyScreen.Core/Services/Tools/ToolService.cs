@@ -1,5 +1,4 @@
 using System.Threading;
-using System.Threading;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Network;

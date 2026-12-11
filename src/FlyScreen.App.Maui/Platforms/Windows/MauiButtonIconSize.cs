@@ -1,5 +1,5 @@
 #if WINDOWS
-using FlyScreen.Ui.Theme.Maui.Icons;
+using FlyScreen.Ui.Maui;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;

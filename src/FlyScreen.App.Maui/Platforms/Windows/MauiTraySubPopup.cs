@@ -5,7 +5,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using FlyScreen.Helpers;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using Color = System.Drawing.Color;
 using Font = System.Drawing.Font;
 using PixelFormat = System.Drawing.Imaging.PixelFormat;

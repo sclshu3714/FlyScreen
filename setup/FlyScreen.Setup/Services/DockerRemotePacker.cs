@@ -28,11 +28,15 @@ internal static class DockerRemotePacker
         if (!File.Exists(Path.Combine(relayRoot, "Dockerfile")))
             throw new FileNotFoundException("未找到 Dockerfile", Path.Combine(relayRoot, "Dockerfile"));
 
-        // Dockerfile 上下文为 src/（FlyScreen.Relay + Theme/FlyScreen.Ui.Theme）
+        // Dockerfile 上下文为 src/（FlyScreen.Relay + nuget-local 控件库包 + NuGet.docker.config）
         var srcRoot = Path.GetFullPath(Path.Combine(relayRoot, ".."));
-        var themeRoot = Path.Combine(srcRoot, "Theme", "FlyScreen.Ui.Theme");
-        if (!File.Exists(Path.Combine(themeRoot, "FlyScreen.Ui.Theme.csproj")))
-            throw new FileNotFoundException("未找到 Theme 工程（Docker 构建需要）", themeRoot);
+        var nugetLocalRoot = Path.Combine(srcRoot, "nuget-local");
+        if (!Directory.Exists(nugetLocalRoot) ||
+            Directory.GetFiles(nugetLocalRoot, "FlyScreen.Ui*.nupkg").Length == 0)
+            throw new FileNotFoundException("未找到控件库 NuGet 包（Docker 构建需要）", nugetLocalRoot);
+        var dockerNuGetConfig = Path.Combine(srcRoot, "NuGet.docker.config");
+        if (!File.Exists(dockerNuGetConfig))
+            throw new FileNotFoundException("未找到 NuGet.docker.config（Docker 构建需要）", dockerNuGetConfig);
 
         Directory.CreateDirectory(outputRoot);
         var imageTag = version.Trim();
@@ -60,8 +64,8 @@ internal static class DockerRemotePacker
                 TimeSpan.FromSeconds(30)).ConfigureAwait(false);
 
             localZip = Path.Combine(Path.GetTempPath(), $"flyscreen-relay-ctx-{Guid.NewGuid():N}.zip");
-            log("正在打包构建上下文（Relay + Theme）…");
-            var entryCount = CreateContextZip(relayRoot, themeRoot, localZip);
+            log("正在打包构建上下文（Relay + 控件库包）…");
+            var entryCount = CreateContextZip(relayRoot, nugetLocalRoot, dockerNuGetConfig, localZip);
             var zipSizeMb = Math.Round(new FileInfo(localZip).Length / (1024.0 * 1024.0), 2);
             if (entryCount < 5)
                 throw new InvalidOperationException($"构建上下文异常偏小（仅 {entryCount} 个文件），请检查 Relay/Theme 源码是否完整。");
@@ -78,7 +82,7 @@ internal static class DockerRemotePacker
                 " && rm -rf src && mkdir -p src" +
                 " && (unzip -oq ctx.zip -d src || python3 -c \"import zipfile; zipfile.ZipFile('ctx.zip').extractall('src')\")" +
                 " && test -f src/FlyScreen.Relay/Dockerfile" +
-                " && test -f src/Theme/FlyScreen.Ui.Theme/FlyScreen.Ui.Theme.csproj" +
+                " && test -f src/nuget-local/FlyScreen.Ui.0.1.0.nupkg" +
                 " && echo \"context files: $(find src -type f | wc -l)\"",
                 log,
                 ct,
@@ -200,16 +204,20 @@ internal static class DockerRemotePacker
     }
 
     /// <summary>
-    /// 打成与本机 pack-docker 一致的 src/ 布局：FlyScreen.Relay/ + Theme/FlyScreen.Ui.Theme/。
+    /// 打成与本机 pack-docker 一致的 src/ 布局：FlyScreen.Relay/ + nuget-local/ + NuGet.config。
     /// </summary>
-    private static int CreateContextZip(string relayRoot, string themeRoot, string zipPath)
+    private static int CreateContextZip(string relayRoot, string nugetLocalRoot, string nugetConfigPath, string zipPath)
     {
         if (File.Exists(zipPath)) File.Delete(zipPath);
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
 
         var count = 0;
-        count += AddTree(zip, themeRoot, "Theme/FlyScreen.Ui.Theme");
+        count += AddTree(zip, nugetLocalRoot, "nuget-local");
         count += AddTree(zip, relayRoot, "FlyScreen.Relay");
+
+        // Dockerfile 内以 NuGet.config 名字读取（本地开发仍用仓库根 NuGet.Config）
+        zip.CreateEntryFromFile(nugetConfigPath, "NuGet.docker.config", CompressionLevel.Optimal);
+        count++;
 
         // 上下文根 dockerignore（与 FlyScreen.Relay/.dockerignore 对齐）
         var ignore = """

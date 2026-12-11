@@ -14,8 +14,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\FlyScreen.Core\FlyScreen.Core.csproj" />
     <ProjectReference Include="..\..\..\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
-    <ProjectReference Include="..\..\..\Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj" />
-    <ProjectReference Include="..\..\..\Controls\FlyScreen.Ui.Avalonia\FlyScreen.Ui.Avalonia.csproj" />
     <ProjectReference Include="..\FlyScreen.Tool.FileVault\FlyScreen.Tool.FileVault.csproj" />
+  </ItemGroup>
+
+  <!-- 玄鸟控件库：改由 FlyScreen.Ui 本地 NuGet 包提供（artifacts/nuget），不再引用仓库内 src/Controls、src/Theme -->
+  <ItemGroup>
+    
+    <PackageReference Include="FlyScreen.Ui.Avalonia" Version="0.1.0" />
   </ItemGroup>
 </Project>

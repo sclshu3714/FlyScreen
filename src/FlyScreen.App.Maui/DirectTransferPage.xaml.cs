@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using FlyScreen.Ui.Maui;
 using FlyScreen.AppMaui.Helpers;
-using FlyScreen.Ui.Theme.Icons;
+using FlyScreen.Ui.Icons;
 using FlyScreen.AppMaui.Services;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Clipboard;

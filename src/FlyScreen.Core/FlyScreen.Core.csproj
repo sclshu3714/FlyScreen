@@ -17,7 +17,6 @@
   <ItemGroup>
     <ProjectReference Include="..\FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj" />
     <ProjectReference Include="..\FlyScreen.Assets\FlyScreen.Assets.csproj" />
-    <ProjectReference Include="..\Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -58,4 +57,12 @@
              Condition="'@(_FsScriptRefFile)' != ''" />
   </Target>
 
+
+  <!-- 玄鸟控件库：改由 FlyScreen.Ui 本地 NuGet 包提供（artifacts/nuget），不再引用仓库内 src/Controls、src/Theme -->
+  <ItemGroup>
+    
+    </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="D:\Source\Repos\FlyScreen.Ui\src\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

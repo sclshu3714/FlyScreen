@@ -10,7 +10,6 @@ using System.Windows.Threading;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.VideoWall.Contracts;
 using FlyScreen.Tool.VideoWall.Wall;
-using FlyScreen.Ui.Wpf;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Win;
 
