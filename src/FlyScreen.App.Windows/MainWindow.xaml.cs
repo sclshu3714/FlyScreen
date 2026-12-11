@@ -1158,7 +1158,6 @@ public partial class MainWindow : FluentWindow
         if (SecuritySyncHintText != null) SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
         LayoutTitleText.Text = Loc.T("Layout.Title");
         LayoutHintText.Text = Loc.T("Layout.Hint");
-        LayoutDragTipText.Text = Loc.T("Layout.DragTip");
         AddMachineBtn.Header = Loc.T("Layout.Add");
         RemoveMachineBtn.Header = Loc.T("Layout.Remove");
         ReconnectBtn.Header = Loc.T("Layout.Reconnect");

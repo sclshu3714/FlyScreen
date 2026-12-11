@@ -103,7 +103,7 @@
                                    TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
 
                                 <!-- 布局操作：库工具条，置于矩阵上方左侧 -->
-                                <Grid x:Name="LayoutActions" Grid.Row="2" Margin="0,0,0,10" ColumnDefinitions="*,Auto">
+                                <Grid x:Name="LayoutActions" Grid.Row="2" Margin="0,0,0,10">
                                     <ui:ToolBar Grid.Row="2" x:Name="LayoutActionsBar" HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
                                             DisplayMode="IconAndText" BackgroundColor="Transparent">
                                         <ui:ToolBarItem x:Name="AddMachineBtn" Header="添加" Clicked="AddPeer_Clicked">

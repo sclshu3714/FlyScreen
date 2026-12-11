@@ -501,9 +501,6 @@
                 <Grid Grid.Row="2" RowDefinitions="Auto,*" MinHeight="180">
                   <!-- 布局操作：库工具条，置于矩阵上方左侧，透明底无边框 -->
                   <DockPanel Margin="0,0,0,8">
-                    <ui:TextBlock x:Name="LayoutDragTipText" DockPanel.Dock="Right" Text="拖拽互换位置"
-                                  Foreground="{DynamicResource Blue}" FontSize="12"
-                                  VerticalAlignment="Center" Margin="12,0,0,0"/>
                     <ui:ToolBar x:Name="LayoutActionsBar" DisplayMode="IconAndText" HorizontalAlignment="Stretch"
                                 Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
                       <ui:ToolBar.Items>

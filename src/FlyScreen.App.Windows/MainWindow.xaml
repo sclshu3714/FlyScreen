@@ -385,9 +385,6 @@
 
                                 <!-- 布局操作：库工具条，置于矩阵上方左侧，无底色无边框 -->
                                 <DockPanel Margin="0,0,0,8">
-                                    <ui:TextBlock x:Name="LayoutDragTipText" DockPanel.Dock="Right" Text="按住拖拽互换"
-                                                  Foreground="{DynamicResource Blue}" FontSize="12"
-                                                  VerticalAlignment="Center" Margin="12,0,0,0"/>
                                     <ui:ToolBar x:Name="LayoutActionsBar" DisplayMode="IconAndText" HorizontalAlignment="Stretch"
                                                 Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
                                         <ui:ToolBarItem x:Name="AddMachineBtn" Header="添加电脑" Click="AddMachine_Click">

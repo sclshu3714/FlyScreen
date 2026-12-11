@@ -331,3 +331,14 @@
 **约束**：`DisplayMode="Auto"` 必须配 `Stretch` 宽度，否则容器给不到宽度就会退化为仅图标；需要稳定「图标 + 文字」时直接用 `IconAndText`。
 
 验证：三端编译通过（0 错误）。本机桌面被其他程序的 topmost 层长期覆盖（z 序顶部为 explorer / SecureConnect 窗口，`SetWindowPos(HWND_TOPMOST)` 与 `SetForegroundWindow` 均被拒），`PrintWindow(PW_RENDERFULLCONTENT)` 对该 WPF 窗口返回全黑，因此本轮未取得程序页实机截图。
+
+
+### 7.11 移除布局区「按住拖拽互换」提示（2026-12-11）
+
+用户要求删掉布局工具条右侧的蓝色提示文字，三端一并移除 `LayoutDragTipText` 及其引用：
+
+- WPF：`MainWindow.xaml` 删 `DockPanel` 内 `TextBlock`；`MainWindow.xaml.cs` 删 `LayoutDragTipText.Text = Loc.T("Layout.DragTip");`。
+- Avalonia：`MainWindow.axaml` 删同名 `TextBlock`（代码里原本无引用）。
+- MAUI：`MainPage.xaml` 删刚补回的 `TextBlock` 并把 `LayoutActions` 的 `ColumnDefinitions="*,Auto"` 简化为单列；`MainPage.xaml.cs` 删 `ApplyLayoutActionsPlacement` 里的 `narrow` 计算与 `IsVisible` 赋值、删本地化赋值。
+
+注：`Loc.T("Layout.DragTip")` 资源键保留未删（当前无引用，不影响运行）。验证：WPF / MAUI（windows + android）/ Avalonia 三端编译 0 错误，源码已无 `LayoutDragTipText` 残留。

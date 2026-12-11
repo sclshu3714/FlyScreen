@@ -1727,10 +1727,6 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         LayoutActions.HorizontalOptions = LayoutOptions.Fill;
         LayoutActions.ClearValue(WidthRequestProperty);
 
-        // 窄宽或矮屏：隐藏提示文字、按钮只留符号
-        var narrow = compact || Width < 520 || shortH || (Height > 0 && Height < 420);
-        LayoutDragTipText.IsVisible = !narrow && _ui.ShowPageHints;
-
         // 工具条由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多），不再逐个改按钮宽高
     }
 
@@ -1917,7 +1913,6 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         if (SecuritySyncHintText != null) SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
         LayoutTitleText.Text = Loc.T("Layout.Title");
         LayoutHintText.Text = Loc.T("Layout.Hint");
-        LayoutDragTipText.Text = Loc.T("Layout.DragTip");
         ApplyLayoutActionsPlacement(_compactLayout);
 
         FeatTitleText.Text = Loc.T("Feat.Title");
