@@ -10,15 +10,15 @@
         ResizeMode="NoResize"
         SizeToContent="WidthAndHeight"
         FontFamily="Microsoft YaHei UI">
-    <Border Background="#F21F1F23" BorderBrush="#3F3F46" BorderThickness="1"
+    <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
             CornerRadius="10" Padding="14,12" MinWidth="280" MaxWidth="360">
         <Border.Effect>
             <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.45" Color="#000000"/>
         </Border.Effect>
         <StackPanel>
-            <ui:TextBlock x:Name="TitleText" Text="投影申请" FontSize="13" FontWeight="SemiBold"
-                       Foreground="#F3F4F6" Margin="0,0,0,6"/>
-            <ui:TextBlock x:Name="BodyText" Text="" FontSize="12" Foreground="#D1D5DB"
+            <TextBlock x:Name="TitleText" Text="投影申请" FontSize="13" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Text}" Margin="0,0,0,6"/>
+            <TextBlock x:Name="BodyText" Text="" FontSize="12" Foreground="{DynamicResource Muted}"
                        TextWrapping="Wrap" Margin="0,0,0,12"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <ui:Button x:Name="RejectBtn" Content="拒绝" Width="64" Height="28" Margin="0,0,8,0"

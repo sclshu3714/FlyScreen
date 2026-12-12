@@ -94,10 +94,40 @@ public static class ToolBundledCatalogAssets
             dllStream.CopyTo(ms);
             ms.Position = 0;
 
-            var alc = new CatalogLoadContext("catalog:" + pack.Id);
+            // 同包根目录的托管 dll 一并读入，供 CatalogLoadContext 解析依赖。
+            // 否则入口程序集的引用（如 LibVLCSharp）解析不到，GetTypes() 会抛
+            // ReflectionTypeLoadException（调试器里表现为「引发的异常」）。
+            var blobs = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+            {
+                [Path.GetFileNameWithoutExtension(dllName)] = ms.ToArray()
+            };
+            foreach (var entry in zip.Entries)
+            {
+                if (!entry.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                // 只取包根目录（排除 libvlc/、runtimes/ 下的原生库）
+                if (entry.FullName.Contains('/') || entry.FullName.Contains('\\'))
+                    continue;
+                var asmName = Path.GetFileNameWithoutExtension(entry.FullName);
+                if (string.IsNullOrWhiteSpace(asmName) || blobs.ContainsKey(asmName))
+                    continue;
+                if (asmName.Contains(".Ui.", StringComparison.OrdinalIgnoreCase)
+                    && !ToolUiHostKind.IsPreferredUiAssembly(asmName))
+                    continue;
+                try
+                {
+                    using var s = entry.Open();
+                    using var buf = new MemoryStream();
+                    s.CopyTo(buf);
+                    blobs[asmName] = buf.ToArray();
+                }
+                catch { /* 单个依赖读取失败不影响主流程 */ }
+            }
+
+            var alc = new CatalogLoadContext("catalog:" + pack.Id, blobs);
             try
             {
-                var asm = alc.LoadFromStream(ms);
+                var asm = alc.LoadFromStream(new MemoryStream(blobs[Path.GetFileNameWithoutExtension(dllName)]));
                 RegisterCatalogAssetsFrom(asm, pack.Icon);
             }
             finally
@@ -170,20 +200,33 @@ public static class ToolBundledCatalogAssets
 
     private sealed class CatalogLoadContext : AssemblyLoadContext
     {
+        private readonly Dictionary<string, byte[]> _blobs;
+        private readonly HashSet<string> _loading = new(StringComparer.OrdinalIgnoreCase);
+
         // 与 ToolHost 一致：移动端 Mono 不可用可回收 ALC
-        public CatalogLoadContext(string name)
-            : base(name, isCollectible: Hosting.ToolHost.SupportsCollectibleLoadContext) { }
+        public CatalogLoadContext(string name, Dictionary<string, byte[]> blobs)
+            : base(name, isCollectible: Hosting.ToolHost.SupportsCollectibleLoadContext)
+            => _blobs = blobs;
 
         protected override Assembly? Load(AssemblyName assemblyName)
         {
             var n = assemblyName.Name;
             if (string.IsNullOrEmpty(n)) return null;
-            // 契约与宿主共享；其余依赖不解析（卡片只取 Loc/图标）
+            // 契约与宿主共享；其余依赖按包内同名 dll 解析
             if (n is "FlyScreen.ToolSdk" or "FlyScreen.Core" or "FlyScreen.Assets"
                 || n.StartsWith("System.", StringComparison.Ordinal)
                 || n is "netstandard" or "mscorlib")
                 return null;
-            return null;
+            if (!_blobs.TryGetValue(n, out var bytes) || !_loading.Add(n))
+                return null;
+            try
+            {
+                return LoadFromStream(new MemoryStream(bytes));
+            }
+            finally
+            {
+                _loading.Remove(n);
+            }
         }
     }
 }

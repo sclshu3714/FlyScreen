@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Threading;
+using FlyScreen.Helpers;
 using FlyScreen.Services;
 using FlyScreen.Services.Messaging;
 
@@ -18,6 +19,8 @@ public partial class ProjectionFeatureToastWindow : Window
         _host = host;
         _item = item;
         InitializeComponent();
+        ThemeService.ApplyToChildWindow(this);
+        Loaded += (_, _) => ThemeService.ApplyToChildWindow(this);
         TitleText.Text = string.IsNullOrWhiteSpace(item.Title) ? "投影申请" : item.Title;
         BodyText.Text = item.Body;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };

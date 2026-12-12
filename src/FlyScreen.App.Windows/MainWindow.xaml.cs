@@ -56,7 +56,11 @@ public partial class MainWindow : FluentWindow
     private WinForms.NotifyIcon? _tray;
     private System.Drawing.Icon? _trayIcon;
     private System.Windows.Point _dragStart;
-    private object? _dragItem;
+    private MachineSlot? _dragSlot;
+    private FrameworkElement? _dragContainer;
+    private Border? _dragBorder;
+    private System.Windows.Media.TranslateTransform? _dragTransform;
+    private bool _dragActive;
     private bool _syncingNav;
     private readonly GitHubUpdateService _helpUpdater = new();
     private UpdateCheckResult? _helpLastCheck;
@@ -327,7 +331,6 @@ public partial class MainWindow : FluentWindow
         _ = Dispatcher.BeginInvoke(() =>
         {
             ApplyLayoutGrid();
-            RedrawArrows();
         }, System.Windows.Threading.DispatcherPriority.Loaded);
 
         // BeginInvoke：避免网络线程 Sync Invoke 卡在 UI 刷新上，拖死信令/中继建连
@@ -973,7 +976,6 @@ public partial class MainWindow : FluentWindow
         }
 
         RefreshPositionLabels();
-        Dispatcher.BeginInvoke(RedrawArrows, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
@@ -1518,7 +1520,6 @@ public partial class MainWindow : FluentWindow
         ApplyLayoutGrid();
         RefreshPositionLabels();
         RefreshSlotBoundRemotes();
-        RedrawArrows();
         SyncSlotLocalFlags();
         RefreshDiscovery();
     }
@@ -2436,7 +2437,6 @@ public partial class MainWindow : FluentWindow
         slot.RefreshStatus();
         PersistSlots();
         RefreshDiscovery();
-        RedrawArrows();
         StatusText.Text = $"已移除 {name}，将从所有已连接电脑布局中踢出";
         _ = RemovePeerAndSyncAsync(name);
     }
@@ -2479,7 +2479,6 @@ public partial class MainWindow : FluentWindow
         PersistSlots();
         _host.Connections.ArmLayoutJoin(peer.MachineName);
         RefreshDiscovery();
-        RedrawArrows();
         StatusText.Text = $"已添加 {peer.MachineName}，正在与对端合并布局";
         _ = RestartAfterSlotChangeAsync(merge: true);
     }
@@ -2644,80 +2643,171 @@ public partial class MainWindow : FluentWindow
 
     private void Matrix_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        _dragStart = e.GetPosition(null);
+        _dragStart = e.GetPosition(MachineMatrix);
+        _dragActive = false;
+        _dragSlot = null;
         // 点在按钮上不开始拖拽
         if (IsOverInteractive(e.OriginalSource as DependencyObject))
-        {
-            _dragItem = null;
             return;
-        }
 
-        _dragItem = FindSlotFromElement(e.OriginalSource as DependencyObject);
+        _dragSlot = FindSlotFromElement(e.OriginalSource as DependencyObject);
     }
 
     private void Matrix_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || _dragItem is not MachineSlot) return;
+        if (e.LeftButton != MouseButtonState.Pressed || _dragSlot is not { } slot) return;
         // 在 TextBox/CheckBox 上拖动时不启动，避免干扰输入
         if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase
             or System.Windows.Controls.Primitives.ButtonBase
             || IsOverInteractive(e.OriginalSource as DependencyObject))
             return;
 
-        var pos = e.GetPosition(null);
-        if (Math.Abs(pos.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(pos.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
-            return;
-
-        try
-        {
-            DragDrop.DoDragDrop(MachineMatrix, _dragItem, System.Windows.DragDropEffects.Move);
-        }
-        finally
-        {
-            ClearDropTarget();
-            _dragItem = null;
-        }
-    }
-
-    private void Matrix_DragOver(object sender, System.Windows.DragEventArgs e)
-    {
-        e.Effects = System.Windows.DragDropEffects.Move;
-        e.Handled = true;
-        if (_dragItem is not MachineSlot src) return;
-        var under = FindSlotFromElement(e.OriginalSource as DependencyObject);
-        SetDropTarget(under != null && !ReferenceEquals(under, src) ? under : null);
-    }
-
-    private void Matrix_DragLeave(object sender, System.Windows.DragEventArgs e)
-    {
-        // 离开矩阵或子项时清高亮；进入另一子项会再走 DragOver
         var pos = e.GetPosition(MachineMatrix);
-        if (pos.X < 0 || pos.Y < 0 || pos.X > MachineMatrix.ActualWidth || pos.Y > MachineMatrix.ActualHeight)
-            ClearDropTarget();
+        var dx = pos.X - _dragStart.X;
+        var dy = pos.Y - _dragStart.Y;
+
+        if (!_dragActive)
+        {
+            const double threshold = 10;
+            if (Math.Abs(dx) < threshold && Math.Abs(dy) < threshold) return;
+
+            // 卡片本体跟手（与 MAUI 一致）：不平移布局，只改 RenderTransform，避免系统拖放鬼影和光标变化
+            var container = FindSlotContainer(slot);
+            var border = container == null ? null : FindChildBorder(container);
+            if (container == null || border == null)
+            {
+                _dragSlot = null;
+                return;
+            }
+
+            _dragContainer = container;
+            _dragBorder = border;
+            _dragTransform = new System.Windows.Media.TranslateTransform();
+            border.RenderTransform = _dragTransform;
+            border.Opacity = 0.88;
+            // ZIndex 必须设在 ItemsControl 的 item 容器上：卡片 Border 的父级是 ContentPresenter，
+            // 只改 Border 的 ZIndex 无法盖过兄弟卡片。
+            System.Windows.Controls.Panel.SetZIndex(container, 100);
+            _dragActive = true;
+            SelectSlot(slot);
+            MachineMatrix.CaptureMouse();
+            StatusText.Text = $"拖动 {slot.DisplayName}，放到目标格松开";
+        }
+
+        if (_dragTransform != null)
+        {
+            _dragTransform.X = dx;
+            _dragTransform.Y = dy;
+        }
+
+        SetDropTarget(HitTestSlotAt(pos, slot));
+        e.Handled = true;
     }
 
-    private void Matrix_Drop(object sender, System.Windows.DragEventArgs e)
+    private void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        try
+        if (!_dragActive)
         {
-            if (_dragItem is not MachineSlot src) return;
-            var target = FindSlotFromElement(e.OriginalSource as DependencyObject);
-            if (target == null || ReferenceEquals(src, target)) return;
+            _dragSlot = null;
+            return;
+        }
 
-            // 互换两个格子内容，保持矩阵位置语义；远程池跟机器名走，刷新影子子卡
-            SwapSlotData(src, target);
-            SyncSlotLocalFlags();
-            RefreshPositionLabels();
-            RefreshSlotBoundRemotes();
-            RedrawArrows();
-            e.Handled = true;
-        }
-        finally
+        var slot = _dragSlot;
+        var pos = e.GetPosition(MachineMatrix);
+        EndDragVisual();
+        var target = HitTestSlotAt(pos, slot);
+
+        if (slot == null || target == null)
         {
-            ClearDropTarget();
-            _dragItem = null;
+            if (slot != null)
+            {
+                SelectSlot(slot);
+                StatusText.Text = "未放到其它格子，已取消互换";
+            }
+            e.Handled = true;
+            return;
         }
+
+        // 互换两个格子内容，保持矩阵位置语义；远程池跟机器名走，刷新影子子卡
+        SwapSlotData(slot, target);
+        SyncSlotLocalFlags();
+        RefreshPositionLabels();
+        RefreshSlotBoundRemotes();
+        SelectSlot(target);
+        StatusText.Text = "已互换位置（请点「应用」同步）";
+        e.Handled = true;
+    }
+
+    private void Matrix_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_dragActive)
+            EndDragVisual();
+    }
+
+    private void EndDragVisual()
+    {
+        if (_dragBorder != null)
+        {
+            _dragBorder.RenderTransform = System.Windows.Media.Transform.Identity;
+            _dragBorder.Opacity = 1;
+        }
+
+        if (_dragContainer != null)
+            System.Windows.Controls.Panel.SetZIndex(_dragContainer, 0);
+
+        _dragContainer = null;
+        _dragBorder = null;
+        _dragTransform = null;
+        _dragActive = false;
+        _dragSlot = null;
+        ClearDropTarget();
+        if (MachineMatrix.IsMouseCaptured)
+            MachineMatrix.ReleaseMouseCapture();
+    }
+
+    /// <summary>按容器布局位置命中槽位（不含拖拽中的 RenderTransform 位移）。</summary>
+    private MachineSlot? HitTestSlotAt(System.Windows.Point pos, MachineSlot? exclude)
+    {
+        for (var i = 0; i < _slots.Count; i++)
+        {
+            if (MachineMatrix.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container)
+                continue;
+            if (!container.IsVisible)
+                continue;
+
+            var origin = container.TransformToAncestor(MachineMatrix).Transform(new System.Windows.Point(0, 0));
+            if (pos.X < origin.X || pos.X > origin.X + container.ActualWidth ||
+                pos.Y < origin.Y || pos.Y > origin.Y + container.ActualHeight)
+                continue;
+
+            var slot = _slots[i];
+            return ReferenceEquals(slot, exclude) ? null : slot;
+        }
+
+        return null;
+    }
+
+    private FrameworkElement? FindSlotContainer(MachineSlot slot)
+    {
+        var index = _slots.IndexOf(slot);
+        if (index < 0)
+            return null;
+        return MachineMatrix.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
+    }
+
+    private static Border? FindChildBorder(DependencyObject root)
+    {
+        if (root is Border border)
+            return border;
+
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            if (FindChildBorder(VisualTreeHelper.GetChild(root, i)) is { } found)
+                return found;
+        }
+
+        return null;
     }
 
     private void SetDropTarget(MachineSlot? target)
@@ -2829,9 +2919,7 @@ public partial class MainWindow : FluentWindow
         }
         finally { _syncingNav = false; }
 
-        if (index == 0)
-            Dispatcher.BeginInvoke(RedrawArrows, System.Windows.Threading.DispatcherPriority.Loaded);
-        else if (index == 3)
+        if (index == 3)
             Dispatcher.BeginInvoke(FitTransferListColumns, System.Windows.Threading.DispatcherPriority.Loaded);
         else if (index == 5)
             RefreshAboutPage();
@@ -2884,7 +2972,7 @@ public partial class MainWindow : FluentWindow
         if (avail <= 1) return;
         // 预留纵向滚动条与边距，避免出现横向滚动条抖动
         var scroll = SystemParameters.VerticalScrollBarWidth + 8;
-        const double fixedCols = 36 + 110 + 70 + 70 + 176; // 勾选/语言/大小/状态/操作
+        const double fixedCols = 110 + 70 + 70 + 176; // 语言/大小/状态/操作
         var nameW = Math.Max(120, avail - scroll - fixedCols);
         if (Math.Abs(ProgColName.Width - nameW) > 0.5)
             ProgColName.Width = nameW;
@@ -2906,13 +2994,6 @@ public partial class MainWindow : FluentWindow
 
     private IEnumerable<UserProgram> SelectedPrograms()
         => ProgramService.Instance.Catalog.Items.Where(p => p.IsSelected);
-
-    private void ProgSelectAll_Click(object sender, RoutedEventArgs e)
-    {
-        var on = ProgSelectAll.IsChecked == true;
-        foreach (var p in ProgramService.Instance.Catalog.Items)
-            p.IsSelected = on;
-    }
 
     private void ProgAdd_Click(object sender, RoutedEventArgs e)
     {
@@ -3849,96 +3930,6 @@ public partial class MainWindow : FluentWindow
                 slot.ResolvedIp = st.DiscoveredIp;
             slot.RefreshStatus();
         }
-    }
-
-    private void MachineMatrix_SizeChanged(object sender, SizeChangedEventArgs e) => RedrawArrows();
-
-    private void RedrawArrows()
-    {
-        if (ArrowCanvas == null || MachineMatrix == null) return;
-        ArrowCanvas.Children.Clear();
-        // 窗口初始化时 SizeChanged 可能早于槽位填充
-        if (_slots.Count < 4) return;
-
-        var twoRow = _layoutSegIndex == 1;
-        var cols = twoRow ? 2 : 4;
-        var rows = twoRow ? 2 : 1;
-        var w = MachineMatrix.ActualWidth;
-        var h = MachineMatrix.ActualHeight;
-        if (w < 10 || h < 10) return;
-
-        ArrowCanvas.Width = w;
-        ArrowCanvas.Height = h;
-
-        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x60, 0xA5, 0xFA));
-        brush.Freeze();
-
-        void DrawLink(int from, int to)
-        {
-            if (from < 0 || to < 0 || from >= _slots.Count || to >= _slots.Count) return;
-            if (!_slots[from].Enabled || !_slots[to].Enabled) return;
-
-            var (fx, fy) = CellCenter(from, cols, rows, w, h);
-            var (tx, ty) = CellCenter(to, cols, rows, w, h);
-            // 缩短一点，避免压住卡片
-            var dx = tx - fx;
-            var dy = ty - fy;
-            var len = Math.Sqrt(dx * dx + dy * dy);
-            if (len < 1) return;
-            var ux = dx / len;
-            var uy = dy / len;
-            const double inset = 36;
-            var x1 = fx + ux * inset;
-            var y1 = fy + uy * inset;
-            var x2 = tx - ux * inset;
-            var y2 = ty - uy * inset;
-
-            var line = new Line
-            {
-                X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
-                Stroke = brush,
-                StrokeThickness = 1.5,
-                StrokeDashArray = new DoubleCollection { 4, 3 }
-            };
-            ArrowCanvas.Children.Add(line);
-
-            var angle = Math.Atan2(uy, ux);
-            const double size = 7;
-            var poly = new Polygon
-            {
-                Fill = brush,
-                Points =
-                [
-                    new System.Windows.Point(x2, y2),
-                    new System.Windows.Point(x2 - size * Math.Cos(angle - 0.4), y2 - size * Math.Sin(angle - 0.4)),
-                    new System.Windows.Point(x2 - size * Math.Cos(angle + 0.4), y2 - size * Math.Sin(angle + 0.4))
-                ]
-            };
-            ArrowCanvas.Children.Add(poly);
-        }
-
-        if (twoRow)
-        {
-            DrawLink(0, 1);
-            DrawLink(2, 3);
-            DrawLink(0, 2);
-            DrawLink(1, 3);
-        }
-        else
-        {
-            DrawLink(0, 1);
-            DrawLink(1, 2);
-            DrawLink(2, 3);
-        }
-    }
-
-    private static (double x, double y) CellCenter(int index, int cols, int rows, double w, double h)
-    {
-        var r = index / cols;
-        var c = index % cols;
-        var cw = w / cols;
-        var ch = h / rows;
-        return (c * cw + cw / 2, r * ch + ch / 2);
     }
 
     private void RegisterToolUiBridge()

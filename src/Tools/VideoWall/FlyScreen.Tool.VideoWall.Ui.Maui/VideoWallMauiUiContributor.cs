@@ -13,6 +13,8 @@ public sealed class VideoWallMauiUiContributor : IToolUiContributor
             var panel = new VideoWallPanel();
             if (context.ReportStatus != null)
                 panel.StatusReporter = context.ReportStatus;
+            if (context.ApplyWindowTheme != null)
+                panel.WindowThemeApplier = p => context.ApplyWindowTheme?.Invoke(p);
             return panel;
         });
     }

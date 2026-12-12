@@ -107,6 +107,9 @@ public sealed class VideoWallPanel : ContentView
 
     private Action<string>? _statusReporter;
 
+    /// <summary>宿主注入：给弹出的模态页套用控件库对话色板（遮罩弹层）。</summary>
+    public Action<Page>? WindowThemeApplier { get; set; }
+
     public VideoWallPanel()
     {
         _service = ToolService.Instance.GetToolService<IVideoWallService>();
@@ -1589,7 +1592,7 @@ public sealed class VideoWallPanel : ContentView
         _ = VideoWallScanPage.ShowAsync(_service, onSourcesChanged: () =>
         {
             MainThread.BeginInvokeOnMainThread(RefreshAll);
-        });
+        }, preparePage: WindowThemeApplier);
     }
 
     private void OpenDlnaDialog()
@@ -1603,7 +1606,7 @@ public sealed class VideoWallPanel : ContentView
         _ = VideoWallDlnaPage.ShowAsync(_service, onSourcesChanged: () =>
         {
             MainThread.BeginInvokeOnMainThread(RefreshAll);
-        });
+        }, preparePage: WindowThemeApplier);
     }
 
     private void OpenDialog(string? edit)
@@ -1624,7 +1627,7 @@ public sealed class VideoWallPanel : ContentView
                     ? Loc.T("Tool.VideoWall.AddSource") + " OK"
                     : Loc.T("Tool.VideoWall.Editing") + " OK");
             });
-        });
+        }, preparePage: WindowThemeApplier);
     }
 
     private bool _suppressHeaderSelect;

@@ -12,6 +12,9 @@
         FontSize="13">
   <Window.Resources>
     <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Themes/Controls.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
 </ResourceDictionary>
   </Window.Resources>
 

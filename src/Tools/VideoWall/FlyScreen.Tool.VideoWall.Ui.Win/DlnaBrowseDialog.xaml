@@ -31,9 +31,7 @@
       <ui:Button x:Name="DiscoverBtn" Grid.Column="1" Style="{StaticResource DlgPrimaryBtn}"
               Padding="10,4" VerticalAlignment="Center" Click="DiscoverBtn_Click">
         <StackPanel Orientation="Horizontal">
-          <Viewbox Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center">
-            <Path Data="{StaticResource GeoRefresh}" Fill="White"/>
-          </Viewbox>
+          <ui:SymbolIcon IconCode="GeoRefresh" FontSize="14" Foreground="White" Margin="0,0,6,0" VerticalAlignment="Center"/>
           <ui:TextBlock x:Name="DiscoverBtnText" VerticalAlignment="Center" Foreground="White"/>
         </StackPanel>
       </ui:Button>

@@ -408,15 +408,11 @@
                                 <Border Grid.Row="1" Background="{DynamicResource MatrixBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                         CornerRadius="10" Padding="4">
                                     <Grid>
-                                        <Canvas x:Name="ArrowCanvas" IsHitTestVisible="False"/>
                                         <ItemsControl x:Name="MachineMatrix"
-                                  AllowDrop="True"
                                   PreviewMouseLeftButtonDown="Matrix_PreviewMouseLeftButtonDown"
                                   PreviewMouseMove="Matrix_PreviewMouseMove"
-                                  Drop="Matrix_Drop"
-                                  DragOver="Matrix_DragOver"
-                                  DragLeave="Matrix_DragLeave"
-                                  SizeChanged="MachineMatrix_SizeChanged">
+                                  PreviewMouseLeftButtonUp="Matrix_PreviewMouseLeftButtonUp"
+                                  LostMouseCapture="Matrix_LostMouseCapture">
                                             <ItemsControl.ItemContainerStyle>
                                                 <Style TargetType="ContentPresenter">
                                                     <Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -431,7 +427,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <!-- 小间隔；2×2 更紧凑，给状态文字留空间 -->
-                                                    <Border Cursor="SizeAll" Tag="{Binding}"
+                                                    <Border Tag="{Binding}"
                                   CornerRadius="8" Background="{DynamicResource CardBg}"
                                   HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                   SnapsToDevicePixels="True" UseLayoutRounding="True"
@@ -1040,6 +1036,7 @@
                     <ui:Card Grid.Row="2" Background="{DynamicResource CardBg}">
                         <ui:ListView x:Name="TransferList" BorderThickness="0"
                       Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
+                      ShowSelectionCheckBox="False"
                       ItemContainerStyle="{StaticResource TransferListItemStyle}"
                       MouseDoubleClick="TransferList_MouseDoubleClick"
                       SizeChanged="TransferList_SizeChanged">
@@ -1121,19 +1118,19 @@
                                 </ui:ToolBar>
                             <ui:ListView x:Name="ProgList" Grid.Row="3" BorderThickness="0"
                                       Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
+                                      SelectionMode="Extended"
+                                      ShowSelectionCheckBox="False"
                                       SizeChanged="ProgList_SizeChanged">
+                                <ui:ListView.ItemContainerStyle>
+                                    <!-- 只把行选中同步给数据；模板沿用库默认（行首复选框由 ShowSelectionCheckBox=False 隐藏） -->
+                                    <Style TargetType="{x:Type ui:ListViewItem}"
+                                           BasedOn="{StaticResource {x:Type ui:ListViewItem}}">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/>
+                                    </Style>
+                                </ui:ListView.ItemContainerStyle>
                                 <ListView.View>
                                     <GridView>
-                                        <GridViewColumn x:Name="ProgColCheck" Width="36">
-                                            <GridViewColumn.Header>
-                                                <ui:CheckBox x:Name="ProgSelectAll" Click="ProgSelectAll_Click"/>
-                                            </GridViewColumn.Header>
-                                            <GridViewColumn.CellTemplate>
-                                                <DataTemplate>
-                                                    <ui:CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                                </DataTemplate>
-                                            </GridViewColumn.CellTemplate>
-                                        </GridViewColumn>
                                         <!-- 名称列宽度在 SizeChanged 中按剩余空间计算 -->
                                         <GridViewColumn x:Name="ProgColName" Header="程序名称" Width="140" DisplayMemberBinding="{Binding Name}"/>
                                         <GridViewColumn x:Name="ProgColLang" Header="语言" Width="110" DisplayMemberBinding="{Binding LanguageText}"/>

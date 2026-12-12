@@ -7,6 +7,17 @@ internal static class ToolAssemblyScan
 {
     public static IEnumerable<Type> GetLoadableTypes(Assembly asm)
     {
+        // 插件包内同时带 Ui.Win / Ui.Maui / Ui.Desktop 三份 UI 卫星程序集；
+        // 非当前宿主栈的那份（如 WPF 进程里的 Ui.Maui）依赖 Microsoft.Maui.* 无法解析，
+        // 直接 GetTypes 必然抛 ReflectionTypeLoadException（调试器里表现为「引发的异常」）。
+        // 这类程序集对宿主无用，直接跳过，既避免噪音也省一次全量类型扫描。
+        var asmName = asm.GetName().Name;
+        if (asmName != null
+            && asmName.StartsWith("FlyScreen.Tool.", StringComparison.OrdinalIgnoreCase)
+            && asmName.Contains(".Ui.", StringComparison.OrdinalIgnoreCase)
+            && !ToolUiHostKind.IsPreferredUiAssembly(asmName))
+            yield break;
+
         Type?[] types;
         try
         {

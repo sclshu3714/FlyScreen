@@ -6,12 +6,14 @@ namespace FlyScreen.Tool.PortProxy.Ui.Maui;
 /// <summary>netsh 导出文本：主窗 Modal + MauiDialogShell。</summary>
 internal static class PortProxyDumpPage
 {
-    public static async Task ShowAsync(INavigation? navigation, string dumpText)
+    public static async Task ShowAsync(INavigation? navigation, string dumpText, Action<Page>? preparePage = null)
     {
         var host = navigation
                    ?? Application.Current?.Windows.FirstOrDefault()?.Page?.Navigation;
         if (host == null) return;
-        await host.PushModalAsync(new PortProxyDumpModalPage(dumpText ?? ""), animated: true);
+        var page = new PortProxyDumpModalPage(dumpText ?? "");
+        preparePage?.Invoke(page);
+        await host.PushModalAsync(page, animated: true);
     }
 }
 

@@ -218,9 +218,10 @@ public sealed class VideoWallScanPage : ContentPage
         Appearing += (_, _) => _ = StartScanAsync();
     }
 
-    public static async Task ShowAsync(IVideoWallService service, Action? onSourcesChanged = null)
+    public static async Task ShowAsync(IVideoWallService service, Action? onSourcesChanged = null, Action<Page>? preparePage = null)
     {
         var page = new VideoWallScanPage(service);
+        preparePage?.Invoke(page);
         if (onSourcesChanged != null)
             page.SourcesChanged += onSourcesChanged;
         var nav = ResolveNavigation();

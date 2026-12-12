@@ -9,12 +9,12 @@
         ShowInTaskbar="False"
         Topmost="True"
         Background="Transparent">
-  <Border Background="#F21F1F23" BorderBrush="#3F3F46" BorderThickness="1"
+  <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
           CornerRadius="10" Padding="14,12" Margin="8">
     <StackPanel>
-      <ui:TextBlock x:Name="TitleText" Text="投影申请" FontSize="13" FontWeight="SemiBold"
-                 Foreground="#F3F4F6" Margin="0,0,0,6"/>
-      <ui:TextBlock x:Name="BodyText" Text="" FontSize="12" Foreground="#D1D5DB"
+      <TextBlock x:Name="TitleText" Text="投影申请" FontSize="13" FontWeight="SemiBold"
+                 Foreground="{DynamicResource Text}" Margin="0,0,0,6"/>
+      <TextBlock x:Name="BodyText" Text="" FontSize="12" Foreground="{DynamicResource Muted}"
                  TextWrapping="Wrap" Margin="0,0,0,12"/>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <ui:Button Content="拒绝" Width="64" Height="28" Click="Reject_Click"/>

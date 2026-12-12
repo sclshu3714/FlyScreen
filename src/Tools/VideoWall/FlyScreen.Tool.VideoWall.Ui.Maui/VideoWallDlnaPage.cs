@@ -324,9 +324,10 @@ public sealed class VideoWallDlnaPage : ContentPage
         Appearing += (_, _) => _ = DiscoverAsync();
     }
 
-    public static async Task ShowAsync(IVideoWallService service, Action? onSourcesChanged = null)
+    public static async Task ShowAsync(IVideoWallService service, Action? onSourcesChanged = null, Action<Page>? preparePage = null)
     {
         var page = new VideoWallDlnaPage(service);
+        preparePage?.Invoke(page);
         if (onSourcesChanged != null)
             page.SourcesChanged += onSourcesChanged;
         var nav = ResolveNavigation();

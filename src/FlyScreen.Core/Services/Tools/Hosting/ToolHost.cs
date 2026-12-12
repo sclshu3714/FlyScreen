@@ -135,7 +135,7 @@ public sealed class ToolHost
             var asm = alc.LoadFromFileBytes(asmPath);
             LoadSatelliteUiAssemblies(alc, installDir, pack.EntryAssembly);
             var type = asm.GetType(pack.EntryType, throwOnError: false)
-                       ?? asm.GetTypes().FirstOrDefault(t =>
+                       ?? ToolAssemblyScan.GetLoadableTypes(asm).FirstOrDefault(t =>
                            string.Equals(t.FullName, pack.EntryType, StringComparison.OrdinalIgnoreCase));
             if (type == null || !ToolAssemblyScan.IsSafeAssignableFrom(typeof(IToolModule), type))
             {

@@ -8,10 +8,11 @@ namespace FlyScreen.Tool.PortProxy.Ui.Maui;
 internal static class PortProxyRulePrompt
 {
     public static async Task<PortProxyRuleInfo?> ShowAsync(
-        INavigation? navigation, bool isEdit, PortProxyRuleInfo seed)
+        INavigation? navigation, bool isEdit, PortProxyRuleInfo seed, Action<Page>? preparePage = null)
     {
         var tcs = new TaskCompletionSource<PortProxyRuleInfo?>();
         var page = new PortProxyRuleCardPage(isEdit, seed, tcs);
+        preparePage?.Invoke(page);
         var host = navigation
                    ?? Application.Current?.Windows.FirstOrDefault()?.Page?.Navigation;
         if (host == null)

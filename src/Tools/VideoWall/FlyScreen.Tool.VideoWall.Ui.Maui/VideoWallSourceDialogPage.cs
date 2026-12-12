@@ -111,9 +111,10 @@ public sealed class VideoWallSourceDialogPage : ContentPage
         };
     }
 
-    public static async Task ShowAsync(IVideoWallService service, string? editingId, Action? onSaved = null)
+    public static async Task ShowAsync(IVideoWallService service, string? editingId, Action? onSaved = null, Action<Page>? preparePage = null)
     {
         var page = new VideoWallSourceDialogPage(service, editingId);
+        preparePage?.Invoke(page);
         if (onSaved != null)
             page.Saved += onSaved;
         var nav = Application.Current?.Windows.FirstOrDefault()?.Page?.Navigation;

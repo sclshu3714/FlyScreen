@@ -10,9 +10,14 @@
              HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
   <UserControl.Resources>
     <ResourceDictionary>
+      <!-- 插件在独立 ALC 内加载，宿主 Application.Resources 的按类型隐式样式匹配不到；
+           显式合并一次库样式表，保证 ui:* 控件拿到模板与主题键 -->
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/FlyScreen.Ui.Wpf;component/Themes/Controls.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
 <!-- 工具侧危险色（删除等）；其余令牌走统一主题 -->
       <SolidColorBrush x:Key="Warn" Color="#DC2626"/>
-      <Style x:Key="ToolBarCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+      <Style x:Key="ToolBarCombo" TargetType="{x:Type ui:ComboBox}" BasedOn="{StaticResource {x:Type ui:ComboBox}}">
         <Setter Property="Height" Value="32"/>
         <Setter Property="MinWidth" Value="72"/>
         <Setter Property="Margin" Value="0,0,6,0"/>
@@ -20,277 +25,12 @@
         <Setter Property="Padding" Value="10,0,32,0"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="HorizontalContentAlignment" Value="Left"/>
-        <Setter Property="ItemContainerStyle" Value="{StaticResource {x:Type ComboBoxItem}}"/>
-      </Style>
-
-      <!-- 工具条搜索框：圆角描边，与 Combo 对齐 -->
-      <Style x:Key="ToolBarTextBox" TargetType="TextBox">
-        <Setter Property="Height" Value="32"/>
-        <Setter Property="MinWidth" Value="72"/>
-        <Setter Property="Padding" Value="10,0"/>
-        <Setter Property="VerticalAlignment" Value="Center"/>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}"/>
         <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-        <Setter Property="CaretBrush" Value="{DynamicResource Text}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="TextBox">
-              <Border x:Name="Bd" Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="{TemplateBinding BorderThickness}"
-                      CornerRadius="6" Padding="{TemplateBinding Padding}"
-                      SnapsToDevicePixels="True">
-                <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
-                              HorizontalScrollBarVisibility="Hidden"
-                              VerticalScrollBarVisibility="Hidden"
-                              VerticalAlignment="Center"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                  <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                  <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
-                </Trigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
-      </Style>
-
-      <Style x:Key="IconBtn" TargetType="Button">
-        <Setter Property="Width" Value="32"/>
-        <Setter Property="Height" Value="32"/>
-        <Setter Property="MinWidth" Value="32"/>
-        <Setter Property="Padding" Value="0"/>
-        <Setter Property="Margin" Value="0,0,6,0"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-        <Setter Property="VerticalAlignment" Value="Center"/>
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="Button">
-              <Border x:Name="bd" Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="{TemplateBinding BorderThickness}"
-                      CornerRadius="6" Padding="{TemplateBinding Padding}">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueHover}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                  <Setter TargetName="bd" Property="Opacity" Value="0.5"/>
-                </Trigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource {x:Type ui:ComboBoxItem}}"/>
       </Style>
 
-      <Style x:Key="IconPrimaryBtn" TargetType="Button" BasedOn="{StaticResource IconBtn}">
-        <Setter Property="Background" Value="{DynamicResource Blue}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Blue}"/>
-        <Setter Property="Foreground" Value="White"/>
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="Button">
-              <Border x:Name="bd" Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="{TemplateBinding BorderThickness}"
-                      CornerRadius="6">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BluePress}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BluePress}"/>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                  <Setter TargetName="bd" Property="Opacity" Value="0.5"/>
-                </Trigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
-      </Style>
-
-      <Style x:Key="IconDangerBtn" TargetType="Button" BasedOn="{StaticResource IconBtn}">
-        <Setter Property="Foreground" Value="{DynamicResource Warn}"/>
-        <Setter Property="BorderBrush" Value="#FECACA"/>
-      </Style>
-
-      <Style x:Key="RowIconBtn" TargetType="Button" BasedOn="{StaticResource IconBtn}">
-        <Setter Property="Width" Value="28"/>
-        <Setter Property="Height" Value="28"/>
-        <Setter Property="MinWidth" Value="28"/>
-        <Setter Property="Margin" Value="0,0,4,0"/>
-      </Style>
-
-      <!-- 分段：左圆右方 / 左方右圆，中间共边无缝 -->
-      <Style x:Key="SegmentToggleBase" TargetType="ToggleButton">
-        <Setter Property="Width" Value="32"/>
-        <Setter Property="Height" Value="32"/>
-        <Setter Property="Padding" Value="0"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-        <Setter Property="VerticalAlignment" Value="Center"/>
-      </Style>
-
-      <Style x:Key="SegmentToggleLeft" TargetType="ToggleButton" BasedOn="{StaticResource SegmentToggleBase}">
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="ToggleButton">
-              <Border x:Name="bd" Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="1,1,0,1"
-                      CornerRadius="6,0,0,6">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsChecked" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueHover}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <MultiTrigger>
-                  <MultiTrigger.Conditions>
-                    <Condition Property="IsChecked" Value="True"/>
-                    <Condition Property="IsMouseOver" Value="True"/>
-                  </MultiTrigger.Conditions>
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </MultiTrigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
-      </Style>
-
-      <Style x:Key="SegmentToggleMid" TargetType="ToggleButton" BasedOn="{StaticResource SegmentToggleBase}">
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="ToggleButton">
-              <Border x:Name="bd" Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="1,1,0,1"
-                      CornerRadius="0">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsChecked" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueHover}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <MultiTrigger>
-                  <MultiTrigger.Conditions>
-                    <Condition Property="IsChecked" Value="True"/>
-                    <Condition Property="IsMouseOver" Value="True"/>
-                  </MultiTrigger.Conditions>
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </MultiTrigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
-      </Style>
-
-      <Style x:Key="SegmentToggleRight" TargetType="ToggleButton" BasedOn="{StaticResource SegmentToggleBase}">
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="ToggleButton">
-              <Border x:Name="bd" Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="1"
-                      CornerRadius="0,6,6,0">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsChecked" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueHover}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </Trigger>
-                <MultiTrigger>
-                  <MultiTrigger.Conditions>
-                    <Condition Property="IsChecked" Value="True"/>
-                    <Condition Property="IsMouseOver" Value="True"/>
-                  </MultiTrigger.Conditions>
-                  <Setter TargetName="bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
-                  <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Blue}"/>
-                </MultiTrigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
-      </Style>
-
-      <!-- 对齐主窗 ProgList：底部分隔线 + 悬停/选中底色 -->
-      <Style x:Key="SourceListView" TargetType="ListView">
-        <Setter Property="Background" Value="{DynamicResource ListBg}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-        <Setter Property="BorderThickness" Value="0"/>
-      </Style>
-      <Style x:Key="SourceListItem" TargetType="ListViewItem">
-        <Setter Property="OverridesDefaultStyle" Value="True"/>
-        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-        <Setter Property="Background" Value="{DynamicResource ListBg}"/>
-        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-        <Setter Property="BorderThickness" Value="0,0,0,1"/>
-        <Setter Property="Padding" Value="0,4"/>
-        <Setter Property="SnapsToDevicePixels" Value="True"/>
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="ListViewItem">
-              <Border x:Name="Bd"
-                      Background="{TemplateBinding Background}"
-                      BorderBrush="{TemplateBinding BorderBrush}"
-                      BorderThickness="{TemplateBinding BorderThickness}"
-                      Padding="{TemplateBinding Padding}"
-                      SnapsToDevicePixels="True">
-                <GridViewRowPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                      SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BlueHover}"/>
-                </Trigger>
-                <Trigger Property="IsSelected" Value="True">
-                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
-                </Trigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
-      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
@@ -317,56 +57,26 @@
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <ui:Button x:Name="AddBtn" Grid.Column="0" Style="{StaticResource IconPrimaryBtn}"
-                Margin="0,0,6,0" Click="AddBtn_Click">
-          <Viewbox Width="14" Height="14" Margin="0,0,3,2">
-            <Path Data="{StaticResource GeoAdd}" Fill="White"/>
-          </Viewbox>
-        </ui:Button>
-        <ui:Button x:Name="ScanBtn" Grid.Column="1" Style="{StaticResource IconPrimaryBtn}"
-                Margin="0,0,6,0" Click="ScanBtn_Click"
-                Background="{DynamicResource ControlBg}" BorderBrush="{DynamicResource ControlBorder}">
-          <Viewbox Width="14" Height="14" Margin="0,0,3,2">
-            <Path Data="{StaticResource GeoScan}" Fill="{DynamicResource Blue}"/>
-          </Viewbox>
-        </ui:Button>
-        <ui:Button x:Name="DlnaBtn" Grid.Column="2" Style="{StaticResource IconPrimaryBtn}"
-                Margin="0,0,6,0" Click="DlnaBtn_Click"
-                Background="{DynamicResource ControlBg}" BorderBrush="{DynamicResource ControlBorder}">
-          <Viewbox Width="14" Height="14" Margin="0,0,3,2">
-            <Path Data="{StaticResource GeoNetwork}" Fill="{DynamicResource Blue}"/>
-          </Viewbox>
-        </ui:Button>
-        <ui:Button x:Name="DeleteBtn" Grid.Column="3" Style="{StaticResource IconDangerBtn}"
-                Margin="0,0,8,0" Click="DeleteBtn_Click">
-                    <Viewbox Width="14" Height="14"  Margin="0,0,3,2">
-            <Path Data="{StaticResource GeoDelete}" Fill="{DynamicResource Warn}"/>
-          </Viewbox>
-        </ui:Button>
-        <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="0,0,8,0"
-                    VerticalAlignment="Center">
-          <ToggleButton x:Name="ViewCardBtn" Style="{StaticResource SegmentToggleLeft}"
-                        Click="ViewCardBtn_Click">
-            <Viewbox Width="14" Height="14">
-              <Path x:Name="ViewCardIcon" Data="{StaticResource GeoViewCard}"
-                    Fill="{DynamicResource Text}"/>
-            </Viewbox>
-          </ToggleButton>
-          <ToggleButton x:Name="ViewListBtn" Style="{StaticResource SegmentToggleMid}"
-                        Click="ViewListBtn_Click">
-            <Viewbox Width="14" Height="14">
-              <Path x:Name="ViewListIcon" Data="{StaticResource GeoViewList}"
-                    Fill="{DynamicResource Text}"/>
-            </Viewbox>
-          </ToggleButton>
-          <ToggleButton x:Name="ViewCanvasBtn" Style="{StaticResource SegmentToggleRight}"
-                        Click="ViewCanvasBtn_Click">
-            <Viewbox Width="14" Height="14">
-              <Path x:Name="ViewCanvasIcon" Data="{StaticResource GeoViewCanvas}"
-                    Fill="{DynamicResource Text}"/>
-            </Viewbox>
-          </ToggleButton>
-        </StackPanel>
+        <ui:Button x:Name="AddBtn" Grid.Column="0" Appearance="Primary" Icon="GeoAdd"
+                Margin="0,0,6,0" Click="AddBtn_Click"/>
+        <ui:Button x:Name="ScanBtn" Grid.Column="1" Appearance="Secondary" Icon="GeoScan"
+                Margin="0,0,6,0" Click="ScanBtn_Click"/>
+        <ui:Button x:Name="DlnaBtn" Grid.Column="2" Appearance="Secondary" Icon="GeoNetwork"
+                Margin="0,0,6,0" Click="DlnaBtn_Click"/>
+        <ui:Button x:Name="DeleteBtn" Grid.Column="3" Appearance="SoftCaution" Icon="GeoDelete"
+                Margin="0,0,8,0" Click="DeleteBtn_Click"/>
+        <ui:SegmentedControl x:Name="ViewSegment" Grid.Column="4" Margin="0,0,8,0"
+                VerticalAlignment="Center" SelectionChanged="ViewSegment_SelectionChanged">
+          <ui:SegmentedControlItem ToolTip="卡片">
+            <ui:SymbolIcon IconCode="GeoViewCard" FontSize="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </ui:SegmentedControlItem>
+          <ui:SegmentedControlItem ToolTip="列表">
+            <ui:SymbolIcon IconCode="GeoViewList" FontSize="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </ui:SegmentedControlItem>
+          <ui:SegmentedControlItem ToolTip="画布">
+            <ui:SymbolIcon IconCode="GeoViewCanvas" FontSize="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </ui:SegmentedControlItem>
+        </ui:SegmentedControl>
         <ui:ComboBox x:Name="LayoutCombo" Grid.Column="5" Style="{StaticResource ToolBarCombo}"
                   Width="84" Margin="0,0,6,0" Visibility="Collapsed"
                   SelectionChanged="LayoutCombo_SelectionChanged"/>
@@ -379,7 +89,9 @@
         </StackPanel>
         <ui:ComboBox x:Name="GroupFilter" Grid.Column="7" Style="{StaticResource ToolBarCombo}"
                   Width="120" Margin="0,0,6,0"/>
-        <ui:TextBox x:Name="SearchBox" Grid.Column="8" Style="{StaticResource ToolBarTextBox}"/>
+        <ui:TextBox x:Name="SearchBox" Grid.Column="8" Width="150" VerticalAlignment="Center" MinHeight="32"
+                   Background="{DynamicResource ControlBg}" Foreground="{DynamicResource Text}"
+                   BorderBrush="{DynamicResource ControlBorder}"/>
       </Grid>
     </Border>
 
@@ -389,8 +101,8 @@
         <Border Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
                 BorderThickness="1" CornerRadius="8" Padding="0,0,0,4">
           <Grid>
-            <ui:ListView x:Name="SourcesGrid" Style="{StaticResource SourceListView}"
-                      ItemContainerStyle="{StaticResource SourceListItem}"
+            <ui:ListView x:Name="SourcesGrid"
+                      ShowSelectionCheckBox="False"
                       SelectionMode="Extended"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -422,23 +134,17 @@
                     <GridViewColumn.CellTemplate>
                       <DataTemplate>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                          <ui:Button Style="{StaticResource RowIconBtn}" Tag="{Binding Id}"
+                          <ui:Button Appearance="Transparent" Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0" Tag="{Binding Id}"
                                   ToolTip="{Binding PlayLabel}" Click="RowPlay_Click">
-                            <Viewbox Width="12" Height="12">
-                              <Path Data="{StaticResource GeoPlay}" Fill="#059669"/>
-                            </Viewbox>
+                            <ui:SymbolIcon IconCode="GeoPlay" FontSize="12" Foreground="#059669"/>
                           </ui:Button>
-                          <ui:Button Style="{StaticResource RowIconBtn}" Tag="{Binding Id}"
+                          <ui:Button Appearance="Transparent" Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0" Tag="{Binding Id}"
                                   ToolTip="{Binding EditLabel}" Click="RowEdit_Click">
-                            <Viewbox Width="12" Height="12">
-                              <Path Data="{StaticResource GeoEdit}" Fill="{DynamicResource Blue}"/>
-                            </Viewbox>
+                            <ui:SymbolIcon IconCode="GeoEdit" FontSize="12" Foreground="{DynamicResource Blue}"/>
                           </ui:Button>
-                          <ui:Button Style="{StaticResource RowIconBtn}" Margin="0" Tag="{Binding Id}"
+                          <ui:Button Appearance="Transparent" Width="28" Height="28" MinWidth="0" Padding="0" Margin="0" Tag="{Binding Id}"
                                   ToolTip="{Binding DeleteLabel}" Click="RowDelete_Click">
-                            <Viewbox Width="12" Height="12">
-                              <Path Data="{StaticResource GeoDelete}" Fill="{DynamicResource Warn}"/>
-                            </Viewbox>
+                            <ui:SymbolIcon IconCode="GeoDelete" FontSize="12" Foreground="{DynamicResource Warn}"/>
                           </ui:Button>
                         </StackPanel>
                       </DataTemplate>
@@ -489,23 +195,17 @@
                         </StackPanel>
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0"
                                     HorizontalAlignment="Right">
-                          <ui:Button Style="{StaticResource RowIconBtn}" Tag="{Binding Id}"
+                          <ui:Button Appearance="Transparent" Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0" Tag="{Binding Id}"
                                   ToolTip="{Binding PlayLabel}" Click="RowPlay_Click">
-                            <Viewbox Width="12" Height="12">
-                              <Path Data="{StaticResource GeoPlay}" Fill="#059669"/>
-                            </Viewbox>
+                            <ui:SymbolIcon IconCode="GeoPlay" FontSize="12" Foreground="#059669"/>
                           </ui:Button>
-                          <ui:Button Style="{StaticResource RowIconBtn}" Tag="{Binding Id}"
+                          <ui:Button Appearance="Transparent" Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0" Tag="{Binding Id}"
                                   ToolTip="{Binding EditLabel}" Click="RowEdit_Click">
-                            <Viewbox Width="12" Height="12">
-                              <Path Data="{StaticResource GeoEdit}" Fill="{DynamicResource Blue}"/>
-                            </Viewbox>
+                            <ui:SymbolIcon IconCode="GeoEdit" FontSize="12" Foreground="{DynamicResource Blue}"/>
                           </ui:Button>
-                          <ui:Button Style="{StaticResource RowIconBtn}" Margin="0" Tag="{Binding Id}"
+                          <ui:Button Appearance="Transparent" Width="28" Height="28" MinWidth="0" Padding="0" Margin="0" Tag="{Binding Id}"
                                   ToolTip="{Binding DeleteLabel}" Click="RowDelete_Click">
-                            <Viewbox Width="12" Height="12">
-                              <Path Data="{StaticResource GeoDelete}" Fill="{DynamicResource Warn}"/>
-                            </Viewbox>
+                            <ui:SymbolIcon IconCode="GeoDelete" FontSize="12" Foreground="{DynamicResource Warn}"/>
                           </ui:Button>
                         </StackPanel>
                       </Grid>
@@ -545,9 +245,7 @@
               </ControlTemplate.Triggers>
             </ControlTemplate>
           </Button.Template>
-          <Viewbox Width="16" Height="16">
-            <Path Fill="White" Data="{StaticResource GeoChevronLeft}"/>
-          </Viewbox>
+          <ui:SymbolIcon IconCode="GeoChevronLeft" FontSize="16" Foreground="White"/>
         </ui:Button>
         <ui:Button x:Name="CarouselNextBtn" Width="36" Height="36" MinWidth="0" MinHeight="0"
                 HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
@@ -566,9 +264,7 @@
               </ControlTemplate.Triggers>
             </ControlTemplate>
           </Button.Template>
-          <Viewbox Width="16" Height="16">
-            <Path Fill="White" Data="{StaticResource GeoChevronRight}"/>
-          </Viewbox>
+          <ui:SymbolIcon IconCode="GeoChevronRight" FontSize="16" Foreground="White"/>
         </ui:Button>
         <StackPanel x:Name="CarouselDots" Orientation="Horizontal" HorizontalAlignment="Center"
                     VerticalAlignment="Bottom" Margin="0,0,0,14" Panel.ZIndex="2"

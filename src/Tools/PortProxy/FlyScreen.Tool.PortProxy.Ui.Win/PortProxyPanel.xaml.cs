@@ -33,7 +33,6 @@ public partial class PortProxyPanel : UserControl
         if (_service == null)
         {
             HintText.Text = Loc.T("Tool.PortProxy.NotReady");
-            StatusText.Text = Loc.T("Tool.PortProxy.NotReady");
             SetBusy(true);
             return;
         }
@@ -82,7 +81,6 @@ public partial class PortProxyPanel : UserControl
         {
             if (_service == null) return;
             UpdateAdminBanner();
-            StatusText.Text = _service.LastStatus;
             if (!string.IsNullOrWhiteSpace(_service.LastStatus))
                 StatusReporter?.Invoke(_service.LastStatus);
         });
@@ -168,9 +166,6 @@ public partial class PortProxyPanel : UserControl
         }
 
         SyncSelectAllBox();
-        StatusText.Text = string.IsNullOrWhiteSpace(_service.LastStatus)
-            ? (_rows.Count == 0 ? Loc.T("Tool.PortProxy.Empty") : $"共 {_rows.Count} 条")
-            : _service.LastStatus;
     }
 
     private static string RowKey(PortProxyRuleRow row) => RowKey(row.Rule);
@@ -226,7 +221,6 @@ public partial class PortProxyPanel : UserControl
 
     private void Report(string msg)
     {
-        StatusText.Text = msg;
         StatusReporter?.Invoke(msg);
     }
 

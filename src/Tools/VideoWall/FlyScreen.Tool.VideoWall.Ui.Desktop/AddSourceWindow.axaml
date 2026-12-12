@@ -4,7 +4,11 @@
         x:Class="FlyScreen.Tool.VideoWall.Ui.Desktop.AddSourceWindow"
         Width="480" MinHeight="280" MaxHeight="560"
         SizeToContent="Height"
-        CanResize="False" WindowStartupLocation="CenterOwner">
+        CanResize="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource WinBg}"
+        Foreground="{DynamicResource Text}"
+        FontFamily="{DynamicResource UiFont}"
+        FontSize="13">
   <Grid Margin="16" RowDefinitions="Auto,*,Auto">
     <ui:TextBlock x:Name="TitleText" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">

@@ -15,6 +15,8 @@ public sealed class PortProxyMauiUiContributor : IToolUiContributor
                 var panel = new PortProxyPanel();
                 if (context.ReportStatus != null)
                     panel.StatusReporter = context.ReportStatus;
+                if (context.ApplyWindowTheme != null)
+                    panel.WindowThemeApplier = p => context.ApplyWindowTheme?.Invoke(p);
                 return panel;
             }
             catch (Exception ex)

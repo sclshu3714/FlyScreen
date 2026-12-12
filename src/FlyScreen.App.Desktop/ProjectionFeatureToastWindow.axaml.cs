@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.DesktopUi.Shell;
 using FlyScreen.Services.Messaging;
 
@@ -21,6 +22,8 @@ public partial class ProjectionFeatureToastWindow : Window
         _host = host;
         _item = item;
         InitializeComponent();
+        DesktopThemeService.ApplyToChildWindow(this);
+        Opened += (_, _) => DesktopThemeService.ApplyToChildWindow(this);
         TitleText.Text = string.IsNullOrWhiteSpace(item.Title) ? "投影申请" : item.Title;
         BodyText.Text = item.Body;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };

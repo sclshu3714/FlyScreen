@@ -192,9 +192,7 @@
                                 </Grid.ColumnDefinitions>
                                 <ui:Button x:Name="PlaybackBackBtn" Style="{StaticResource ChromeIconBtn}" Margin="0,0,8,0"
                 VerticalAlignment="Center" Click="PlaybackBackBtn_Click">
-                                    <Viewbox Width="18" Height="18">
-                                        <Path Data="{StaticResource GeoBack}" Fill="White"/>
-                                    </Viewbox>
+                                    <ui:SymbolIcon IconCode="GeoBack" FontSize="18" Foreground="White"/>
                                 </ui:Button>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <ui:TextBlock x:Name="PlaybackTitle"
@@ -233,7 +231,7 @@
 
                                     <!-- 全宽进度 + 关键事件白点（可点击跳转/右键添加）+ 两端时间 -->
                                     <Grid Grid.Row="1" Height="40" Margin="0,0,0,8">
-                                        <Slider x:Name="PlaybackSeekBar" Style="{StaticResource PlaybackSeekSlider}"
+                                        <ui:PlaybackSlider x:Name="PlaybackSeekBar"
                     VerticalAlignment="Bottom" Margin="0,0,0,8"
                     PreviewMouseLeftButtonDown="PlaybackSeekBar_PreviewMouseDown"
                     PreviewMouseMove="PlaybackSeekBar_PreviewMouseMove"
@@ -264,15 +262,11 @@
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <ui:Button x:Name="PlaybackPlayPauseBtn" Style="{StaticResource ChromeIconBtn}"
                       Margin="0,0,6,0" Click="PlaybackPlayPause_Click">
-                                                <Viewbox Width="22" Height="22">
-                                                    <Path x:Name="PlaybackPlayPauseIcon" Data="{StaticResource GeoPause}" Fill="White"/>
-                                                </Viewbox>
+                                                <ui:SymbolIcon x:Name="PlaybackPlayPauseIcon" IconCode="GeoPause" FontSize="22" Foreground="White"/>
                                             </ui:Button>
                                             <ui:Button x:Name="PlaybackSeekFwdBtn" Style="{StaticResource ChromeIconBtn}"
                       Click="PlaybackSeekFwd_Click">
-                                                <Viewbox Width="20" Height="20">
-                                                    <Path Data="{StaticResource GeoNext}" Fill="White"/>
-                                                </Viewbox>
+                                                <ui:SymbolIcon IconCode="GeoNext" FontSize="20" Foreground="White"/>
                                             </ui:Button>
                                             <!-- 保留隐藏入口，避免破坏现有事件/本地化引用 -->
                                             <ui:Button x:Name="PlaybackSeekBackBtn" Style="{StaticResource ChromeIconBtn}"
@@ -347,9 +341,7 @@
                                             <Grid>
                                                 <ui:Button x:Name="PlaybackSettingsBtn" Style="{StaticResource ChromeIconBtn}"
                         Click="PlaybackSettingsBtn_Click">
-                                                    <Viewbox Width="18" Height="18">
-                                                        <Path Data="{StaticResource GeoSettings}" Fill="White"/>
-                                                    </Viewbox>
+                                                    <ui:SymbolIcon IconCode="GeoSettings" FontSize="18" Foreground="White"/>
                                                 </ui:Button>
                                                 <Popup x:Name="PlaybackSettingsPopup" Placement="Top"
                        AllowsTransparency="True" StaysOpen="False" VerticalOffset="-8"
@@ -390,9 +382,8 @@
                                                                 <Grid>
                                                                     <ui:TextBlock x:Name="PlaybackDiagLabel" Foreground="#E5E7EB" FontSize="13"
                                      VerticalAlignment="Center"/>
-                                                                    <Viewbox Width="14" Height="14" HorizontalAlignment="Right">
-                                                                        <Path Data="{StaticResource GeoChevronRight}" Fill="#94A3B8"/>
-                                                                    </Viewbox>
+                                                                    <ui:SymbolIcon IconCode="GeoChevronRight" FontSize="14" Foreground="#94A3B8"
+                                                                     HorizontalAlignment="Right"/>
                                                                 </Grid>
                                                             </Border>
                                                             <ui:TextBlock x:Name="PlaybackDiagText" Foreground="#CCE5E7EB" FontSize="11"
@@ -408,9 +399,7 @@
                     MouseLeave="PlaybackVolumeHost_MouseLeave">
                                                 <ui:Button x:Name="PlaybackMuteBtn" Style="{StaticResource ChromeIconBtn}" Margin="0"
                         Click="PlaybackMute_Click">
-                                                    <Viewbox Width="18" Height="18">
-                                                        <Path x:Name="PlaybackMuteIcon" Data="{StaticResource GeoVolume}" Fill="White"/>
-                                                    </Viewbox>
+                                                    <ui:SymbolIcon x:Name="PlaybackMuteIcon" IconCode="GeoVolume" FontSize="18" Foreground="White"/>
                                                 </ui:Button>
                                                 <Popup x:Name="PlaybackVolumePopup" Placement="Top"
                        AllowsTransparency="True" StaysOpen="True"
@@ -426,8 +415,8 @@
                                                         <StackPanel HorizontalAlignment="Center">
                                                             <ui:TextBlock x:Name="PlaybackVolumePct" Text="100%" Foreground="White"
                                  FontSize="11" HorizontalAlignment="Center" Margin="0,0,0,8"/>
-                                                            <Slider x:Name="PlaybackVolumeBar"
-                              Style="{StaticResource PlaybackVolumeVerticalSlider}"
+                                                            <ui:PlaybackSlider x:Name="PlaybackVolumeBar"
+                              Kind="Volume"
                               Value="100"
                               PreviewMouseLeftButtonDown="PlaybackVolumeBar_PreviewMouseDown"
                               PreviewMouseLeftButtonUp="PlaybackVolumeBar_PreviewMouseUp"
@@ -438,22 +427,16 @@
                                             </Grid>
                                             <ui:Button x:Name="PlaybackPipBtn" Style="{StaticResource ChromeIconBtn}"
                       Click="PlaybackPip_Click">
-                                                <Viewbox Width="18" Height="18">
-                                                    <Path Data="{StaticResource GeoPip}" Fill="White"/>
-                                                </Viewbox>
-                                            </ui:Button>
+                                                <ui:SymbolIcon IconCode="GeoPip" FontSize="18" Foreground="White"/>
+                                                </ui:Button>
                                             <ui:Button x:Name="PlaybackMaximizeBtn" Style="{StaticResource ChromeIconBtn}"
                       Click="PlaybackMaximize_Click">
-                                                <Viewbox Width="16" Height="16">
-                                                    <Path Data="{StaticResource GeoMaximize}" Fill="White"/>
-                                                </Viewbox>
-                                            </ui:Button>
+                                                <ui:SymbolIcon IconCode="GeoMaximize" FontSize="16" Foreground="White"/>
+                                                </ui:Button>
                                             <ui:Button x:Name="PlaybackFullscreenBtn" Style="{StaticResource ChromeIconBtn}" Margin="0"
                       Click="PlaybackFullscreen_Click">
-                                                <Viewbox Width="16" Height="16">
-                                                    <Path x:Name="PlaybackFullscreenIcon" Data="{StaticResource GeoFullscreen}" Fill="White"/>
-                                                </Viewbox>
-                                            </ui:Button>
+                                                <ui:SymbolIcon x:Name="PlaybackFullscreenIcon" IconCode="GeoFullscreen" FontSize="16" Foreground="White"/>
+                                                </ui:Button>
                                         </StackPanel>
                                     </Grid>
                                 </Grid>

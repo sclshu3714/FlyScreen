@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Programs;
 using FlyScreen.Ui.Icons;
@@ -27,6 +28,8 @@ public partial class ProgramSettingsWindow : Window
     public ProgramSettingsWindow(UserProgram program)
     {
         InitializeComponent();
+        ThemeService.ApplyToChildWindow(this);
+        Loaded += (_, _) => ThemeService.ApplyToChildWindow(this);
         _program = program;
         _catalog = ProgramService.Instance.Catalog;
         _fields = ProgramFlySettingsStore.LoadSchema(_catalog, program);
@@ -41,7 +44,7 @@ public partial class ProgramSettingsWindow : Window
         FieldsHost.Children.Clear();
         if (_fields.Count == 0)
         {
-            FieldsHost.Children.Add(new TextBlock { Text = Loc.T("Prog.SettingsNoSchema"), Foreground = System.Windows.Media.Brushes.Gray });
+            FieldsHost.Children.Add(new TextBlock { Text = Loc.T("Prog.SettingsNoSchema"), Foreground = TryResourceBrush("Muted") ?? System.Windows.Media.Brushes.Gray });
             return;
         }
 
@@ -142,7 +145,7 @@ public partial class ProgramSettingsWindow : Window
                         ? "可多选；保存为换行列表"
                         : "可换行；也可用分号分隔。保存时自动整理",
                     FontSize = 11,
-                    Foreground = System.Windows.Media.Brushes.Gray
+                    Foreground = TryResourceBrush("Muted") ?? System.Windows.Media.Brushes.Gray
                 });
             }
             i++;
@@ -156,7 +159,7 @@ public partial class ProgramSettingsWindow : Window
             {
                 Text = Loc.T("Prog.RegionTableHint"),
                 Margin = new Thickness(0, 10, 0, 4),
-                Foreground = System.Windows.Media.Brushes.Gray,
+                Foreground = TryResourceBrush("Muted") ?? System.Windows.Media.Brushes.Gray,
                 TextWrapping = TextWrapping.Wrap
             });
             FieldsHost.Children.Add(BuildRegionTable());
@@ -164,7 +167,7 @@ public partial class ProgramSettingsWindow : Window
             {
                 Text = Loc.T("Prog.CalibrateOnPhone"),
                 Margin = new Thickness(0, 8, 0, 0),
-                Foreground = System.Windows.Media.Brushes.Gray,
+                Foreground = TryResourceBrush("Muted") ?? System.Windows.Media.Brushes.Gray,
                 TextWrapping = TextWrapping.Wrap
             });
         }
@@ -183,11 +186,11 @@ public partial class ProgramSettingsWindow : Window
         {
             var border = new Border
             {
-                BorderBrush = System.Windows.Media.Brushes.LightGray,
+                BorderBrush = TryResourceBrush("Line") ?? System.Windows.Media.Brushes.LightGray,
                 BorderThickness = new Thickness(1),
                 Background = header
-                    ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF3, 0xF4, 0xF6))
-                    : System.Windows.Media.Brushes.White,
+                    ? TryResourceBrush("SubtleBg") ?? System.Windows.Media.Brushes.White
+                    : TryResourceBrush("CardBg") ?? System.Windows.Media.Brushes.White,
                 Padding = new Thickness(6, 8, 6, 8),
                 Margin = new Thickness(1),
                 Child = new TextBlock

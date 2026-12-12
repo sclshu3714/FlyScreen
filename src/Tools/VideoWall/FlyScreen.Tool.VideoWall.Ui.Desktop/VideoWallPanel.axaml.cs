@@ -46,6 +46,16 @@ public partial class VideoWallPanel : UserControl
 
     private Action<string>? _statusReporter;
 
+    /// <summary>宿主注入：给弹出的对话框窗口套用控件库主题。</summary>
+    public Action<Window>? WindowThemeApplier { get; set; }
+
+    private void ApplyWindowTheme(Window win)
+    {
+        if (WindowThemeApplier is null) return;
+        WindowThemeApplier(win);
+        win.Opened += (_, _) => WindowThemeApplier?.Invoke(win);
+    }
+
     public VideoWallPanel()
     {
         AvaloniaIcon.RegisterTo(Resources);
@@ -431,6 +441,7 @@ public partial class VideoWallPanel : UserControl
     {
         if (_service is null) return;
         var win = new AddSourceWindow(_service);
+        ApplyWindowTheme(win);
         var owner = TopLevel.GetTopLevel(this) as Window;
         if (owner is not null)
             await win.ShowDialog(owner);
@@ -444,6 +455,7 @@ public partial class VideoWallPanel : UserControl
     {
         if (_service is null) return;
         var win = new ScanDevicesWindow(_service);
+        ApplyWindowTheme(win);
         var owner = TopLevel.GetTopLevel(this) as Window;
         if (owner is not null)
             await win.ShowDialog(owner);
@@ -456,6 +468,7 @@ public partial class VideoWallPanel : UserControl
     {
         if (_service is null) return;
         var win = new DlnaBrowseWindow(_service);
+        ApplyWindowTheme(win);
         var owner = TopLevel.GetTopLevel(this) as Window;
         if (owner is not null)
             await win.ShowDialog(owner);
@@ -575,6 +588,7 @@ public partial class VideoWallPanel : UserControl
         var src = _service.Catalog.Sources.FirstOrDefault(s => s.Id == id);
         if (src is null) return;
         var win = new AddSourceWindow(_service, src);
+        ApplyWindowTheme(win);
         var owner = TopLevel.GetTopLevel(this) as Window;
         if (owner is not null)
             await win.ShowDialog(owner);

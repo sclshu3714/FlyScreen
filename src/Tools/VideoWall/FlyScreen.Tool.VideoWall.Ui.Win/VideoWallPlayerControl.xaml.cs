@@ -1458,9 +1458,7 @@ public sealed partial class VideoWallPlayerControl : UserControl
     {
         var pausedOrStopped = state is TilePlayState.Paused or TilePlayState.Stopped
             or TilePlayState.Idle or TilePlayState.Failed;
-        PlaybackPlayPauseIcon.Data = pausedOrStopped
-            ? (Geometry)FindResource("GeoPlay")
-            : (Geometry)FindResource("GeoPause");
+        PlaybackPlayPauseIcon.IconCode = pausedOrStopped ? "GeoPlay" : "GeoPause";
         PlaybackPlayPauseBtn.ToolTip = pausedOrStopped
             ? Loc.T(state == TilePlayState.Paused ? "Tool.VideoWall.Resume" : "Tool.VideoWall.Play")
             : Loc.T("Tool.VideoWall.Pause");
@@ -1483,17 +1481,15 @@ public sealed partial class VideoWallPlayerControl : UserControl
     private void UpdateMuteChrome()
     {
         var muted = _service?.SinglePlayback.IsMuted == true;
-        PlaybackMuteIcon.Data = muted
-            ? (Geometry)FindResource("GeoMute")
-            : (Geometry)FindResource("GeoVolume");
+        PlaybackMuteIcon.IconCode = muted ? "GeoMute" : "GeoVolume";
         PlaybackMuteBtn.ToolTip = Loc.T(muted ? "Tool.VideoWall.Unmute" : "Tool.VideoWall.Mute");
     }
 
     private void UpdateFullscreenChrome()
     {
-        PlaybackFullscreenIcon.Data = _floatMode == FloatMode.Fullscreen
-            ? (Geometry)FindResource("GeoFullscreenExit")
-            : (Geometry)FindResource("GeoFullscreen");
+        PlaybackFullscreenIcon.IconCode = _floatMode == FloatMode.Fullscreen
+            ? "GeoFullscreenExit"
+            : "GeoFullscreen";
         PlaybackFullscreenBtn.ToolTip = Loc.T(
             _floatMode == FloatMode.Fullscreen ? "Tool.VideoWall.FullscreenExit" : "Tool.VideoWall.Fullscreen");
     }

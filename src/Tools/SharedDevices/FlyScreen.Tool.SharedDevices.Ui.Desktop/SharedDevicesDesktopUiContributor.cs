@@ -14,6 +14,11 @@ public sealed class SharedDevicesDesktopUiContributor : IToolUiContributor
         var owner = context.Owner as Window;
         var setStatus = context.ReportStatus;
         var tools = ToolService.Instance;
+        void Theme(Window win)
+        {
+            context.ApplyWindowTheme?.Invoke(win);
+            win.Opened += (_, _) => context.ApplyWindowTheme?.Invoke(win);
+        }
 
         ui.RegisterHandler(ToolIds.SharedDevices, SharedDevicesToolModule.UiStart,
             (arg, _) =>
@@ -47,6 +52,7 @@ public sealed class SharedDevicesDesktopUiContributor : IToolUiContributor
                 return await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
                     var win = new SharedDevicesIncomingWindow(incoming.Service, incoming.Request);
+                    Theme(win);
                     var ok = await win.ShowDialog<bool?>(owner) == true && win.Accepted;
                     return (object?)new SharedDevicesIncomingUiResult
                     {
@@ -64,6 +70,7 @@ public sealed class SharedDevicesDesktopUiContributor : IToolUiContributor
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
                     var win = new SharedDevicesTestWindow();
+                    Theme(win);
                     await win.ShowDialog(owner);
                 });
                 return null;
@@ -77,6 +84,7 @@ public sealed class SharedDevicesDesktopUiContributor : IToolUiContributor
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
                     var win = new SharedDevicesManageWindow(sd);
+                    Theme(win);
                     await win.ShowDialog(owner);
                 });
                 return null;

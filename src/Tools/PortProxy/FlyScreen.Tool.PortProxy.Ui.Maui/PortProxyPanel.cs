@@ -34,6 +34,9 @@ public sealed class PortProxyPanel : ContentView
 
     public Action<string>? StatusReporter { get; set; }
 
+    /// <summary>宿主注入：给弹出的模态页套用控件库对话色板（遮罩弹层）。</summary>
+    public Action<Page>? WindowThemeApplier { get; set; }
+
     public PortProxyPanel()
     {
         _service = ToolService.Instance.PortProxy
@@ -544,7 +547,7 @@ public sealed class PortProxyPanel : ContentView
             ConnectAddress = "127.0.0.1",
             Protocol = "tcp"
         };
-        var result = await PortProxyRulePrompt.ShowAsync(GetNavigation(), isEdit: false, seed);
+        var result = await PortProxyRulePrompt.ShowAsync(GetNavigation(), isEdit: false, seed, preparePage: WindowThemeApplier);
         if (result == null) return;
         SetBusy(true);
         try
@@ -559,7 +562,7 @@ public sealed class PortProxyPanel : ContentView
     private async Task EditAsync(PortProxyRuleInfo rule)
     {
         if (_service == null) return;
-        var result = await PortProxyRulePrompt.ShowAsync(GetNavigation(), isEdit: true, rule.Clone());
+        var result = await PortProxyRulePrompt.ShowAsync(GetNavigation(), isEdit: true, rule.Clone(), preparePage: WindowThemeApplier);
         if (result == null) return;
         SetBusy(true);
         try
@@ -641,7 +644,7 @@ public sealed class PortProxyPanel : ContentView
             }
 
             var text = string.IsNullOrWhiteSpace(r.StdOut) ? r.Message : r.StdOut;
-            await PortProxyDumpPage.ShowAsync(GetNavigation(), text);
+            await PortProxyDumpPage.ShowAsync(GetNavigation(), text, preparePage: WindowThemeApplier);
         }
         finally { SetBusy(false); }
     }

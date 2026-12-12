@@ -342,3 +342,60 @@
 - MAUI：`MainPage.xaml` 删刚补回的 `TextBlock` 并把 `LayoutActions` 的 `ColumnDefinitions="*,Auto"` 简化为单列；`MainPage.xaml.cs` 删 `ApplyLayoutActionsPlacement` 里的 `narrow` 计算与 `IsVisible` 赋值、删本地化赋值。
 
 注：`Loc.T("Layout.DragTip")` 资源键保留未删（当前无引用，不影响运行）。验证：WPF / MAUI（windows + android）/ Avalonia 三端编译 0 错误，源码已无 `LayoutDragTipText` 残留。
+
+
+### 7.12 ToolBar 背景被库强制覆写（2026-12-11）
+
+**现象**：MAUI 共享/传输页的工具条右侧多出一条浅色背景带，同一端基础页的工具条却与页面同底色。
+
+**根因**：库 `ToolBar` 无条件给自己的背景上色——MAUI `ToolBar.ApplyTheme()` 直接 `BackgroundColor = ThemeColors.Get("Layer")` 并订阅 `ThemeService.Changed`；Avalonia `ApplyChrome()` 直接写 `Background / BorderBrush / BorderThickness`。端内在 XAML 里显式设的 `Transparent` 被随后覆写，于是深色主题下 `Layer(#1E293B)` 在 `CardBg` 卡片内看不出，落到页面底色 `WinBg(#0F172A)` 上就显出一条亮带。
+
+**修复**：库改为「尊重端内显式值」——MAUI 新增 `_applyingChrome` / `_chromeBackgroundOverridden`（构造函数 `PropertyChanged` 里检测外部对 `BackgroundColor` 的赋值并置位），`ApplyTheme()` 只在未显式设置时写 `Layer`；Avalonia 用 `IsSet(BackgroundProperty / BorderBrushProperty / BorderThicknessProperty)` 三者为 false 时才设 chrome。WPF 端本无此问题（模板用 `TemplateBinding`，local 值优先）。
+
+**约束**：库控件不得在主题刷新里无条件覆盖外观属性；需要默认值时只写「未被显式设置」的路径。
+
+验证：重打 `FlyScreen.Ui.Maui.0.1.0` / `FlyScreen.Ui.Avalonia.0.1.0`、清 `~\.nuget\packages\flyscreen.ui.*` 缓存后，MAUI（windows + android）与 Avalonia 重编 0 错误。
+
+### 7.13 全端主题接入审计与修补（2026-12-12）
+
+对三端宿主页面、独立窗口与插件工具逐项核对「是否走控件库色键 + 动态资源 + 弹窗是否调用主题应用」，结论与修补如下。
+
+已正确接入、无需改动：
+
+- WPF 主窗与 11 个端内对话框均调 `ThemeService.ApplyToChildWindow`（构造函数 + `Loaded` 各一次），XAML 全 `DynamicResource`，代码无硬编码色。
+- Avalonia 端内 12 个窗口同规则（`DesktopThemeService.ApplyToChildWindow`），`Themes/WinParity.axaml` 仅作静态兜底。
+- MAUI 端内页面全 `DynamicResource`；弹层走 `MauiThemeService.ApplyToDialog` / `DialogShell.PrepareOverlayPage`；库色板由 `ThemeService.Apply` 逐键写入 `Application.Resources`（写索引器，`DynamicResource` 会实时刷新）。
+- 插件：WPF 的 PortProxy / VideoWall 各 Dialog 在自身构造函数里调 `WpfDialogTheme.ApplyTo`；FileVault 三端、SharedDevices 三端经 `context.ApplyWindowTheme` 注入端内主题服务。
+
+本轮修补：
+
+1. MAUI `PhoneTouchpadPage.xaml`：21 处 `{StaticResource 颜色键}` 全改 `{DynamicResource}`（`StaticResource` 在 MAUI 只取一次，切主题/壁纸不刷新）。
+2. WPF `ProgramSettingsWindow`：补 `ThemeService.ApplyToChildWindow`（构造函数 + `Loaded`），并把 `Brushes.Gray / LightGray / White` 与 `#F3F4F6` 换成 `TryResourceBrush("Muted"/"Line"/"SubtleBg"/"CardBg")`，原硬编码仅作 fallback。
+3. WPF `ProjectionFeatureToastWindow`：补主题调用；`#F21F1F23 / #3F3F46 / #F3F4F6 / #D1D5DB` 换成 `CardBg / Line / Text / Muted`，两个文本改用原生 `TextBlock`（库 `TextBlock` 会 `SetResourceReference` 压掉 XAML 里的前景色）。
+4. Avalonia `ProjectionFeatureToastWindow`：同 3（`DesktopThemeService.ApplyToChildWindow` + 四个色键）。
+5. Avalonia 插件 `VideoWallDesktopUiContributor` / `SharedDevicesDesktopUiContributor`：弹窗补 `context.ApplyWindowTheme`（构造函数 + `Opened`），`VideoWallPanel` 新增 `WindowThemeApplier` 属性承接；`AddSourceWindow.axaml` 补 `WinBg / Text / UiFont`（原来连窗口背景都没设，深色主题下会露白底）。
+6. MAUI 插件 `VideoWallMauiUiContributor` / `PortProxyMauiUiContributor`：模态页补 `context.ApplyWindowTheme`（`DialogShell.PrepareOverlayPage` 遮罩弹层），三个 `VideoWall*Page.ShowAsync` 与 `PortProxyRulePrompt / PortProxyDumpPage.ShowAsync` 增加可选 `preparePage` 参数，面板新增 `WindowThemeApplier` 属性承接。
+
+有意保留、不随主题：
+
+- `VideoWallPlayerControl`（三端）：视频播放覆盖层，黑底 + 深色渐变 + 白色半透明控件，必须固定深色才在任意画面上可读。
+- `ScreenExtendSinkWindow`（WPF / Avalonia）：投屏接收沉浸窗，同上。
+
+遗留提示：`src/FlyScreen.App.Maui/Resources/Styles/Styles.xaml`、`Colors.xaml` 未被任何 `App.xaml` / `MauiProgram.cs` 合并（死文件），其中 `Colors.xaml` 里的端内旧 `Blue` 若日后被合并会覆盖库色，清理前不要引用。
+
+验证：WPF / Avalonia / MAUI（windows + android）四组编译 0 错误。
+
+### 7.14 WPF 电脑布局拖拽改为「卡片跟手」（2026-12-12）
+
+**现象**：WPF 基础页拖拽电脑卡片时是系统 OLE 拖放——出现系统拖动快照鬼影、鼠标变成移动光标，与 MAUI 端的「卡片本体跟手、目标格高亮」不一致。
+
+**修复**（WPF 单独）：
+
+- 去掉 `Border Cursor="SizeAll"`，拖拽全程不动鼠标样式（保持箭头）；去掉 `ItemsControl.AllowDrop="True"` 与 `DragOver / DragLeave / Drop` 三个 OLE 事件。
+- 改为指针拖拽：`MachineMatrix` 捕获鼠标，超过 10px 阈值进入拖拽态，卡片 `RenderTransform = TranslateTransform(dx, dy)` 跟手、`Opacity=0.88`、`Panel.ZIndex=100` 置顶，与 MAUI `MatrixTouchMoved` 一致；不平移布局，因此不会引起重排。
+- 目标格命中用容器（`ContentPresenter`）的布局矩形判断（不含拖拽位移），命中后置 `IsDropTarget`，模板里 3px 蓝框 + `BlueSoft` 底色高亮。
+- 松开（`PreviewMouseLeftButtonUp`）命中非源槽则 `SwapSlotData` + `SyncSlotLocalFlags / RefreshPositionLabels / RefreshSlotBoundRemotes / RedrawArrows`，否则取消；`LostMouseCapture` 兜底还原视觉。状态栏提示沿用 MAUI 文案：「拖动 X，放到目标格松开」「未放到其它格子，已取消互换」「已互换位置（请点「应用」同步）」。
+
+验证：WPF 端编译 0 错误。
+
+补充（同轮）：WPF 布局区的环路虚线箭头功能整体删除——移除 'ArrowCanvas'、'RedrawArrows' / 'CellCenter' / 'MachineMatrix_SizeChanged' 及全部调用点（初始化、布局切换、增删槽位、拖拽结束、导航切换）。MAUI / Avalonia 从未有该元素，无需同步。

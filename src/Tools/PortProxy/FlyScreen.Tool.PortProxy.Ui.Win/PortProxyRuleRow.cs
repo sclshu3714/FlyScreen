@@ -18,6 +18,17 @@ public sealed class PortProxyRuleRow : INotifyPropertyChanged
     public PortProxyRuleInfo Rule { get; }
 
     public string KindToken => Rule.KindToken;
+
+    /// <summary>表格里展示的类型：把 netsh 的 v4tov4 之类的 token 换成可读的 IPv4 → IPv4。</summary>
+    public string KindText => Rule.Kind switch
+    {
+        PortProxyMappingKind.V4ToV4 => "IPv4 → IPv4",
+        PortProxyMappingKind.V4ToV6 => "IPv4 → IPv6",
+        PortProxyMappingKind.V6ToV4 => "IPv6 → IPv4",
+        PortProxyMappingKind.V6ToV6 => "IPv6 → IPv6",
+        _ => Rule.KindToken
+    };
+
     public string ListenAddress => Rule.ListenAddress;
     public string ListenPort => Rule.ListenPort;
     public string ConnectAddress => Rule.ConnectAddress;

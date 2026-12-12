@@ -9,17 +9,19 @@
              HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
   <UserControl.Resources>
     <ResourceDictionary>
-<!-- 工具条危险色（删除/重置）；其余令牌走统一主题 -->
-      <SolidColorBrush x:Key="Warn" Color="#DC2626"/>
-      <SolidColorBrush x:Key="WarnSoft" Color="#FEE2E2"/>
-
-      <Style x:Key="ToolBarCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+      <Style x:Key="ToolBarCombo" TargetType="ui:ComboBox" BasedOn="{StaticResource {x:Type ui:ComboBox}}">
         <Setter Property="Height" Value="32"/>
         <Setter Property="MinWidth" Value="108"/>
-        <Setter Property="Padding" Value="10,0,32,0"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      </Style>
+
+      <Style x:Key="ToolBarBtn" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
       </Style>
     </ResourceDictionary>
   </UserControl.Resources>
@@ -30,7 +32,6 @@
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
-      <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
     <ui:TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="12"
@@ -47,71 +48,104 @@
             BorderBrush="{DynamicResource Line}" BorderThickness="1"
             Background="{DynamicResource ControlBg}">
       <DockPanel LastChildFill="False">
-        <ui:Button x:Name="AddBtn" Style="{StaticResource PrimaryBtn}" Margin="0,0,8,0"
-                Click="AddBtn_Click"/>
-        <ui:Button x:Name="DeleteBtn" Style="{StaticResource SoftWarnBtn}" Margin="0,0,8,0"
-                Click="DeleteBtn_Click"/>
-        <ui:Button x:Name="RefreshBtn" Style="{StaticResource NormalBtn}" Margin="0,0,8,0"
-                Click="RefreshBtn_Click"/>
-        <ui:Button x:Name="ResetBtn" Style="{StaticResource SoftWarnBtn}" Margin="0,0,8,0"
-                Click="ResetBtn_Click"/>
-        <ui:Button x:Name="DumpBtn" Style="{StaticResource NormalBtn}" Margin="0"
-                Click="DumpBtn_Click"/>
+        <ui:Button x:Name="AddBtn" Style="{StaticResource ToolBarBtn}"
+                   Appearance="Primary"
+                   Click="AddBtn_Click">
+          <ui:Button.Icon>
+            <ui:SymbolIcon Symbol="Add" FontSize="14"/>
+          </ui:Button.Icon>
+        </ui:Button>
+        <ui:Button x:Name="DeleteBtn" Style="{StaticResource ToolBarBtn}"
+                   Appearance="SoftCaution"
+                   Click="DeleteBtn_Click">
+          <ui:Button.Icon>
+            <ui:SymbolIcon Symbol="Delete" FontSize="14"/>
+          </ui:Button.Icon>
+        </ui:Button>
+        <ui:Button x:Name="RefreshBtn" Style="{StaticResource ToolBarBtn}"
+                   Appearance="Secondary"
+                   Click="RefreshBtn_Click">
+          <ui:Button.Icon>
+            <ui:SymbolIcon Symbol="Refresh" FontSize="14"/>
+          </ui:Button.Icon>
+        </ui:Button>
+        <ui:Button x:Name="ResetBtn" Style="{StaticResource ToolBarBtn}"
+                   Appearance="SoftCaution"
+                   Click="ResetBtn_Click">
+          <ui:Button.Icon>
+            <ui:SymbolIcon Symbol="SwapHorizontal" FontSize="14"/>
+          </ui:Button.Icon>
+        </ui:Button>
+        <ui:Button x:Name="DumpBtn" Style="{StaticResource ToolBarBtn}" Margin="0"
+                   Appearance="Secondary"
+                   Click="DumpBtn_Click">
+          <ui:Button.Icon>
+            <ui:SymbolIcon Symbol="Save" FontSize="14"/>
+          </ui:Button.Icon>
+        </ui:Button>
         <ui:ComboBox x:Name="FilterCombo" DockPanel.Dock="Right" Style="{StaticResource ToolBarCombo}"
                   Width="120" SelectionChanged="FilterCombo_SelectionChanged"/>
       </DockPanel>
     </Border>
 
-    <DataGrid x:Name="RulesGrid" Grid.Row="3"
+    <ui:DataGrid x:Name="RulesGrid" Grid.Row="3"
               IsReadOnly="True"
+              AutoGenerateColumns="False"
               AlternationCount="2"
               EnableRowVirtualization="True"
+              GridLinesVisibility="None"
+              HeadersVisibility="Column"
+              ColumnHeaderHeight="34"
+              RowHeaderWidth="0"
+              CanUserResizeColumns="True"
+              Background="{DynamicResource CardBg}"
+              RowBackground="{DynamicResource CardBg}"
               MouseDoubleClick="RulesGrid_MouseDoubleClick">
-      <DataGrid.Columns>
-        <DataGridTemplateColumn Width="44">
+      <ui:DataGrid.Columns>
+        <DataGridTemplateColumn Width="56" MinWidth="56">
           <DataGridTemplateColumn.Header>
-            <ui:CheckBox x:Name="SelectAllBox" Click="SelectAllBox_Click" VerticalAlignment="Center"/>
+            <ui:CheckBox x:Name="SelectAllBox" Click="SelectAllBox_Click"
+                         Width="18" MinWidth="0" MinHeight="0" Padding="0"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Background="{DynamicResource WinBg}"
+                         BorderBrush="{DynamicResource Muted}"/>
           </DataGridTemplateColumn.Header>
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
               <ui:CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Width="18" MinWidth="0" MinHeight="0" Padding="0"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource WinBg}"
+                        BorderBrush="{DynamicResource Muted}"
                         Click="RowCheck_Click"/>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-        <DataGridTextColumn x:Name="ColKind" Binding="{Binding KindToken}" Width="80"/>
-        <DataGridTextColumn x:Name="ColListenAddress" Binding="{Binding ListenAddress}" Width="*"/>
-        <DataGridTextColumn x:Name="ColListenPort" Binding="{Binding ListenPort}" Width="88"/>
-        <DataGridTextColumn x:Name="ColConnectAddress" Binding="{Binding ConnectAddress}" Width="*"/>
-        <DataGridTextColumn x:Name="ColConnectPort" Binding="{Binding ConnectPort}" Width="88"/>
-        <DataGridTextColumn x:Name="ColProtocol" Binding="{Binding Protocol}" Width="64"/>
-        <DataGridTemplateColumn x:Name="ColActions" Width="76">
+        <DataGridTextColumn x:Name="ColKind" Header="类型" Binding="{Binding KindText}" Width="110" MinWidth="110"/>
+        <DataGridTextColumn x:Name="ColListenAddress" Header="侦听地址" Binding="{Binding ListenAddress}" Width="*" MinWidth="130"/>
+        <DataGridTextColumn x:Name="ColListenPort" Header="侦听端口" Binding="{Binding ListenPort}" Width="96" MinWidth="96"/>
+        <DataGridTextColumn x:Name="ColConnectAddress" Header="连接地址" Binding="{Binding ConnectAddress}" Width="*" MinWidth="130"/>
+        <DataGridTextColumn x:Name="ColConnectPort" Header="连接端口" Binding="{Binding ConnectPort}" Width="96" MinWidth="96"/>
+        <DataGridTextColumn x:Name="ColProtocol" Header="协议" Binding="{Binding Protocol}" Width="76" MinWidth="76"/>
+        <DataGridTemplateColumn x:Name="ColActions" Header="操作" Width="92" MinWidth="92">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ui:Button Style="{StaticResource ProgIconBtn}"
                         ToolTip="{Binding EditLabel}"
                         Tag="{Binding}" Click="RowEdit_Click">
-                  <Viewbox Style="{StaticResource ProgRowIcon}">
-                    <Path Data="{StaticResource GeoEdit}" Fill="#2563EB"/>
-                  </Viewbox>
+                  <ui:SymbolIcon IconCode="GeoEdit" FontSize="14" Foreground="#2563EB"/>
                 </ui:Button>
                 <ui:Button Style="{StaticResource ProgIconBtn}" Margin="0"
                         ToolTip="{Binding DeleteLabel}"
                         Tag="{Binding}" Click="RowDelete_Click">
-                  <Viewbox Style="{StaticResource ProgRowIcon}">
-                    <Path Data="{StaticResource GeoDelete}" Fill="#EF4444"/>
-                  </Viewbox>
+                  <ui:SymbolIcon IconCode="GeoDelete" FontSize="14" Foreground="#EF4444"/>
                 </ui:Button>
               </StackPanel>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
-      </DataGrid.Columns>
-    </DataGrid>
-
-    <ui:TextBlock x:Name="StatusText" Grid.Row="4" Margin="0,8,0,0" FontSize="12"
-               Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+      </ui:DataGrid.Columns>
+    </ui:DataGrid>
   </Grid>
 </UserControl>

@@ -5,23 +5,25 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Tools;
 using FlyScreen.Tool.DeveloperTools.Scaffold;
 using FlyScreen.ToolSdk;
+using FlyScreen.Ui.Appearance;
 using Microsoft.Win32;
+using FlyUi = FlyScreen.Ui.Controls;
 
 namespace FlyScreen.Tool.DeveloperTools.Ui.Win;
 
 public sealed class DeveloperToolsPanel : UserControl
 {
     private readonly IDeveloperToolsService _service;
-    private readonly TextBox _nameZh;
-    private readonly TextBox _nameEn;
-    private readonly TextBox _summary;
-    private readonly CheckBox _desktop;
-    private readonly CheckBox _phone;
-    private readonly ComboBox _uiMode;
-    private readonly TextBox _output;
-    private readonly CheckBox _register;
+    private readonly FlyUi.TextBox _nameZh;
+    private readonly FlyUi.TextBox _nameEn;
+    private readonly FlyUi.TextBox _summary;
+    private readonly FlyUi.CheckBox _desktop;
+    private readonly FlyUi.CheckBox _phone;
+    private readonly FlyUi.ComboBox _uiMode;
+    private readonly FlyUi.TextBox _output;
+    private readonly FlyUi.CheckBox _register;
     private readonly TextBlock _status;
-    private readonly Button _generate;
+    private readonly FlyUi.Button _generate;
     private readonly StackPanel _openRow;
 
     public Action<string>? StatusReporter { get; set; }
@@ -32,9 +34,9 @@ public sealed class DeveloperToolsPanel : UserControl
                    ?? ToolService.Instance.GetToolService<DeveloperToolsService>()
                    ?? throw new InvalidOperationException("开发者工具未安装或未加载");
 
-        _nameZh = new TextBox { Text = _service.Draft.DisplayNameZh };
-        _nameEn = new TextBox { Text = _service.Draft.ProjectNameEn };
-        _summary = new TextBox
+        _nameZh = new FlyUi.TextBox { Text = _service.Draft.DisplayNameZh };
+        _nameEn = new FlyUi.TextBox { Text = _service.Draft.ProjectNameEn };
+        _summary = new FlyUi.TextBox
         {
             Text = _service.Draft.SummaryZh,
             AcceptsReturn = true,
@@ -42,9 +44,18 @@ public sealed class DeveloperToolsPanel : UserControl
             Height = 72,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        _desktop = new CheckBox { Content = Loc.T("Tool.DeveloperTools.Desktop"), IsChecked = _service.Draft.SupportDesktop, Margin = new Thickness(0, 0, 16, 0) };
-        _phone = new CheckBox { Content = Loc.T("Tool.DeveloperTools.Phone"), IsChecked = _service.Draft.SupportPhone };
-        _uiMode = new ComboBox
+        _desktop = new FlyUi.CheckBox
+        {
+            Content = Loc.T("Tool.DeveloperTools.Desktop"),
+            IsChecked = _service.Draft.SupportDesktop,
+            Margin = new Thickness(0, 0, 16, 0)
+        };
+        _phone = new FlyUi.CheckBox
+        {
+            Content = Loc.T("Tool.DeveloperTools.Phone"),
+            IsChecked = _service.Draft.SupportPhone
+        };
+        _uiMode = new FlyUi.ComboBox
         {
             ItemsSource = new[]
             {
@@ -53,20 +64,38 @@ public sealed class DeveloperToolsPanel : UserControl
                 Loc.T("Tool.DeveloperTools.UiBackground")
             },
             SelectedIndex = (int)_service.Draft.UiMode,
-            MinWidth = 240
+            MinWidth = 240,
+            HorizontalAlignment = HorizontalAlignment.Left
         };
-        _output = new TextBox { Text = _service.Draft.OutputRoot };
-        _register = new CheckBox
+        _output = new FlyUi.TextBox { Text = _service.Draft.OutputRoot };
+        _register = new FlyUi.CheckBox
         {
             Content = Loc.T("Tool.DeveloperTools.RegisterRepo"),
             IsChecked = _service.Draft.RegisterInRepo,
-            Margin = new Thickness(0, 4, 0, 0)
+            Margin = new Thickness(0, 10, 0, 0)
         };
-        _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(0, 8, 0, 0) };
-        _generate = new Button { Content = Loc.T("Tool.DeveloperTools.Generate"), Padding = new Thickness(14, 6, 14, 6), HorizontalAlignment = HorizontalAlignment.Left };
+        _status = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 12, 0, 0),
+            FontSize = 12
+        };
+        _status.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+
+        _generate = new FlyUi.Button
+        {
+            Content = Loc.T("Tool.DeveloperTools.Generate"),
+            Appearance = ControlAppearance.Primary,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
         _generate.Click += async (_, _) => await GenerateAsync();
 
-        var browse = new Button { Content = Loc.T("Tool.DeveloperTools.Browse"), Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 4, 10, 4) };
+        var browse = new FlyUi.Button
+        {
+            Content = Loc.T("Tool.DeveloperTools.Browse"),
+            Appearance = ControlAppearance.Secondary,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
         browse.Click += (_, _) => Browse();
 
         var openVs = MakeOpenBtn(Loc.T("Tool.DeveloperTools.OpenVs"), () => Open(IdeKind.Vs));
@@ -80,19 +109,22 @@ public sealed class DeveloperToolsPanel : UserControl
             Children = { openVs, openCode, openFolder }
         };
 
-        var outputRow = new DockPanel();
+        var outputRow = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(browse, Dock.Right);
         outputRow.Children.Add(browse);
         outputRow.Children.Add(_output);
 
-        var root = new StackPanel { Margin = new Thickness(16) };
-        root.Children.Add(new TextBlock
+        var hint = new TextBlock
         {
             Text = Loc.T("Tool.DeveloperTools.Hint"),
             TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.75,
-            Margin = new Thickness(0, 0, 0, 12)
-        });
+            FontSize = 12,
+            Margin = new Thickness(4, 0, 4, 2)
+        };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+
+        var root = new StackPanel { Margin = new Thickness(16) };
+        root.Children.Add(hint);
         root.Children.Add(Label(Loc.T("Tool.DeveloperTools.DisplayNameZh")));
         root.Children.Add(_nameZh);
         root.Children.Add(Label(Loc.T("Tool.DeveloperTools.ProjectNameEn")));
@@ -106,7 +138,7 @@ public sealed class DeveloperToolsPanel : UserControl
         root.Children.Add(Label(Loc.T("Tool.DeveloperTools.OutputRoot")));
         root.Children.Add(outputRow);
         root.Children.Add(_register);
-        root.Children.Add(new Border { Height = 10 });
+        root.Children.Add(new Border { Height = 14 });
         root.Children.Add(_generate);
         root.Children.Add(_openRow);
         root.Children.Add(_status);
@@ -114,6 +146,7 @@ public sealed class DeveloperToolsPanel : UserControl
         Content = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = root
         };
 
@@ -201,11 +234,25 @@ public sealed class DeveloperToolsPanel : UserControl
     }
 
     private static TextBlock Label(string text)
-        => new() { Text = text, Opacity = 0.7, Margin = new Thickness(0, 8, 0, 2), FontSize = 12 };
-
-    private static Button MakeOpenBtn(string text, Action click)
     {
-        var b = new Button { Content = text, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(10, 4, 10, 4) };
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            Margin = new Thickness(4, 12, 4, 4)
+        };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        return label;
+    }
+
+    private static FlyUi.Button MakeOpenBtn(string text, Action click)
+    {
+        var b = new FlyUi.Button
+        {
+            Content = text,
+            Appearance = ControlAppearance.Secondary,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
         b.Click += (_, _) => click();
         return b;
     }

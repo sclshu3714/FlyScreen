@@ -118,9 +118,9 @@ public partial class VideoWallPanel : UserControl
         }
 
         // 左=源(卡片)，右=列表；与原型「列表|卡片」分段一致，仅图标左右对调贴合标注
-        ViewCardBtn.ToolTip = Loc.T("Tool.VideoWall.ViewCard");
-        ViewListBtn.ToolTip = Loc.T("Tool.VideoWall.ViewList");
-        ViewCanvasBtn.ToolTip = Loc.T("Tool.VideoWall.ViewCanvas");
+        ViewSegmentItemTip(0, Loc.T("Tool.VideoWall.ViewCard"));
+        ViewSegmentItemTip(1, Loc.T("Tool.VideoWall.ViewList"));
+        ViewSegmentItemTip(2, Loc.T("Tool.VideoWall.ViewCanvas"));
         SearchBox.ToolTip = Loc.T("Tool.VideoWall.Search");
         AddBtn.ToolTip = Loc.T("Tool.VideoWall.Add");
         ScanBtn.ToolTip = Loc.T("Tool.VideoWall.Scan");
@@ -149,12 +149,16 @@ public partial class VideoWallPanel : UserControl
         try
         {
             var browsing = _mode is PanelMode.Sources or PanelMode.Wall;
-            ViewCardBtn.IsChecked = browsing && _browseView == BrowseView.Card;
-            ViewListBtn.IsChecked = browsing && _browseView == BrowseView.List;
-            ViewCanvasBtn.IsChecked = browsing && _browseView == BrowseView.Canvas;
-            ViewCardBtn.IsEnabled = browsing;
-            ViewListBtn.IsEnabled = browsing;
-            ViewCanvasBtn.IsEnabled = browsing;
+            ViewSegment.IsEnabled = browsing;
+            ViewSegment.SelectedIndex = browsing
+                ? _browseView switch
+                {
+                    BrowseView.Card => 0,
+                    BrowseView.List => 1,
+                    BrowseView.Canvas => 2,
+                    _ => 0
+                }
+                : -1;
             var canvasChrome = _browseView == BrowseView.Canvas && browsing;
             LayoutCombo.Visibility = canvasChrome ? Visibility.Visible : Visibility.Collapsed;
             CarouselPanel.Visibility = canvasChrome ? Visibility.Visible : Visibility.Collapsed;
@@ -169,7 +173,6 @@ public partial class VideoWallPanel : UserControl
             }
 
             UpdateCarouselChrome();
-            ApplySegmentIconColors();
 
             var edge = _service?.Layout.Rows ?? 2;
             for (var i = 0; i < LayoutCombo.Items.Count; i++)
@@ -191,15 +194,11 @@ public partial class VideoWallPanel : UserControl
         }
     }
 
-    private void ApplySegmentIconColors()
+    private void ViewSegmentItemTip(int index, string text)
     {
-        var active = TryFindResource("Blue") as System.Windows.Media.Brush
-                     ?? System.Windows.Media.Brushes.DodgerBlue;
-        var idle = TryFindResource("Text") as System.Windows.Media.Brush
-                   ?? System.Windows.Media.Brushes.Black;
-        ViewCardIcon.Fill = ViewCardBtn.IsChecked == true ? active : idle;
-        ViewListIcon.Fill = ViewListBtn.IsChecked == true ? active : idle;
-        ViewCanvasIcon.Fill = ViewCanvasBtn.IsChecked == true ? active : idle;
+        if (index >= 0 && index < ViewSegment.Items.Count &&
+            ViewSegment.Items[index] is FlyScreen.Ui.Controls.SegmentedControlItem item)
+            item.ToolTip = text;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -338,7 +337,7 @@ public partial class VideoWallPanel : UserControl
 
     private void HeaderSelectAll_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox) return;
+        if (sender is not System.Windows.Controls.Primitives.ToggleButton) return;
         e.Handled = true;
         if (_suppressCheckSync) return;
         _suppressCheckSync = true;
@@ -617,14 +616,19 @@ public partial class VideoWallPanel : UserControl
             SetMode(PanelMode.Sources);
     }
 
-    private void ViewCardBtn_Click(object sender, RoutedEventArgs e)
-        => ApplyBrowseView(BrowseView.Card);
-
-    private void ViewListBtn_Click(object sender, RoutedEventArgs e)
-        => ApplyBrowseView(BrowseView.List);
-
-    private void ViewCanvasBtn_Click(object sender, RoutedEventArgs e)
-        => ApplyBrowseView(BrowseView.Canvas);
+    private void ViewSegment_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSegment) return;
+        var view = ViewSegment.SelectedIndex switch
+        {
+            0 => BrowseView.Card,
+            1 => BrowseView.List,
+            2 => BrowseView.Canvas,
+            _ => _browseView
+        };
+        if (view != _browseView)
+            ApplyBrowseView(view);
+    }
 
     private async void LayoutCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

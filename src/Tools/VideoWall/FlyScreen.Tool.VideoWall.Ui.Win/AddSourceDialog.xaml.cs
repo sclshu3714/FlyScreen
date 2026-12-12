@@ -8,6 +8,7 @@ using FlyScreen.Tool.VideoWall.Wall;
 using FlyScreen.Ui.Themes;
 using Microsoft.Win32;
 
+using FlyUi = FlyScreen.Ui.Controls;
 using SecurePasswordBox = FlyScreen.Ui.Controls.PasswordBox;
 
 namespace FlyScreen.Tool.VideoWall.Ui.Win;
@@ -74,23 +75,31 @@ public partial class AddSourceDialog : Window
     private void BuildTypeRadios()
     {
         TypePanel.Children.Clear();
-        foreach (var spec in SourceFormSchema.Types.Where(t => t.Implemented && t.Kind != VideoSourceKind.NvrChannel))
+        var kinds = SourceFormSchema.Types
+            .Where(t => t.Implemented && t.Kind != VideoSourceKind.NvrChannel)
+            .ToList();
+
+        var seg = new FlyUi.SegmentedControl
         {
-            var rb = new RadioButton
+            HorizontalAlignment = HorizontalAlignment.Left,
+            IsEnabled = _editingId is null
+        };
+        foreach (var spec in kinds)
+            seg.Items.Add(new FlyUi.SegmentedControlItem { Content = Loc.T(spec.LabelKey), Tag = spec.Kind });
+
+        var index = kinds.FindIndex(t => t.Kind == _kind);
+        if (index >= 0)
+            seg.SelectedIndex = index;
+
+        seg.SelectionChanged += (_, _) =>
+        {
+            if (seg.SelectedItem is FlyUi.SegmentedControlItem { Tag: VideoSourceKind kind })
             {
-                Content = Loc.T(spec.LabelKey),
-                Tag = spec.Kind,
-                GroupName = "SourceType",
-                IsChecked = spec.Kind == _kind,
-                IsEnabled = _editingId is null
-            };
-            rb.Checked += (_, _) =>
-            {
-                _kind = (VideoSourceKind)rb.Tag!;
+                _kind = kind;
                 RebuildFields();
-            };
-            TypePanel.Children.Add(rb);
-        }
+            }
+        };
+        TypePanel.Children.Add(seg);
 
         RebuildFields();
     }
@@ -131,6 +140,7 @@ public partial class AddSourceDialog : Window
                 Margin = new Thickness(0, 8, 0, 4),
                 FontSize = 12
             };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Text");
             FieldsPanel.Children.Add(label);
 
             if (!string.IsNullOrEmpty(field.HintKey))
@@ -160,11 +170,20 @@ public partial class AddSourceDialog : Window
         }
     }
 
+    /// <summary>给输入控件套端内主题色（插件 ALC 下库隐式样式偶发失效时的兜底，色值仍走主题键）。</summary>
+    private static T Themed<T>(T element) where T : Control
+    {
+        element.SetResourceReference(Control.BackgroundProperty, "ControlBg");
+        element.SetResourceReference(Control.ForegroundProperty, "Text");
+        element.SetResourceReference(Control.BorderBrushProperty, "ControlBorder");
+        return element;
+    }
+
     private TextBox CreateText(SourceFieldSpec field)
     {
-        var tb = new TextBox { Tag = field.Key };
+        var tb = Themed(new FlyUi.TextBox { Tag = field.Key });
         if (field.Placeholder is not null)
-            tb.ToolTip = Loc.T(field.Placeholder);
+            tb.PlaceholderText = Loc.T(field.Placeholder);
         if (_values.TryGetValue(field.Key, out var v))
             tb.Text = v ?? "";
         tb.TextChanged += (_, _) => _values[field.Key] = tb.Text;
@@ -173,14 +192,16 @@ public partial class AddSourceDialog : Window
 
     private TextBox CreateKeyValueList(SourceFieldSpec field)
     {
-        var tb = new TextBox
+        var tb = Themed(new FlyUi.TextBox
         {
             Tag = field.Key,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 72,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-        };
+        });
+        if (field.Placeholder is not null)
+            tb.PlaceholderText = Loc.T(field.Placeholder);
         if (_values.TryGetValue(field.Key, out var v))
             tb.Text = v ?? "";
         tb.TextChanged += (_, _) => _values[field.Key] = tb.Text;
@@ -213,13 +234,13 @@ public partial class AddSourceDialog : Window
         if (field.AllowCustomValue)
             return CreateEditableSelect(field);
 
-        var combo = new ComboBox { Margin = new Thickness(0, 0, 0, 0), Tag = field.Key };
+        var combo = Themed(new FlyUi.ComboBox { Tag = field.Key });
         foreach (var opt in field.Options)
-            combo.Items.Add(new ComboBoxItem { Content = Loc.T(opt.LabelKey), Tag = opt.Value });
+            combo.Items.Add(new FlyUi.ComboBoxItem { Content = Loc.T(opt.LabelKey), Tag = opt.Value });
         var current = _values.GetValueOrDefault(field.Key) ?? field.DefaultValue;
         for (var i = 0; i < combo.Items.Count; i++)
         {
-            if (combo.Items[i] is ComboBoxItem item &&
+            if (combo.Items[i] is FlyUi.ComboBoxItem item &&
                 string.Equals(item.Tag as string, current, StringComparison.OrdinalIgnoreCase))
             {
                 combo.SelectedIndex = i;
@@ -229,7 +250,7 @@ public partial class AddSourceDialog : Window
 
         combo.SelectionChanged += (_, _) =>
         {
-            if (combo.SelectedItem is ComboBoxItem item)
+            if (combo.SelectedItem is FlyUi.ComboBoxItem item)
             {
                 _values[field.Key] = item.Tag as string;
                 RebuildFields();
@@ -238,72 +259,59 @@ public partial class AddSourceDialog : Window
         return combo;
     }
 
-    /// <summary>可输入可下拉：选已有分组，或键入名称新建。</summary>
+    /// <summary>可输入可下拉：选已有分组，或在下方文本框键入新名称（非空时优先）。</summary>
     private UIElement CreateEditableSelect(SourceFieldSpec field)
     {
-        var combo = new ComboBox
-        {
-            Tag = field.Key,
-            IsEditable = true,
-            IsTextSearchEnabled = true,
-            StaysOpenOnEdit = true
-        };
-        if (field.Placeholder is not null)
-            combo.ToolTip = Loc.T(field.Placeholder);
+        var panel = new StackPanel();
+        var combo = Themed(new FlyUi.ComboBox { Tag = field.Key });
+        foreach (var g in _service.Catalog.Groups)
+            combo.Items.Add(new FlyUi.ComboBoxItem { Content = g.Name, Tag = g.Name });
 
-        // 分组：候选项来自目录（非 schema Options）
-        if (string.Equals(field.Key, "groupId", StringComparison.OrdinalIgnoreCase))
-        {
-            foreach (var g in _service.Catalog.Groups)
-                combo.Items.Add(g.Name);
-        }
-        else
-        {
-            foreach (var opt in field.Options)
-                combo.Items.Add(new ComboBoxItem { Content = Loc.T(opt.LabelKey), Tag = opt.Value });
-        }
+        var newBox = Themed(new FlyUi.TextBox { Tag = field.Key + ":new", Margin = new Thickness(0, 6, 0, 0) });
+        if (field.Placeholder is not null)
+            newBox.PlaceholderText = Loc.T(field.Placeholder);
 
         var current = _values.GetValueOrDefault(field.Key) ?? field.DefaultValue ?? "";
-        combo.Text = current;
         if (!string.IsNullOrWhiteSpace(current))
         {
+            var hit = -1;
             for (var i = 0; i < combo.Items.Count; i++)
             {
-                var text = combo.Items[i] switch
+                if (combo.Items[i] is FlyUi.ComboBoxItem item &&
+                    string.Equals(item.Tag as string, current, StringComparison.OrdinalIgnoreCase))
                 {
-                    string s => s,
-                    ComboBoxItem { Content: string c } => c,
-                    ComboBoxItem item => item.Content?.ToString(),
-                    _ => combo.Items[i]?.ToString()
-                };
-                if (string.Equals(text, current, StringComparison.OrdinalIgnoreCase))
-                {
-                    combo.SelectedIndex = i;
+                    hit = i;
                     break;
                 }
             }
+            if (hit >= 0)
+                combo.SelectedIndex = hit;
+            else
+                newBox.Text = current;
         }
 
         void Sync()
         {
-            var text = (combo.Text ?? "").Trim();
-            _values[field.Key] = string.IsNullOrEmpty(text) ? null : text;
+            var typed = (newBox.Text ?? "").Trim();
+            if (typed.Length > 0)
+            {
+                _values[field.Key] = typed;
+                return;
+            }
+            _values[field.Key] = (combo.SelectedItem as FlyUi.ComboBoxItem)?.Tag as string;
         }
 
         combo.SelectionChanged += (_, _) => Sync();
-        combo.LostFocus += (_, _) => Sync();
-        combo.DropDownClosed += (_, _) => Sync();
-        combo.Loaded += (_, _) =>
-        {
-            if (combo.Template.FindName("PART_EditableTextBox", combo) is TextBox tb)
-                tb.TextChanged += (_, _) => Sync();
-        };
-        return combo;
+        newBox.TextChanged += (_, _) => Sync();
+
+        panel.Children.Add(combo);
+        panel.Children.Add(newBox);
+        return panel;
     }
 
-    private CheckBox CreateCheck(SourceFieldSpec field)
+    private UIElement CreateCheck(SourceFieldSpec field)
     {
-        var cb = new CheckBox { Tag = field.Key };
+        var cb = new FlyUi.CheckBox { Tag = field.Key };
         var on = string.Equals(_values.GetValueOrDefault(field.Key) ?? field.DefaultValue, "true", StringComparison.OrdinalIgnoreCase);
         cb.IsChecked = on;
         _values[field.Key] = on ? "true" : "false";
@@ -318,23 +326,23 @@ public partial class AddSourceDialog : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var tb = new TextBox
+        var tb = Themed(new FlyUi.TextBox
         {
             Tag = field.Key,
             IsReadOnly = true
-        };
+        });
         if (_values.TryGetValue(field.Key, out var v))
             tb.Text = v ?? "";
         tb.TextChanged += (_, _) => _values[field.Key] = tb.Text;
         Grid.SetColumn(tb, 0);
         grid.Children.Add(tb);
 
-        var btn = new Button
+        var btn = new FlyUi.Button
         {
-            Content = "…",
+            Appearance = FlyScreen.Ui.Appearance.ControlAppearance.Secondary,
             Margin = new Thickness(6, 0, 0, 0),
-            MinWidth = 36,
-            Style = TryFindResource("DlgBtn") as Style
+            MinWidth = 40,
+            Content = "…"
         };
         btn.Click += (_, _) =>
         {
@@ -351,14 +359,7 @@ public partial class AddSourceDialog : Window
 
     private void FlushEditableFields()
     {
-        foreach (var child in FieldsPanel.Children)
-        {
-            if (child is ComboBox { IsEditable: true, Tag: string key } combo)
-            {
-                var text = (combo.Text ?? "").Trim();
-                _values[key] = string.IsNullOrEmpty(text) ? null : text;
-            }
-        }
+        // 可编辑下拉已改为 ComboBox + TextBox 组合，输入即时写入 _values，无需回填
     }
 
     /// <summary>选本地文件后，若名称为空则用文件名（不含扩展名）。</summary>
