@@ -21,6 +21,25 @@
         ExtendClientAreaToDecorationsHint="False">
 
   <!-- 图标：App 启动时 AvaloniaIcon.RegisterToApplication（IconCatalog / Geo*） -->
+  <Window.Resources>
+    <!-- 安全密钥输入框：库 PasswordBox 没有专属 ControlTheme，显式套用 Fluent TextBox 的模板再落本端配色，
+         否则样式选择器（精确类型匹配）与主题都落不到它身上，框体保持原生黑底+强调色描边 -->
+    <ControlTheme x:Key="SecurityKeyBoxTheme" TargetType="{x:Type ui:PasswordBox}"
+                  BasedOn="{StaticResource {x:Type TextBox}}">
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="FontFamily" Value="Consolas"/>
+      <Setter Property="FontSize" Value="14"/>
+    </ControlTheme>
+  </Window.Resources>
+
   <Window.Styles>
     <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessActionStyles.axaml"/>
     <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
@@ -188,7 +207,8 @@
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Padding" Value="0"/>
+      <!-- 左侧补出模板右侧下拉箭头同宽（32），内容居中后才落在 140 列正中，与「本机网卡」文字同轴 -->
+      <Setter Property="Padding" Value="32,0,0,0"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
@@ -464,8 +484,7 @@
                   <ui:TextBlock x:Name="SecurityTitleText" Text="安全密钥" FontSize="15" FontWeight="SemiBold"
                              VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
-                <ui:SecurePasswordBox x:Name="SecurityKeyBox" MinWidth="120" Height="40"
-                                      FontFamily="Consolas" FontSize="14"/>
+                <ui:PasswordBox x:Name="SecurityKeyBox" Theme="{StaticResource SecurityKeyBoxTheme}" MinWidth="120"/>
                 <ui:TextBlock x:Name="SecurityHintText" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
                            Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,10,0,0"
                            TextWrapping="Wrap"/>
@@ -787,6 +806,9 @@
                                         BorderThickness="0,0,0,1" Padding="12,10">
                                   <Grid ColumnDefinitions="140,*,96" RowDefinitions="Auto,Auto">
                                     <ui:ComboBox Classes="connKind"
+                                              HorizontalAlignment="Stretch"
+                                              Margin="0,0,8,0"
+                                              IsDeleteButtonVisible="False"
                                               ItemsSource="{Binding KindChoices}"
                                               SelectedValueBinding="{Binding Value}"
                                               SelectedValue="{Binding Kind, Mode=OneWay}"
