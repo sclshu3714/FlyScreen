@@ -279,6 +279,9 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
                 RefreshSlotStatuses();
         };
         RefreshPhoneProjectButton();
+        // 侧栏在 Expanded(200)/Fluent(88)/Compact(56) 之间切换后，SidePane 宽度与主区让位都要重算，
+        // 否则折叠后仍沿用上一档宽度，图标轨挂在 200 宽的实心栏里，两侧大片空白。
+        ShellNav.LayoutModeChanged += (_, _) => ApplyResponsiveLayout(Width);
         WireMessageInbox();
     }
 

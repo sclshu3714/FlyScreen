@@ -31,7 +31,4 @@
     <PackageReference Include="Vortice.MediaFoundation" Version="3.6.2" />
   </ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="G:\Source\Repos\FlyScreen.Ui\src\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" />
-  </ItemGroup>
-</Project>
+  </Project>
