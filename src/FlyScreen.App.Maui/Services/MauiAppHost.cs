@@ -840,8 +840,11 @@ public sealed class MauiAppHost : IAsyncDisposable
         _lastProjectionChoice = choice.Clone();
         ScreenExtend.SetHostDisplayState(
             choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+#if WINDOWS
+        // PrivacyHostShieldHost 在 FlyScreen.Windows（仅 windows TFM 引用），Android 无隐私屏保
         FlyScreen.ScreenExtend.PrivacyHostShieldHost.Appearance =
             PrivacyHostShieldStyles.Clamp(req.PrivacyHostShieldStyle);
+#endif
         HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)
