@@ -17,6 +17,8 @@ public sealed class MachineSlot : INotifyPropertyChanged
     private string _resolvedIp = "";
 
     private int _index;
+    /// <summary>本机卡槽 Index；用于单向连接箭头相对布局左右摆放。</summary>
+    private int _localLayoutIndex = -1;
 
     public int Index
     {
@@ -27,6 +29,8 @@ public sealed class MachineSlot : INotifyPropertyChanged
             _index = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PositionLabel));
+            if (!IsLocal && IsLinkOneWay)
+                RefreshStatus();
         }
     }
 
@@ -64,9 +68,38 @@ public sealed class MachineSlot : INotifyPropertyChanged
 
     public void SetLayoutHint(bool twoRow)
     {
+        if (_twoRow == twoRow) return;
         _twoRow = twoRow;
         OnPropertyChanged(nameof(PositionLabel));
         OnPropertyChanged(nameof(IsTwoRow));
+        if (!IsLocal && IsLinkOneWay)
+            RefreshStatus();
+    }
+
+    /// <summary>同步各槽「本机所在 Index」，供单向箭头按左右邻位摆放。</summary>
+    public static void SyncLocalLayoutIndices(IEnumerable<MachineSlot> slots)
+    {
+        var list = slots as IList<MachineSlot> ?? slots.ToList();
+        var localIndex = -1;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].IsLocal)
+            {
+                localIndex = list[i].Index;
+                break;
+            }
+        }
+
+        foreach (var slot in list)
+            slot.SetLocalLayoutIndex(localIndex);
+    }
+
+    private void SetLocalLayoutIndex(int localIndex)
+    {
+        if (_localLayoutIndex == localIndex) return;
+        _localLayoutIndex = localIndex;
+        if (!IsLocal && IsLinkOneWay)
+            RefreshStatus();
     }
 
     public string Name
@@ -363,11 +396,11 @@ public sealed class MachineSlot : INotifyPropertyChanged
             return;
         }
 
-        // 双向 TCP 都通才是「双向已连接」；只通一侧是「单向已连接」（蓝色）
+        // 双向 TCP 都通才是「双向已连接」；只通一侧是「单向已连接」并按卡槽相对位置标方向
         if (OutboundOk && InboundOk)
             StatusText = Loc.T("Slot.Both");
-        else if (OutboundOk || InboundOk)
-            StatusText = Loc.T("Slot.OneWay");
+        else if (InboundOk || OutboundOk)
+            StatusText = FormatOneWayStatus(inboundTowardLocal: InboundOk && !OutboundOk);
         else if (IsEmpty)
             StatusText = Loc.T("Slot.Disconnected");
         else
@@ -379,6 +412,38 @@ public sealed class MachineSlot : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsLinkActive));
         OnPropertyChanged(nameof(IsLinkOneWay));
         OnPropertyChanged(nameof(IsLinkIdle));
+    }
+
+    /// <summary>
+    /// 单向箭头画在朝向本机的一侧：对端在本机左侧则箭头在文案右侧，反之在左侧。
+    /// 箭头指向表示连接流向（入站朝本机 / 出站朝对端）。
+    /// </summary>
+    private string FormatOneWayStatus(bool inboundTowardLocal)
+    {
+        var label = Loc.T("Slot.OneWay");
+        var peerOnLeft = IsPeerOnLeftOfLocal();
+        // 入站：流向本机；出站：流向对端
+        var flowRight = inboundTowardLocal ? peerOnLeft : !peerOnLeft;
+        var arrow = flowRight ? "->" : "<-";
+        return peerOnLeft ? $"{label} {arrow}" : $"{arrow} {label}";
+    }
+
+    /// <summary>对端是否在本机布局左侧（或同列偏上，箭头仍落在文案右侧）。</summary>
+    private bool IsPeerOnLeftOfLocal()
+    {
+        if (_localLayoutIndex < 0)
+            return true;
+
+        if (_twoRow)
+        {
+            var peerCol = Index & 1;
+            var localCol = _localLayoutIndex & 1;
+            if (peerCol != localCol)
+                return peerCol < localCol;
+            return Index < _localLayoutIndex;
+        }
+
+        return Index < _localLayoutIndex;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

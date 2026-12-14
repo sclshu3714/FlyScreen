@@ -13,6 +13,14 @@ public static class MacPrivacyHostShield
     private static readonly List<IntPtr> Windows = [];
     private static int _visible;
     private static int _cursorHidden;
+    private static int _appearance;
+
+    /// <summary>0=风景色块 1=深黑；Show 前设置。</summary>
+    public static int Appearance
+    {
+        get => Volatile.Read(ref _appearance);
+        set => Interlocked.Exchange(ref _appearance, value == 1 ? 1 : 0);
+    }
 
     public static void Show()
     {
@@ -180,7 +188,10 @@ public static class MacPrivacyHostShield
         SendVoidBool(win, Sel("setIgnoresMouseEvents:"), 0);
         SendVoidBool(win, Sel("setMovable:"), 0);
 
-        var bg = NsColor(0.06, 0.09, 0.17, 1.0);
+        var deepBlack = Volatile.Read(ref _appearance) == 1;
+        var bg = deepBlack
+            ? NsColor(0.0, 0.0, 0.0, 1.0)
+            : NsColor(0.06, 0.09, 0.17, 1.0);
         if (bg != IntPtr.Zero)
             Send1(win, Sel("setBackgroundColor:"), bg);
 

@@ -639,6 +639,7 @@ public sealed class AppHost : IAsyncDisposable
         ScreenExtendUi.SetDisplayChoice(choice);
         ScreenExtend.SetHostDisplayState(
             choice.Width, choice.Height, choice.Fps, choice.JpegQuality, choice.CropBlackBars);
+        PrivacyHostShieldHost.Appearance = PrivacyHostShieldStyles.Clamp(req.PrivacyHostShieldStyle);
         HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)

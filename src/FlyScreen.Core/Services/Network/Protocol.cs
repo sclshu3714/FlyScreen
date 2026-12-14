@@ -278,6 +278,8 @@ public sealed class RelayForwardHostRequestPayload
     public bool AudioSync { get; set; }
     public bool RemoteControl { get; set; } = true;
     public bool PrivacyHostShield { get; set; }
+    /// <summary>隐私屏保外观：0=风景图 1=深黑；旧端忽略。</summary>
+    public int PrivacyHostShieldStyle { get; set; }
 }
 
 /// <summary>中继节点代发投影请求的结果。</summary>
@@ -987,6 +989,8 @@ public sealed class ScreenExtendHostRequestPayload
     /// Host 源机显示隐私全屏壁纸（不进捕获）；会话结束锁屏。旧端忽略。
     /// </summary>
     public bool PrivacyHostShield { get; set; }
+    /// <summary>隐私屏保外观：0=风景图 1=深黑；旧端缺省 0。</summary>
+    public int PrivacyHostShieldStyle { get; set; }
     /// <summary>true：结束 Host；false：开始向 Sink 推流。</summary>
     public bool Stop { get; set; }
 }

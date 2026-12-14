@@ -123,6 +123,18 @@ public static class LockScreenInputClient
     public static bool TryPing()
         => TrySend(new LockScreenInputProtocol.Command { Op = "ping" });
 
+    /// <summary>请助手在当前输入桌面（含 Winlogon）显示隐私遮罩（WDA_EXCLUDEFROMCAPTURE）。</summary>
+    public static bool TryPrivacyShow(int style)
+        => TrySend(new LockScreenInputProtocol.Command
+        {
+            Op = "privacyShow",
+            Style = style == 1 ? 1 : 0
+        });
+
+    /// <summary>收起助手侧隐私遮罩。</summary>
+    public static bool TryPrivacyHide()
+        => TrySend(new LockScreenInputProtocol.Command { Op = "privacyHide" });
+
     /// <summary>查询助手所见输入桌面名；失败返回 false。</summary>
     public static bool TryQueryDesktop(out string? name, out bool secure)
     {

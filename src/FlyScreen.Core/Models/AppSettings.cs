@@ -81,6 +81,10 @@ public sealed class AppSettings
     /// </summary>
     public bool ProjectionPrivacyHostShield { get; set; }
     /// <summary>
+    /// 隐私屏保外观：0=风景图 1=深黑（见 <c>PrivacyHostShieldStyles</c>；本机记忆）。
+    /// </summary>
+    public int ProjectionPrivacyHostShieldStyle { get; set; }
+    /// <summary>
     /// 镜像：MTT/VDD 是否由本程序环境修复安装（权威标记见 Windows 侧 mtt-vdd-installed-by-app.flag）。
     /// </summary>
     public bool MttVddInstalledByApp { get; set; }

@@ -16,6 +16,9 @@ public sealed class RemoteProjectDialogPage : ContentPage
     private readonly Picker _qualityPicker = new();
     private readonly CheckBox _relayCheck = new() { VerticalOptions = LayoutOptions.Center };
     private readonly CheckBox _privacyCheck = new() { VerticalOptions = LayoutOptions.Center };
+    private readonly Picker _privacyStylePicker = new();
+    private readonly Label _privacyStyleLabel = FieldLabel(Loc.T("Net.BindPrivacyStyle"));
+    private readonly List<int> _privacyStyles = [];
     private IReadOnlyList<RemoteBindingHelper.LayoutTarget> _targets;
     private readonly Func<bool, IReadOnlyList<RemoteBindingHelper.LayoutTarget>>? _targetsFactory;
     private readonly string? _preferredDeviceId;
@@ -55,6 +58,17 @@ public sealed class RemoteProjectDialogPage : ContentPage
             if (list.Count == 0) return;
             ReloadTargets(list);
         };
+        _privacyCheck.CheckedChanged += (_, _) => UpdatePrivacyStyleEnabled();
+
+        _privacyStyles.Add(PrivacyHostShieldStyles.Image);
+        _privacyStylePicker.Items.Add(Loc.T("Net.BindPrivacyStyleImage"));
+        _privacyStyles.Add(PrivacyHostShieldStyles.DeepBlack);
+        _privacyStylePicker.Items.Add(Loc.T("Net.BindPrivacyStyleBlack"));
+        _privacyStylePicker.SelectedIndex = PrivacyHostShieldStyles.Clamp(settings.ProjectionPrivacyHostShieldStyle)
+            == PrivacyHostShieldStyles.DeepBlack
+            ? 1
+            : 0;
+        UpdatePrivacyStyleEnabled();
 
         ReloadTargets(targets);
 
@@ -94,6 +108,7 @@ public sealed class RemoteProjectDialogPage : ContentPage
         StyleField(_resolutionPicker);
         StyleField(_bitratePicker);
         StyleField(_qualityPicker);
+        StyleField(_privacyStylePicker);
 
         var cancel = MakeNormal(Loc.T("Dlg.Cancel"));
         cancel.Clicked += async (_, _) => await FinishAsync(null);
@@ -119,7 +134,9 @@ public sealed class RemoteProjectDialogPage : ContentPage
         }
         bodyChildren.Add(CheckRow(
             _privacyCheck,
-            "启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"));
+            Loc.T("Net.BindPrivacy")));
+        bodyChildren.Add(_privacyStyleLabel);
+        bodyChildren.Add(_privacyStylePicker);
         bodyChildren.Add(FieldLabel(Loc.T("Net.BindResolution")));
         bodyChildren.Add(_resolutionPicker);
         bodyChildren.Add(FieldLabel(Loc.T("Net.BindBitrate")));
@@ -223,8 +240,19 @@ public sealed class RemoteProjectDialogPage : ContentPage
             OperatorRelay = _relayCheck.IsChecked == true,
             ViaOperatorRelay = t.PositionLabel.Contains("relay", StringComparison.OrdinalIgnoreCase)
                 || t.Label.Contains("经本机", StringComparison.Ordinal),
-            PrivacyHostShield = _privacyCheck.IsChecked == true
+            PrivacyHostShield = _privacyCheck.IsChecked == true,
+            PrivacyHostShieldStyle = _privacyStyles.Count == 0
+                ? PrivacyHostShieldStyles.Image
+                : PrivacyHostShieldStyles.Clamp(
+                    _privacyStyles[Math.Clamp(_privacyStylePicker.SelectedIndex, 0, _privacyStyles.Count - 1)])
         };
+    }
+
+    private void UpdatePrivacyStyleEnabled()
+    {
+        var on = _privacyCheck.IsChecked == true;
+        _privacyStylePicker.IsEnabled = on;
+        _privacyStyleLabel.Opacity = on ? 1 : 0.55;
     }
 
     /// <summary>复选框 + 可换行标签（对齐 Win CheckBox Content，避免 Switch 宽占位与截断）。</summary>

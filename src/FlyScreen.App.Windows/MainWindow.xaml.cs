@@ -1000,6 +1000,8 @@ public partial class MainWindow : FluentWindow
             _slots[i].Index = i;
             _slots[i].SetLayoutHint(twoRow);
         }
+
+        MachineSlot.SyncLocalLayoutIndices(_slots);
     }
 
     private void ApplySettingsFromUi()
@@ -1531,6 +1533,8 @@ public partial class MainWindow : FluentWindow
             slot.IsLocal = string.Equals(slot.Name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
             if (slot.IsLocal) slot.RefreshStatus();
         }
+
+        MachineSlot.SyncLocalLayoutIndices(_slots);
     }
 
     private void Hide_Click(object sender, RoutedEventArgs e) => Hide();
@@ -2282,7 +2286,8 @@ public partial class MainWindow : FluentWindow
                 remoteControl: true,
                 jpegQuality: choice.JpegQuality,
                 relayPeer: relayPeer,
-                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
+                privacyHostShield: choice.PrivacyHostShield,
+                privacyHostShieldStyle: choice.PrivacyHostShieldStyle).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);

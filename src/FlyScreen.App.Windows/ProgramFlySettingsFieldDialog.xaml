@@ -14,12 +14,16 @@
     <ResourceDictionary>
 </ResourceDictionary>
   </Window.Resources>
-  <DockPanel Margin="16">
-    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-      <ui:Button x:Name="BtnCancel" Content="取消" Height="32" Padding="14,0" Margin="0,0,8,0" IsCancel="True" Click="Cancel_Click"/>
-      <ui:Button x:Name="BtnOk" Content="确定" Height="32" Padding="14,0" IsDefault="True" Click="Ok_Click"/>
-    </StackPanel>
-    <Grid>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource DlgFooter}">
+      <ui:ButtonGroup HorizontalAlignment="Right" Spacing="8" VerticalAlignment="Center">
+        <ui:Button x:Name="BtnCancel" Content="取消" Style="{StaticResource DlgNormalBtn}" Margin="0"
+                   IsCancel="True" Click="Cancel_Click"/>
+        <ui:Button x:Name="BtnOk" Content="确定" Style="{StaticResource DlgPrimaryBtn}"
+                   IsDefault="True" Click="Ok_Click"/>
+      </ui:ButtonGroup>
+    </Border>
+    <Grid Margin="16,16,16,0">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" MinWidth="260"/>
         <ColumnDefinition Width="12"/>

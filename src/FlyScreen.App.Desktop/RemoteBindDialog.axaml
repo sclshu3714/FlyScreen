@@ -50,8 +50,11 @@
           <ui:ComboBox x:Name="TargetCombo" Margin="0,0,0,10"/>
           <ui:CheckBox x:Name="RelayCheck" Content="经本机中继（投到未直连的设备）" Margin="0,0,0,8"/>
           <ui:CheckBox x:Name="PrivacyCheck" Content="启动隐私屏保（投影源电脑遮盖屏幕，断开后锁屏）"
-                    Margin="0,0,0,14"
-                    ToolTip.Tip="投影源电脑仅显示风景隐私屏，本地无法操作；不影响投屏画面、远程控制与声音同步。任意断开将结束隐私屏并锁屏。"/>
+                    Margin="0,0,0,8"
+                    ToolTip.Tip="投影源电脑与接收端均显示隐私屏保，本机无法操作；远程控制与声音同步仍可用。任意断开将结束隐私屏并锁屏。"/>
+          <ui:TextBlock x:Name="PrivacyStyleLabel" Text="屏保背景" FontSize="11"
+                       Foreground="{DynamicResource Muted}" Margin="24,0,0,3"/>
+          <ui:ComboBox x:Name="PrivacyStyleCombo" Margin="24,0,0,14" IsEnabled="False"/>
 
           <Grid ColumnDefinitions="*,10,*" RowDefinitions="Auto,Auto,10,Auto,Auto">
             <ui:TextBlock x:Name="ResolutionLabel" Text="投影分辨率" FontSize="11"

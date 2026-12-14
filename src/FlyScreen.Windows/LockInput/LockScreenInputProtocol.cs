@@ -52,6 +52,8 @@ public static class LockScreenInputProtocol
         public long? Quality { get; set; }
         public int? MaxEdge { get; set; }
         public bool? DrawCursor { get; set; }
+        /// <summary>隐私遮罩外观：0=风景图 1=深黑（privacyShow）。</summary>
+        public int? Style { get; set; }
     }
 
     /// <summary>需应答的操作（desktop / capture）返回一行 JSON。</summary>

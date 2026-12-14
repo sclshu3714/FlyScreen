@@ -108,6 +108,12 @@ internal static class PipeServer
             case "capture":
                 ReplyCapture(cmd, writer);
                 break;
+            case "privacyshow":
+                SecureDesktopPrivacyOverlay.Show(cmd.Style ?? 0);
+                break;
+            case "privacyhide":
+                SecureDesktopPrivacyOverlay.Hide();
+                break;
             case "moveabs":
             case "move":
                 SecureDesktopInjector.MoveAbsoluteNormalized(cmd.Nx ?? 0.5, cmd.Ny ?? 0.5);

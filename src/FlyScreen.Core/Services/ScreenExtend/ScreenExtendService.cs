@@ -621,12 +621,15 @@ public sealed class ScreenExtendService : IDisposable
         int jpegQuality = 0,
         string? relayPeer = null,
         bool privacyHostShield = false,
+        int privacyHostShieldStyle = 0,
         TimeSpan? timeout = null,
         CancellationToken ct = default,
         bool allowRelayNodeForward = true)
     {
         if (string.IsNullOrWhiteSpace(remotePeer))
             return (false, "未指定远程电脑");
+
+        privacyHostShieldStyle = PrivacyHostShieldStyles.Clamp(privacyHostShieldStyle);
 
         // 经中继节点代注册的设备：本机常无直连/信令隧道，改由布局中继节点代发 HostRequest
         if (!_connections.IsPeerReachable(remotePeer))
@@ -639,7 +642,7 @@ public sealed class ScreenExtendService : IDisposable
                     return await RequestPeerBecomeHostViaRelayNodeAsync(
                         node!, remotePeer, sinkPeer, preferredWidth, preferredHeight, fps,
                         audioSync, remoteControl, jpegQuality, relayPeer, privacyHostShield,
-                        timeout, ct).ConfigureAwait(false);
+                        privacyHostShieldStyle, timeout, ct).ConfigureAwait(false);
                 }
             }
 
@@ -703,6 +706,7 @@ public sealed class ScreenExtendService : IDisposable
                 AudioSync = audioSync,
                 RemoteControl = remoteControl,
                 PrivacyHostShield = privacyHostShield,
+                PrivacyHostShieldStyle = privacyHostShieldStyle,
                 Stop = false
             };
             if (!await _connections.SendToAsync(remotePeer, MessageType.ScreenExtendHostRequest,
@@ -761,9 +765,11 @@ public sealed class ScreenExtendService : IDisposable
         int jpegQuality,
         string? relayPeer,
         bool privacyHostShield,
+        int privacyHostShieldStyle,
         TimeSpan? timeout,
         CancellationToken ct)
     {
+        privacyHostShieldStyle = PrivacyHostShieldStyles.Clamp(privacyHostShieldStyle);
         lock (_gate)
         {
             if (_hostPeer != null)
@@ -828,7 +834,8 @@ public sealed class ScreenExtendService : IDisposable
                 JpegQuality = jpegQuality,
                 AudioSync = audioSync,
                 RemoteControl = remoteControl,
-                PrivacyHostShield = privacyHostShield
+                PrivacyHostShield = privacyHostShield,
+                PrivacyHostShieldStyle = privacyHostShieldStyle
             };
             if (!await _connections.SendToAsync(nodePeer, MessageType.RelayForwardHostRequest,
                     MessageCodec.JsonBytes(fwd)).ConfigureAwait(false))
@@ -1304,6 +1311,7 @@ public sealed class ScreenExtendService : IDisposable
                     jpegQuality: req.JpegQuality,
                     relayPeer: req.RelayPeer,
                     privacyHostShield: req.PrivacyHostShield,
+                    privacyHostShieldStyle: req.PrivacyHostShieldStyle,
                     timeout: TimeSpan.FromSeconds(25),
                     allowRelayNodeForward: false).ConfigureAwait(false);
                 ok = hostOk;

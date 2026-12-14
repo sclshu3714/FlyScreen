@@ -4,13 +4,14 @@ using System.Drawing.Imaging;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using FlyScreen.Helpers;
+using FlyScreen.LockInput;
 using FlyScreen.Native;
 
 namespace FlyScreen.ScreenExtend;
 
 /// <summary>
-/// Host 源机隐私全屏壁纸：视觉遮盖本机屏幕，不进捕获；本机物理键鼠拦截；
-/// 远程 SendInput（带 InjectMarker）仍落到下方桌面，不影响投影回控。
+/// Host 源机隐私全屏壁纸：物理屏与抓屏均显示风景/深黑；本机物理键鼠拦截；
+/// 窗口点击穿透，远程 SendInput（带 InjectMarker）仍落到下方桌面。
 /// </summary>
 public static class PrivacyHostShieldHost
 {
@@ -19,7 +20,6 @@ public static class PrivacyHostShieldHost
     private const int WmPaint = 0x000F;
     private const int WmDestroy = 0x0002;
     private const int WmDisplayChange = 0x007E;
-    private const uint WdaExcludeFromCapture = 0x00000011;
     private const int WhKeyboardLl = 13;
     private const int WhMouseLl = 14;
 
@@ -38,6 +38,7 @@ public static class PrivacyHostShieldHost
     private static IntPtr _blankCursor;
     private static Image? _wallpaper;
     private static bool _classRegistered;
+    private static int _appearance;
 
     // OCR_*：SetSystemCursor 替换系统光标（点击穿透时下层窗仍会 SetCursor，仅靠 ShowCursor 不够）
     private static readonly uint[] SystemCursorIds =
@@ -60,17 +61,36 @@ public static class PrivacyHostShieldHost
     /// <summary>隐私屏是否应显示（含收起途中）；供其它路径避免把光标刷回来。</summary>
     public static bool IsVisible => Volatile.Read(ref _wantVisible) != 0;
 
+    /// <summary>0=风景图 1=深黑；Show 前设置，可见时立即重绘。</summary>
+    public static int Appearance
+    {
+        get => Volatile.Read(ref _appearance);
+        set
+        {
+            var next = value == 1 ? 1 : 0;
+            if (Interlocked.Exchange(ref _appearance, next) == next) return;
+            if (_hwnd != IntPtr.Zero && Volatile.Read(ref _wantVisible) == 1)
+            {
+                InvalidateRect(_hwnd, IntPtr.Zero, true);
+                NotifyGuardPrivacyShow();
+            }
+        }
+    }
+
     public static void Show()
     {
         Interlocked.Exchange(ref _wantVisible, 1);
         EnsureThread();
         if (_hwnd != IntPtr.Zero)
             PostMessage(_hwnd, WmShow, IntPtr.Zero, IntPtr.Zero);
+        // 助手在 Winlogon 再建一层可捕获遮罩，锁屏登录时物理屏与投屏一致盖住
+        NotifyGuardPrivacyShow();
     }
 
     public static void Hide()
     {
         Interlocked.Exchange(ref _wantVisible, 0);
+        NotifyGuardPrivacyHide();
         if (_hwnd != IntPtr.Zero)
             PostMessage(_hwnd, WmHide, IntPtr.Zero, IntPtr.Zero);
         else
@@ -79,6 +99,20 @@ public static class PrivacyHostShieldHost
             RestoreSystemCursors();
             ShowCursorOnThisThread();
         }
+    }
+
+    private static void NotifyGuardPrivacyShow()
+    {
+        if (!LockScreenInputBridge.HelperEnabled) return;
+        try { LockScreenInputClient.TryPrivacyShow(Volatile.Read(ref _appearance)); }
+        catch { /* ignore */ }
+    }
+
+    private static void NotifyGuardPrivacyHide()
+    {
+        if (!LockScreenInputBridge.HelperEnabled) return;
+        try { LockScreenInputClient.TryPrivacyHide(); }
+        catch { /* ignore */ }
     }
 
     /// <summary>供 <see cref="ProjectionHostPrivacy"/> 绑定：隐藏后锁屏（不息屏）。</summary>
@@ -144,9 +178,7 @@ public static class PrivacyHostShieldHost
             IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
         if (_hwnd == IntPtr.Zero) return;
 
-        try { SetWindowDisplayAffinity(_hwnd, WdaExcludeFromCapture); }
-        catch { /* 旧系统忽略 */ }
-
+        // 不设 WDA_EXCLUDEFROMCAPTURE：DXGI/BitBlt 均须采到隐私画面，避免接收端露出下层桌面
         SetLayeredWindowAttributes(_hwnd, 0, 255, 2);
         InstallHooks();
 
@@ -177,7 +209,6 @@ public static class PrivacyHostShieldHost
     {
         if (_hwnd == IntPtr.Zero) return;
         RelayoutToVirtualScreen();
-        try { SetWindowDisplayAffinity(_hwnd, WdaExcludeFromCapture); } catch { /* ignore */ }
         ShowWindow(_hwnd, 8); // SW_SHOWNA
         NativeMethods.SetWindowPos(
             _hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
@@ -368,36 +399,44 @@ public static class PrivacyHostShieldHost
         if (!GetClientRect(hWnd, out var rc)) return;
         var w = Math.Max(1, rc.Right - rc.Left);
         var h = Math.Max(1, rc.Bottom - rc.Top);
+        var deepBlack = Volatile.Read(ref _appearance) == 1;
         using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.HighQuality;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.Clear(Color.FromArgb(15, 23, 42));
-            if (_wallpaper != null)
+            if (deepBlack)
             {
-                // Cover 裁切居中
-                var iw = _wallpaper.Width;
-                var ih = _wallpaper.Height;
-                var scale = Math.Max(w / (float)iw, h / (float)ih);
-                var dw = iw * scale;
-                var dh = ih * scale;
-                var dx = (w - dw) * 0.5f;
-                var dy = (h - dh) * 0.5f;
-                g.DrawImage(_wallpaper, dx, dy, dw, dh);
+                g.Clear(Color.Black);
             }
             else
             {
-                using var brush = new LinearGradientBrush(
-                    new Rectangle(0, 0, w, h),
-                    Color.FromArgb(30, 58, 95),
-                    Color.FromArgb(120, 160, 120),
-                    45f);
-                g.FillRectangle(brush, 0, 0, w, h);
+                g.Clear(Color.FromArgb(15, 23, 42));
+                if (_wallpaper != null)
+                {
+                    // Cover 裁切居中
+                    var iw = _wallpaper.Width;
+                    var ih = _wallpaper.Height;
+                    var scale = Math.Max(w / (float)iw, h / (float)ih);
+                    var dw = iw * scale;
+                    var dh = ih * scale;
+                    var dx = (w - dw) * 0.5f;
+                    var dy = (h - dh) * 0.5f;
+                    g.DrawImage(_wallpaper, dx, dy, dw, dh);
+                }
+                else
+                {
+                    using var brush = new LinearGradientBrush(
+                        new Rectangle(0, 0, w, h),
+                        Color.FromArgb(30, 58, 95),
+                        Color.FromArgb(120, 160, 120),
+                        45f);
+                    g.FillRectangle(brush, 0, 0, w, h);
+                }
             }
 
             using var tipFont = new Font("Segoe UI", 18f, FontStyle.Regular, GraphicsUnit.Pixel);
-            using var tipBrush = new SolidBrush(Color.FromArgb(220, 255, 255, 255));
+            using var tipBrush = new SolidBrush(Color.FromArgb(deepBlack ? 160 : 220, 255, 255, 255));
             using var shadow = new SolidBrush(Color.FromArgb(120, 0, 0, 0));
             const string tip = "隐私屏保 · 远程投影进行中";
             var size = g.MeasureString(tip, tipFont);
@@ -489,9 +528,6 @@ public static class PrivacyHostShieldHost
 
     [DllImport("user32.dll")]
     private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);

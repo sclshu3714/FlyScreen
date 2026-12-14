@@ -8,12 +8,14 @@
         Foreground="{DynamicResource Text}"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         FontSize="13">
-  <DockPanel Margin="16">
-    <ui:ButtonGroup DockPanel.Dock="Bottom" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
-      <ui:Button Content="取消" Click="Cancel_Click"/>
-      <ui:Button Content="保存" Appearance="Primary" IsDefault="True" Click="Save_Click"/>
-    </ui:ButtonGroup>
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource DlgFooter}">
+      <ui:ButtonGroup HorizontalAlignment="Right" Spacing="8" VerticalAlignment="Center">
+        <ui:Button Content="取消" Style="{StaticResource DlgNormalBtn}" Margin="0" Click="Cancel_Click"/>
+        <ui:Button Content="保存" Style="{StaticResource DlgPrimaryBtn}" IsDefault="True" Click="Save_Click"/>
+      </ui:ButtonGroup>
+    </Border>
+    <ScrollViewer Margin="16,16,16,0" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="FieldsHost"/>
     </ScrollViewer>
   </DockPanel>

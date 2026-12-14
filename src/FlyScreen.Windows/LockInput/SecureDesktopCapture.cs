@@ -2,19 +2,24 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using FlyScreen.Native;
+using FlyScreen.ScreenExtend;
 
 namespace FlyScreen.LockInput;
 
 /// <summary>
-/// 在当前输入桌面（含 Winlogon/UAC）上 GDI 抓屏。
-/// 须由 SYSTEM 会话助手线程调用（先 SetThreadDesktop）。
-/// BitBlt 在输入桌面锁内完成；JPEG 编码在锁外，避免堵住键鼠注入。
+/// 在交互会话抓屏（锁屏/UAC 时含 Winlogon 画面）。
+/// 优先 DXGI Desktop Duplication，失败再回落 GDI BitBlt。
+/// 隐私遮罩不设 ExcludeFromCapture，抓帧与物理屏一致为风景/深黑。须由 SYSTEM 会话助手调用。
 /// </summary>
 public static class SecureDesktopCapture
 {
     public readonly record struct Frame(byte[] Jpeg, int Width, int Height);
 
     private readonly record struct RawFrame(byte[] Bgra, int Width, int Height, int Stride);
+
+    private static readonly object DxgiGate = new();
+    private static DxgiDesktopDuplicator? _dxgi;
+    private static MonitorRect _dxgiMonitor;
 
     /// <summary>抓取当前输入桌面的指定矩形；宽高无效时抓主屏全屏。</summary>
     public static Frame? CaptureJpeg(
@@ -110,6 +115,105 @@ public static class SecureDesktopCapture
         if (width <= 0 || height <= 0)
             return null;
 
+        // DXGI：隐私遮罩进帧，接收端与物理屏一致看到屏保（不再露系统锁屏）
+        var dxgi = TryCaptureDxgi(left, top, width, height, drawCursor);
+        if (dxgi != null)
+            return dxgi;
+
+        return CaptureBgraGdi(left, top, width, height, drawCursor);
+    }
+
+    private static RawFrame? TryCaptureDxgi(int left, int top, int width, int height, bool drawCursor)
+    {
+        lock (DxgiGate)
+        {
+            try
+            {
+                var mon = ResolveMonitor(left, top, width, height);
+                if (_dxgi == null)
+                    _dxgi = new DxgiDesktopDuplicator();
+                if (!_dxgi.IsOpen
+                    || _dxgiMonitor.Left != mon.Left
+                    || _dxgiMonitor.Top != mon.Top
+                    || _dxgiMonitor.Width != mon.Width
+                    || _dxgiMonitor.Height != mon.Height)
+                {
+                    if (!_dxgi.TryOpen(mon))
+                        return null;
+                    _dxgiMonitor = mon;
+                }
+
+                // 锁屏切桌面后偶发无新帧：多试两次
+                DxgiDesktopDuplicator.Frame? frame = null;
+                for (var i = 0; i < 3 && frame == null; i++)
+                    frame = _dxgi.TryCapture(40, blendCursor: drawCursor);
+                if (frame == null)
+                    return null;
+
+                var f = frame.Value;
+                if (left == mon.Left && top == mon.Top && width == mon.Width && height == mon.Height
+                    && f.Width == width && f.Height == height)
+                    return new RawFrame(f.Bgra, f.Width, f.Height, f.Stride);
+
+                return CropBgra(f.Bgra, f.Width, f.Height, f.Stride,
+                    left - mon.Left, top - mon.Top, width, height);
+            }
+            catch
+            {
+                try { _dxgi?.Close(); } catch { /* ignore */ }
+                return null;
+            }
+        }
+    }
+
+    private static MonitorRect ResolveMonitor(int left, int top, int width, int height)
+    {
+        try
+        {
+            foreach (var m in DisplayMonitorEnum.GetAll())
+            {
+                if (m.Left == left && m.Top == top && m.Width == width && m.Height == height)
+                    return m;
+            }
+
+            foreach (var m in DisplayMonitorEnum.GetAll())
+            {
+                if (left >= m.Left && top >= m.Top
+                    && left + width <= m.Right && top + height <= m.Bottom)
+                    return m;
+            }
+
+            var primary = DisplayMonitorEnum.GetAll().FirstOrDefault(m => m.IsPrimary);
+            if (primary.Width > 0)
+                return primary;
+        }
+        catch { /* ignore */ }
+
+        return new MonitorRect(left, top, width, height, IsPrimary: true);
+    }
+
+    private static RawFrame? CropBgra(
+        byte[] src, int srcW, int srcH, int srcStride,
+        int x, int y, int w, int h)
+    {
+        if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > srcW || y + h > srcH)
+            return new RawFrame(src, srcW, srcH, srcStride);
+
+        var stride = w * 4;
+        var dst = new byte[stride * h];
+        for (var row = 0; row < h; row++)
+        {
+            Buffer.BlockCopy(
+                src, (y + row) * srcStride + x * 4,
+                dst, row * stride,
+                stride);
+        }
+
+        return new RawFrame(dst, w, h, stride);
+    }
+
+    private static RawFrame? CaptureBgraGdi(int left, int top, int width, int height, bool drawCursor)
+    {
         var screenDc = NativeMethods.GetDC(IntPtr.Zero);
         if (screenDc == IntPtr.Zero) return null;
         var memDc = NativeMethods.CreateCompatibleDC(screenDc);

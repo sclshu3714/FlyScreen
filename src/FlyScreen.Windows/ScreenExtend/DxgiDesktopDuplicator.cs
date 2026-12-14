@@ -91,7 +91,8 @@ public sealed class DxgiDesktopDuplicator : IDisposable
     private const int DxgiErrorWaitTimeout = unchecked((int)0x887A0027);
 
     /// <summary>抓一帧。超时/无更新返回 null（可复用上一帧策略由调用方决定）。</summary>
-    public Frame? TryCapture(int timeoutMs = 16)
+    /// <param name="blendCursor">是否叠软件光标；false 时也不看 <see cref="ProjectionHostCursor.SuppressCapturedCursor"/>。</param>
+    public Frame? TryCapture(int timeoutMs = 16, bool blendCursor = true)
     {
         if (_duplication == null || _device == null || _context == null || _staging == null)
             return null;
@@ -126,7 +127,8 @@ public sealed class DxgiDesktopDuplicator : IDisposable
                         Marshal.Copy(map.DataPointer, bytes, 0, bytes.Length);
 
                     // 远程回控时不叠光标；否则软件绘系统指针（DXGI 不含硬件光标）
-                    if (!ProjectionHostCursor.SuppressCapturedCursor)
+                    // 隐私遮罩不设 ExcludeFromCapture，故进帧供接收端显示屏保
+                    if (blendCursor && !ProjectionHostCursor.SuppressCapturedCursor)
                         ProjectionCursorOverlay.TryBlendOntoBgra(bytes, _width, _height, stride, _monitor);
 
                     return new Frame(bytes, _width, _height, stride);

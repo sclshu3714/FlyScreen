@@ -16,6 +16,14 @@ public static class LinuxPrivacyHostShield
     private static IntPtr _gc;
     private static IntPtr _blankCursor;
     private static int _visible;
+    private static int _appearance;
+
+    /// <summary>0=渐变风景色 1=深黑；Show 前设置。</summary>
+    public static int Appearance
+    {
+        get => Volatile.Read(ref _appearance);
+        set => Interlocked.Exchange(ref _appearance, value == 1 ? 1 : 0);
+    }
 
     public static void Show()
     {
@@ -70,9 +78,10 @@ public static class LinuxPrivacyHostShield
         var w = XDisplayWidth(_display, screen);
         var h = XDisplayHeight(_display, screen);
 
+        var deepBlack = Volatile.Read(ref _appearance) == 1;
         if (XAllocNamedColor(_display,
                 XDefaultColormap(_display, screen),
-                "#0F172A",
+                deepBlack ? "#000000" : "#0F172A",
                 out var exact,
                 out _) == 0)
         {
@@ -98,7 +107,10 @@ public static class LinuxPrivacyHostShield
         }
 
         _gc = XCreateGC(_display, _window, 0, IntPtr.Zero);
-        DrawGradient(_display, _window, _gc, w, h);
+        if (deepBlack)
+            DrawSolidBlack(_display, _window, _gc, w, h);
+        else
+            DrawGradient(_display, _window, _gc, w, h);
         XSetWindowBackgroundPixmap(_display, _window, IntPtr.Zero);
         try
         {
@@ -114,6 +126,18 @@ public static class LinuxPrivacyHostShield
         catch { /* ignore */ }
         XMapRaised(_display, _window);
         XFlush(_display);
+    }
+
+    private static void DrawSolidBlack(IntPtr dpy, IntPtr win, IntPtr gc, int w, int h)
+    {
+        if (gc == IntPtr.Zero) return;
+        XSetForeground(dpy, gc, 0);
+        for (var y = 0; y < h; y++)
+            XDrawLine(dpy, win, gc, 0, y, w, y);
+
+        const string tip = "隐私屏保 · 远程投影进行中";
+        XSetForeground(dpy, gc, 0xA0A0A8);
+        XDrawString(dpy, win, gc, Math.Max(0, w / 2 - 140), (int)(h * 0.84), tip, tip.Length);
     }
 
     private static void DrawGradient(IntPtr dpy, IntPtr win, IntPtr gc, int w, int h)

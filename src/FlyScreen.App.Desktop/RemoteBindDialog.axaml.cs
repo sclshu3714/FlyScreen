@@ -59,6 +59,9 @@ public partial class RemoteBindDialog : Window
         dlg.ResolutionLabel.Text = Loc.T("Net.BindResolution");
         dlg.BitrateLabel.Text = Loc.T("Net.BindBitrate");
         dlg.QualityLabel.Text = Loc.T("Net.BindQuality");
+        dlg.PrivacyCheck.Content = Loc.T("Net.BindPrivacy");
+        ToolTip.SetTip(dlg.PrivacyCheck, Loc.T("Net.BindPrivacyTip"));
+        dlg.PrivacyStyleLabel.Text = Loc.T("Net.BindPrivacyStyle");
         dlg.CancelBtn.Content = Loc.T("Dlg.Cancel");
         dlg.OkBtn.Content = Loc.T("Net.BindOk");
 
@@ -69,6 +72,9 @@ public partial class RemoteBindDialog : Window
         dlg.PrivacyCheck.IsChecked = settings?.ProjectionPrivacyHostShield == true;
         dlg._suppressRelayReload = false;
         dlg.RelayCheck.IsCheckedChanged += dlg.RelayCheck_Changed;
+        dlg.PrivacyCheck.IsCheckedChanged += dlg.PrivacyCheck_Changed;
+        dlg.FillPrivacyStyleCombo(settings?.ProjectionPrivacyHostShieldStyle ?? 0);
+        dlg.UpdatePrivacyStyleEnabled();
 
         var initial = targetsFactory != null ? targetsFactory(relayOn) : targets;
         if (initial.Count == 0) return null;
@@ -77,6 +83,26 @@ public partial class RemoteBindDialog : Window
 
         await dlg.ShowDialog(owner).ConfigureAwait(true);
         return dlg._accepted ? dlg.Result : null;
+    }
+
+    private void PrivacyCheck_Changed(object? sender, RoutedEventArgs e) => UpdatePrivacyStyleEnabled();
+
+    private void UpdatePrivacyStyleEnabled()
+    {
+        var on = PrivacyCheck.IsChecked == true;
+        PrivacyStyleCombo.IsEnabled = on;
+        PrivacyStyleLabel.Opacity = on ? 1 : 0.55;
+    }
+
+    private void FillPrivacyStyleCombo(int style)
+    {
+        var items = new List<NamedIntItem>
+        {
+            new(PrivacyHostShieldStyles.Image, Loc.T("Net.BindPrivacyStyleImage")),
+            new(PrivacyHostShieldStyles.DeepBlack, Loc.T("Net.BindPrivacyStyleBlack"))
+        };
+        PrivacyStyleCombo.ItemsSource = items;
+        PrivacyStyleCombo.SelectedIndex = IndexOf(items, PrivacyHostShieldStyles.Clamp(style));
     }
 
     private void LoadTargets(IReadOnlyList<RemoteBindingHelper.LayoutTarget> targets, string? currentDeviceId)
@@ -171,7 +197,10 @@ public partial class RemoteBindDialog : Window
             OperatorRelay = RelayCheck.IsChecked == true,
             ViaOperatorRelay = t.PositionLabel.Contains("relay", StringComparison.OrdinalIgnoreCase)
                 || t.Label.Contains("经本机", StringComparison.Ordinal),
-            PrivacyHostShield = PrivacyCheck.IsChecked == true
+            PrivacyHostShield = PrivacyCheck.IsChecked == true,
+            PrivacyHostShieldStyle = PrivacyStyleCombo.SelectedItem is NamedIntItem ps
+                ? PrivacyHostShieldStyles.Clamp(ps.Value)
+                : PrivacyHostShieldStyles.Image
         };
         _accepted = true;
         Close();

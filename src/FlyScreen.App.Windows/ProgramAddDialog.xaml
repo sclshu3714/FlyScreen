@@ -14,10 +14,11 @@
         FontFamily="Microsoft YaHei UI, Segoe UI"
         FontSize="13">
   <DockPanel>
-    <Border DockPanel.Dock="Bottom" Padding="20,4,20,16">
-      <ui:ButtonGroup HorizontalAlignment="Right" Spacing="8">
-        <ui:Button x:Name="CancelBtn" Content="取消" IsCancel="True" Click="Cancel_Click"/>
-        <ui:Button x:Name="SaveBtn" Content="保存" Appearance="Primary"
+    <Border DockPanel.Dock="Bottom" Style="{StaticResource DlgFooter}">
+      <ui:ButtonGroup HorizontalAlignment="Right" Spacing="8" VerticalAlignment="Center">
+        <ui:Button x:Name="CancelBtn" Content="取消" Style="{StaticResource DlgNormalBtn}" Margin="0"
+                   IsCancel="True" Click="Cancel_Click"/>
+        <ui:Button x:Name="SaveBtn" Content="保存" Style="{StaticResource DlgPrimaryBtn}"
                    IsDefault="True" Click="Save_Click"/>
       </ui:ButtonGroup>
     </Border>

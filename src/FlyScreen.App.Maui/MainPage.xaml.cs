@@ -2063,6 +2063,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
             _slots.Add(slot);
         }
 
+        MachineSlot.SyncLocalLayoutIndices(_slots);
         RemoteBindingHelper.ApplyToSlots(_slots, _host.Settings);
         _selected = null;
     }
@@ -3130,6 +3131,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     private void RefreshSlotStatuses()
     {
         if (!_pageAlive || Handler is null) return;
+        MachineSlot.SyncLocalLayoutIndices(_slots);
         foreach (var st in _host.Connections.GetConfiguredPeerStatuses())
         {
             var slot = _slots.FirstOrDefault(s =>
@@ -3173,6 +3175,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         _twoRow = twoRow;
         SetLayoutSegIndex(twoRow ? 1 : 0);
         foreach (var s in _slots) s.SetLayoutHint(_twoRow);
+        MachineSlot.SyncLocalLayoutIndices(_slots);
         RebuildMatrix();
     }
 
@@ -6478,7 +6481,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
                 remoteControl: true,
                 jpegQuality: choice.JpegQuality,
                 relayPeer: relayPeer,
-                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
+                privacyHostShield: choice.PrivacyHostShield,
+                privacyHostShieldStyle: choice.PrivacyHostShieldStyle).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
@@ -6672,7 +6676,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
                 fps: remembered.Fps,
                 remoteControl: true,
                 jpegQuality: remembered.JpegQuality,
-                privacyHostShield: remembered.PrivacyHostShield).ConfigureAwait(true);
+                privacyHostShield: remembered.PrivacyHostShield,
+                privacyHostShieldStyle: remembered.PrivacyHostShieldStyle).ConfigureAwait(true);
             if (!ok)
             {
                 StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
@@ -7408,7 +7413,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
                 fps: choice.Fps,
                 remoteControl: true,
                 jpegQuality: choice.JpegQuality,
-                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
+                privacyHostShield: choice.PrivacyHostShield,
+                privacyHostShieldStyle: choice.PrivacyHostShieldStyle).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);

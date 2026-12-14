@@ -17,6 +17,8 @@ public sealed class RemoteProjectChoice
     public bool ViaOperatorRelay { get; init; }
     /// <summary>设备管理：Host 源机启动隐私屏保。</summary>
     public bool PrivacyHostShield { get; init; }
+    /// <summary>隐私屏保外观：0=风景图 1=深黑。</summary>
+    public int PrivacyHostShieldStyle { get; init; }
 
     public static RemoteProjectChoice FromSettings(AppSettings settings, string deviceId)
         => new()
@@ -27,7 +29,8 @@ public sealed class RemoteProjectChoice
             Fps = ProjectionDisplayPresets.RememberedFps(settings),
             JpegQuality = ProjectionDisplayPresets.RememberedJpegQuality(settings),
             OperatorRelay = settings.ProjectionOperatorRelay,
-            PrivacyHostShield = settings.ProjectionPrivacyHostShield
+            PrivacyHostShield = settings.ProjectionPrivacyHostShield,
+            PrivacyHostShieldStyle = PrivacyHostShieldStyles.Clamp(settings.ProjectionPrivacyHostShieldStyle)
         };
 
     public void WriteRemembered(AppSettings settings)
@@ -38,6 +41,7 @@ public sealed class RemoteProjectChoice
         settings.ScreenExtendJpegQuality = ProjectionDisplayPresets.ClampJpegQuality(JpegQuality);
         settings.ProjectionOperatorRelay = OperatorRelay;
         settings.ProjectionPrivacyHostShield = PrivacyHostShield;
+        settings.ProjectionPrivacyHostShieldStyle = PrivacyHostShieldStyles.Clamp(PrivacyHostShieldStyle);
     }
 }
 

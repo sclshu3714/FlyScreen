@@ -659,6 +659,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
         };
         Projection.Configure(DisplayProjectionMode.Clone, choice, LayoutEdgeSide.Unknown);
         Projection.ReleaseExtend();
+        LinuxPrivacyHostShield.Appearance = PrivacyHostShieldStyles.Clamp(req.PrivacyHostShieldStyle);
         HostPrivacy.SetRequested(req.PrivacyHostShield);
 
         if (ScreenExtend.IsActive)

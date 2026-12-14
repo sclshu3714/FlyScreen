@@ -4,12 +4,17 @@
         x:Class="FlyScreen.DesktopUi.ProgramSettingsWindow"
         Title="设置" Width="420" Height="520"
         WindowStartupLocation="CenterOwner">
-  <DockPanel Margin="16">
-    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
-      <ui:Button Content="取消" Width="88" Click="Cancel_Click"/>
-      <ui:Button Content="保存" Width="88" Click="Save_Click"/>
-    </StackPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <Window.Styles>
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
+  </Window.Styles>
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Classes="dlgFooter">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" VerticalAlignment="Center">
+        <ui:Button Content="取消" Classes="dlgNormal" Click="Cancel_Click"/>
+        <ui:Button Content="保存" Classes="dlgPrimary" Click="Save_Click"/>
+      </StackPanel>
+    </Border>
+    <ScrollViewer Margin="16,16,16,0" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="FieldsHost" Spacing="6"/>
     </ScrollViewer>
   </DockPanel>

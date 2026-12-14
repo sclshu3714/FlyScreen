@@ -127,7 +127,8 @@ public partial class MainWindow : Window
                 remote, LocalPeerIdentity.MachineName,
                 preferredWidth: choice.Width, preferredHeight: choice.Height,
                 fps: choice.Fps, remoteControl: true, jpegQuality: choice.JpegQuality,
-                privacyHostShield: choice.PrivacyHostShield)
+                privacyHostShield: choice.PrivacyHostShield,
+                privacyHostShieldStyle: choice.PrivacyHostShieldStyle)
                 .ConfigureAwait(true);
             if (!ok)
             {
@@ -3171,6 +3172,8 @@ public partial class MainWindow : Window
             _slots[i].Index = i;
             _slots[i].SetLayoutHint(twoRow);
         }
+
+        MachineSlot.SyncLocalLayoutIndices(_slots);
     }
 
     private void ApplyLayoutFromSettings()
@@ -3211,6 +3214,7 @@ public partial class MainWindow : Window
             slot.RefreshStatus();
         }
 
+        MachineSlot.SyncLocalLayoutIndices(_slots);
         ApplyLayoutGrid();
         RefreshSlotBoundRemotes();
         RefreshDiscovery();
@@ -3826,7 +3830,8 @@ public partial class MainWindow : Window
                 remoteControl: true,
                 jpegQuality: choice.JpegQuality,
                 relayPeer: relayPeer,
-                privacyHostShield: choice.PrivacyHostShield).ConfigureAwait(true);
+                privacyHostShield: choice.PrivacyHostShield,
+                privacyHostShieldStyle: choice.PrivacyHostShieldStyle).ConfigureAwait(true);
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
@@ -4013,7 +4018,8 @@ public partial class MainWindow : Window
                 fps: remembered.Fps,
                 remoteControl: true,
                 jpegQuality: remembered.JpegQuality,
-                privacyHostShield: remembered.PrivacyHostShield).ConfigureAwait(true);
+                privacyHostShield: remembered.PrivacyHostShield,
+                privacyHostShieldStyle: remembered.PrivacyHostShieldStyle).ConfigureAwait(true);
             if (!ok)
             {
                 StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
