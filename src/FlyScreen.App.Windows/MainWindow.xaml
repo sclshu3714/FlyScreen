@@ -385,7 +385,7 @@
 
                                 <!-- 布局操作：库工具条，置于矩阵上方左侧，无底色无边框 -->
                                 <DockPanel Margin="0,0,0,8">
-                                    <ui:ToolBar x:Name="LayoutActionsBar" DisplayMode="IconAndText" HorizontalAlignment="Stretch"
+                                    <ui:ToolBar x:Name="LayoutActionsBar" DisplayMode="Auto" HorizontalAlignment="Stretch"
                                                 Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
                                         <ui:ToolBarItem x:Name="AddMachineBtn" Header="添加电脑" Click="AddMachine_Click">
                                             <ui:ToolBarItem.Icon>
@@ -1010,7 +1010,7 @@
                        Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                     <!-- 传输操作：库工具条，无底色无边框 -->
-                    <ui:ToolBar Grid.Row="1" DisplayMode="IconAndText" Margin="0,0,0,8" HorizontalAlignment="Stretch"
+                    <ui:ToolBar Grid.Row="1" DisplayMode="Auto" Margin="0,0,0,8" HorizontalAlignment="Stretch"
                                 Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
                         <ui:ToolBarItem x:Name="DirectTransferBtn" Header="直接传输…" Click="DirectTransfer_Click">
                             <ui:ToolBarItem.Icon>
@@ -1088,7 +1088,7 @@
                             <ui:TextBlock x:Name="ProgHintText" Grid.Row="1" Text="管理可单文件运行的脚本与程序。"
                                        Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,10" TextWrapping="Wrap"/>
                             <ui:ToolBar x:Name="ProgToolBar" Grid.Row="2" Margin="0,0,0,10"
-                                          DisplayMode="IconAndText" HorizontalAlignment="Stretch"
+                                          DisplayMode="Auto" HorizontalAlignment="Stretch"
                                           Background="Transparent" BorderThickness="0"
                                           Padding="0" MinHeight="0">
                                     <ui:ToolBarItem x:Name="ProgAddItem" Header="添加程序"

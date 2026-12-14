@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="FlyScreen.Ui.Avalonia" Version="0.1.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\FlyScreen.Core\FlyScreen.Core.csproj" />
@@ -21,7 +22,4 @@
   <ItemGroup>
     
     </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="G:\Source\Repos\FlyScreen.Ui\src\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" />
-  </ItemGroup>
 </Project>

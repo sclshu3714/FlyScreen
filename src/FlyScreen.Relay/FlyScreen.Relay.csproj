@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="FlyScreen.Ui.Icons" Version="0.1.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="MySqlConnector" Version="3.0.0" />
   </ItemGroup>
@@ -23,7 +24,4 @@
   <ItemGroup>
     
     </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="G:\Source\Repos\FlyScreen.Ui\src\FlyScreen.Ui.Icons\FlyScreen.Ui.Icons.csproj" PrivateAssets="all" />
-  </ItemGroup>
 </Project>

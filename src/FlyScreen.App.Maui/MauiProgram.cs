@@ -57,6 +57,17 @@ public static class MauiProgram
             try { edit.PrivateImeOptions = null; } catch { /* ignore */ }
         });
 
+        // 一体壳 TextBox/PasswordBox：关掉 IncludeFontPadding + 清 EditText 内边距，避免圆点/中文下半截被裁
+        Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenEntryClipFix", (handler, _) =>
+        {
+            if (handler.PlatformView is not Android.Widget.EditText edit) return;
+            edit.SetIncludeFontPadding(false);
+            edit.Gravity = Android.Views.GravityFlags.CenterVertical | Android.Views.GravityFlags.Start;
+            edit.SetPadding(0, 0, 0, 0);
+            edit.SetMinHeight(0);
+            edit.SetMinimumHeight(0);
+        });
+
         // RadioButton 首次可见时常吃到 Material 夜间深色底；强制透明背景
         Microsoft.Maui.Handlers.RadioButtonHandler.Mapper.AppendToMapping("FlyScreenRadioChrome", (handler, view) =>
         {

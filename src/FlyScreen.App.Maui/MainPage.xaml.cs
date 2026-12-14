@@ -1983,11 +1983,12 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         if (ConnColOp != null) ConnColOp.Text = Loc.T("Net.Col.Action");
         DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
         DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
-        MauiAppIcons.SetIconButton(RefreshDiscoveryBtn, IconCodes.Refresh, Loc.T("Net.RefreshDiscovery"), 16, 6);
-        if (DevFilterAll != null) DevFilterAll.Text = Loc.T("Net.Filter.All");
-        if (DevFilterLocal != null) DevFilterLocal.Text = Loc.T("Net.Filter.Local");
-        if (DevFilterRemote != null) DevFilterRemote.Text = Loc.T("Net.Filter.Remote");
-        if (DevFilterService != null) DevFilterService.Text = Loc.T("Net.Filter.Service");
+        if (RefreshDiscoveryBtn != null)
+            RefreshDiscoveryBtn.Header = Loc.T("Net.RefreshDiscovery");
+        if (DevFilterAll != null) DevFilterAll.Header = Loc.T("Net.Filter.All");
+        if (DevFilterLocal != null) DevFilterLocal.Header = Loc.T("Net.Filter.Local");
+        if (DevFilterRemote != null) DevFilterRemote.Header = Loc.T("Net.Filter.Remote");
+        if (DevFilterService != null) DevFilterService.Header = Loc.T("Net.Filter.Service");
         if (DevColName != null) DevColName.Text = Loc.T("Net.Col.DeviceName");
         if (DevColKind != null) DevColKind.Text = Loc.T("Net.Col.Kind");
         if (DevColAddr != null) DevColAddr.Text = Loc.T("Net.Col.Address");

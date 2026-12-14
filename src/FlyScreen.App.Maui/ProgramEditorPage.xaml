@@ -11,7 +11,7 @@
   <Grid x:Name="RootLayout" RowDefinitions="Auto,*,Auto" Padding="12" RowSpacing="8">
     <!-- 工具条：库 ui:ToolBar（MAUI 的 Items 只读，条目在 code-behind 构建） -->
     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-      <ui:ToolBar x:Name="EditorToolBar" Grid.Column="0" DisplayMode="Auto" HorizontalOptions="Start" />
+      <ui:ToolBar x:Name="EditorToolBar" Grid.Column="0" DisplayMode="Auto" HorizontalOptions="Fill" />
       <ui:ButtonGroup Grid.Column="1" Spacing="6" VerticalOptions="Center">
         <ui:ButtonGroup.Items>
           <ui:Button x:Name="BtnRun" Appearance="Primary" Text="运行" Clicked="Run_Clicked" />

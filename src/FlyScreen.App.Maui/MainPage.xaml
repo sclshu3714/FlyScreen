@@ -70,7 +70,7 @@
                                                Clicked="SyncKey_Clicked" />
                                     </HorizontalStackLayout>
                                 </Grid>
-                                <ui:SecurePasswordBox x:Name="KeyEntry" HeightRequest="40" HorizontalOptions="Fill" />
+                                <ui:SecurePasswordBox x:Name="KeyEntry" HorizontalOptions="Fill" />
                                 <ui:TextBlock x:Name="SecurityHintText" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
                                    TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                                 <ui:TextBlock x:Name="SecuritySyncHintText"
@@ -105,7 +105,7 @@
                                 <!-- 布局操作：库工具条，置于矩阵上方左侧 -->
                                 <Grid x:Name="LayoutActions" Grid.Row="2" Margin="0,0,0,10">
                                     <ui:ToolBar Grid.Row="2" x:Name="LayoutActionsBar" HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
-                                            DisplayMode="IconAndText" BackgroundColor="Transparent">
+                                            DisplayMode="Auto" BackgroundColor="Transparent">
                                         <ui:ToolBarItem x:Name="AddMachineBtn" Header="添加" Clicked="AddPeer_Clicked">
                                             <ui:ToolBarItem.Icon>
                                                 <ui:SymbolIcon Symbol="Add" IconSize="16" />
@@ -123,7 +123,11 @@
                                         </ui:ToolBarItem>
                                         <!-- 手机：按需打开触控板，控制布局中选中的对端电脑 -->
                                         <ui:ToolBarItem x:Name="TouchpadBtn" Header="触控板" IsVisible="False"
-                                                    Clicked="OpenTouchpad_Clicked" />
+                                                    Clicked="OpenTouchpad_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="Keyboard" IconSize="16" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
                                     </ui:ToolBar>
                                 </Grid>
 
@@ -488,44 +492,40 @@
                                            Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
                                            TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
-                                    <HorizontalStackLayout Grid.Row="1" Spacing="8" VerticalOptions="Center">
-                                        <ui:Button x:Name="RefreshDiscoveryBtn" Text="刷新发现" HeightRequest="34" Padding="12,0"
-                                            Appearance="Secondary"
-                                            Clicked="RefreshDiscovery_Clicked">
-                                            <ui:Button.Icon>
+                                    <!-- Auto：图文 → 仅图标 → 更多（窄屏不再裁切「服务」等） -->
+                                    <ui:ToolBar Grid.Row="1" x:Name="DeviceMgmtToolBar" HorizontalOptions="Fill" Padding="0"
+                                            DisplayMode="Auto" BackgroundColor="Transparent" ButtonAppearance="Secondary">
+                                        <ui:ToolBarItem x:Name="RefreshDiscoveryBtn" Header="刷新发现" HeightRequest="34"
+                                                    Clicked="RefreshDiscovery_Clicked">
+                                            <ui:ToolBarItem.Icon>
                                                 <ui:SymbolIcon Symbol="Refresh" IconSize="14" />
-                                            </ui:Button.Icon>
-                                        </ui:Button>
-                                        <ui:ButtonGroup x:Name="DevFilterSeg" HorizontalOptions="Start" Orientation="Horizontal" Spacing="8"
-                                                    VerticalOptions="Center">
-                                            <ui:ButtonGroup.Items>
-                                                <ui:Button x:Name="DevFilterAll" Text="全部" Appearance="SoftPrimary"
-                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
-                                                    <ui:Button.Icon>
-                                                        <ui:SymbolIcon Symbol="List" IconSize="14" />
-                                                    </ui:Button.Icon>
-                                                </ui:Button>
-                                                <ui:Button x:Name="DevFilterLocal" Text="本地" Appearance="Secondary"
-                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
-                                                    <ui:Button.Icon>
-                                                        <ui:SymbolIcon Symbol="Computer" IconSize="14" />
-                                                    </ui:Button.Icon>
-                                                </ui:Button>
-                                                <ui:Button x:Name="DevFilterRemote" Text="远程" Appearance="Secondary"
-                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
-                                                    <ui:Button.Icon>
-                                                        <ui:SymbolIcon Symbol="Connect" IconSize="14" />
-                                                    </ui:Button.Icon>
-                                                </ui:Button>
-                                                <ui:Button x:Name="DevFilterService" Text="服务" Appearance="Secondary"
-                                                       Padding="14,0" HeightRequest="34" Clicked="DevFilter_Clicked">
-                                                    <ui:Button.Icon>
-                                                        <ui:SymbolIcon Symbol="Network" IconSize="14" />
-                                                    </ui:Button.Icon>
-                                                </ui:Button>
-                                            </ui:ButtonGroup.Items>
-                                        </ui:ButtonGroup>
-                                    </HorizontalStackLayout>
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                        <ui:ToolBarItem x:Name="DevFilterAll" Header="全部" Appearance="SoftPrimary"
+                                                    HeightRequest="34" Clicked="DevFilter_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="List" IconSize="14" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                        <ui:ToolBarItem x:Name="DevFilterLocal" Header="本地" HeightRequest="34"
+                                                    Clicked="DevFilter_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="Computer" IconSize="14" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                        <ui:ToolBarItem x:Name="DevFilterRemote" Header="远程" HeightRequest="34"
+                                                    Clicked="DevFilter_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="Connect" IconSize="14" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                        <ui:ToolBarItem x:Name="DevFilterService" Header="服务" HeightRequest="34"
+                                                    Clicked="DevFilter_Clicked">
+                                            <ui:ToolBarItem.Icon>
+                                                <ui:SymbolIcon Symbol="Network" IconSize="14" />
+                                            </ui:ToolBarItem.Icon>
+                                        </ui:ToolBarItem>
+                                    </ui:ToolBar>
                                     <Border Grid.Row="2" Stroke="{DynamicResource Line}" StrokeThickness="1"
                                         BackgroundColor="{DynamicResource ListBg}"
                                         StrokeShape="RoundRectangle 8" Padding="0">
@@ -639,7 +639,7 @@
                         <!-- 传输操作：库工具条，无底色无边框 -->
                         <ui:ToolBar Grid.Row="1" x:Name="XferToolBarHost" HorizontalOptions="Fill" Padding="0"
                                 MinimumHeightRequest="0" BackgroundColor="Transparent"
-                                DisplayMode="IconAndText" SizeChanged="XferToolBarHost_SizeChanged">
+                                DisplayMode="Auto" SizeChanged="XferToolBarHost_SizeChanged">
                             <ui:ToolBarItem x:Name="DirectTransferBtn" Header="直接传输…" Clicked="DirectTransfer_Clicked">
                                 <ui:ToolBarItem.Icon>
                                     <ui:SymbolIcon Symbol="Upload" IconSize="16" />
@@ -749,7 +749,7 @@
                                 <ui:TextBlock x:Name="ProgTitleText" Text="程序" FontSize="15" FontAttributes="Bold" />
                                 <ui:TextBlock x:Name="ProgHintText" Grid.Row="1" Text="管理可单文件运行的脚本与程序。"
                                    TextColor="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,8" />
-                                <ui:ToolBar x:Name="ProgToolBar" Grid.Row="2" DisplayMode="IconAndText"
+                                <ui:ToolBar x:Name="ProgToolBar" Grid.Row="2" DisplayMode="Auto"
                                         HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
                                         BackgroundColor="Transparent" Margin="0,0,0,8" />
                                 <!-- 列宽严格等于容器宽；语言/状态/操作必显，窄屏可隐藏大小 -->

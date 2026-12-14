@@ -22,10 +22,8 @@
 
   <!-- 图标：App 启动时 AvaloniaIcon.RegisterToApplication（IconCatalog / Geo*） -->
   <Window.Resources>
-    <!-- 安全密钥输入框：库 PasswordBox 没有专属 ControlTheme，显式套用 Fluent TextBox 的模板再落本端配色，
-         否则样式选择器（精确类型匹配）与主题都落不到它身上，框体保持原生黑底+强调色描边 -->
-    <ControlTheme x:Key="SecurityKeyBoxTheme" TargetType="{x:Type ui:PasswordBox}"
-                  BasedOn="{StaticResource {x:Type TextBox}}">
+    <!-- 安全密钥：PasswordBox 为 Border 组合壳，不能 BasedOn TextBox 模板；属性落到壳并转发内嵌输入 -->
+    <ControlTheme x:Key="SecurityKeyBoxTheme" TargetType="{x:Type ui:PasswordBox}">
       <Setter Property="MinHeight" Value="40"/>
       <Setter Property="Height" Value="40"/>
       <Setter Property="Padding" Value="10,0"/>
@@ -520,7 +518,7 @@
                 <Grid Grid.Row="2" RowDefinitions="Auto,*" MinHeight="180">
                   <!-- 布局操作：库工具条，置于矩阵上方左侧，透明底无边框 -->
                   <DockPanel Margin="0,0,0,8">
-                    <ui:ToolBar x:Name="LayoutActionsBar" DisplayMode="IconAndText" HorizontalAlignment="Stretch"
+                    <ui:ToolBar x:Name="LayoutActionsBar" DisplayMode="Auto" HorizontalAlignment="Stretch"
                                 Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
                       <ui:ToolBar.Items>
                         <ui:ToolBarItem x:Name="AddMachineBtn" Header="添加电脑" Click="AddMachine_Click">
@@ -1004,7 +1002,7 @@
             <!-- 传输操作：库工具条，无底色无边框 -->
             <ui:ToolBar Grid.Row="1" x:Name="XferToolBar" Margin="0,0,0,8" HorizontalAlignment="Stretch"
                         Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
-                        DisplayMode="IconAndText">
+                        DisplayMode="Auto">
               <ui:ToolBar.Items>
                 <ui:ToolBarItem x:Name="DirectTransferBtn" Header="直接传输…" Click="DirectTransfer_Click">
                   <ui:ToolBarItem.Icon>
@@ -1111,7 +1109,7 @@
                   <ui:TextBlock x:Name="ProgTitleText" Text="程序" FontSize="15" FontWeight="SemiBold"/>
                   <ui:TextBlock x:Name="ProgHintText" Text="管理可单文件运行的脚本与程序。"
                              Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
-                  <ui:ToolBar x:Name="ProgToolBar" DisplayMode="IconAndText" HorizontalAlignment="Stretch"
+                  <ui:ToolBar x:Name="ProgToolBar" DisplayMode="Auto" HorizontalAlignment="Stretch"
                               Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
                               Margin="0,0,0,6"/>
                 </StackPanel>
