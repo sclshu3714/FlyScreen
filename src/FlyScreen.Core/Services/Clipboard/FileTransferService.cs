@@ -105,6 +105,33 @@ public sealed class FileTransferService
         }
     }
 
+    /// <summary>
+    /// 穿边/预取时是否应优先挂「纯图片文件」而非内联。
+    /// 仅当文件与内联属同一次复制（文件序号 +1 = 内联），或尚无更新内联时为 true；
+    /// 避免旧图片文件宣告压住后续截图等独立位图内联。
+    /// </summary>
+    public bool ShouldArmRemoteImageFilesFirst()
+    {
+        lock (_gate)
+        {
+            if (_remotePending == null) return false;
+            if (!ClipboardImagePaths.AreAllImageFiles(
+                    _remotePending.Files.Select(f => (
+                        string.IsNullOrWhiteSpace(f.FileName) ? "file.bin" : f.FileName,
+                        f.IsDirectory))))
+                return false;
+
+            if (_remoteInlinePending == null) return true;
+
+            // 同一次「复制图片」：先文件宣告 seq=N，再内联 seq=N+1
+            if (_remoteInlinePending.Sequence == _remotePending.Sequence + 1)
+                return true;
+
+            // 内联更新（如新截图）序号更大且非伴随 → 走内联
+            return _remoteInlinePending.Sequence <= _remotePending.Sequence;
+        }
+    }
+
     public bool OwnsDelayedClipboard => Volatile.Read(ref _ownsDelayedClipboard) != 0;
 
     /// <summary>对端宣告的文件名列表（用于剪贴板占位，启用“粘贴”菜单）。</summary>
@@ -445,14 +472,18 @@ public sealed class FileTransferService
 
         var summary = data.BuildSummary();
         var seq = NextSequence();
-        var keepFiles = data.Png is { Length: > 0 }; // 图片可与文件宣告并存（对齐本机 HDROP+位图）
         lock (_gate)
         {
             _localPendingInlineBlob = blob;
             _localPendingInlineSeq = seq;
             _localPendingInlineSummary = summary;
+            // 仅保留「同一次复制」的文件宣告（先 AnnounceLocalFiles 再本方法，序号紧邻）。
+            // 纯截图/位图也带 Png，若按 HasImage 一律保留会把上次图片文件宣告残留给对端。
+            var keepFiles = data.Png is { Length: > 0 }
+                && _localPending != null
+                && _localPending.Sequence == seq - 1;
             if (!keepFiles)
-                _localPending = null; // 纯文本/富文本覆盖未粘贴的文件宣告
+                _localPending = null;
         }
 
         var peers = _connections.ConfiguredPeers().Where(_connections.IsPeerReachable).ToList();
@@ -1403,21 +1434,29 @@ public sealed class FileTransferService
             ? Loc.T("Clip.Summary.Clipboard")
             : announce.Summary;
         // 拉取目标用会话 peer，避免 SourceMachine 与握手机名不一致导致「宣告了但粘贴空」
-        // 带图的内联可与文件宣告并存（预览「复制图片」→ jpg 文件 + 位图）
-        var keepFiles = announce.HasImage;
+        // 带图内联可与「紧邻前序」文件宣告并存（预览「复制图片」→ jpg + 位图）；
+        // 独立截图/位图虽 HasImage=true，但不得保留更早的旧文件宣告。
+        var allowFileCompanion = announce.HasImage;
         RegisterRemoteInline(new RemoteInlinePending(
-            announce.Sequence, peer, announce.TotalBytes, summary, legacyPngOnly), keepFiles);
+            announce.Sequence, peer, announce.TotalBytes, summary, legacyPngOnly), allowFileCompanion);
         NotifyStatus(Loc.T("Status.PeerCopiedInlineKb", display, summary, announce.TotalBytes / 1024.0));
         try { RemoteInlineAnnounced?.Invoke(); } catch { /* ignore */ }
     }
 
-    private void RegisterRemoteInline(RemoteInlinePending pending, bool keepFiles = false)
+    private void RegisterRemoteInline(RemoteInlinePending pending, bool allowFileCompanion = false)
     {
         lock (_gate)
         {
             _remoteInlinePending = pending;
+            var keepFiles = allowFileCompanion
+                && _remotePending != null
+                && _remotePending.Sequence == pending.Sequence - 1;
             if (!keepFiles)
-                _remotePending = null; // 无图内联覆盖未粘贴的文件
+            {
+                _remotePending = null;
+                _lastPasteReadyPaths = null;
+                _lastPasteEntries = null;
+            }
         }
     }
 

@@ -42,10 +42,8 @@ public sealed class DesktopClipboardCoordinator : IDisposable
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
         try
         {
-            // 纯图片文件已在 ArmRemoteFiles 路径处理；此处避免抢写
-            if (_settings.TransferFile
-                && _transfers.HasRemotePendingFiles
-                && _transfers.RemotePendingFilesAreImagesOnly)
+            // 同一次「复制图片」走文件+位图；独立截图内联不得被旧图片文件抢写
+            if (_settings.TransferFile && _transfers.ShouldArmRemoteImageFilesFirst())
             {
                 await ArmRemoteFilesAsync().ConfigureAwait(true);
                 return;

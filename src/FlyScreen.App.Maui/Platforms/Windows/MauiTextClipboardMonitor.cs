@@ -58,8 +58,7 @@ public sealed class MauiTextClipboardMonitor : IDisposable
     {
         if (!_settings.ShareClipboard) return;
 
-        if (_settings.TransferFile && _transfers.HasRemotePendingFiles
-            && _transfers.RemotePendingFilesAreImagesOnly)
+        if (_settings.TransferFile && _transfers.ShouldArmRemoteImageFilesFirst())
         {
             _ = ArmImageFilesAsync();
             return;
@@ -75,8 +74,7 @@ public sealed class MauiTextClipboardMonitor : IDisposable
     {
         if (!_settings.ShareClipboard) return;
 
-        if (_settings.TransferFile && _transfers.HasRemotePendingFiles
-            && _transfers.RemotePendingFilesAreImagesOnly)
+        if (_settings.TransferFile && _transfers.ShouldArmRemoteImageFilesFirst())
         {
             _ = ArmImageFilesAsync();
             return;

@@ -110,8 +110,7 @@ public sealed class ClipboardMonitor : IDisposable
     {
         if (!_settings.ShareClipboard) return;
 
-        if (_settings.TransferFile && _transfers.HasRemotePendingFiles
-            && _transfers.RemotePendingFilesAreImagesOnly)
+        if (_settings.TransferFile && _transfers.ShouldArmRemoteImageFilesFirst())
         {
             _ = ArmImageFilesAsync();
             return;
@@ -129,8 +128,7 @@ public sealed class ClipboardMonitor : IDisposable
         if (!_settings.ShareClipboard) return;
 
         // 纯图片文件宣告：与文件一并处理（位图+路径），避免只写内联后被虚拟文件覆盖
-        if (_settings.TransferFile && _transfers.HasRemotePendingFiles
-            && _transfers.RemotePendingFilesAreImagesOnly)
+        if (_settings.TransferFile && _transfers.ShouldArmRemoteImageFilesFirst())
         {
             _ = ArmImageFilesAsync();
             return;

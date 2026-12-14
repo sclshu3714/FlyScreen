@@ -57,16 +57,21 @@ public static class MauiProgram
             try { edit.PrivateImeOptions = null; } catch { /* ignore */ }
         });
 
-        // 一体壳 TextBox/PasswordBox：关掉 IncludeFontPadding + 清 EditText 内边距，避免圆点/中文下半截被裁
-        Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenEntryClipFix", (handler, _) =>
+        // 一体壳垂直居中：勿 SetSingleLine（会清掉密码掩码）。铺满高度见 TextBox Star 行。
+        void MapEntryChrome(IElementHandler handler, IElement view)
         {
-            if (handler.PlatformView is not Android.Widget.EditText edit) return;
-            edit.SetIncludeFontPadding(false);
-            edit.Gravity = Android.Views.GravityFlags.CenterVertical | Android.Views.GravityFlags.Start;
-            edit.SetPadding(0, 0, 0, 0);
-            edit.SetMinHeight(0);
-            edit.SetMinimumHeight(0);
-        });
+            if (handler.PlatformView is Android.Widget.EditText edit)
+                Platforms.Android.MauiAndroidEntryChrome.Apply(edit, view as Entry);
+        }
+
+        Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenEntryChrome", MapEntryChrome);
+        Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping(
+            nameof(Entry.VerticalTextAlignment), MapEntryChrome);
+        Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping(
+            nameof(Entry.IsPassword), MapEntryChrome);
+        // 高度变化后再居中一次（壳 Star 行铺满后 Height 才正确）
+        Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping(
+            nameof(VisualElement.Height), MapEntryChrome);
 
         // RadioButton 首次可见时常吃到 Material 夜间深色底；强制透明背景
         Microsoft.Maui.Handlers.RadioButtonHandler.Mapper.AppendToMapping("FlyScreenRadioChrome", (handler, view) =>
