@@ -497,202 +497,328 @@ public partial class ScreenExtendSinkWindow : Window
         ShowSmartMenu(fe, peer.Trim());
     }
 
+    // ── 智能浮层菜单（结构对齐 MAUI-Win 的 MenuFlyout）─────────────────────
+    // 画面选项 → 分辨率 / 帧率 / 画质（各自可展开的二级列表）→ 功能选项（4 个开关项）。
+    // 当前生效项统一用「✓ 」前缀 + SemiBold，与 MAUI-Win 的 ProjectionSmartMenuLabels.Mark 一致。
+    // 投影播放窗口是 WindowStyle=None + Topmost，原生 MenuItem 的子菜单在该窗口下点父项毫无反应，
+    // 因此两级菜单都用自绘 Popup 卡片；交互与 MAUI 相同：点选项 → 应用 → 关闭。
+    private Popup? _smartMenuPopup;
+    private Popup? _smartSubPopup;
+
     private void ShowSmartMenu(FrameworkElement anchor, string peer)
     {
         if (_service == null) return;
         _service.TryGetSinkSessionState(peer, out var state);
+        CloseSmartMenu();
 
-        var menu = new System.Windows.Controls.ContextMenu
-        {
-            PlacementTarget = anchor,
-            Placement = PlacementMode.Bottom
-        };
+        var panel = new StackPanel { MinWidth = 226 };
+        panel.Children.Add(MenuGroupLabel("画面选项"));
 
-        var picture = new System.Windows.Controls.MenuItem { Header = "画面选项", IsEnabled = false, FontWeight = FontWeights.SemiBold };
-        menu.Items.Add(picture);
+        var resolutionRow = MenuRow(
+            ProjectionSmartMenuLabels.ResolutionParent(state.PreferredWidth, state.PreferredHeight), hasSub: true);
+        panel.Children.Add(resolutionRow);
 
-        var curW = state.PreferredWidth;
-        var curH = state.PreferredHeight;
-        var curFps = state.Fps;
-        var curQ = state.JpegQuality;
+        var fpsRow = MenuRow(ProjectionSmartMenuLabels.FpsParent(state.Fps), hasSub: true);
+        panel.Children.Add(fpsRow);
 
-        var resRoot = new System.Windows.Controls.MenuItem
-        {
-            Header = ProjectionSmartMenuLabels.ResolutionParent(curW, curH)
-        };
-        if (!ProjectionSmartMenuLabels.ResolutionInPresets(curW, curH) && curW > 0 && curH > 0)
-        {
-            resRoot.Items.Add(new System.Windows.Controls.MenuItem
-            {
-                Header = ProjectionSmartMenuLabels.Mark(
-                    ProjectionDisplayPresets.ResolutionLabel(curW, curH), selected: true),
-                IsCheckable = true,
-                IsChecked = true,
-                IsEnabled = false
-            });
-        }
+        var qualityRow = MenuRow(ProjectionSmartMenuLabels.QualityParent(state.JpegQuality), hasSub: true);
+        panel.Children.Add(qualityRow);
 
-        foreach (var (w, h) in ProjectionDisplayPresets.Resolutions)
-        {
-            var ww = w;
-            var hh = h;
-            var on = ProjectionSmartMenuLabels.IsCurrentResolution(curW, curH, w, h);
-            var mi = new System.Windows.Controls.MenuItem
-            {
-                Header = ProjectionSmartMenuLabels.Mark(
-                    ProjectionDisplayPresets.ResolutionLabel(w, h), on),
-                IsCheckable = true,
-                IsChecked = on,
-                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
-            };
-            mi.Click += async (_, _) =>
-            {
-                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
-                {
-                    Flags = (int)ScreenExtendSettingsFlags.Size,
-                    PreferredWidth = ww,
-                    PreferredHeight = hh
-                }).ConfigureAwait(true);
-            };
-            resRoot.Items.Add(mi);
-        }
+        panel.Children.Add(MenuDivider());
+        panel.Children.Add(MenuGroupLabel("功能选项"));
 
-        menu.Items.Add(resRoot);
+        panel.Children.Add(MenuToggleRow("同步声音", state.AudioSync, () =>
+            FireAsync(() => ToggleFeatureAsync(peer, ScreenExtendFeatureKind.AudioSync,
+                !state.AudioSync, state.AudioSyncAllowed || state.AudioSync))));
 
-        var fpsRoot = new System.Windows.Controls.MenuItem
-        {
-            Header = ProjectionSmartMenuLabels.FpsParent(curFps)
-        };
-        if (!ProjectionSmartMenuLabels.FpsInPresets(curFps) && curFps > 0)
-        {
-            fpsRoot.Items.Add(new System.Windows.Controls.MenuItem
-            {
-                Header = ProjectionSmartMenuLabels.Mark(
-                    ProjectionDisplayPresets.FpsLabel(curFps), selected: true),
-                IsCheckable = true,
-                IsChecked = true,
-                IsEnabled = false
-            });
-        }
+        panel.Children.Add(MenuToggleRow("远程控制", state.RemoteControl, () =>
+            FireAsync(() => ToggleFeatureAsync(peer, ScreenExtendFeatureKind.RemoteControl,
+                !state.RemoteControl, state.RemoteControlAllowed || state.RemoteControl))));
 
-        foreach (var fps in ProjectionDisplayPresets.FrameRates)
-        {
-            var f = fps;
-            var on = ProjectionSmartMenuLabels.IsCurrentFps(curFps, fps);
-            var mi = new System.Windows.Controls.MenuItem
-            {
-                Header = ProjectionSmartMenuLabels.Mark(ProjectionDisplayPresets.FpsLabel(fps), on),
-                IsCheckable = true,
-                IsChecked = on,
-                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
-            };
-            mi.Click += async (_, _) =>
-            {
-                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
-                {
-                    Flags = (int)ScreenExtendSettingsFlags.Fps,
-                    Fps = f
-                }).ConfigureAwait(true);
-            };
-            fpsRoot.Items.Add(mi);
-        }
-
-        menu.Items.Add(fpsRoot);
-
-        var qualityRoot = new System.Windows.Controls.MenuItem
-        {
-            Header = ProjectionSmartMenuLabels.QualityParent(curQ)
-        };
-        foreach (var q in ProjectionDisplayPresets.JpegQualities)
-        {
-            var qq = q;
-            var on = ProjectionSmartMenuLabels.IsCurrentQuality(curQ, q);
-            var mi = new System.Windows.Controls.MenuItem
-            {
-                Header = ProjectionSmartMenuLabels.Mark(
-                    ProjectionDisplayPresets.JpegQualityLabel(q), on),
-                IsCheckable = true,
-                IsChecked = on,
-                FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal
-            };
-            mi.Click += async (_, _) =>
-            {
-                await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
-                {
-                    Flags = (int)ScreenExtendSettingsFlags.JpegQuality,
-                    JpegQuality = qq
-                }).ConfigureAwait(true);
-            };
-            qualityRoot.Items.Add(mi);
-        }
-
-        menu.Items.Add(qualityRoot);
-        menu.Items.Add(new System.Windows.Controls.Separator());
-
-        var featureHeader = new System.Windows.Controls.MenuItem { Header = "功能选项", IsEnabled = false, FontWeight = FontWeights.SemiBold };
-        menu.Items.Add(featureHeader);
-
-        var audioItem = new System.Windows.Controls.MenuItem
-        {
-            Header = "同步声音",
-            IsCheckable = true,
-            IsChecked = state.AudioSync
-        };
-        audioItem.Click += async (_, _) =>
-        {
-            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.AudioSync, !state.AudioSync,
-                state.AudioSyncAllowed || state.AudioSync).ConfigureAwait(true);
-        };
-        menu.Items.Add(audioItem);
-
-        var rcItem = new System.Windows.Controls.MenuItem
-        {
-            Header = "远程控制",
-            IsCheckable = true,
-            IsChecked = state.RemoteControl
-        };
-        rcItem.Click += async (_, _) =>
-        {
-            await ToggleFeatureAsync(peer, ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
-                state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
-        };
-        menu.Items.Add(rcItem);
-
-        var privacyItem = new System.Windows.Controls.MenuItem
-        {
-            Header = "隐私屏保",
-            IsCheckable = true,
-            IsChecked = state.PrivacyHostShield,
-            ToolTip = "开启后投影源电脑遮盖屏幕；关闭后结束投影不再锁屏"
-        };
-        privacyItem.Click += async (_, _) =>
-        {
-            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+        panel.Children.Add(MenuToggleRow("隐私屏保", state.PrivacyHostShield, () =>
+            FireAsync(() => ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
             {
                 Flags = (int)ScreenExtendSettingsFlags.PrivacyHostShield,
                 PrivacyHostShield = !state.PrivacyHostShield
-            }).ConfigureAwait(true);
-        };
-        menu.Items.Add(privacyItem);
+            }))));
 
-        var cropItem = new System.Windows.Controls.MenuItem
-        {
-            Header = "去除黑边",
-            IsCheckable = true,
-            IsChecked = state.CropBlackBars
-        };
-        cropItem.Click += async (_, _) =>
-        {
-            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+        panel.Children.Add(MenuToggleRow("去除黑边", state.CropBlackBars, () =>
+            FireAsync(() => ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
             {
                 Flags = (int)ScreenExtendSettingsFlags.CropBlackBars,
                 CropBlackBars = !state.CropBlackBars
-            }).ConfigureAwait(true);
-        };
-        menu.Items.Add(cropItem);
+            }))));
 
-        StyleSinkContextMenu(menu);
-        menu.IsOpen = true;
+        var popup = new Popup
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom,
+            VerticalOffset = 4,
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            StaysOpen = false,
+            Child = MenuCard(panel)
+        };
+        popup.Closed += (_, _) =>
+        {
+            CloseSmartSubMenu();
+            if (ReferenceEquals(_smartMenuPopup, popup)) _smartMenuPopup = null;
+        };
+
+        resolutionRow.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowResolutionMenu(resolutionRow);
+        };
+        fpsRow.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowFpsMenu(fpsRow);
+        };
+        qualityRow.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            ShowQualityMenu(qualityRow);
+        };
+
+        _smartMenuPopup = popup;
+        popup.IsOpen = true;
+
+        void ShowResolutionMenu(FrameworkElement target)
+        {
+            var labels = new List<string>();
+            var selected = -1;
+            for (var i = 0; i < ProjectionDisplayPresets.Resolutions.Count; i++)
+            {
+                var (w, h) = ProjectionDisplayPresets.Resolutions[i];
+                labels.Add(ProjectionDisplayPresets.ResolutionLabel(w, h));
+                if (ProjectionSmartMenuLabels.IsCurrentResolution(
+                        state.PreferredWidth, state.PreferredHeight, w, h))
+                {
+                    selected = i;
+                }
+            }
+
+            ShowSmartSubMenu(target, labels, selected, i =>
+            {
+                var (w, h) = ProjectionDisplayPresets.Resolutions[i];
+                return ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Size,
+                    PreferredWidth = w,
+                    PreferredHeight = h
+                });
+            });
+        }
+
+        void ShowFpsMenu(FrameworkElement target)
+        {
+            var labels = new List<string>();
+            var selected = -1;
+            for (var i = 0; i < ProjectionDisplayPresets.FrameRates.Count; i++)
+            {
+                var fps = ProjectionDisplayPresets.FrameRates[i];
+                labels.Add(ProjectionDisplayPresets.FpsLabel(fps));
+                if (ProjectionSmartMenuLabels.IsCurrentFps(state.Fps, fps)) selected = i;
+            }
+
+            ShowSmartSubMenu(target, labels, selected, i =>
+            {
+                var fps = ProjectionDisplayPresets.FrameRates[i];
+                return ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.Fps,
+                    Fps = fps
+                });
+            });
+        }
+
+        void ShowQualityMenu(FrameworkElement target)
+        {
+            var labels = new List<string>();
+            var selected = -1;
+            for (var i = 0; i < ProjectionDisplayPresets.JpegQualities.Count; i++)
+            {
+                var quality = ProjectionDisplayPresets.JpegQualities[i];
+                labels.Add(ProjectionDisplayPresets.JpegQualityLabel(quality));
+                if (ProjectionSmartMenuLabels.IsCurrentQuality(state.JpegQuality, quality)) selected = i;
+            }
+
+            ShowSmartSubMenu(target, labels, selected, i =>
+            {
+                var quality = ProjectionDisplayPresets.JpegQualities[i];
+                return ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+                {
+                    Flags = (int)ScreenExtendSettingsFlags.JpegQuality,
+                    JpegQuality = quality
+                });
+            });
+        }
+    }
+
+    private Border MenuCard(UIElement content) => new()
+    {
+        Background = ThemeBrush("PopupBg", "#FFFFFF"),
+        BorderBrush = ThemeBrush("Line", "#E5E7EB"),
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(6),
+        Child = content,
+        Effect = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            BlurRadius = 20,
+            ShadowDepth = 4,
+            Opacity = 0.5,
+            Color = Colors.Black
+        }
+    };
+
+    private TextBlock MenuGroupLabel(string text) => new()
+    {
+        Text = text,
+        FontSize = 11,
+        FontWeight = FontWeights.SemiBold,
+        Foreground = ThemeBrush("Muted", "#6B7280"),
+        Margin = new Thickness(10, 8, 10, 4)
+    };
+
+    private Border MenuDivider() => new()
+    {
+        Height = 1,
+        Margin = new Thickness(8, 6, 8, 6),
+        Background = ThemeBrush("Line", "#E5E7EB")
+    };
+
+    private Border MenuRow(string text, bool hasSub, bool selected = false, bool muted = false)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            FontSize = 13,
+            FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = muted ? ThemeBrush("Muted", "#6B7280") : ThemeBrush("Text", "#111827"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(label);
+
+        if (hasSub)
+        {
+            var arrow = new TextBlock
+            {
+                Text = "\u203A",
+                FontSize = 15,
+                Margin = new Thickness(14, 0, 2, 0),
+                Foreground = ThemeBrush("Muted", "#6B7280"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(arrow, 1);
+            grid.Children.Add(arrow);
+        }
+
+        var row = new Border
+        {
+            Child = grid,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 7, 8, 7),
+            Background = System.Windows.Media.Brushes.Transparent,
+            SnapsToDevicePixels = true
+        };
+
+        if (muted) return row;
+
+        var hover = Brush("#332563EB");
+        row.Cursor = System.Windows.Input.Cursors.Hand;
+        row.MouseEnter += (_, _) => row.Background = hover;
+        row.MouseLeave += (_, _) => row.Background = System.Windows.Media.Brushes.Transparent;
+        return row;
+    }
+
+    private Border MenuToggleRow(string label, bool on, Action onClick)
+    {
+        var row = MenuRow(ProjectionSmartMenuLabels.Mark(label, on), hasSub: false, selected: on);
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            CloseSmartMenu();
+            onClick();
+        };
+        return row;
+    }
+
+    private void ShowSmartSubMenu(FrameworkElement target, List<string> labels, int selected,
+        Func<int, Task<bool>> apply)
+    {
+        CloseSmartSubMenu();
+
+        var panel = new StackPanel { MinWidth = 188 };
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var index = i;
+            var on = index == selected;
+            var row = MenuRow(ProjectionSmartMenuLabels.Mark(labels[index], on), hasSub: false, selected: on);
+            row.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                CloseSmartMenu();
+                FireAsync(() => apply(index));
+            };
+            panel.Children.Add(row);
+        }
+
+        var popup = new Popup
+        {
+            PlacementTarget = target,
+            Placement = PlacementMode.Right,
+            HorizontalOffset = 1,
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            StaysOpen = true,
+            Child = MenuCard(panel)
+        };
+        popup.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_smartSubPopup, popup)) _smartSubPopup = null;
+        };
+
+        _smartSubPopup = popup;
+        popup.IsOpen = true;
+    }
+
+    private void CloseSmartSubMenu()
+    {
+        var popup = _smartSubPopup;
+        _smartSubPopup = null;
+        if (popup != null) popup.IsOpen = false;
+    }
+
+    private void CloseSmartMenu()
+    {
+        CloseSmartSubMenu();
+        var popup = _smartMenuPopup;
+        _smartMenuPopup = null;
+        if (popup != null) popup.IsOpen = false;
+    }
+
+    /// <summary>先关菜单再下发设置，设置失败只记日志，不阻塞界面。</summary>
+    private static void FireAsync(Func<Task<bool>> action)
+    {
+        _ = RunAsync();
+
+        async Task RunAsync()
+        {
+            try
+            {
+                await action().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                FlyScreen.Services.AppLog.Warn("投影智能菜单应用失败：" + ex.Message);
+            }
+        }
     }
 
     // 主题 TextBlock 会把菜单文字刷成 Text。深色主题下 Text 是浅色，不能再配一块写死的浅底。
@@ -700,8 +826,12 @@ public partial class ScreenExtendSinkWindow : Window
     {
         var fg = header || !mi.IsEnabled ? ThemeBrush("Muted", "#6B7280") : ThemeBrush("Text", "#111827");
         mi.Foreground = fg;
-        mi.Background = System.Windows.Media.Brushes.Transparent;
         mi.FontSize = 13;
+        // 有子项的这一层就是子菜单弹层的底色来源（默认模板 TemplateBinding Background）。
+        // 之前统一设 Transparent，弹层跟着透明，浅色文字落在窗口上等于看不见 → 表现成「没有选项」。
+        mi.Background = mi.Items.Count > 0
+            ? ThemeBrush("PopupBg", "#FFFFFF")
+            : System.Windows.Media.Brushes.Transparent;
         ApplySinkMenuResources(mi.Resources);
         foreach (var child in mi.Items)
         {
@@ -732,7 +862,8 @@ public partial class ScreenExtendSinkWindow : Window
         var bg = ThemeBrush("PopupBg", "#FFFFFF");
         var fg = ThemeBrush("Text", "#111827");
         var muted = ThemeBrush("Muted", "#6B7280");
-        var hover = ThemeBrush("BlueHover", "#EFF6FF");
+        // 悬停底色用半透明蓝：深色菜单下换成浅色实心底会把浅色文字吞掉。
+        var hover = Brush("#332563EB");
         rd[System.Windows.SystemColors.MenuBrushKey] = bg;
         rd[System.Windows.SystemColors.MenuBarBrushKey] = bg;
         rd[System.Windows.SystemColors.MenuTextBrushKey] = fg;
@@ -743,6 +874,8 @@ public partial class ScreenExtendSinkWindow : Window
         rd[System.Windows.SystemColors.WindowBrushKey] = bg;
         rd[System.Windows.SystemColors.WindowTextBrushKey] = fg;
         rd[System.Windows.SystemColors.GrayTextBrushKey] = muted;
+        // 子菜单弹层的底也走 Menu/Control 系列键，但要保证是不透明色，否则弹层透明。
+        rd[System.Windows.SystemColors.InactiveBorderBrushKey] = ThemeBrush("Line", "#E5E7EB");
         // 弹出层不在菜单项的可视树上，绑定祖先会落空。直接用主题字色盖过全局 TextBlock。
         rd[typeof(System.Windows.Controls.TextBlock)] = new Style(typeof(System.Windows.Controls.TextBlock))
         {
@@ -756,45 +889,33 @@ public partial class ScreenExtendSinkWindow : Window
     private static System.Windows.Media.Brush ThemeBrush(string key, string fallbackHex)
         => Application.Current?.TryFindResource(key) as System.Windows.Media.Brush ?? Brush(fallbackHex);
 
-    private async Task ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
+    private async Task<bool> ApplySinkSettingsAsync(string peer, ScreenExtendSettingsUpdatePayload update)
     {
-        if (_service == null) return;
+        if (_service == null) return false;
         var (ok, err) = await _service.SendSettingsUpdateAsync(peer, update).ConfigureAwait(true);
+        FlyScreen.Services.AppLog.Info(
+            $"投影设置更新 flags={update.Flags} ok={ok}{(string.IsNullOrWhiteSpace(err) ? "" : " err=" + err)}");
         if (!ok && !string.IsNullOrWhiteSpace(err))
             System.Windows.MessageBox.Show(this, err, "投影设置", MessageBoxButton.OK, MessageBoxImage.Information);
+        return ok;
     }
 
-    private async Task ToggleFeatureAsync(string peer, int feature, bool enable, bool allowed)
+    private async Task<bool> ToggleFeatureAsync(string peer, int feature, bool enable, bool allowed)
     {
-        if (_service == null) return;
+        if (_service == null) return false;
 
-        // 关闭：已授权则可直接 SettingsUpdate
-        if (!enable)
+        // 关闭或已授权：直接 SettingsUpdate
+        if (!enable || allowed)
         {
             var flags = feature == ScreenExtendFeatureKind.AudioSync
                 ? ScreenExtendSettingsFlags.AudioSync
                 : ScreenExtendSettingsFlags.RemoteControl;
-            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+            return await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
             {
                 Flags = (int)flags,
                 AudioSync = feature == ScreenExtendFeatureKind.AudioSync && enable,
                 RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl && enable
             }).ConfigureAwait(true);
-            return;
-        }
-
-        if (allowed)
-        {
-            var flags = feature == ScreenExtendFeatureKind.AudioSync
-                ? ScreenExtendSettingsFlags.AudioSync
-                : ScreenExtendSettingsFlags.RemoteControl;
-            await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
-            {
-                Flags = (int)flags,
-                AudioSync = feature == ScreenExtendFeatureKind.AudioSync,
-                RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl
-            }).ConfigureAwait(true);
-            return;
         }
 
         var name = feature == ScreenExtendFeatureKind.AudioSync ? "同步声音" : "远程控制";
@@ -804,7 +925,7 @@ public partial class ScreenExtendSinkWindow : Window
             "投影申请",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.Yes) return;
+        if (confirm != MessageBoxResult.Yes) return false;
 
         var (ok, err) = await _service.RequestFeatureAsync(peer, feature, $"申请开启{name}")
             .ConfigureAwait(true);
@@ -816,7 +937,19 @@ public partial class ScreenExtendSinkWindow : Window
                 "投影申请",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
+            return false;
         }
+
+        // 申请已获同意：立即下发开启，避免用户还要再点一次
+        var enableFlags = feature == ScreenExtendFeatureKind.AudioSync
+            ? ScreenExtendSettingsFlags.AudioSync
+            : ScreenExtendSettingsFlags.RemoteControl;
+        return await ApplySinkSettingsAsync(peer, new ScreenExtendSettingsUpdatePayload
+        {
+            Flags = (int)enableFlags,
+            AudioSync = feature == ScreenExtendFeatureKind.AudioSync,
+            RemoteControl = feature == ScreenExtendFeatureKind.RemoteControl
+        }).ConfigureAwait(true);
     }
 
     private void CloseCurrentTab_Click(object sender, RoutedEventArgs e)
