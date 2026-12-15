@@ -124,6 +124,8 @@ public partial class DirectTransferPage : ContentPage
         foreach (var b in new[] { AddFilesBtn, AddFolderBtn, RemoveSelectedBtn, ClearPathsBtn })
         {
             b.Padding = pad;
+            b.HeightRequest = 30;
+            b.MinimumHeightRequest = 30;
             b.MinimumWidthRequest = narrow ? 34 : 36;
             b.WidthRequest = narrow ? 34 : -1;
             ToolTipProperties.SetText(b, b == AddFilesBtn ? Loc.T("DT.AddFiles")

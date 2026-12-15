@@ -793,7 +793,8 @@
                                 <ui:TextBlock x:Name="LogTitleText" Text="日志" FontSize="15" FontAttributes="Bold"
                                    VerticalOptions="Center" Margin="0,0,0,4" />
                                 <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="3" Margin="0,0,0,6">
-                                    <Picker x:Name="LogLevelFilter" WidthRequest="96" VerticalOptions="Center"
+                                    <Picker x:Name="LogLevelFilter" WidthRequest="96" HeightRequest="34"
+                                        MinimumHeightRequest="34" FontSize="13" VerticalOptions="Center"
                                         SelectedIndexChanged="LogFilter_Changed" />
                                     <ui:ToolBar x:Name="LogToolBar" Grid.Column="1" DisplayMode="Auto"
                                             ButtonAppearance="Transparent" />

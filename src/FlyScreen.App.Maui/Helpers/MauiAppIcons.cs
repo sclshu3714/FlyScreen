@@ -22,17 +22,29 @@ public static class MauiAppIcons
     }
 
     /// <summary>控件库 Button（Border 派生，自带 Icon 槽）的图标设置。</summary>
+    /// <remarks>
+    /// 用位图 ImageSource 而不是 MAUI Path：Path 只有 Fill，16dp 下细线/小面积几何（Minus、Close）
+    /// 在 Android 抗锯齿里会被抹成空白方块。MauiIconImage 走 Skia 渲染并补 1.25px 描边。
+    /// </remarks>
     public static void SetIconOnly(UiButton button, string iconCode, double iconSize = DefaultButtonIcon)
     {
-        button.Icon = MauiIcon.Create(iconCode, ResolveForeground(), iconSize);
+        button.Icon = CreateIconSource(iconCode, iconSize);
         button.ShowContent = false;
     }
 
     public static void SetIconButton(UiButton button, string iconCode, string? label, double iconSize = DefaultButtonIcon, double spacing = 3)
     {
-        button.Icon = MauiIcon.Create(iconCode, ResolveForeground(), iconSize);
+        button.Icon = CreateIconSource(iconCode, iconSize);
         button.Text = label ?? string.Empty;
         button.ShowContent = label is not null;
+    }
+
+    private static ImageSource CreateIconSource(string iconCode, double iconSize)
+    {
+        var fill = ResolveForeground();
+        if (fill.Alpha < 0.05)
+            fill = Colors.Gray;
+        return MauiIconImage.Create(iconCode, fill, iconSize);
     }
 
     public static ShapePath CreateIcon(string iconCode, Color fill, double size = DefaultButtonIcon)

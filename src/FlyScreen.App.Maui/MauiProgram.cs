@@ -42,7 +42,11 @@ public static class MauiProgram
         Platforms.Android.AndroidPublicDataRoot.TryBootstrap();
 
         builder.ConfigureMauiHandlers(handlers =>
-            handlers.AddHandler<PhoneImeEntry, Platforms.Android.PhoneImeEntryHandler>());
+        {
+            handlers.AddHandler<PhoneImeEntry, Platforms.Android.PhoneImeEntryHandler>();
+            // 自绘 Button 在滚动容器里 tap 会被吞，改由原生 Click 兜底
+            handlers.AddHandler<FlyScreen.Ui.Maui.Controls.Button, Platforms.Android.AndroidUiButtonHandler>();
+        });
 
         // 触控板「键盘」条：允许系统拼音候选（勿用 NoSuggestions）
         Microsoft.Maui.Handlers.EntryHandler.Mapper.AppendToMapping("FlyScreenPhoneIme", (handler, view) =>

@@ -6141,11 +6141,22 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
 
     private async void TestEndpoint_Clicked(object? sender, EventArgs e)
     {
-        var ep = (sender as Button)?.CommandParameter as ConnectionEndpoint
-                 ?? (sender as Button)?.BindingContext as ConnectionEndpoint;
+        var ep = ResolveEndpointFromButton(sender);
         if (ep == null) return;
         await TestEndpointAsync(ep).ConfigureAwait(true);
     }
+
+    /// <summary>
+    /// 连接配置表格里的操作按钮是控件库的 ui:Button（Border 派生），
+    /// 直接用 <c>sender as Button</c> 永远为 null，必须按控件库类型取。
+    /// </summary>
+    private static ConnectionEndpoint? ResolveEndpointFromButton(object? sender)
+        => sender switch
+        {
+            FlyScreen.Ui.Maui.Controls.Button ui => (ui.CommandParameter ?? ui.BindingContext) as ConnectionEndpoint,
+            Button native => (native.CommandParameter ?? native.BindingContext) as ConnectionEndpoint,
+            _ => null
+        };
 
     private async Task RevalidateEndpointsAsync()
     {
@@ -6202,8 +6213,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
 
     private void DeleteEndpoint_Clicked(object? sender, EventArgs e)
     {
-        var ep = (sender as Button)?.CommandParameter as ConnectionEndpoint
-                 ?? (sender as Button)?.BindingContext as ConnectionEndpoint;
+        var ep = ResolveEndpointFromButton(sender);
         if (ep == null) return;
         DropRelayRegistration(ep);
         _endpoints.Remove(ep);
