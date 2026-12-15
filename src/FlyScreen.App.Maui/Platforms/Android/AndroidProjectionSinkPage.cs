@@ -8,6 +8,7 @@ using FlyScreen.Services.ScreenExtend;
 using Microsoft.Maui.Devices;
 using AView = Android.Views.View;
 using MotionEventArgs = Android.Views.View.TouchEventArgs;
+using MAbsoluteLayout = Microsoft.Maui.Controls.AbsoluteLayout;
 
 namespace FlyScreen.AppMaui.Platforms.Android;
 
@@ -30,9 +31,40 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     private readonly BoxView _touchPad; // 全屏触摸层，保证一定能接到事件
     private readonly Label _waiting;
     private readonly Label _hint;
-    private readonly Microsoft.Maui.Controls.Button _resetBtn;
-    private readonly Microsoft.Maui.Controls.Button _smartBtn;
+    private readonly Border _bubble;
+    private readonly Border _subSmart;
+    private readonly Border _subReset;
+    private readonly Border _subKeyboard;
+    private readonly PhoneImeEntry _kbEntry;
+    private readonly VerticalStackLayout _kbStrip;
     private readonly ScreenExtendReverseMoveGate _gate = new();
+
+    private const double BubbleSize = 54;
+    private const double SubBubbleSize = 46;
+    private const double BubbleMargin = 10;
+    private const double SubGap = 8;
+
+    private bool _bubbleOpen;
+    private bool _bubbleMoved;
+    private bool _bubblePlaced;
+    private bool _bubbleTouchBound;
+    private double _bubbleX;
+    private double _bubbleY;
+    private double _dragOriginX;
+    private double _dragOriginY;
+    private float _pressRawX;
+    private float _pressRawY;
+    private long _lastBubbleTapTick;
+    private AView? _bubbleTouchView;
+    private const double TapSlopDip = 8;
+    private const double EdgeSnapDistance = 44;
+
+    private bool _keyboardOpen;
+    private readonly SemaphoreSlim _keyLock = new(1, 1);
+    private readonly HashSet<ushort> _heldMods = new();
+    private bool _latchCtrl;
+    private bool _latchShift;
+    private bool _latchAlt;
 
     private ImageView? _nativeImage;
     private AView? _touchView;
@@ -107,47 +139,82 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             Margin = new Thickness(0, 0, 0, 56),
             InputTransparent = true
         };
-        _resetBtn = new Microsoft.Maui.Controls.Button
-        {
-            Text = "1:1",
-            FontSize = 13,
-            WidthRequest = 52,
-            HeightRequest = 40,
-            Padding = new Thickness(0),
-            HorizontalOptions = LayoutOptions.End,
-            VerticalOptions = LayoutOptions.End,
-            Margin = new Thickness(0, 0, 16, 16),
-            BackgroundColor = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.45),
-            TextColor = Colors.White,
-            InputTransparent = false,
-            ZIndex = 20
-        };
-        _resetBtn.Clicked += (_, _) => ResetView();
+        _bubble = CreateBubble("≡", BubbleSize, 22);
+        _subSmart = CreateBubble("智", SubBubbleSize, 14);
+        _subReset = CreateBubble("1:1", SubBubbleSize, 12);
+        _subKeyboard = CreateBubble("⌨", SubBubbleSize, 18);
+        _bubble.IsVisible = true;
+        _bubble.ZIndex = 41;   // 压在子气泡之上
 
-        _smartBtn = new Microsoft.Maui.Controls.Button
+        // 原生触摸：点击与拖动在同一条事件流里判定，不依赖 MAUI 手势系统
+        _bubble.HandlerChanged += (_, _) => BindBubbleTouch();
+        _bubble.Loaded += (_, _) => BindBubbleTouch();
+
+        AddTap(_subSmart, () => { CloseBubbleMenu(); _ = ShowSmartMenuAsync(); });
+        AddTap(_subReset, () => { CloseBubbleMenu(); ResetView(); });
+        AddTap(_subKeyboard, () => { CloseBubbleMenu(); _ = SetKeyboardOpenAsync(!_keyboardOpen); });
+
+        _kbEntry = new PhoneImeEntry
         {
-            Text = "智能",
-            FontSize = 13,
-            WidthRequest = 56,
-            HeightRequest = 40,
-            Padding = new Thickness(0),
-            HorizontalOptions = LayoutOptions.Start,
-            VerticalOptions = LayoutOptions.End,
-            Margin = new Thickness(16, 0, 0, 16),
-            BackgroundColor = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.45),
+            Placeholder = "点这里打字（直发电脑）",
+            PlaceholderColor = Microsoft.Maui.Graphics.Color.FromRgba(255, 255, 255, 0.5),
             TextColor = Colors.White,
+            FontSize = 13,
+            HeightRequest = 36,
             InputTransparent = false,
-            ZIndex = 20
+            ZIndex = 31
         };
-        _smartBtn.Clicked += async (_, _) => await ShowSmartMenuAsync().ConfigureAwait(true);
+        _kbEntry.RemoteText += t => _ = SendTextChunkAsync(t);
+        _kbEntry.RemoteKey += (vk, ext, shift, ctrl) => _ = SendVkAsync(vk, ext, ctrl, shift);
+
+        var kbRow1 = new HorizontalStackLayout { Spacing = 6, HorizontalOptions = LayoutOptions.Center };
+        kbRow1.Children.Add(KbKey("Esc", () => SendVkAsync(0x1B)));
+        kbRow1.Children.Add(KbKey("Tab", () => SendVkAsync(0x09)));
+        kbRow1.Children.Add(KbLatch("Ctrl", KeyLatch.Ctrl));
+        kbRow1.Children.Add(KbLatch("Shift", KeyLatch.Shift));
+        kbRow1.Children.Add(KbLatch("Alt", KeyLatch.Alt));
+        kbRow1.Children.Add(KbKey("Win", () => SendVkAsync(0x5B, extended: true)));
+
+        var kbRow2 = new HorizontalStackLayout { Spacing = 6, HorizontalOptions = LayoutOptions.Center };
+        kbRow2.Children.Add(KbKey("←", () => SendVkAsync(0x25, extended: true)));
+        kbRow2.Children.Add(KbKey("↑", () => SendVkAsync(0x26, extended: true)));
+        kbRow2.Children.Add(KbKey("↓", () => SendVkAsync(0x28, extended: true)));
+        kbRow2.Children.Add(KbKey("→", () => SendVkAsync(0x27, extended: true)));
+        kbRow2.Children.Add(KbKey("Enter", () => SendVkAsync(0x0D)));
+        kbRow2.Children.Add(KbKey("⌫", () => SendVkAsync(0x08)));
+
+        _kbStrip = new VerticalStackLayout
+        {
+            Spacing = 6,
+            Padding = new Thickness(8),
+            IsVisible = false,
+            VerticalOptions = LayoutOptions.End,
+            Margin = new Thickness(0, 0, 0, 10),
+            ZIndex = 30
+        };
+        _kbStrip.Children.Add(_kbEntry);
+        _kbStrip.Children.Add(kbRow1);
+        _kbStrip.Children.Add(kbRow2);
 
         var layer = new Grid();
         layer.Children.Add(_image);
         layer.Children.Add(_touchPad);
         layer.Children.Add(_waiting);
         layer.Children.Add(_hint);
-        layer.Children.Add(_resetBtn); // 最上，可点
-        layer.Children.Add(_smartBtn);
+        layer.Children.Add(_kbStrip);
+        layer.Children.Add(_subSmart);
+        layer.Children.Add(_subReset);
+        layer.Children.Add(_subKeyboard);
+        layer.Children.Add(_bubble);
+
+        SizeChanged += (_, _) =>
+        {
+            ClampTranslation();
+            ApplyViewTransform();
+            EnsureBubblePlaced();
+            ClampBubble();
+            UpdateBubbleLayout();
+        };
 
         Content = layer;
         Loaded += (_, _) => EnsureTouchBound();
@@ -168,8 +235,12 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         MainThread.BeginInvokeOnMainThread(() =>
         {
             _hint.Text = _service.CanSendReverseInput
-                ? "单指远程控制 · 双指缩放/平移"
+                ? "单指远程控制 · 双指缩放/平移 · 气泡菜单"
                 : "双指缩放/平移（远程控制未开启）";
+
+            // 远程控制被关掉时仍开着键盘：输入已经发不出去，直接收起
+            if (!_service.CanSendReverseInput && _keyboardOpen)
+                _ = SetKeyboardOpenAsync(false);
         });
     }
 
@@ -189,6 +260,7 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             ProjectionSmartMenuLabels.QualityParent(curQ),
             state.AudioSync ? "同步声音 ✓" : "同步声音",
             state.RemoteControl ? "远程控制 ✓" : "远程控制",
+            _keyboardOpen ? "键盘 ✓" : "键盘",
             state.PrivacyHostShield ? "隐私屏保 ✓" : "隐私屏保",
             state.CropBlackBars ? "去除黑边 ✓" : "去除黑边");
         if (string.IsNullOrEmpty(action) || action == "取消") return;
@@ -263,6 +335,12 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         {
             await ToggleFeatureAsync(ScreenExtendFeatureKind.RemoteControl, !state.RemoteControl,
                 state.RemoteControlAllowed || state.RemoteControl).ConfigureAwait(true);
+            return;
+        }
+
+        if (action.StartsWith("键盘", StringComparison.Ordinal))
+        {
+            await SetKeyboardOpenAsync(!_keyboardOpen).ConfigureAwait(true);
             return;
         }
 
@@ -362,6 +440,13 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     private void OnNativeTouch(object? sender, MotionEventArgs e)
     {
         if (_closing || e.Event == null)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // 键盘态：不再把触点当鼠标，避免打字时把电脑光标拖走
+        if (_keyboardOpen)
         {
             e.Handled = true;
             return;
@@ -765,6 +850,16 @@ public sealed class AndroidProjectionSinkPage : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
+        if (_keyboardOpen)
+        {
+            _ = SetKeyboardOpenAsync(false);
+            return true;
+        }
+        if (_bubbleOpen)
+        {
+            CloseBubbleMenu();
+            return true;
+        }
         _ = CloseAsync();
         return true;
     }
@@ -775,12 +870,28 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         _closing = true;
         try { DeviceDisplay.Current.KeepScreenOn = false; } catch { /* ignore */ }
         try { _service.RemoteControlChanged -= OnRemoteControlChanged; } catch { /* ignore */ }
+
+        // 键盘收起 + 松开锁存的修饰键，否则电脑端会一直认为 Shift/Ctrl 按着
+        try
+        {
+            _keyboardOpen = false;
+            _kbStrip.IsVisible = false;
+            _kbEntry.Unfocus();
+            HideSoftKeyboard();
+            await ReleaseHeldModsAsync().ConfigureAwait(true);
+        }
+        catch { /* ignore */ }
         try
         {
             if (_touchView != null)
                 _touchView.Touch -= OnNativeTouch;
             _touchView = null;
             _scaleDetector = null;
+
+            if (_bubbleTouchView != null)
+                _bubbleTouchView.Touch -= OnBubbleTouch;
+            _bubbleTouchView = null;
+            _bubbleTouchBound = false;
         }
         catch { /* ignore */ }
 
@@ -802,6 +913,430 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         {
             if (Navigation.ModalStack.Contains(this))
                 await Navigation.PopModalAsync(animated: true).ConfigureAwait(true);
+        }
+        catch { /* ignore */ }
+    }
+
+    private enum KeyLatch
+    {
+        Ctrl,
+        Shift,
+        Alt
+    }
+
+    // ── 气泡菜单 ────────────────────────────────────────────────
+
+    private static Border CreateBubble(string text, double size, double fontSize)
+        => new()
+        {
+            WidthRequest = size,
+            HeightRequest = size,
+            HorizontalOptions = LayoutOptions.Start,
+            VerticalOptions = LayoutOptions.Start,
+            StrokeThickness = 1,
+            Stroke = Microsoft.Maui.Graphics.Color.FromRgba(255, 255, 255, 0.28),
+            BackgroundColor = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.58),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+            {
+                CornerRadius = new CornerRadius(size / 2)
+            },
+            Padding = 0,
+            IsVisible = false,
+            InputTransparent = false,
+            ZIndex = 40,
+            Content = new Label
+            {
+                Text = text,
+                TextColor = Colors.White,
+                FontSize = fontSize,
+                HorizontalTextAlignment = Microsoft.Maui.TextAlignment.Center,
+                VerticalTextAlignment = Microsoft.Maui.TextAlignment.Center,
+                InputTransparent = true
+            }
+        };
+
+    private static void AddTap(Microsoft.Maui.Controls.View view, Action action)
+    {
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) => action();
+        view.GestureRecognizers.Add(tap);
+    }
+
+    /// <summary>气泡可活动的区域（页面 dip 尺寸）。</summary>
+    private (double W, double H) BubbleArea()
+        => (Math.Max(1, Width), Math.Max(1, Height));
+
+    private void EnsureBubblePlaced()
+    {
+        if (_bubblePlaced) return;
+        var (w, h) = BubbleArea();
+        if (w < 2 || h < 2) return;
+        _bubblePlaced = true;
+
+        var nx = Microsoft.Maui.Storage.Preferences.Get("proj.bubble.nx", -1.0);
+        var ny = Microsoft.Maui.Storage.Preferences.Get("proj.bubble.ny", -1.0);
+        if (nx < 0 || ny < 0)
+        {
+            _bubbleX = w - BubbleSize - BubbleMargin;
+            _bubbleY = Math.Max(BubbleMargin, h - BubbleSize - 96);
+        }
+        else
+        {
+            _bubbleX = nx * w;
+            _bubbleY = ny * h;
+        }
+
+        ClampBubble();
+        UpdateBubbleLayout();
+    }
+
+    private void ClampBubble()
+    {
+        var (w, h) = BubbleArea();
+        _bubbleX = Math.Clamp(_bubbleX, BubbleMargin, Math.Max(BubbleMargin, w - BubbleSize - BubbleMargin));
+        _bubbleY = Math.Clamp(_bubbleY, BubbleMargin, Math.Max(BubbleMargin, h - BubbleSize - BubbleMargin));
+    }
+
+    /// <summary>只改 TranslationX/Y：不触发测量/布局，拖动时不会闪。</summary>
+    private void UpdateBubbleLayout()
+    {
+        _bubble.TranslationX = _bubbleX;
+        _bubble.TranslationY = _bubbleY;
+
+        var show = _bubbleOpen;
+        _subSmart.IsVisible = show;
+        _subReset.IsVisible = show;
+        _subKeyboard.IsVisible = show;
+        if (!show) return;
+
+        var (_, h) = BubbleArea();
+        // 上方空间不够就往下弹
+        var up = _bubbleY > (3 * SubBubbleSize + 3 * SubGap + BubbleMargin);
+        var dir = up ? -1d : 1d;
+        var cx = _bubbleX + (BubbleSize - SubBubbleSize) / 2;
+        var y0 = up ? _bubbleY - SubGap - SubBubbleSize : _bubbleY + BubbleSize + SubGap;
+
+        PlaceSub(_subSmart, cx, y0, h);
+        PlaceSub(_subReset, cx, y0 + dir * (SubBubbleSize + SubGap), h);
+        PlaceSub(_subKeyboard, cx, y0 + 2 * dir * (SubBubbleSize + SubGap), h);
+    }
+
+    private void PlaceSub(Microsoft.Maui.Controls.View view, double x, double y, double h)
+    {
+        view.TranslationX = x;
+        view.TranslationY = Math.Clamp(y, BubbleMargin, Math.Max(BubbleMargin, h - SubBubbleSize - BubbleMargin));
+    }
+
+    private void BindBubbleTouch()
+    {
+        if (_bubble.Handler?.PlatformView is not AView view) return;
+        if (_bubbleTouchBound && ReferenceEquals(view, _bubbleTouchView)) return;
+
+        if (_bubbleTouchView != null)
+            _bubbleTouchView.Touch -= OnBubbleTouch;
+
+        _bubbleTouchView = view;
+        view.Clickable = true;
+        view.Focusable = false;
+        view.Touch += OnBubbleTouch;
+        _bubbleTouchBound = true;
+    }
+
+    /// <summary>
+    /// 用 RawX/RawY（屏幕坐标）算位移：气泡自身在移动，用相对坐标会自激抖动。
+    /// 位移小于 <see cref="TapSlopDip"/> 视为点击。
+    /// </summary>
+    private void OnBubbleTouch(object? sender, MotionEventArgs e)
+    {
+        var ev = e.Event;
+        if (_closing || ev == null)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        var dens = Density();
+
+        switch (ev.ActionMasked)
+        {
+            case MotionEventActions.Down:
+                EnsureBubblePlaced();
+                _pressRawX = ev.RawX;
+                _pressRawY = ev.RawY;
+                _dragOriginX = _bubbleX;
+                _dragOriginY = _bubbleY;
+                _bubbleMoved = false;
+                break;
+
+            case MotionEventActions.PointerDown:
+                _bubbleMoved = true;   // 多指一律按拖动处理
+                break;
+
+            case MotionEventActions.Move:
+                if (_bubbleMoved && ev.PointerCount > 1) break;
+                var dx = (ev.RawX - _pressRawX) / dens;
+                var dy = (ev.RawY - _pressRawY) / dens;
+                if (!_bubbleMoved && (Math.Abs(dx) < TapSlopDip && Math.Abs(dy) < TapSlopDip))
+                    break;
+
+                _bubbleMoved = true;
+                if (_bubbleOpen) CloseBubbleMenu();   // 拖动时先收起子气泡
+                _bubbleX = _dragOriginX + dx;
+                _bubbleY = _dragOriginY + dy;
+                ClampBubble();
+                UpdateBubbleLayout();
+                break;
+
+            case MotionEventActions.PointerUp:
+                // 抬掉一根手指后重设基准，避免剩余手指拖动时气泡跳一下
+                _pressRawX = ev.RawX;
+                _pressRawY = ev.RawY;
+                _dragOriginX = _bubbleX;
+                _dragOriginY = _bubbleY;
+                break;
+
+            case MotionEventActions.Up:
+            case MotionEventActions.Cancel:
+                if (_bubbleMoved)
+                {
+                    SaveBubblePos();
+                    _ = SnapBubbleToEdgeAsync();
+                }
+                else if (ev.ActionMasked == MotionEventActions.Up)
+                {
+                    ToggleBubble();
+                }
+                _bubbleMoved = false;
+                break;
+        }
+
+        e.Handled = true;
+    }
+
+    private void ToggleBubble()
+    {
+        var now = Environment.TickCount64;
+        if (now - _lastBubbleTapTick < 220) return;   // 双发兜底
+        _lastBubbleTapTick = now;
+        _bubbleOpen = !_bubbleOpen;
+        UpdateBubbleLayout();
+    }
+
+    private void CloseBubbleMenu()
+    {
+        if (!_bubbleOpen) return;
+        _bubbleOpen = false;
+        UpdateBubbleLayout();
+    }
+
+    /// <summary>只有离边缘够近才吸附；在屏幕中间松手就停在原地。</summary>
+    private async Task SnapBubbleToEdgeAsync()
+    {
+        var (w, h) = BubbleArea();
+        double? targetX = null;
+        if (_bubbleX <= EdgeSnapDistance) targetX = BubbleMargin;
+        else if (_bubbleX >= w - BubbleSize - EdgeSnapDistance)
+            targetX = Math.Max(BubbleMargin, w - BubbleSize - BubbleMargin);
+
+        if (targetX is not { } to || Math.Abs(to - _bubbleX) < 0.5)
+        {
+            SaveBubblePos();
+            return;
+        }
+
+        var from = _bubbleX;
+        try
+        {
+            var done = new TaskCompletionSource<bool>();
+            new Animation(v =>
+            {
+                _bubbleX = v;
+                _bubble.TranslationX = v;   // 只动这一个属性
+            }, from, to, Easing.CubicOut)
+                .Commit(this, "projBubbleSnap", 16, 150, finished: (_, _) => done.TrySetResult(true));
+            await done.Task.ConfigureAwait(true);
+        }
+        catch { /* ignore */ }
+        SaveBubblePos();
+    }
+
+    private void SaveBubblePos()
+    {
+        try
+        {
+            var (w, h) = BubbleArea();
+            
+            Microsoft.Maui.Storage.Preferences.Set("proj.bubble.nx", _bubbleX / w);
+            Microsoft.Maui.Storage.Preferences.Set("proj.bubble.ny", _bubbleY / h);
+        }
+        catch { /* ignore */ }
+    }
+
+    // ── 键盘 ────────────────────────────────────────────────────
+
+    private Microsoft.Maui.Controls.Button KbKey(string text, Func<Task> action)
+    {
+        var b = new Microsoft.Maui.Controls.Button
+        {
+            Text = text,
+            FontSize = 13,
+            HeightRequest = 36,
+            MinimumWidthRequest = 42,
+            Padding = new Thickness(0),
+            TextColor = Colors.White,
+            BackgroundColor = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.5),
+            CornerRadius = 8,
+            ZIndex = 31
+        };
+        b.Clicked += async (_, _) =>
+        {
+            try { await action().ConfigureAwait(true); } catch { /* ignore */ }
+        };
+        return b;
+    }
+
+    private Microsoft.Maui.Controls.Button KbLatch(string text, KeyLatch latch)
+    {
+        var b = KbKey(text, () => Task.CompletedTask);
+        b.Clicked += (_, _) =>
+        {
+            var on = latch switch
+            {
+                KeyLatch.Ctrl => _latchCtrl = !_latchCtrl,
+                KeyLatch.Shift => _latchShift = !_latchShift,
+                _ => _latchAlt = !_latchAlt
+            };
+            b.TextColor = on ? Microsoft.Maui.Graphics.Color.FromArgb("#2563EB") : Colors.White;
+            b.BackgroundColor = on
+                ? Microsoft.Maui.Graphics.Color.FromRgba(37, 99, 235, 0.4)
+                : Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.5);
+        };
+        return b;
+    }
+
+    private async Task SetKeyboardOpenAsync(bool open)
+    {
+        if (open && !_service.CanSendReverseInput)
+        {
+            await DisplayAlert("投影键盘", "请先在「智能」里开启远程控制", "确定").ConfigureAwait(true);
+            return;
+        }
+
+        _keyboardOpen = open;
+        _kbStrip.IsVisible = open;
+
+        if (open)
+        {
+            // 视图挂载并拿到焦点后 IME 才会真正弹出，否则 ShowSoftInput 静默失败
+            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), () =>
+            {
+                _kbEntry.Focus();
+                ShowSoftKeyboard();
+            });
+        }
+        else
+        {
+            _kbEntry.Unfocus();
+            HideSoftKeyboard();
+            await ReleaseHeldModsAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async Task SendTextChunkAsync(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var sb = new System.Text.StringBuilder();
+        foreach (var ch in text)
+        {
+            if (ch == '\r') continue;
+            if (ch == '\n')
+            {
+                await FlushChunkAsync(sb).ConfigureAwait(true);
+                await SendVkAsync(0x0D).ConfigureAwait(true);
+                continue;
+            }
+            sb.Append(ch);
+        }
+        await FlushChunkAsync(sb).ConfigureAwait(true);
+    }
+
+    private async Task FlushChunkAsync(System.Text.StringBuilder sb)
+    {
+        if (sb.Length == 0) return;
+        var chunk = sb.ToString();
+        sb.Clear();
+        if (!_service.CanSendReverseInput) return;
+
+        await _keyLock.WaitAsync().ConfigureAwait(true);
+        try { await _service.SendReverseKeyAsync(0, down: true, text: chunk).ConfigureAwait(true); }
+        finally { _keyLock.Release(); }
+    }
+
+    private async Task SendVkAsync(ushort vk, bool extended = false, bool ctrl = false, bool shift = false)
+    {
+        if (!_service.CanSendReverseInput) return;
+        ctrl |= _latchCtrl;
+        shift |= _latchShift;
+        var alt = _latchAlt;
+        _latchCtrl = _latchShift = _latchAlt = false;
+
+        await _keyLock.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            if (shift && _heldMods.Add(0x10))
+                await _service.SendReverseKeyAsync(0x10, true).ConfigureAwait(true);
+            if (ctrl && _heldMods.Add(0x11))
+                await _service.SendReverseKeyAsync(0x11, true).ConfigureAwait(true);
+            if (alt && _heldMods.Add(0x12))
+                await _service.SendReverseKeyAsync(0x12, true).ConfigureAwait(true);
+
+            await _service.SendReverseKeyAsync(vk, down: true, extended).ConfigureAwait(true);
+            await _service.SendReverseKeyAsync(vk, down: false, extended).ConfigureAwait(true);
+        }
+        finally { _keyLock.Release(); }
+
+        // 锁存键只对下一次按键有效，立刻松开，避免电脑端 Ctrl/Shift 卡住
+        await ReleaseHeldModsAsync().ConfigureAwait(true);
+    }
+
+    private async Task ReleaseHeldModsAsync()
+    {
+        if (_heldMods.Count == 0) return;
+        await _keyLock.WaitAsync().ConfigureAwait(true);
+        try
+        {
+            foreach (var vk in _heldMods.ToArray())
+            {
+                await _service.SendReverseKeyReleaseAsync(vk).ConfigureAwait(true);
+                _heldMods.Remove(vk);
+            }
+        }
+        finally { _keyLock.Release(); }
+    }
+
+    private void ShowSoftKeyboard()
+    {
+        try
+        {
+            if (_kbEntry.Handler?.PlatformView is not global::Android.Widget.EditText edit) return;
+            edit.ShowSoftInputOnFocus = true;
+            var imm = global::Android.App.Application.Context
+                .GetSystemService(global::Android.Content.Context.InputMethodService)
+                as global::Android.Views.InputMethods.InputMethodManager;
+            imm?.ShowSoftInput(edit, global::Android.Views.InputMethods.ShowFlags.Implicit);
+        }
+        catch { /* ignore */ }
+    }
+
+    private void HideSoftKeyboard()
+    {
+        try
+        {
+            if (_kbEntry.Handler?.PlatformView is not global::Android.Widget.EditText edit) return;
+            var imm = global::Android.App.Application.Context
+                .GetSystemService(global::Android.Content.Context.InputMethodService)
+                as global::Android.Views.InputMethods.InputMethodManager;
+            imm?.HideSoftInputFromWindow(edit.WindowToken, global::Android.Views.InputMethods.HideSoftInputFlags.None);
         }
         catch { /* ignore */ }
     }
@@ -837,3 +1372,4 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     }
 }
 #endif
+

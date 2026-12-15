@@ -22,16 +22,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FlyScreen.Core\FlyScreen.Core.csproj" />
+    <ProjectReference Include="..\FlyScreen.Installer\FlyScreen.Installer.csproj" />
     
     <PackageReference Include="FlyScreen.Ui.Wpf" Version="0.1.0" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\FlyScreen.Installer\**\*"
-          Link="InstallerTemplate\%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="Never"
-          Visible="false" />
+    <None Include="..\FlyScreen.Installer\**\*" Link="InstallerTemplate\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="Never" Visible="false" />
   </ItemGroup>
 
   <Import Project="..\..\build\FlyScreen.Version.targets" Condition="Exists('..\..\build\FlyScreen.Version.targets')" />
