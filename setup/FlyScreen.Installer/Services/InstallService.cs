@@ -50,6 +50,10 @@ public sealed class InstallService
                 .ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
+            // 守护服务会占用安装目录下的 Guard.exe / 相关 DLL，必须在搬移或覆盖旧目录前停稳
+            await Task.Run(() => StopGuardServicesForUpgrade(progress, ct), ct).ConfigureAwait(false);
+
+            ct.ThrowIfCancellationRequested();
 
             // 35–45% 备份/清理旧目录
             if (reinstall && Directory.Exists(installDir))
@@ -519,6 +523,96 @@ public sealed class InstallService
         }
     }
 
+    /// <summary>
+    /// 升级前停止守护服务并等待其真正退出，释放安装目录 / %AppData%\FlyScreen\guard 下被占用的文件。
+    /// 只 stop 不 delete：安装失败回滚时服务定义仍在；装完由 <see cref="InstallGuardService"/> 重建并启动。
+    /// </summary>
+    private static void StopGuardServicesForUpgrade(IProgress<ProgressReport>? progress, CancellationToken ct)
+    {
+        foreach (var serviceName in new[] { "FlyScreenGuard", "FlyScreenLockInputHelper" })
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!GuardServiceExists(serviceName)) continue;
+            if (IsGuardServiceStopped(serviceName) && !GuardProcessAlive())
+                continue;
+
+            Report(progress, 36, $"正在停止玄鸟·守护服务 {serviceName}…");
+            RunSc($"stop {serviceName}");
+            // sc stop 只是发起停止；必须等 STATE 变 STOPPED，否则文件句柄仍被占用
+            WaitForGuardServiceStopped(serviceName, TimeSpan.FromSeconds(12), ct);
+        }
+    }
+
+    private static bool GuardServiceExists(string serviceName)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Services\" + serviceName);
+            return key != null;
+        }
+        catch { return false; }
+    }
+
+    private static bool IsGuardServiceStopped(string serviceName)
+    {
+        var output = RunScCapture($"query {serviceName}");
+        if (string.IsNullOrWhiteSpace(output)) return true;
+        // 服务不存在 / 无权限查询时不再阻塞安装
+        if (output.Contains("1060")
+            || output.Contains("OpenService FAILED", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var line in output.Split('\n'))
+        {
+            if (line.Contains("STATE", StringComparison.OrdinalIgnoreCase))
+                return line.Contains("STOPPED", StringComparison.OrdinalIgnoreCase);
+        }
+        // 输出被本地化 / 格式异常时，退回进程级判断
+        return !GuardProcessAlive();
+    }
+
+    /// <summary>服务进入 STOPPED 后进程可能仍在退出并持有文件句柄，需一并等待。</summary>
+    private static bool GuardProcessAlive()
+    {
+        try { return Process.GetProcessesByName("FlyScreen.Guard").Length > 0; }
+        catch { return false; }
+    }
+
+    private static void WaitForGuardServiceStopped(string serviceName, TimeSpan timeout, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (IsGuardServiceStopped(serviceName) && !GuardProcessAlive()) return;
+            Thread.Sleep(200);
+        }
+        // 超时兜底：标记删除，服务停止后由 SCM 移除并释放句柄
+        RunSc($"delete {serviceName}");
+        Thread.Sleep(400);
+    }
+
+    private static string RunScCapture(string arguments)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "sc.exe",
+                Arguments = arguments,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            if (p == null) return "";
+            var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+            p.WaitForExit(5_000);
+            return output;
+        }
+        catch { return ""; }
+    }
+
     /// <summary>强制安装「玄鸟·守护」服务（LocalSystem，auto）。失败记进度但不回滚主安装。</summary>
     private static void InstallGuardService(string installDir, IProgress<ProgressReport>? progress)
     {
@@ -537,6 +631,13 @@ public sealed class InstallService
                 return;
             }
 
+            // 先停服务再覆盖 AppData 下的 guard.exe：否则 File.Copy 会因文件被占用而失败，
+            // 回退到安装目录后服务会一直锁住安装目录，升级时整目录无法搬移/覆盖
+            RunSc($"stop {serviceName}");
+            WaitForGuardServiceStopped(serviceName, TimeSpan.FromSeconds(12), CancellationToken.None);
+            RunSc($"delete {serviceName}");
+            Thread.Sleep(400);
+
             // 固化到 AppData，避免安装目录被占用时无法更新
             var appDataGuard = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -548,10 +649,6 @@ public sealed class InstallService
             {
                 dest = guardExe; // 回退直接用安装目录
             }
-
-            RunSc($"stop {serviceName}");
-            RunSc($"delete {serviceName}");
-            Thread.Sleep(400);
 
             var hasSpace = dest.IndexOfAny([' ', '\t']) >= 0;
             var binInner = hasSpace ? $"\\\"{dest}\\\" --service" : $"{dest} --service";

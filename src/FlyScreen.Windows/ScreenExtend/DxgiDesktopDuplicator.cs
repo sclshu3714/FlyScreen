@@ -127,7 +127,7 @@ public sealed class DxgiDesktopDuplicator : IDisposable
                         Marshal.Copy(map.DataPointer, bytes, 0, bytes.Length);
 
                     // 远程回控时不叠光标；否则软件绘系统指针（DXGI 不含硬件光标）
-                    // 隐私遮罩不设 ExcludeFromCapture，故进帧供接收端显示屏保
+                    // 用户态隐私遮罩已设 WDA_EXCLUDEFROMCAPTURE，帧里是下层桌面；锁屏时助手侧遮罩同样排除
                     if (blendCursor && !ProjectionHostCursor.SuppressCapturedCursor)
                         ProjectionCursorOverlay.TryBlendOntoBgra(bytes, _width, _height, stride, _monitor);
 

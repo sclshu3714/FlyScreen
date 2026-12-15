@@ -9,7 +9,9 @@ namespace FlyScreen.LockInput;
 /// <summary>
 /// 在交互会话抓屏（锁屏/UAC 时含 Winlogon 画面）。
 /// 优先 DXGI Desktop Duplication，失败再回落 GDI BitBlt。
-/// 隐私遮罩不设 ExcludeFromCapture，抓帧与物理屏一致为风景/深黑。须由 SYSTEM 会话助手调用。
+/// 用户态与助手侧（Winlogon 桌面）隐私遮罩均设 WDA_EXCLUDEFROMCAPTURE：
+/// 物理屏由隐私屏遮盖，抓帧为下层真实画面（系统屏保 / 登录界面 / 登录后桌面）。
+/// 须由 SYSTEM 会话助手调用。
 /// </summary>
 public static class SecureDesktopCapture
 {

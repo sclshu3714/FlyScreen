@@ -4,16 +4,21 @@ using System.Drawing.Imaging;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using FlyScreen.Native;
+using FlyScreen.Services;
 
 namespace FlyScreen.LockInput;
 
 /// <summary>
-/// 锁屏助手侧隐私全屏遮罩：建在当前输入桌面（含 Winlogon）。
-/// 遮罩须进入 DXGI/BitBlt 抓屏，使接收端与物理屏一致看到风景/深黑（不再露出系统锁屏登录 UI）。
-/// 窗口仍点击穿透，远程注入可落到下层。
+/// 锁屏助手侧隐私全屏遮罩：建在当前输入桌面（含 Winlogon），只遮盖源机物理屏。
+/// 遮罩设 WDA_EXCLUDEFROMCAPTURE 不进 DXGI/BitBlt 抓帧，接收端始终看到源机真实画面
+/// （系统屏保 / 登录界面 / 登录后桌面）。窗口仍点击穿透，远程注入可落到下层。
 /// </summary>
 public static class SecureDesktopPrivacyOverlay
 {
+    // Win10 2004+：窗口不出现在屏幕采集中（WGC / 系统截图 / GDI BitBlt 抓屏）
+    private const uint WdaExcludeFromCapture = 0x00000011;
+    // Win10 1709+：官方「不被 Desktop Duplication API 捕获」属性，覆盖锁屏助手的 DXGI DDA 抓帧
+    private const int WcaExcludedFromDda = 24;
     private const int WmShow = 0x8000 + 81;
     private const int WmHide = 0x8000 + 82;
     private const int WmPaint = 0x000F;
@@ -154,7 +159,7 @@ public static class SecureDesktopPrivacyOverlay
 
         var hInstance = NativeMethods.GetModuleHandle(null);
         // TOPMOST | TOOLWINDOW | NOACTIVATE | LAYERED | TRANSPARENT(点击穿透)
-        // 不设 WDA_EXCLUDEFROMCAPTURE：锁屏 DXGI 路径也要采到隐私画面
+        // 与用户态遮罩一致：TOPMOST | TOOLWINDOW | NOACTIVATE | LAYERED | TRANSPARENT(点击穿透)
         const int exStyle = unchecked((int)(0x00000008 | 0x00000080 | 0x08000000 | 0x00080000 | 0x00000020));
         _hwnd = CreateWindowEx(
             exStyle,
@@ -165,6 +170,8 @@ public static class SecureDesktopPrivacyOverlay
             IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
         if (_hwnd == IntPtr.Zero) return;
 
+        // 只盖物理屏：从锁屏助手的 DXGI DDA / BitBlt 抓帧中排除，接收端看到 Winlogon 真实画面
+        ExcludeFromCapture(_hwnd);
         SetLayeredWindowAttributes(_hwnd, 0, 255, 2);
         ShowWindow(_hwnd, 8);
         NativeMethods.SetWindowPos(
@@ -330,6 +337,46 @@ public static class SecureDesktopPrivacyOverlay
 
     #region Win32
 
+    /// <summary>
+    /// 遮罩只显示在物理屏：WDA_EXCLUDEFROMCAPTURE 管 WGC/系统截图/GDI 抓屏，
+    /// WCA_EXCLUDED_FROM_DDA 单独管 DXGI Desktop Duplication（锁屏助手的抓帧路径），
+    /// 两者缺一都可能让隐私屏进采集帧。
+    /// </summary>
+    private static void ExcludeFromCapture(IntPtr hwnd)
+    {
+        if (!SetWindowDisplayAffinity(hwnd, WdaExcludeFromCapture))
+            AppLog.Warn($"锁屏隐私屏排除采集失败：WDA_EXCLUDEFROMCAPTURE err={Marshal.GetLastWin32Error()}");
+        try
+        {
+            var value = Marshal.AllocHGlobal(sizeof(int));
+            try
+            {
+                Marshal.WriteInt32(value, 1); // BOOL TRUE：不被 DDA 捕获
+                var data = new WindowCompositionAttribData
+                {
+                    Attribute = WcaExcludedFromDda,
+                    Data = value,
+                    SizeOfData = sizeof(int)
+                };
+                if (!SetWindowCompositionAttribute(hwnd, ref data))
+                    AppLog.Warn($"锁屏隐私屏排除采集失败：WCA_EXCLUDED_FROM_DDA err={Marshal.GetLastWin32Error()}");
+            }
+            finally { Marshal.FreeHGlobal(value); }
+        }
+        catch (Exception ex) { AppLog.Warn("锁屏隐私屏 WCA_EXCLUDED_FROM_DDA 调用异常 " + ex.Message); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowCompositionAttribData
+    {
+        public int Attribute;
+        public IntPtr Data;
+        public nint SizeOfData;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttribData data);
+
     private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -390,6 +437,9 @@ public static class SecureDesktopPrivacyOverlay
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint dwAffinity);
 
     [DllImport("user32.dll")]
     private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);

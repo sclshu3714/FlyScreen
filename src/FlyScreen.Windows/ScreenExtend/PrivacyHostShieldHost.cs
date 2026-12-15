@@ -6,15 +6,22 @@ using System.Runtime.InteropServices;
 using FlyScreen.Helpers;
 using FlyScreen.LockInput;
 using FlyScreen.Native;
+using FlyScreen.Services;
 
 namespace FlyScreen.ScreenExtend;
 
 /// <summary>
-/// Host 源机隐私全屏壁纸：物理屏与抓屏均显示风景/深黑；本机物理键鼠拦截；
-/// 窗口点击穿透，远程 SendInput（带 InjectMarker）仍落到下方桌面。
+/// Host 源机隐私全屏壁纸：仅物理屏显示风景/深黑，抓屏（DXGI/BitBlt）排除本窗口，
+/// 接收端继续看到下层桌面；本机物理键鼠拦截；窗口点击穿透，
+/// 远程 SendInput（带 InjectMarker）仍落到下方桌面。锁屏时由助手侧遮罩覆盖 Winlogon 桌面，
+/// 两层遮罩均不进抓帧。
 /// </summary>
 public static class PrivacyHostShieldHost
 {
+    // Win10 2004+：窗口不出现在屏幕采集/录制中（WGC / 系统截图 / GDI BitBlt 抓屏）
+    private const uint WdaExcludeFromCapture = 0x00000011;
+    // Win10 1709+：官方「不被 Desktop Duplication API 捕获」属性，覆盖 DXGI DDA 主采集路径
+    private const int WcaExcludedFromDda = 24;
     private const int WmShow = 0x8000 + 71;
     private const int WmHide = 0x8000 + 72;
     private const int WmPaint = 0x000F;
@@ -39,6 +46,21 @@ public static class PrivacyHostShieldHost
     private static Image? _wallpaper;
     private static bool _classRegistered;
     private static int _appearance;
+    private static Timer? _guardEnsureTimer;
+    private static int _guardEnsureStarted;
+
+    static PrivacyHostShieldHost()
+    {
+        // 锁屏瞬间立即补发助手侧遮罩，避免 Winlogon 桌面露出系统屏保/登录 UI
+        try { LockScreenSession.Changed += OnLockScreenChanged; }
+        catch { /* ignore */ }
+    }
+
+    private static void OnLockScreenChanged(bool locked)
+    {
+        if (locked && Volatile.Read(ref _wantVisible) == 1)
+            NotifyGuardPrivacyShow();
+    }
 
     // OCR_*：SetSystemCursor 替换系统光标（点击穿透时下层窗仍会 SetCursor，仅靠 ShowCursor 不够）
     private static readonly uint[] SystemCursorIds =
@@ -83,13 +105,15 @@ public static class PrivacyHostShieldHost
         EnsureThread();
         if (_hwnd != IntPtr.Zero)
             PostMessage(_hwnd, WmShow, IntPtr.Zero, IntPtr.Zero);
-        // 助手在 Winlogon 再建一层可捕获遮罩，锁屏登录时物理屏与投屏一致盖住
+        // 助手在 Winlogon 再建一层可捕获遮罩，锁屏登录时盖住系统屏保/登录 UI
         NotifyGuardPrivacyShow();
+        StartGuardEnsure();
     }
 
     public static void Hide()
     {
         Interlocked.Exchange(ref _wantVisible, 0);
+        StopGuardEnsure();
         NotifyGuardPrivacyHide();
         if (_hwnd != IntPtr.Zero)
             PostMessage(_hwnd, WmHide, IntPtr.Zero, IntPtr.Zero);
@@ -113,6 +137,32 @@ public static class PrivacyHostShieldHost
         if (!LockScreenInputBridge.HelperEnabled) return;
         try { LockScreenInputClient.TryPrivacyHide(); }
         catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// privacyShow 原先只在 Show/换外观时发一次：助手晚启用、守护重启、桌面切换都会丢失遮罩状态。
+    /// 隐私屏活跃期间低频幂等重发，覆盖这些时序；TryPrivacyShow 复用管道，开销可忽略。
+    /// </summary>
+    private static void StartGuardEnsure()
+    {
+        if (Interlocked.Exchange(ref _guardEnsureStarted, 1) != 0) return;
+        try
+        {
+            _guardEnsureTimer = new Timer(static _ =>
+            {
+                if (Volatile.Read(ref _wantVisible) == 1)
+                    NotifyGuardPrivacyShow();
+            }, null, 1000, 1000);
+        }
+        catch { Interlocked.Exchange(ref _guardEnsureStarted, 0); }
+    }
+
+    private static void StopGuardEnsure()
+    {
+        if (Interlocked.Exchange(ref _guardEnsureStarted, 0) == 0) return;
+        try { _guardEnsureTimer?.Dispose(); }
+        catch { /* ignore */ }
+        _guardEnsureTimer = null;
     }
 
     /// <summary>供 <see cref="ProjectionHostPrivacy"/> 绑定：隐藏后锁屏（不息屏）。</summary>
@@ -178,7 +228,9 @@ public static class PrivacyHostShieldHost
             IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
         if (_hwnd == IntPtr.Zero) return;
 
-        // 不设 WDA_EXCLUDEFROMCAPTURE：DXGI/BitBlt 均须采到隐私画面，避免接收端露出下层桌面
+        // 只盖物理屏：从 DXGI DDA / BitBlt 抓帧中排除，接收端看到下层桌面
+        // （锁屏时的 Winlogon 桌面由助手侧 SecureDesktopPrivacyOverlay 遮盖，那一层同样排除采集）
+        ExcludeFromCapture(_hwnd);
         SetLayeredWindowAttributes(_hwnd, 0, 255, 2);
         InstallHooks();
 
@@ -468,6 +520,46 @@ public static class PrivacyHostShieldHost
 
     #region Win32
 
+    /// <summary>
+    /// 遮罩只显示在物理屏：WDA_EXCLUDEFROMCAPTURE 管 WGC/系统截图/GDI 抓屏，
+    /// WCA_EXCLUDED_FROM_DDA 单独管 DXGI Desktop Duplication（本投影主采集路径），
+    /// 两者缺一都可能让隐私屏进采集帧。
+    /// </summary>
+    private static void ExcludeFromCapture(IntPtr hwnd)
+    {
+        if (!SetWindowDisplayAffinity(hwnd, WdaExcludeFromCapture))
+            AppLog.Warn($"隐私屏排除采集失败：WDA_EXCLUDEFROMCAPTURE err={Marshal.GetLastWin32Error()}，GDI 抓帧仍可能采到遮罩");
+        try
+        {
+            var value = Marshal.AllocHGlobal(sizeof(int));
+            try
+            {
+                Marshal.WriteInt32(value, 1); // BOOL TRUE：不被 DDA 捕获
+                var data = new WindowCompositionAttribData
+                {
+                    Attribute = WcaExcludedFromDda,
+                    Data = value,
+                    SizeOfData = sizeof(int)
+                };
+                if (!SetWindowCompositionAttribute(hwnd, ref data))
+                    AppLog.Warn($"隐私屏排除采集失败：WCA_EXCLUDED_FROM_DDA err={Marshal.GetLastWin32Error()}，DXGI 抓帧仍可能采到遮罩");
+            }
+            finally { Marshal.FreeHGlobal(value); }
+        }
+        catch (Exception ex) { AppLog.Warn("隐私屏 WCA_EXCLUDED_FROM_DDA 调用异常 " + ex.Message); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowCompositionAttribData
+    {
+        public int Attribute;
+        public IntPtr Data;
+        public nint SizeOfData;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttribData data);
+
     private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -525,6 +617,9 @@ public static class PrivacyHostShieldHost
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint dwAffinity);
 
     [DllImport("user32.dll")]
     private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);

@@ -204,7 +204,7 @@ internal static partial class LocCatalogs
             ("Net.BindOk", "投影"),
             ("Net.BindQuality", "質量"),
             ("Net.BindPrivacy", "啟動隱私屏保（投影源電腦遮蓋螢幕，斷開後鎖屏）"),
-            ("Net.BindPrivacyTip", "投影源電腦與接收端均顯示隱私屏保，本機無法操作；遠端控制與聲音同步仍可用。任意斷開將結束隱私屏並鎖屏。"),
+            ("Net.BindPrivacyTip", "僅投影源電腦顯示隱私屏保並遮蓋本機螢幕，播放端始終顯示投影端真實畫面（含系統屏保、登入介面與桌面）；本機無法操作，遠端控制與聲音同步仍可用。任意斷開將結束隱私屏並鎖屏。"),
             ("Net.BindPrivacyStyle", "屏保背景"),
             ("Net.BindPrivacyStyleImage", "風景圖片"),
             ("Net.BindPrivacyStyleBlack", "深黑"),
