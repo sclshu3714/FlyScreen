@@ -23,7 +23,7 @@
   <ItemGroup>
     <PackageReference Include="H264Sharp" Version="1.6.0" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
-    <PackageReference Include="System.Net.Http.WinHttpHandler" Version="10.0.14" />
+    <PackageReference Include="System.Net.Http.WinHttpHandler" Version="11.0.1" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="9.0.0" />
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="9.0.0" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
