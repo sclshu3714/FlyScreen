@@ -405,8 +405,37 @@ public static class NicService
                ?? all.FirstOrDefault();
     }
 
-    public static NicInfo? FindByIpv4(string? ip)
+    /// <summary>
+    /// 宣告用网卡：只取物理以太网 / Wi‑Fi（排除 vEthernet、WSL、Hyper‑V、各类 VPN 与 CG‑NAT）。
+    /// 多网卡、虚拟网卡是常态，宣告地址绝不能落到虚拟口上，否则对端永远连不回来。
+    /// </summary>
+    public static NicInfo? PickAnnounceNic(IReadOnlyList<NicInfo>? all = null)
     {
+        all ??= ListUsableIpv4Nics();
+        if (all.Count == 0) all = ListIpv4Nics();
+
+        var physical = all
+            .Where(n => !IsVirtualNicInfo(n) && !IsCellularAdapter(n) && !IsTailscaleCgNat(n.IPv4))
+            .ToList();
+
+        return physical.FirstOrDefault(PreferWifiOrEthernet)
+               ?? physical.FirstOrDefault()
+               ?? PickBestUsableNic(all);
+    }
+
+    /// <summary>按名称/描述判定是否为虚拟网卡（与 <see cref="IsVirtualAdapter"/> 同口径，供 <see cref="NicInfo"/> 使用）。</summary>
+    public static bool IsVirtualNicInfo(NicInfo nic)
+    {
+        var text = nic.Name + " " + nic.Description;
+        foreach (var key in VirtualKeywords)
+        {
+            if (text.Contains(key, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    public static NicInfo? FindByIpv4(string? ip)    {
         if (string.IsNullOrWhiteSpace(ip) || ip == "0.0.0.0") return null;
         return ListUsableIpv4Nics().FirstOrDefault(n =>
                    string.Equals(n.IPv4, ip, StringComparison.OrdinalIgnoreCase))

@@ -45,14 +45,15 @@ public sealed class AdminChangeNotifier
     {
         Task wait;
         lock (_gate) wait = _tcs.Task;
-        try
-        {
-            await wait.WaitAsync(timeout, ct).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            // 周期性兜底
-        }
+        if (wait.IsCompleted) return;
+
+        // 用 WhenAny 兜底而不是 Task.WaitAsync(timeout)：后者到点会抛 TimeoutException，
+        // 调试器每次都要先打印一遍「引发的异常」，纯噪声。
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var tick = Task.Delay(timeout, linked.Token);
+        var done = await Task.WhenAny(wait, tick).ConfigureAwait(false);
+        if (done == wait) linked.Cancel();
+        else ct.ThrowIfCancellationRequested();
     }
 
     private static TaskCompletionSource NewTcs()

@@ -155,9 +155,10 @@ public sealed class DiscoveryService : IAsyncDisposable
             : TryComputeBroadcast(BoundIp, subnetMask);
         _cts = new CancellationTokenSource();
 
-        var bindAddr = bindAny || BoundIp == "0.0.0.0"
-            ? IPAddress.Any
-            : IPAddress.Parse(BoundIp);
+        // 发现一律绑定 0.0.0.0：多网卡 / 虚拟网卡 / VPN 是常态，绑定单块网卡 IP 会漏收
+        // 其它网段的广播（对端广播走错网卡时尤其明显）。选卡只影响「宣告哪个地址」，不影响收包。
+        _ = bindAny;
+        var bindAddr = IPAddress.Any;
         // 先建未绑定套接字，再开 ReuseAddress，避免与同机另一实例（WPF/MAUI）争用 UDP 发现端口时直接崩
         var udp = new UdpClient();
         try
@@ -174,12 +175,17 @@ public sealed class DiscoveryService : IAsyncDisposable
         {
             udp.Client.Bind(new IPEndPoint(bindAddr, udpPort));
         }
-        catch (SocketException) when (!bindAny && bindAddr != IPAddress.Any)
+        catch (SocketException ex)
         {
-            // 单地址绑定失败时回退 Any（常见于 Android / 切换 Wi‑Fi 后）
+            // 绑定失败不再静默：明确记录，界面上表现为「收不到任何设备」
+            try
+            {
+                AppLog.Warn(
+                    $"UDP 发现端口 {udpPort} 绑定失败（{ex.SocketErrorCode}）：{ex.Message}");
+            }
+            catch { /* ignore */ }
             udp.Dispose();
-            Start(announceIp, udpPort, subnetMask, bindAny: true, announceAllUsable: true);
-            return;
+            throw;
         }
 
         udp.EnableBroadcast = true;

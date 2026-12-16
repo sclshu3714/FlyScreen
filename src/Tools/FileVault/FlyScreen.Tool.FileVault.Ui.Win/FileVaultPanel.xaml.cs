@@ -36,7 +36,6 @@ public partial class FileVaultPanel : UserControl
     private bool _entered;
     private readonly VaultSortState _sort = new();
     private readonly VaultViewState _view = new();
-    private GridView? _detailsView;
     private Style? _defaultListItemStyle;
     private ExplorerFileDropTarget? _explorerDrop;
     private HwndSource? _dropSource;
@@ -48,7 +47,6 @@ public partial class FileVaultPanel : UserControl
     public FileVaultPanel()
     {
         InitializeComponent();
-        _detailsView = EntryList.View as GridView;
         _defaultListItemStyle = EntryList.ItemContainerStyle;
         _service = ToolService.Instance.GetToolService<IFileVaultService>();
         EntryList.ItemsSource = _rows;
@@ -409,9 +407,7 @@ public partial class FileVaultPanel : UserControl
     }
 
     // ===== 列头「全选」复选框 =====
-    // 控件库 ui:ListView 的模板里带一个 PART_SelectAllCheckBox，但它在 WPF GridView 详情视图下
-    // 既没有居中（比行内复选框偏左、且尺寸偏大），Checked/Unchecked 也没被挂上，点了不生效。
-    // 这里自己做三件事：对齐到列中心、接管全选/反选、把勾选状态与 SelectedItems 同步。
+    // 列头现在是应用自己的 Grid（与行模板共用列宽），复选框直接用 XAML 里的 SelectAllBox。
     private System.Windows.Controls.CheckBox? _selectAllBox;
     private bool _syncingSelectAll;
     private bool _selectAllHookQueued;
@@ -429,27 +425,7 @@ public partial class FileVaultPanel : UserControl
 
     private void AttachSelectAllBox()
     {
-        var box = FindVisual<System.Windows.Controls.CheckBox>(EntryList, "PART_SelectAllCheckBox");
-        if (box == null) return;
-
-        if (!ReferenceEquals(box, _selectAllBox))
-        {
-            if (_selectAllBox != null)
-                _selectAllBox.Click -= SelectAllBox_Click;
-            _selectAllBox = box;
-            box.Click -= SelectAllBox_Click;
-            box.Click += SelectAllBox_Click;
-        }
-
-        // 与行内复选框对齐：行是「6px 行内边距 + 40px 复选框列」，列头没有这段内边距，
-        // 所以给列头补同样的左边距，复选框就落在同一列中心（宽度保持 40，避免表头整体右移错位）。
-        box.Width = 40;
-        box.Height = double.NaN;
-        box.HorizontalAlignment = HorizontalAlignment.Center;
-        box.VerticalAlignment = VerticalAlignment.Center;
-        box.Margin = new Thickness(6, 0, 0, 0);
-        box.Padding = new Thickness(0);
-        box.ToolTip ??= "全选";
+        _selectAllBox = SelectAllBox;
         SyncSelectAllBox();
     }
 
@@ -856,14 +832,14 @@ public partial class FileVaultPanel : UserControl
 
     private void ApplyListLayout()
     {
-        _detailsView ??= EntryList.View as GridView;
         var mode = _view.Layout;
         var iconSize = VaultView.IconSize(mode);
-        // 行复选框与列头全选框由控件库统一按此开关显隐（图标类视图不显示）
-        EntryList.ShowSelectionCheckBox = _view.ItemCheckBoxes && !VaultView.IsIconLayout(mode);
-        if (VaultView.IsIconLayout(mode))
+        var isIconLayout = VaultView.IsIconLayout(mode);
+        ListHeader.Visibility = mode == VaultLayoutMode.Details ? Visibility.Visible : Visibility.Collapsed;
+        ListHeader.IsEnabled = _view.ItemCheckBoxes;
+        SelectAllBox.Visibility = _view.ItemCheckBoxes ? Visibility.Visible : Visibility.Collapsed;
+        if (isIconLayout)
         {
-            EntryList.View = null;
             var cellW = VaultView.CellWidth(mode);
             var container = new Style(typeof(ListViewItem));
             container.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Left));
@@ -880,19 +856,51 @@ public partial class FileVaultPanel : UserControl
         }
         else
         {
-            EntryList.ItemContainerStyle = _defaultListItemStyle;
             var panel = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
             EntryList.ItemsPanel = new ItemsPanelTemplate { VisualTree = panel };
-            EntryList.ItemTemplate = mode is VaultLayoutMode.List or VaultLayoutMode.Content
-                ? BuildLineTemplate(mode)
-                : null;
-            EntryList.View = mode == VaultLayoutMode.Details ? _detailsView : null;
-            if (mode == VaultLayoutMode.Details && _detailsView != null)
-                EntryList.View = _detailsView;
+            if (mode == VaultLayoutMode.Details)
+            {
+                var showCheck = _view.ItemCheckBoxes;
+                EntryList.ItemContainerStyle = (Style)FindResource("VaultRowStyle");
+                EntryList.ItemTemplate = (DataTemplate)FindResource(showCheck ? "VaultDetailsRowTemplate" : "VaultDetailsRowTemplateNoCheck");
+                ListHeader.ColumnDefinitions[0].Width = showCheck ? new GridLength(40) : new GridLength(0);
+            }
+            else
+            {
+                EntryList.ItemContainerStyle = _defaultListItemStyle;
+                EntryList.ItemTemplate = BuildLineTemplate(mode);
+            }
         }
 
-        // 视图切换会重建列表模板，列头复选框要重新对齐并接管事件
+        // 视图切换会重建列表模板，列头全选框要跟着重新同步
         QueueSelectAllHook();
+        HookHeaderWidth();
+    }
+
+    // ===== 列头与行同宽：扣除纵向滚动条占位 =====
+    private ScrollViewer? _listScroll;
+
+    private void HookHeaderWidth()
+    {
+        if (_listScroll == null)
+        {
+            _listScroll = FindVisual<ScrollViewer>(EntryList);
+            if (_listScroll != null)
+            {
+                _listScroll.SizeChanged += (_, __) => SyncHeaderWidth();
+                _listScroll.ScrollChanged += (_, __) => SyncHeaderWidth();
+            }
+        }
+        SyncHeaderWidth();
+    }
+
+    private void SyncHeaderWidth()
+    {
+        var inset = _listScroll == null
+            ? 0
+            : Math.Max(0, _listScroll.ActualWidth - _listScroll.ViewportWidth);
+        if (double.IsNaN(inset) || double.IsInfinity(inset)) inset = 0;
+        ListHeader.Margin = new Thickness(0, 0, inset, 0);
     }
 
     private DataTemplate BuildIconTemplate(double iconSize, bool tiles)

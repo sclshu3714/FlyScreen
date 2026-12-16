@@ -286,13 +286,27 @@ public sealed class ConnectionManager : IAsyncDisposable
         var announceMask = nic?.SubnetMask;
         if (_announceIp == "0.0.0.0")
         {
-            var announceNic = NicService.PickBestUsableNic();
+            var announceNic = NicService.PickAnnounceNic();
             _announceIp = announceNic?.IPv4 ?? "0.0.0.0";
             announceMask = announceNic?.SubnetMask;
         }
         else if (string.IsNullOrWhiteSpace(announceMask) || announceMask == "0.0.0.0")
         {
             announceMask = NicService.FindByIpv4(_announceIp)?.SubnetMask ?? announceMask;
+        }
+
+        // 选中/沿用的地址若落在虚拟网卡（vEthernet、WSL、Hyper‑V、VPN 等）上，
+        // 只把它留给 TCP 出站，UDP 宣告地址回退到物理网卡——否则对端拿到的是不可回连的 172.x。
+        var announceNicInfo = NicService.ListIpv4Nics()
+            .FirstOrDefault(n => string.Equals(n.IPv4, _announceIp, StringComparison.OrdinalIgnoreCase));
+        if (announceNicInfo != null && NicService.IsVirtualNicInfo(announceNicInfo))
+        {
+            var fallbackNic = NicService.PickAnnounceNic();
+            if (fallbackNic != null && fallbackNic.IPv4 != "0.0.0.0")
+            {
+                _announceIp = fallbackNic.IPv4;
+                announceMask = fallbackNic.SubnetMask;
+            }
         }
 
         try
@@ -1264,7 +1278,69 @@ public sealed class ConnectionManager : IAsyncDisposable
             ep.LastError = "";
         }
 
+        // UDP 单边可达兜底：对端能收到我们的广播、我们收不到它的宣告时，
+        // UDP 发现永远为空。这里对本网段 ARP 邻居补一次 TCP 短握手（ProbeOnly），
+        // 成功的对端经 RememberPeer 进入发现表，设备管理即可列出。
+        if (!ct.IsCancellationRequested)
+            await ProbeLanNeighborsAsync(tcpPort, ct).ConfigureAwait(false);
+
         try { _settings.Save(); } catch { /* ignore */ }
+    }
+
+    /// <summary>对本机各网段 ARP 邻居做 TCP 15155 ProbeOnly 短握手，学入发现表（Origin=局域网）。</summary>
+    private async Task ProbeLanNeighborsAsync(int tcpPort, CancellationToken ct)
+    {
+        IReadOnlyList<string> candidates;
+        try { candidates = LanNeighborScanner.Collect(); }
+        catch { return; }
+        if (candidates.Count == 0) return;
+
+        var announceIp = AdvertisedLocalIp;
+        var key = _settings.SecurityKey ?? "";
+        var timeout = TimeSpan.FromMilliseconds(1200);
+        using var gate = new SemaphoreSlim(24);
+
+        var tasks = new List<Task>(candidates.Count);
+        foreach (var ip in candidates)
+        {
+            tasks.Add(Task.Run(async () =>
+            {
+                try
+                {
+                    await gate.WaitAsync(ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    return;
+                }
+
+                try
+                {
+                    var result = await DiscoveryIdentityProbe
+                        .ProbeAsync(ip, tcpPort, announceIp, key, timeout, ct)
+                        .ConfigureAwait(false);
+                    if (result.Ok && !string.IsNullOrWhiteSpace(result.MachineName))
+                    {
+                        // 对端宣告的 LocalIp 可能是它自己选错的虚拟网卡（如 WSL 172.x），
+                        // 这里以「我们实测可达的邻居 IP」为主路径，避免列表与出站都指向不可达地址。
+                        _discovery.RememberPeer(
+                            result.MachineName!.Trim(), ip, tcpPort, ip,
+                            stickySeconds: 180, origin: DiscoveryOrigin.Lan);
+                    }
+                }
+                catch
+                {
+                    // 邻居不可达/拒绝属正常，忽略
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }, ct));
+        }
+
+        try { await Task.WhenAll(tasks).ConfigureAwait(false); }
+        catch { /* 忽略取消/单点异常 */ }
     }
 
     private async Task AcceptLoopAsync(CancellationToken ct)
@@ -2872,6 +2948,10 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         var isBulk = hs.Channel == PeerChannel.Bulk;
 
+        // 不论是否加入布局，只要握手合法就先把对端地址学进发现表：
+        // 多网卡/虚拟网卡导致 UDP 单向可达时，设备管理仍能列出真实存在的电脑。
+        RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
+
         // 布局成员 / 临时投影保活 / 布局加入请求；禁止无关主机入站占槽
         // bulk 不得触发布局加入；临时投影不写布局
         // AdHocConnect：仅放行本次握手，不写入 _adHocPeers（保活由发起方 EnsureAdHoc 负责），
@@ -3016,13 +3096,24 @@ public sealed class ConnectionManager : IAsyncDisposable
         var observed = DiscoveryService.IsUsableLanIpv4(socketIp) ? socketIp : null;
         var advertised = DiscoveryService.IsUsableLanIpv4(advertisedIp) ? advertisedIp : observed;
         if (string.IsNullOrWhiteSpace(advertised)) return;
+
+        // 对端可能把虚拟网卡（vEthernet / WSL / VPN 等 172.x）当成自己的宣告地址。
+        // 实测来源地址在本机物理网段、而它自报的地址不在时，以实测地址为主路径。
+        if (!string.IsNullOrWhiteSpace(observed)
+            && !string.Equals(observed, advertised, StringComparison.OrdinalIgnoreCase)
+            && NicService.IsOnLocalPhysicalSubnet(observed)
+            && !NicService.IsOnLocalPhysicalSubnet(advertised))
+        {
+            advertised = observed;
+        }
+
         var origin = NicService.IsTailscaleCgNat(advertised)
                      || NicService.IsTailscaleCgNat(observed)
                      || (!NicService.IsOnLocalPhysicalSubnet(advertised)
                          && !NicService.IsOnLocalPhysicalSubnet(observed))
             ? DiscoveryOrigin.Remote
             : DiscoveryOrigin.Lan;
-        _discovery.RememberPeer(peerName, advertised, _settings.TcpPort, observed, origin: origin);
+        _discovery.RememberPeer(peerName, advertised!, _settings.TcpPort, observed, origin: origin);
     }
 
     private static async Task<NetMessage?> WaitMessageAsync(

@@ -122,6 +122,9 @@ public sealed class ToolService
 
     public async Task ReloadInstalledModulesAsync(CancellationToken ct = default)
     {
+        // 先按内容哈希对齐内置包：同一版本号但包内容变了（开发期重打）时重装，
+        // 否则会继续加载 Tools/Installed 里的旧 dll。
+        await Installer.SyncChangedBundledAsync(ct).ConfigureAwait(false);
         await Host.LoadAllInstalledAsync(Catalog, ct).ConfigureAwait(false);
         foreach (var m in Catalog.BuiltinManifests)
         {

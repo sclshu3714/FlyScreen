@@ -185,6 +185,101 @@
       <Setter Property="MinHeight" Value="28"/>
     </Style>
 
+    <!-- 行容器：0 内边距，保证行内容与列头共用同一套列宽 -->
+    <Style x:Key="VaultRowStyle" TargetType="{x:Type ui:ListViewItem}">
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type ui:ListViewItem}">
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Stretch"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource BlueHover}"/>
+        </Trigger>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="{DynamicResource BlueSoft}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 详细信息行：复选框独立成列（40px），与列头严格对齐 -->
+    <DataTemplate x:Key="VaultDetailsRowTemplate">
+      <Grid Height="39">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="40"/>
+          <ColumnDefinition Width="24"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="150"/>
+          <ColumnDefinition Width="110"/>
+          <ColumnDefinition Width="90"/>
+        </Grid.ColumnDefinitions>
+        <CheckBox Grid.Column="0" Width="18" Height="18" Focusable="False" VerticalAlignment="Center"
+                  HorizontalAlignment="Center"
+                  IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ui:ListViewItem}}, Mode=TwoWay}"/>
+        <ui:TextBlock Grid.Column="1" Text="{Binding Icon}" FontSize="15" VerticalAlignment="Center"/>
+        <ui:TextBlock Grid.Column="2" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                      Margin="0,0,8,0" TextTrimming="CharacterEllipsis">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                  <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </ui:TextBlock>
+        <ui:TextBlock Grid.Column="3" Text="{Binding ModifiedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <ui:TextBlock Grid.Column="4" Text="{Binding TypeText}" VerticalAlignment="Center"/>
+        <ui:TextBlock Grid.Column="5" Text="{Binding SizeText}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+      </Grid>
+    </DataTemplate>
+
+    <!-- 关闭“显示→复选框”时使用：无复选框列，其余列宽不变 -->
+    <DataTemplate x:Key="VaultDetailsRowTemplateNoCheck">
+      <Grid Height="39">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="24"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="150"/>
+          <ColumnDefinition Width="110"/>
+          <ColumnDefinition Width="90"/>
+        </Grid.ColumnDefinitions>
+        <ui:TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="15" VerticalAlignment="Center"/>
+        <ui:TextBlock Grid.Column="1" Text="{Binding DisplayName}" VerticalAlignment="Center"
+                      Margin="0,0,8,0" TextTrimming="CharacterEllipsis">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                  <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </ui:TextBlock>
+        <ui:TextBlock Grid.Column="2" Text="{Binding ModifiedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <ui:TextBlock Grid.Column="3" Text="{Binding TypeText}" VerticalAlignment="Center"/>
+        <ui:TextBlock Grid.Column="4" Text="{Binding SizeText}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+      </Grid>
+    </DataTemplate>
+
     <!-- 搜索：按钮嵌在输入框内 -->
     <Style x:Key="VaultSearchBtn" TargetType="Button">
       <Setter Property="Width" Value="32"/>
@@ -381,8 +476,37 @@
         <TreeView x:Name="NavTree" Grid.Column="0" Width="180" Margin="0,0,1,0"
                   Visibility="Collapsed" BorderThickness="0"
                   Background="Transparent" SelectedItemChanged="NavTree_SelectedItemChanged"/>
-        <ui:ListView x:Name="EntryList" Grid.Column="1" BorderThickness="0" Background="Transparent"
+        <Grid Grid.Column="1">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <!-- 列头：与行模板共用同一套列宽（40 复选框 / 24 图标 / 名称* / 150 / 110 / 90） -->
+          <Grid x:Name="ListHeader" Height="34" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="40"/>
+              <ColumnDefinition Width="24"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="150"/>
+              <ColumnDefinition Width="110"/>
+              <ColumnDefinition Width="90"/>
+            </Grid.ColumnDefinitions>
+            <CheckBox x:Name="SelectAllBox" Grid.Column="0" Width="18" Height="18"
+                      HorizontalAlignment="Center" VerticalAlignment="Center" Focusable="False"
+                      ToolTip="全选" Click="SelectAllBox_Click"/>
+            <ui:TextBlock x:Name="ColNameHeader" Grid.Column="2" Text="名称" FontSize="12"
+                          Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+            <ui:TextBlock x:Name="ColModifiedHeader" Grid.Column="3" Text="修改日期" FontSize="12"
+                          Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+            <ui:TextBlock x:Name="ColTypeHeader" Grid.Column="4" Text="类型" FontSize="12"
+                          Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+            <ui:TextBlock x:Name="ColSizeHeader" Grid.Column="5" Text="大小" FontSize="12"
+                          Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
+                          HorizontalAlignment="Right"/>
+          </Grid>
+        <ui:ListView x:Name="EntryList" Grid.Row="1" BorderThickness="0" Background="Transparent"
                 SelectionMode="Extended"
+                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                 SelectionChanged="EntryList_SelectionChanged"
                 MouseDoubleClick="EntryList_MouseDoubleClick"
                 PreviewMouseRightButtonDown="EntryList_PreviewMouseRightButtonDown">
@@ -428,50 +552,9 @@
             <ui:MenuItem x:Name="MiIdleLock" Style="{StaticResource VaultMenuItem}" Click="MiIdleLock_Click"/>
           </ContextMenu>
         </ListView.ContextMenu>
-        <ListView.View>
-          <GridView>
-            <GridViewColumn x:Name="ColName" Width="320">
-              <GridViewColumn.Header>
-                <ui:TextBlock x:Name="ColNameHeader" Text="名称"/>
-              </GridViewColumn.Header>
-              <GridViewColumn.CellTemplate>
-                <DataTemplate>
-                  <StackPanel Orientation="Horizontal">
-                    <ui:TextBlock Text="{Binding Icon}" Width="22" Margin="0,0,8,0"
-                               VerticalAlignment="Center" FontSize="15"/>
-                    <ui:TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                      <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                          <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsHeader}" Value="True">
-                              <Setter Property="FontWeight" Value="SemiBold"/>
-                            </DataTrigger>
-                          </Style.Triggers>
-                        </Style>
-                      </TextBlock.Style>
-                    </ui:TextBlock>
-                  </StackPanel>
-                </DataTemplate>
-              </GridViewColumn.CellTemplate>
-            </GridViewColumn>
-            <GridViewColumn x:Name="ColModified" Width="150" DisplayMemberBinding="{Binding ModifiedText}">
-              <GridViewColumn.Header>
-                <ui:TextBlock x:Name="ColModifiedHeader" Text="修改日期"/>
-              </GridViewColumn.Header>
-            </GridViewColumn>
-            <GridViewColumn x:Name="ColType" Width="110" DisplayMemberBinding="{Binding TypeText}">
-              <GridViewColumn.Header>
-                <ui:TextBlock x:Name="ColTypeHeader" Text="类型"/>
-              </GridViewColumn.Header>
-            </GridViewColumn>
-            <GridViewColumn x:Name="ColSize" Width="90" DisplayMemberBinding="{Binding SizeText}">
-              <GridViewColumn.Header>
-                <ui:TextBlock x:Name="ColSizeHeader" Text="大小"/>
-              </GridViewColumn.Header>
-            </GridViewColumn>
-          </GridView>
-        </ListView.View>
+
       </ui:ListView>
+        </Grid>
         <Border x:Name="SidePane" Grid.Column="2" Width="220" Margin="1,0,0,0"
                 Visibility="Collapsed" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0"
                 Background="{DynamicResource CardBg}" Padding="12">

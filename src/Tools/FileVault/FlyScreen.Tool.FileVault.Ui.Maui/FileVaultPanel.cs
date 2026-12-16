@@ -1320,27 +1320,21 @@ public sealed class FileVaultPanel : ContentView
         _list.ItemTemplate = new DataTemplate(() => BuildDetailCell(mode, iconSize, pad));
     }
 
-    /// <summary>详细信息视图的列头：与行内 Grid 列宽一致，首列是可全选/反选的复选框。</summary>
+    /// <summary>详细信息视图的列头：与行内 Grid 用同一套固定列宽，首列是可全选/反选的复选框。</summary>
     private void BuildListHeader(VaultLayoutMode mode, double iconSize)
     {
         _listHeader.Children.Clear();
-        _listHeader.ColumnDefinitions = new ColumnDefinitionCollection
-        {
-            new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star),
-            new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)
-        };
+        _listHeader.ColumnDefinitions = DetailColumns(_view.ItemCheckBoxes);
         _headerCheck.IsVisible = _view.ItemCheckBoxes;
-        _headerCheck.WidthRequest = 40;
         _headerCheck.HorizontalOptions = LayoutOptions.Center;
+        _headerCheck.VerticalOptions = LayoutOptions.Center;
         _headerCheck.CheckedChanged -= OnHeaderCheckChanged;
         _headerCheck.CheckedChanged += OnHeaderCheckChanged;
-        _listHeader.Children.Add(_headerCheck);
+        var checkHost = new Grid { Children = { _headerCheck } };
+        Grid.SetColumn(checkHost, 0);
+        _listHeader.Children.Add(checkHost);
 
-        var spacer = new BoxView { WidthRequest = iconSize + 4, HeightRequest = 1, Color = Colors.Transparent };
-        Grid.SetColumn(spacer, 1);
-        _listHeader.Children.Add(spacer);
-
-        void Label(string text, int col, TextAlignment align, double width)
+        void Label(string text, int col, TextAlignment align, double leftPadding = 0)
         {
             var lb = new Label
             {
@@ -1350,18 +1344,38 @@ public sealed class FileVaultPanel : ContentView
                 VerticalOptions = LayoutOptions.Center,
                 HorizontalTextAlignment = align
             };
-            if (width > 0) lb.WidthRequest = width;
+            if (leftPadding > 0)
+                lb.Padding = new Thickness(leftPadding, 0, 0, 0);
             Grid.SetColumn(lb, col);
             _listHeader.Children.Add(lb);
         }
 
-        Label(Loc.T("Tool.FileVault.ColName"), 2, TextAlignment.Start, 0);
-        Label(Loc.T("Tool.FileVault.ColModified"), 3, TextAlignment.Start, 120);
-        Label(Loc.T("Tool.FileVault.ColType"), 4, TextAlignment.Start, 72);
-        Label(Loc.T("Tool.FileVault.ColSize"), 5, TextAlignment.End, 64);
+        Label(Loc.T("Tool.FileVault.ColName"), 1, TextAlignment.Start, NameIconSlot);
+        Label(Loc.T("Tool.FileVault.ColModified"), 2, TextAlignment.Start);
+        Label(Loc.T("Tool.FileVault.ColType"), 3, TextAlignment.Start);
+        Label(Loc.T("Tool.FileVault.ColSize"), 4, TextAlignment.End);
         _listHeader.IsVisible = mode == VaultLayoutMode.Details;
         SyncHeaderCheck();
     }
+
+    // ===== 列宽：列头与行共用同一份定义，避免各写一套数字导致错位 =====
+    private const double CheckColWidth = 40;
+    private const double ModifiedColWidth = 120;
+    private const double TypeColWidth = 72;
+    private const double SizeColWidth = 64;
+    private const double ColSidePadding = 10;
+
+    /// <summary>名称列固定留给图标的空间（图标 18 + 间距 4），列头名称用同样的左内边距。</summary>
+    private const double NameIconSlot = 22;
+
+    private static ColumnDefinitionCollection DetailColumns(bool showCheck) => new()
+    {
+        new ColumnDefinition { Width = new GridLength(showCheck ? CheckColWidth : 0) },
+        new ColumnDefinition { Width = GridLength.Star },
+        new ColumnDefinition { Width = new GridLength(ModifiedColWidth) },
+        new ColumnDefinition { Width = new GridLength(TypeColWidth) },
+        new ColumnDefinition { Width = new GridLength(SizeColWidth) }
+    };
 
     private void OnHeaderCheckChanged(object? sender, CheckedChangedEventArgs e) =>
         ToggleSelectAll(e.Value);
@@ -1443,7 +1457,7 @@ public sealed class FileVaultPanel : ContentView
         // 复选框独立成列：固定 40px，与列头同宽，不与名称挤在一列
         var checkCell = new Grid
         {
-            WidthRequest = 40,
+            WidthRequest = CheckColWidth,
             IsVisible = _view.ItemCheckBoxes,
             Children = { check }
         };
@@ -1451,13 +1465,27 @@ public sealed class FileVaultPanel : ContentView
         {
             Aspect = Stretch.Uniform,
             Fill = TryMuted() ?? Colors.Gray,
-            WidthRequest = iconSize + 4,
-            HeightRequest = Math.Max(14, iconSize * 0.7),
+            WidthRequest = 18,
+            HeightRequest = 18,
+            HorizontalOptions = LayoutOptions.Start,
             VerticalOptions = LayoutOptions.Center
         };
         icon.SetBinding(ShapePath.DataProperty, nameof(EntryRow.Icon), converter: IconCodeGeometryConverter.Instance);
         var name = new Label { FontSize = 13, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation };
         name.SetBinding(Label.TextProperty, nameof(EntryRow.DisplayName));
+        // 图标与名称同一个单元格：图标列固定 18 + 4 间距（共 22，与列头名称的左内边距一致），
+        // 名称放在 Star 列里，过长时正常截断，不会挤到右侧列。
+        name.Margin = new Thickness(4, 0, 0, 0);
+        var nameCell = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(18) },
+                new ColumnDefinition { Width = GridLength.Star }
+            },
+            VerticalOptions = LayoutOptions.Center,
+            Children = { icon, PlaceCol(name, 1) }
+        };
         var modified = new Label { FontSize = 12, WidthRequest = 120, TextColor = TryMuted(), VerticalOptions = LayoutOptions.Center };
         modified.SetBinding(Label.TextProperty, nameof(EntryRow.ModifiedText));
         var type = new Label { FontSize = 12, WidthRequest = 72, TextColor = TryMuted(), VerticalOptions = LayoutOptions.Center };
@@ -1471,30 +1499,26 @@ public sealed class FileVaultPanel : ContentView
         {
             VaultLayoutMode.List => new Grid
             {
-                ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star) },
-                Children = { checkCell, PlaceCol(icon, 1), PlaceCol(name, 2) }
+                ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) },
+                Children = { checkCell, PlaceCol(nameCell, 1) }
             },
             VaultLayoutMode.Content => new Grid
             {
-                ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star) },
+                ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) },
                 RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto) },
                 Children =
                 {
-                    checkCell, PlaceCol(icon, 1), PlaceCol(name, 2),
+                    checkCell, PlaceCol(nameCell, 1),
                     Place(contentLine, 1, 1)
                 }
             },
             _ => new Grid
             {
-                ColumnDefinitions =
-                {
-                    new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star),
-                    new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)
-                },
+                ColumnDefinitions = DetailColumns(_view.ItemCheckBoxes),
                 Children =
                 {
-                    checkCell, PlaceCol(icon, 1), PlaceCol(name, 2),
-                    PlaceCol(modified, 3), PlaceCol(type, 4), PlaceCol(size, 5)
+                    checkCell, PlaceCol(nameCell, 1),
+                    PlaceCol(modified, 2), PlaceCol(type, 3), PlaceCol(size, 4)
                 }
             }
         };

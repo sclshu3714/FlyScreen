@@ -65,10 +65,22 @@ public sealed class ToolInstaller
             return ToolInstallResult.Fail("正在安装中");
 
         var existing = _catalog.FindRecord(toolId);
+        var sameVersion = existing != null
+            && string.Equals(existing.Version, pack.PackageVersion, StringComparison.OrdinalIgnoreCase);
+        // 版本号没变但内置包内容变了（开发期重新组包最常见）：按内容哈希判定，强制覆盖重装，
+        // 否则 Tools/Installed 里会一直留着旧 dll，界面改了也不生效。
+        var bundledContentChanged = sameVersion
+            && trustHint == ToolTrustLevel.Bundled
+            && existing!.TrustLevel == nameof(ToolTrustLevel.Bundled)
+            && (string.IsNullOrWhiteSpace(existing.ContentHash)
+                || !string.Equals(existing.ContentHash, hash, StringComparison.OrdinalIgnoreCase));
+        if (bundledContentChanged)
+            forceOverwrite = true;
+
         if (!forceOverwrite
             && existing != null
             && IsInstallComplete(existing)
-            && string.Equals(existing.Version, pack.PackageVersion, StringComparison.OrdinalIgnoreCase))
+            && sameVersion)
         {
             // 已安装但 Bundled 清单可能尚未含此工具（如手机首次导入后未重扫）
             try { MaybePersistExternalPack(flytoolPath, toolId, pack.PackageVersion); }
@@ -255,6 +267,78 @@ public sealed class ToolInstaller
             AppLog.Warn($"卸载工具失败 {toolId}: {ex.Message}");
             return ToolInstallResult.Fail(ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 启动时校验：内置包内容变了但版本号没变（开发期重新组包）时，重装该工具。
+    /// 否则 Tools/Installed 会一直留着旧 dll，界面改了也看不出变化。
+    /// </summary>
+    public async Task<IReadOnlyList<string>> SyncChangedBundledAsync(CancellationToken ct = default)
+    {
+        var refreshed = new List<string>();
+        // 先取快照：重装内部会 ReloadBuiltinFromBundled() 替换 _builtin，
+        // 直接枚举原集合会抛 "Collection was modified"，并连带中断宿主启动流程。
+        ToolManifest[] manifests;
+        try
+        {
+            manifests = _catalog.BuiltinManifests.ToArray();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"读取内置工具清单失败：{ex.Message}");
+            return refreshed;
+        }
+
+        foreach (var manifest in manifests)
+        {
+            ct.ThrowIfCancellationRequested();
+            var toolId = manifest.Id;
+            if (string.IsNullOrWhiteSpace(toolId)) continue;
+
+            try
+            {
+                var record = _catalog.FindRecord(toolId);
+                if (record == null
+                    || !string.Equals(record.TrustLevel, nameof(ToolTrustLevel.Bundled), StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var local = ToolPackageResolver.ResolveLocalPack(toolId);
+                if (local == null || !string.Equals(local.Source, "bundled", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string hash;
+                try
+                {
+                    hash = Sha256Hex(await File.ReadAllBytesAsync(local.Path, ct).ConfigureAwait(false));
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (string.Equals(record.ContentHash, hash, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                AppLog.Info($"内置工具内容已更新，重装：{toolId} {record.Version}");
+                var result = await InstallFromFlyToolFileAsync(local.Path, ToolTrustLevel.Bundled, ct)
+                    .ConfigureAwait(false);
+                if (result.Success)
+                    refreshed.Add(toolId);
+                else
+                    AppLog.Warn($"内置工具 {toolId} 内容已更新但重装失败：{result.Message}");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // 单个工具刷新失败不得影响宿主启动（工具加载、设备发现等后续步骤）
+                AppLog.Warn($"内置工具 {toolId} 刷新异常：{ex.Message}");
+            }
+        }
+
+        return refreshed;
     }
 
     /// <summary>
