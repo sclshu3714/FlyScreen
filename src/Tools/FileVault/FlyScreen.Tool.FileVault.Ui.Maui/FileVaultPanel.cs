@@ -46,6 +46,13 @@ public sealed class FileVaultPanel : ContentView
     private readonly VaultWindowDrop _fileDrop = new();
     private readonly VaultSortState _sort = new();
     private readonly VaultViewState _view = new();
+    private readonly List<EntryRow> _selected = new();
+    private EntryRow? _anchorRow;
+    private readonly List<(EntryRow Row, Border Host, CheckBox? Check)> _rowViews = new();
+    private bool _syncingChecks;
+    private readonly Grid _listHeader = new() { Padding = new Thickness(10, 0, 10, 0), HeightRequest = 30 };
+    private readonly CheckBox _headerCheck = new() { VerticalOptions = LayoutOptions.Center, Scale = 0.85, IsVisible = false };
+    private readonly Grid _listHost = new();
     private readonly Grid _explorerShell = new();
     private readonly VerticalStackLayout _navList = new() { Spacing = 0, Padding = new Thickness(4) };
     private readonly Border _navPane = new();
@@ -173,7 +180,7 @@ public sealed class FileVaultPanel : ContentView
         _list = new CollectionView
         {
             ItemsSource = _rows,
-            SelectionMode = SelectionMode.Single,
+            SelectionMode = SelectionMode.None,
             VerticalOptions = LayoutOptions.Fill,
             BackgroundColor = Colors.Transparent,
             EmptyView = new Label
@@ -207,8 +214,12 @@ public sealed class FileVaultPanel : ContentView
             new(GridLength.Auto)
         };
         _explorerShell.Children.Add(_navPane);
-        Grid.SetColumn(_list, 1);
-        _explorerShell.Children.Add(_list);
+        _listHost.RowDefinitions = new RowDefinitionCollection { new(GridLength.Auto), new(GridLength.Star) };
+        _listHost.Children.Add(_listHeader);
+        Grid.SetRow(_list, 1);
+        _listHost.Children.Add(_list);
+        Grid.SetColumn(_listHost, 1);
+        _explorerShell.Children.Add(_listHost);
         Grid.SetColumn(_iconScroll, 1);
         _explorerShell.Children.Add(_iconScroll);
         Grid.SetColumn(_sidePane, 2);
@@ -491,8 +502,8 @@ public sealed class FileVaultPanel : ContentView
     {
         DismissContextMenu();
         var unlocked = _service?.IsUnlocked == true;
-        var hasSel = _list.SelectedItem is EntryRow { IsHeader: false };
-        var row = _list.SelectedItem as EntryRow;
+        var hasSel = _selected.Count > 0;
+        var row = CurrentRow;
 
         _ctxScrim = new BoxView { Color = Colors.Transparent };
         var scrimTap = new TapGestureRecognizer();
@@ -660,6 +671,8 @@ public sealed class FileVaultPanel : ContentView
     private void Refresh()
     {
         if (_unloaded) return;
+        _selected.Clear();
+        _anchorRow = null;
         if (_service == null)
         {
             _status.Text = Loc.T("Tool.FileVault.NotReady");
@@ -749,8 +762,19 @@ public sealed class FileVaultPanel : ContentView
                 });
             }
         }
+        // 行对象在过滤时是 with 复制出来的新实例，选中集合按 Id 重新映射
+        if (_selected.Count > 0)
+        {
+            var map = _rows.Where(r => !r.IsHeader)
+                .GroupBy(r => r.Id)
+                .ToDictionary(g => g.Key, g => g.First());
+            var kept = _selected.Where(r => map.ContainsKey(r.Id)).Select(r => map[r.Id]).ToList();
+            _selected.Clear();
+            _selected.AddRange(kept);
+            _anchorRow = _anchorRow != null && map.TryGetValue(_anchorRow.Id, out var anchor) ? anchor : null;
+        }
         var shown = _rows.Count(r => !r.IsHeader);
-        var sel = _list.SelectedItem is EntryRow { IsHeader: false } ? 1 : 0;
+        var sel = _selected.Count;
         var text = string.Format(Loc.T("Tool.FileVault.ItemsCount"), shown);
         if (sel > 0) text += "  " + string.Format(Loc.T("Tool.FileVault.SelectedCount"), sel);
         _status.Text = text;
@@ -983,7 +1007,7 @@ public sealed class FileVaultPanel : ContentView
 
     private async Task OpenSelectedAsync()
     {
-        if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader) return;
+        if (_service == null || CurrentRow is not EntryRow row || row.IsHeader) return;
         if (row.IsDir) NavigateRecording(() => _service.NavigateTo(row.Id));
         else { await _service.OpenEntryAsync(row.Id); Refresh(); }
     }
@@ -1044,8 +1068,11 @@ public sealed class FileVaultPanel : ContentView
 
     private void StageClipboard(bool cut)
     {
-        if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader) return;
-        _service.StageClipboard([row.Id], cut);
+        if (_service == null) return;
+        var ids = _selected.Where(r => !r.IsHeader).Select(r => r.Id).ToList();
+        if (ids.Count == 0 && CurrentRow is { IsHeader: false } row) ids.Add(row.Id);
+        if (ids.Count == 0) return;
+        _service.StageClipboard(ids, cut);
     }
 
     private async Task PasteAsync()
@@ -1057,7 +1084,7 @@ public sealed class FileVaultPanel : ContentView
 
     private async Task RenameAsync()
     {
-        if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader) return;
+        if (_service == null || CurrentRow is not EntryRow row || row.IsHeader) return;
         var page = GetPage();
         if (page == null) return;
         var name = await page.DisplayPromptAsync(Loc.T("Tool.FileVault.Rename"), "", initialValue: row.Name);
@@ -1088,7 +1115,7 @@ public sealed class FileVaultPanel : ContentView
 
     private async Task ExportSelectedAsync(bool requireDir)
     {
-        if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader || row.IsDir != requireDir) return;
+        if (_service == null || CurrentRow is not EntryRow row || row.IsHeader || row.IsDir != requireDir) return;
         var folder = await FileVaultMauiDialogs.PickFolderAsync(Loc.T("Tool.FileVault.Export"), VaultWindow());
         if (string.IsNullOrEmpty(folder)) return;
         await _service.ExportSelectedAsync(row.Id, IoPath.Combine(folder, row.Name));
@@ -1097,8 +1124,12 @@ public sealed class FileVaultPanel : ContentView
 
     private async Task DeleteAsync()
     {
-        if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader) return;
-        await _service.DeleteAsync(row.Id);
+        var targets = _selected.Count > 0 ? _selected.ToList() : CurrentRow is { IsHeader: false } r ? [r] : new List<EntryRow>();
+        if (_service == null || targets.Count == 0) return;
+        foreach (var row in targets)
+            await _service.DeleteAsync(row.Id);
+        _selected.Clear();
+        _anchorRow = null;
         Refresh();
     }
 
@@ -1251,7 +1282,7 @@ public sealed class FileVaultPanel : ContentView
     {
         if (_view.SidePane == VaultSidePane.None)
             return;
-        if (_list.SelectedItem is not EntryRow { IsHeader: false } row)
+        if (CurrentRow is not EntryRow { IsHeader: false } row)
         {
             _sideIcon.Content = null;
             _sideTitle.Text = Loc.T("Tool.FileVault.ViewNoSelection");
@@ -1277,6 +1308,7 @@ public sealed class FileVaultPanel : ContentView
         var icons = VaultView.IsIconLayout(mode);
         _list.IsVisible = !icons;
         _iconScroll.IsVisible = icons;
+        BuildListHeader(mode, iconSize);
         if (icons)
         {
             RebuildIconGrid();
@@ -1284,12 +1316,60 @@ public sealed class FileVaultPanel : ContentView
         }
 
         _list.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { ItemSpacing = 0 };
+        _rowViews.Clear();
         _list.ItemTemplate = new DataTemplate(() => BuildDetailCell(mode, iconSize, pad));
     }
+
+    /// <summary>详细信息视图的列头：与行内 Grid 列宽一致，首列是可全选/反选的复选框。</summary>
+    private void BuildListHeader(VaultLayoutMode mode, double iconSize)
+    {
+        _listHeader.Children.Clear();
+        _listHeader.ColumnDefinitions = new ColumnDefinitionCollection
+        {
+            new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star),
+            new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto)
+        };
+        _headerCheck.IsVisible = _view.ItemCheckBoxes;
+        _headerCheck.WidthRequest = 40;
+        _headerCheck.HorizontalOptions = LayoutOptions.Center;
+        _headerCheck.CheckedChanged -= OnHeaderCheckChanged;
+        _headerCheck.CheckedChanged += OnHeaderCheckChanged;
+        _listHeader.Children.Add(_headerCheck);
+
+        var spacer = new BoxView { WidthRequest = iconSize + 4, HeightRequest = 1, Color = Colors.Transparent };
+        Grid.SetColumn(spacer, 1);
+        _listHeader.Children.Add(spacer);
+
+        void Label(string text, int col, TextAlignment align, double width)
+        {
+            var lb = new Label
+            {
+                Text = text,
+                FontSize = 12,
+                TextColor = TryMuted(),
+                VerticalOptions = LayoutOptions.Center,
+                HorizontalTextAlignment = align
+            };
+            if (width > 0) lb.WidthRequest = width;
+            Grid.SetColumn(lb, col);
+            _listHeader.Children.Add(lb);
+        }
+
+        Label(Loc.T("Tool.FileVault.ColName"), 2, TextAlignment.Start, 0);
+        Label(Loc.T("Tool.FileVault.ColModified"), 3, TextAlignment.Start, 120);
+        Label(Loc.T("Tool.FileVault.ColType"), 4, TextAlignment.Start, 72);
+        Label(Loc.T("Tool.FileVault.ColSize"), 5, TextAlignment.End, 64);
+        _listHeader.IsVisible = mode == VaultLayoutMode.Details;
+        SyncHeaderCheck();
+    }
+
+    private void OnHeaderCheckChanged(object? sender, CheckedChangedEventArgs e) =>
+        ToggleSelectAll(e.Value);
 
     private void RebuildIconGrid()
     {
         _iconFlex.Children.Clear();
+        _rowViews.Clear();
         var mode = _view.Layout;
         var iconSize = VaultView.IconSize(mode);
         var cellW = VaultView.CellWidth(mode);
@@ -1311,7 +1391,6 @@ public sealed class FileVaultPanel : ContentView
                 continue;
             }
 
-            var check = new Label { Text = "☐", FontSize = 12, IsVisible = _view.ItemCheckBoxes };
             var icon = MauiIcon.Create(row.Icon, TryMuted() ?? Colors.Gray, iconSize * 0.55);
             icon.HorizontalOptions = LayoutOptions.Center;
             var name = new Label
@@ -1338,25 +1417,36 @@ public sealed class FileVaultPanel : ContentView
                 Content = new VerticalStackLayout
                 {
                     Spacing = 4,
-                    Children = { check, icon, name, type }
+                    Children = { icon, name, type }
                 }
             };
             cell.BindingContext = row;
-            var select = new TapGestureRecognizer();
-            select.Tapped += (_, _) =>
-            {
-                _list.SelectedItem = row;
-                UpdateSidePane();
-            };
-            cell.GestureRecognizers.Add(select);
+            cell.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 4 };
+            _rowViews.Add((row, cell, null));
+            cell.BackgroundColor = _selected.Contains(row) ? SelBg() : Colors.Transparent;
+            AttachRowInteractions(cell);
             AttachItemGestures(cell);
             _iconFlex.Children.Add(cell);
         }
+        SyncHeaderCheck();
     }
 
     private View BuildDetailCell(VaultLayoutMode mode, double iconSize, double pad)
     {
-        var check = new Label { Text = "☐", FontSize = 12, WidthRequest = 16, IsVisible = _view.ItemCheckBoxes, VerticalOptions = LayoutOptions.Center };
+        var check = new CheckBox
+        {
+            IsVisible = _view.ItemCheckBoxes,
+            VerticalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.Center,
+            Scale = 0.85
+        };
+        // 复选框独立成列：固定 40px，与列头同宽，不与名称挤在一列
+        var checkCell = new Grid
+        {
+            WidthRequest = 40,
+            IsVisible = _view.ItemCheckBoxes,
+            Children = { check }
+        };
         var icon = new ShapePath
         {
             Aspect = Stretch.Uniform,
@@ -1382,7 +1472,7 @@ public sealed class FileVaultPanel : ContentView
             VaultLayoutMode.List => new Grid
             {
                 ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star) },
-                Children = { check, PlaceCol(icon, 1), PlaceCol(name, 2) }
+                Children = { checkCell, PlaceCol(icon, 1), PlaceCol(name, 2) }
             },
             VaultLayoutMode.Content => new Grid
             {
@@ -1390,7 +1480,7 @@ public sealed class FileVaultPanel : ContentView
                 RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto) },
                 Children =
                 {
-                    check, PlaceCol(icon, 1), PlaceCol(name, 2),
+                    checkCell, PlaceCol(icon, 1), PlaceCol(name, 2),
                     Place(contentLine, 1, 1)
                 }
             },
@@ -1403,7 +1493,7 @@ public sealed class FileVaultPanel : ContentView
                 },
                 Children =
                 {
-                    check, PlaceCol(icon, 1), PlaceCol(name, 2),
+                    checkCell, PlaceCol(icon, 1), PlaceCol(name, 2),
                     PlaceCol(modified, 3), PlaceCol(type, 4), PlaceCol(size, 5)
                 }
             }
@@ -1411,24 +1501,166 @@ public sealed class FileVaultPanel : ContentView
         if (mode == VaultLayoutMode.Content)
             Grid.SetColumnSpan(contentLine, 2);
 
-        var row = new Border
+        var checkRow = new Border
         {
             StrokeThickness = 0,
             Padding = new Thickness(10, pad),
             Content = body
         };
-        row.BindingContextChanged += (_, _) =>
+        check.CheckedChanged += (_, _) =>
         {
-            var header = row.BindingContext is EntryRow { IsHeader: true };
-            name.FontAttributes = header ? FontAttributes.Bold : FontAttributes.None;
-            icon.IsVisible = modified.IsVisible = type.IsVisible = size.IsVisible = check.IsVisible = !header;
-            if (header)
-                check.IsVisible = false;
-            else
-                check.IsVisible = _view.ItemCheckBoxes;
+            if (_syncingChecks) return;
+            if (checkRow.BindingContext is not EntryRow entry || entry.IsHeader) return;
+            SetSelected(entry, check.IsChecked);
+            UpdateSidePane();
         };
-        AttachItemGestures(row);
-        return row;
+        checkRow.BindingContextChanged += (_, _) =>
+        {
+            var header = checkRow.BindingContext is EntryRow { IsHeader: true };
+            name.FontAttributes = header ? FontAttributes.Bold : FontAttributes.None;
+            icon.IsVisible = modified.IsVisible = type.IsVisible = size.IsVisible = !header;
+            check.IsVisible = true;
+            checkCell.IsVisible = !header && _view.ItemCheckBoxes;
+            _rowViews.RemoveAll(t => ReferenceEquals(t.Host, checkRow));
+            if (checkRow.BindingContext is EntryRow entry)
+            {
+                _rowViews.Add((entry, checkRow, header ? null : check));
+                _syncingChecks = true;
+                var selected = !header && _selected.Contains(entry);
+                check.IsChecked = selected;
+                checkRow.BackgroundColor = selected ? SelBg() : Colors.Transparent;
+                _syncingChecks = false;
+            }
+        };
+        AttachRowInteractions(checkRow);
+        AttachItemGestures(checkRow);
+        return checkRow;
+    }
+
+    private EntryRow? CurrentRow => _selected.Count > 0 ? _selected[^1] : null;
+
+    private static Color TryBlue() =>
+        Application.Current?.Resources.TryGetValue("Blue", out var v) == true && v is Color c ? c : Color.FromArgb("#2563EB");
+
+    private static Color SelBg() => TryBlue().WithAlpha(0.20f);
+    private static Color HoverBg() => TryBlue().WithAlpha(0.09f);
+
+#if WINDOWS
+    private static bool IsVirtualKeyDown(Windows.System.VirtualKey key) =>
+        (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key) &
+         Windows.UI.Core.CoreVirtualKeyStates.Down) == Windows.UI.Core.CoreVirtualKeyStates.Down;
+    private static bool ShiftDown => IsVirtualKeyDown(Windows.System.VirtualKey.Shift);
+    private static bool CtrlDown => IsVirtualKeyDown(Windows.System.VirtualKey.Control);
+#else
+    private static bool ShiftDown => false;
+    private static bool CtrlDown => false;
+#endif
+
+    private void AttachRowInteractions(Border host)
+    {
+        var pointer = new PointerGestureRecognizer();
+        pointer.PointerEntered += (_, _) =>
+        {
+            if (host.BindingContext is EntryRow { IsHeader: false } row && !_selected.Contains(row))
+                host.BackgroundColor = HoverBg();
+        };
+        pointer.PointerExited += (_, _) =>
+        {
+            if (host.BindingContext is EntryRow { IsHeader: false } row)
+                host.BackgroundColor = _selected.Contains(row) ? SelBg() : Colors.Transparent;
+        };
+        host.GestureRecognizers.Add(pointer);
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) =>
+        {
+            if (host.BindingContext is EntryRow { IsHeader: false } row)
+                HandleRowTap(row);
+        };
+        host.GestureRecognizers.Add(tap);
+    }
+
+    private void HandleRowTap(EntryRow row)
+    {
+        if (ShiftDown && _anchorRow != null) SelectRange(_anchorRow, row);
+        else if (CtrlDown) ToggleRow(row);
+        else SelectOnly(row);
+        UpdateSidePane();
+    }
+
+    private void SelectOnly(EntryRow row)
+    {
+        _selected.Clear();
+        _selected.Add(row);
+        _anchorRow = row;
+        RefreshRowStates();
+    }
+
+    private void ToggleRow(EntryRow row)
+    {
+        if (!_selected.Remove(row)) _selected.Add(row);
+        _anchorRow = row;
+        RefreshRowStates();
+    }
+
+    private void SelectRange(EntryRow from, EntryRow to)
+    {
+        var rows = _rows.Where(r => !r.IsHeader).ToList();
+        var a = rows.IndexOf(from);
+        var b = rows.IndexOf(to);
+        if (a < 0 || b < 0) return;
+        _selected.Clear();
+        for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++) _selected.Add(rows[i]);
+        RefreshRowStates();
+    }
+
+    private void SetSelected(EntryRow row, bool on)
+    {
+        if (on) { if (!_selected.Contains(row)) _selected.Add(row); }
+        else _selected.Remove(row);
+        _anchorRow = row;
+        RefreshRowStates();
+    }
+
+    private void ToggleSelectAll(bool on)
+    {
+        if (_syncingChecks) return;
+        _selected.Clear();
+        if (on)
+            foreach (var row in _rows.Where(r => !r.IsHeader))
+                _selected.Add(row);
+        RefreshRowStates();
+    }
+
+    private void RefreshRowStates()
+    {
+        _syncingChecks = true;
+        foreach (var (row, host, check) in _rowViews)
+        {
+            var selected = _selected.Contains(row);
+            host.BackgroundColor = selected ? SelBg() : Colors.Transparent;
+            if (check != null) check.IsChecked = selected;
+        }
+        _syncingChecks = false;
+        SyncHeaderCheck();
+        UpdateStatusLine();
+    }
+
+    private void SyncHeaderCheck()
+    {
+        var total = _rows.Count(r => !r.IsHeader);
+        var all = total > 0 && _selected.Count >= total;
+        _syncingChecks = true;
+        _headerCheck.IsChecked = all;
+        _syncingChecks = false;
+    }
+
+    private void UpdateStatusLine()
+    {
+        var shown = _rows.Count(r => !r.IsHeader);
+        _status.Text = _selected.Count > 0
+            ? string.Format(Loc.T("Tool.FileVault.ItemsCount"), shown) + " · " + string.Format(Loc.T("Tool.FileVault.SelectedCount"), _selected.Count)
+            : string.Format(Loc.T("Tool.FileVault.ItemsCount"), shown);
     }
 
     private static View Place(View view, int col, int row)
@@ -1447,7 +1679,7 @@ public sealed class FileVaultPanel : ContentView
                 return;
             if (view.BindingContext is EntryRow entry)
             {
-                _list.SelectedItem = entry;
+                SelectOnly(entry);
                 try { await OpenSelectedAsync(); }
                 catch (Exception ex) { await Alert(ex.Message); }
             }

@@ -27,6 +27,7 @@ public static class RelayServiceCollectionExtensions
         services.AddSingleton<AdminCatalog>();
         services.AddSingleton<SignalLog>();
         services.AddSingleton<RelaySessionManager>();
+        services.AddSingleton<RoomTopologyBuilder>();
         services.AddSingleton<EdgeWebSocketHandler>();
 
         services.AddHostedService<StunServer>();

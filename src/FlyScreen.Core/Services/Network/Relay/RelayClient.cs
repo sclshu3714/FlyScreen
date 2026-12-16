@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using FlyScreen.Models;
+using FlyScreen.Services.Network.Topology;
 
 namespace FlyScreen.Services.Network.Relay;
 
@@ -18,6 +19,7 @@ public sealed class RelayClient : IAsyncDisposable
     private static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan BaseReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan TopologyInterval = TimeSpan.FromSeconds(30);
 
     private readonly string _endpointId;
     private readonly SemaphoreSlim _ensureLock = new(1, 1);
@@ -30,6 +32,12 @@ public sealed class RelayClient : IAsyncDisposable
     private string _deviceId = "";
     private int _tcpPort = 15155;
     private string _localDeviceId = "";
+    /// <summary>服务端 welcome 宣告的能力；旧服务为空。</summary>
+    private readonly HashSet<string> _serverCapabilities = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>拓扑上报唤醒（网络变化时立即补一帧，避免等满 30s）。</summary>
+    private readonly SemaphoreSlim _topologyKick = new(0, 1);
+    private int _topologySeq;
+    private List<RelayAddressCandidate> _sentCandidates = [];
 
     private volatile bool _registered;
     private volatile string _lastError = "";
@@ -354,6 +362,8 @@ public sealed class RelayClient : IAsyncDisposable
             await ReceiveWelcomeAsync(socket, ct).ConfigureAwait(false);
 
             var candidates = CollectLocalCandidates(tcpPort);
+            var nics = NetworkTopologyCollector.CollectNics();
+            var epochs = NetworkTopologyCollector.CollectLanEpochs();
             var hello = new RelayWireMessage
             {
                 Type = RelayMessageTypes.Hello,
@@ -362,16 +372,21 @@ public sealed class RelayClient : IAsyncDisposable
                 RoomKey = roomKey,
                 Platform = LocalPeerIdentity.Platform,
                 TcpPort = tcpPort > 0 ? tcpPort : null,
-                Candidates = candidates.Count > 0 ? candidates : null
+                Candidates = candidates.Count > 0 ? candidates : null,
+                // topology.v1：注册即带静态网络身份，老服务忽略未知字段
+                Nics = nics.Count > 0 ? nics : null,
+                LanEpochIds = epochs.Count > 0 ? epochs : null,
+                Roles = NetworkTopologyCollector.CollectRoles()
             };
             await SendAsync(socket, hello, ct).ConfigureAwait(false);
 
             await WaitRegisteredAsync(socket, ct).ConfigureAwait(false);
             _registered = true;
             _lastError = "";
-            // 候选仅在本次连接注册时上报（hello + 注册后一次），不按心跳周期性重报
+            // 候选仅在本次连接注册时上报（hello + 注册后一次），网卡变化由拓扑循环增量补发
             if (candidates.Count > 0)
             {
+                lock (_stateGate) _sentCandidates = candidates;
                 await SendAsync(socket, new RelayWireMessage
                 {
                     Type = RelayMessageTypes.Candidates,
@@ -379,8 +394,16 @@ public sealed class RelayClient : IAsyncDisposable
                 }, ct).ConfigureAwait(false);
             }
 
+            bool supportsTopology;
+            lock (_stateGate) supportsTopology = _serverCapabilities.Contains(RelayCapabilities.TopologyV1);
+            if (supportsTopology)
+                await SendTopologyReportAsync(socket, ct).ConfigureAwait(false);
+
             using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var pingTask = PingLoopAsync(socket, sessionCts.Token);
+            var topologyTask = supportsTopology
+                ? TopologyLoopAsync(socket, sessionCts.Token)
+                : Task.CompletedTask;
             try
             {
                 await ReceiveLoopAsync(socket, localId, sessionCts.Token).ConfigureAwait(false);
@@ -389,6 +412,7 @@ public sealed class RelayClient : IAsyncDisposable
             {
                 sessionCts.Cancel();
                 try { await pingTask.ConfigureAwait(false); } catch { /* ignore */ }
+                try { await topologyTask.ConfigureAwait(false); } catch { /* ignore */ }
             }
         }
         finally
@@ -400,13 +424,105 @@ public sealed class RelayClient : IAsyncDisposable
         }
     }
 
-    private static async Task ReceiveWelcomeAsync(ClientWebSocket socket, CancellationToken ct)
+    private async Task ReceiveWelcomeAsync(ClientWebSocket socket, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(HandshakeTimeout);
         var msg = await ReceiveJsonAsync(socket, timeout.Token).ConfigureAwait(false);
         if (!string.Equals(msg?.Type, RelayMessageTypes.Welcome, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("未收到 welcome");
+
+        lock (_stateGate)
+        {
+            _serverCapabilities.Clear();
+            if (msg!.Capabilities is { Count: > 0 })
+            {
+                foreach (var cap in msg.Capabilities.Where(c => !string.IsNullOrWhiteSpace(c)))
+                    _serverCapabilities.Add(cap.Trim());
+            }
+        }
+    }
+
+    /// <summary>网络变化后立即补一帧拓扑（无需等满 30s 周期）。</summary>
+    public void RequestTopologyFlush()
+    {
+        try
+        {
+            if (_topologyKick.CurrentCount == 0) _topologyKick.Release();
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private async Task TopologyLoopAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && socket.State == WebSocketState.Open)
+        {
+            try
+            {
+                await _topologyKick.WaitAsync(TopologyInterval, ct).ConfigureAwait(false);
+                if (socket.State != WebSocketState.Open) break;
+                await RefreshCandidatesIfChangedAsync(socket, ct).ConfigureAwait(false);
+                await SendTopologyReportAsync(socket, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (WebSocketException)
+            {
+                break;
+            }
+            catch
+            {
+                // 单次上报失败不拆连接，下一拍重试
+            }
+        }
+    }
+
+    /// <summary>网卡变化（DHCP 换址 / Tailscale 上线 / 拔网线）时增量补发候选，修正服务端陈旧地址。</summary>
+    private async Task RefreshCandidatesIfChangedAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        int port;
+        lock (_stateGate) port = _tcpPort;
+        var current = CollectLocalCandidates(port);
+        bool changed;
+        lock (_stateGate)
+        {
+            changed = !SameCandidates(_sentCandidates, current);
+            if (changed) _sentCandidates = current;
+        }
+
+        if (!changed || socket.State != WebSocketState.Open) return;
+        await SendAsync(socket, new RelayWireMessage
+        {
+            Type = RelayMessageTypes.Candidates,
+            Candidates = current
+        }, ct).ConfigureAwait(false);
+    }
+
+    private async Task SendTopologyReportAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        var seq = Interlocked.Increment(ref _topologySeq);
+        var report = NetworkTopologyCollector.BuildReport(seq);
+        await SendAsync(socket, new RelayWireMessage
+        {
+            Type = RelayMessageTypes.TopologyReport,
+            Topology = report
+        }, ct).ConfigureAwait(false);
+    }
+
+    private static bool SameCandidates(
+        IReadOnlyList<RelayAddressCandidate> left,
+        IReadOnlyList<RelayAddressCandidate> right)
+    {
+        if (left.Count != right.Count) return false;
+        static string Key(RelayAddressCandidate c) => $"{c.Kind}|{c.Address}";
+        var a = left.Select(Key).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
+        var b = right.Select(Key).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
+        return a.SequenceEqual(b, StringComparer.OrdinalIgnoreCase);
     }
 
     private async Task WaitRegisteredAsync(ClientWebSocket socket, CancellationToken ct)

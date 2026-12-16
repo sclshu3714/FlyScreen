@@ -27,7 +27,7 @@ public sealed class VaultViewState
     public VaultSidePane SidePane { get; set; } = VaultSidePane.None;
     public bool NavigationPane { get; set; }
     public bool CompactView { get; set; }
-    public bool ItemCheckBoxes { get; set; }
+    public bool ItemCheckBoxes { get; set; } = true;
     public bool ShowExtensions { get; set; } = true;
     public bool ShowHidden { get; set; } = true;
 }

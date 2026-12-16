@@ -1,11 +1,15 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Tools;
@@ -23,6 +27,11 @@ public sealed class FileVaultPanel : UserControl
 {
     private readonly IFileVaultService? _service;
     private readonly ListBox _list = new();
+    private readonly Grid _listHost = new();
+    private readonly Grid _listHeader = new() { Height = 32 };
+    private readonly CheckBox _headerCheck = new() { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
+    private EntryRow? _anchorRow;
+    private bool _syncingHeaderCheck;
     private readonly TextBlock _state = new()
     {
         VerticalAlignment = VerticalAlignment.Center,
@@ -156,9 +165,16 @@ public sealed class FileVaultPanel : UserControl
             Children = { _searchBox, Col(_searchBtn, 1) }
         };
 
+        _list.SelectionMode = _view.ItemCheckBoxes ? SelectionMode.Multiple : SelectionMode.Single;
         ApplyListTemplate();
         _list.DoubleTapped += async (_, _) => await Safe(OpenSelectedAsync);
-        _list.SelectionChanged += (_, _) => UpdateSidePane();
+        _list.SelectionChanged += (_, _) =>
+        {
+            if (_list.SelectedItem is EntryRow { IsHeader: false } anchor) _anchorRow = anchor;
+            UpdateSidePane();
+            SyncHeaderCheck();
+        };
+        _list.AddHandler(PointerPressedEvent, OnListPointerPressed, RoutingStrategies.Tunnel);
         _list.ContextMenu = BuildContextMenu();
         _list.BorderThickness = new Thickness(0);
         _list.Background = Brushes.Transparent;
@@ -190,8 +206,12 @@ public sealed class FileVaultPanel : UserControl
         };
         _explorerShell.ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
         _explorerShell.Children.Add(_navPane);
-        Grid.SetColumn(_list, 1);
-        _explorerShell.Children.Add(_list);
+        _listHost.RowDefinitions = new RowDefinitions("Auto,*");
+        _listHost.Children.Add(_listHeader);
+        Grid.SetRow(_list, 1);
+        _listHost.Children.Add(_list);
+        Grid.SetColumn(_listHost, 1);
+        _explorerShell.Children.Add(_listHost);
         Grid.SetColumn(_sidePane, 2);
         _explorerShell.Children.Add(_sidePane);
 
@@ -966,6 +986,8 @@ public sealed class FileVaultPanel : UserControl
         var iconSize = VaultView.IconSize(mode);
         var pad = VaultView.RowPadding(_view);
         var cellW = VaultView.CellWidth(mode);
+        // 复选框开关同时决定是否多选（控件库的复选框列随 SelectionMode 显隐）
+        _list.SelectionMode = _view.ItemCheckBoxes ? SelectionMode.Multiple : SelectionMode.Single;
         _list.ItemsPanel = VaultView.IsIconLayout(mode)
             ? new FuncTemplate<Panel?>(() => new WrapPanel { ItemWidth = cellW })
             : new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
@@ -983,6 +1005,21 @@ public sealed class FileVaultPanel : UserControl
                 }
             });
         }
+
+        // 复选框固定 40px 独立列，与列头同宽
+        _list.Styles.Add(new Style(x => x.OfType<ListBoxItem>().Template().OfType<CheckBox>().Name("PART_SelectionCheckBox"))
+        {
+            Setters =
+            {
+                new Setter(Layoutable.WidthProperty, 40d),
+                new Setter(Layoutable.HorizontalAlignmentProperty, HorizontalAlignment.Center),
+                new Setter(Layoutable.MarginProperty, new Thickness(0))
+            }
+        });
+
+        // 列头只在“详细信息”视图出现
+        BuildListHeader(iconSize);
+        _listHeader.IsVisible = mode == VaultLayoutMode.Details;
         _list.ItemTemplate = new FuncDataTemplate<EntryRow>((row, _) =>
         {
             if (row == null) return new TextBlock();
@@ -1004,8 +1041,7 @@ public sealed class FileVaultPanel : UserControl
                     Margin = new Thickness(4),
                     Spacing = 4
                 };
-                if (_view.ItemCheckBoxes)
-                    stack.Children.Add(new TextBlock { Text = "☐", FontSize = 11 });
+                // 图标类视图不放复选框，避免遮住图标
                 stack.Children.Add(IconView(row.Icon, iconSize * 0.55));
                 stack.Children.Add(new TextBlock
                 {
@@ -1036,7 +1072,6 @@ public sealed class FileVaultPanel : UserControl
                     Margin = new Thickness(8, pad, 8, pad),
                     Children =
                     {
-                        new TextBlock { Text = _view.ItemCheckBoxes ? "☐" : "", Width = _view.ItemCheckBoxes ? 16 : 0 },
                         IconView(row.Icon, 18),
                         new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis }
                     }
@@ -1080,6 +1115,97 @@ public sealed class FileVaultPanel : UserControl
                 }
             };
         }, true);
+    }
+
+    private void OnListPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
+        if (e.Source is not Control source) return;
+        var item = source.FindAncestorOfType<ListBoxItem>(includeSelf: true);
+        if (item?.DataContext is not EntryRow target || target.IsHeader) return;
+        if (Rows() is not { } rows) return;
+        var a = _anchorRow == null ? -1 : rows.IndexOf(_anchorRow);
+        var b = rows.IndexOf(target);
+        if (b < 0) return;
+        if (a < 0) a = b;
+        _list.SelectedItems?.Clear();
+        for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++)
+        {
+            if (rows[i].IsHeader) continue;
+            _list.SelectedItems?.Add(rows[i]);
+        }
+        e.Handled = true;
+        UpdateSidePane();
+        SyncHeaderCheck();
+    }
+
+    private List<EntryRow>? Rows() => _list.ItemsSource as IEnumerable<EntryRow> is { } src
+        ? src.ToList()
+        : null;
+
+    private void BuildListHeader(double iconSize)
+    {
+        _listHeader.Children.Clear();
+        _listHeader.Margin = new Thickness(10, 0, 10, 0);
+        _headerCheck.Margin = new Thickness(0);
+        _headerCheck.Width = 40;
+        _headerCheck.HorizontalAlignment = HorizontalAlignment.Center;
+        _headerCheck.IsChecked ??= false;
+        _headerCheck.Checked -= OnHeaderCheckChanged;
+        _headerCheck.Unchecked -= OnHeaderCheckChanged;
+        _headerCheck.Checked += OnHeaderCheckChanged;
+        _headerCheck.Unchecked += OnHeaderCheckChanged;
+
+        var cols = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,140,90,80"),
+            Margin = new Thickness(4, 0, 4, 0)
+        };
+        cols.Children.Add(new Border { Width = 18, Height = 1 });
+        var name = new TextBlock { Text = Loc.T("Tool.FileVault.ColName"), FontSize = 12, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
+        var modified = new TextBlock { Text = Loc.T("Tool.FileVault.ColModified"), FontSize = 12, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
+        var type = new TextBlock { Text = Loc.T("Tool.FileVault.ColType"), FontSize = 12, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center };
+        var size = new TextBlock { Text = Loc.T("Tool.FileVault.ColSize"), FontSize = 12, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+        cols.Children.Add(Col(name, 1));
+        cols.Children.Add(Col(modified, 2));
+        cols.Children.Add(Col(type, 3));
+        cols.Children.Add(Col(size, 4));
+
+        var dock = new DockPanel();
+        _headerCheck.IsVisible = _view.ItemCheckBoxes;
+        DockPanel.SetDock(_headerCheck, Dock.Left);
+        dock.Children.Add(_headerCheck);
+        dock.Children.Add(cols);
+        _listHeader.Children.Add(dock);
+        SyncHeaderCheck();
+    }
+
+    private void OnHeaderCheckChanged(object? sender, RoutedEventArgs e) => SetAllChecked(_headerCheck.IsChecked == true);
+
+    private void SetAllChecked(bool on)
+    {
+        if (_syncingHeaderCheck) return;
+        if (Rows() is not { } rows) return;
+        _list.SelectedItems?.Clear();
+        if (on)
+        {
+            foreach (var row in rows)
+            {
+                if (row.IsHeader) continue;
+                _list.SelectedItems?.Add(row);
+            }
+        }
+        UpdateSidePane();
+    }
+
+    private void SyncHeaderCheck()
+    {
+        if (Rows() is not { } rows) return;
+        var items = rows.Where(r => !r.IsHeader).ToList();
+        var selected = _list.SelectedItems?.Count ?? 0;
+        _syncingHeaderCheck = true;
+        _headerCheck.IsChecked = items.Count > 0 && selected >= items.Count;
+        _syncingHeaderCheck = false;
     }
 
     private void ShowGate(string title, string hint, bool needsConfirm, bool enabled)
@@ -1263,8 +1389,10 @@ public sealed class FileVaultPanel : UserControl
 
     private void StageClipboard(bool cut)
     {
-        if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader) return;
-        _service.StageClipboard([row.Id], cut);
+        if (_service == null) return;
+        var ids = SelectedRows().Select(r => r.Id).ToList();
+        if (ids.Count == 0) return;
+        _service.StageClipboard(ids, cut);
     }
 
     private async Task PasteAsync()
@@ -1355,9 +1483,25 @@ public sealed class FileVaultPanel : UserControl
 
     private async Task DeleteAsync()
     {
-        if (_service == null || _list.SelectedItem is not EntryRow row || row.IsHeader) return;
-        await _service.DeleteAsync(row.Id);
+        var targets = SelectedRows();
+        if (_service == null || targets.Count == 0) return;
+        foreach (var row in targets)
+            await _service.DeleteAsync(row.Id);
         Refresh();
+    }
+
+    private List<EntryRow> SelectedRows()
+    {
+        var list = new List<EntryRow>();
+        if (_list.SelectedItems != null)
+        {
+            foreach (var item in _list.SelectedItems)
+                if (item is EntryRow { IsHeader: false } row)
+                    list.Add(row);
+        }
+        if (list.Count == 0 && _list.SelectedItem is EntryRow { IsHeader: false } single)
+            list.Add(single);
+        return list;
     }
 
     private void ShowNewMenu()

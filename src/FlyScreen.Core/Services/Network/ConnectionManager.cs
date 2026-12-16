@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using FlyScreen.Models;
 using FlyScreen.Services.Network.Relay;
+using FlyScreen.Services.Network.Topology;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.Services.Network;
@@ -72,6 +73,93 @@ public sealed class ConnectionManager : IAsyncDisposable
         _discovery.AttachSettings(settings);
         _discovery.PeerDialRequested += OnPeerDialRequested;
         RelayNodeProxy.PeerDevicesChanged += OnRelayNodeProxiedDevicesChanged;
+
+        // 中继拓扑上报数据源（网卡/广播域由发现服务提供，对端可达性由本机链路提供）
+        NetworkTopologyCollector.LanEpochsProvider = CollectLocalLanEpochs;
+        NetworkTopologyCollector.PeersProvider = BuildTopologyPeers;
+        NetworkTopologyCollector.RolesProvider = BuildTopologyRoles;
+    }
+
+    /// <summary>物理/无线广播域世代（供中继拓扑上报）。</summary>
+    private IReadOnlyList<string> CollectLocalLanEpochs()
+    {
+        try
+        {
+            _discovery.EnsureLocalLanEpochs();
+            return _discovery.GetLocalPhysicalLanEpochIds();
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    /// <summary>本机实测到的对端路径：仅报具备数据面证据且当前可达的布局对端。</summary>
+    private IReadOnlyList<RelayPeerReachability> BuildTopologyPeers()
+    {
+        var list = new List<RelayPeerReachability>();
+        try
+        {
+            var ctx = BuildPeerPathContext();
+            var byName = _discovery.GetPeers()
+                .Where(p => !string.IsNullOrWhiteSpace(p.MachineName))
+                .GroupBy(p => p.MachineName.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var name in LayoutPeers())
+            {
+                var key = (name ?? "").Trim();
+                if (key.Length == 0 || !IsPeerReachable(key)) continue;
+
+                var physical = ctx.PhysicalLanPeers.Contains(key);
+                var overlay = ctx.VirtualOverlayPeers.Contains(key);
+                if (!physical && !overlay) continue;
+
+                byName.TryGetValue(key, out var peer);
+                list.Add(new RelayPeerReachability
+                {
+                    PeerName = key,
+                    Path = physical ? "lan" : "overlay",
+                    Host = FirstNonEmpty(peer?.ObservedIp, peer?.Ip),
+                    RttMs = null,
+                    State = "ok",
+                    LastOkAt = DateTimeOffset.UtcNow
+                });
+            }
+        }
+        catch
+        {
+            // 拓扑上报失败不影响连接
+        }
+
+        return list;
+    }
+
+    private static string? FirstNonEmpty(string? first, string? second)
+        => !string.IsNullOrWhiteSpace(first) ? first : (!string.IsNullOrWhiteSpace(second) ? second : null);
+
+    /// <summary>本机是否作为某信令服务的中继节点（供管理页拓扑标识）。</summary>
+    private RelayRolesInfo? BuildTopologyRoles()
+    {
+        try
+        {
+            var endpoints = _settings.ConnectionEndpoints;
+            if (endpoints is null || endpoints.Count == 0) return null;
+            var ep = endpoints.FirstOrDefault(e =>
+                e.ActAsRelayNode
+                && e.Kind == ConnectionEndpoint.KindRelay
+                && e.State == ConnectionEndpoint.StateConnected);
+            if (ep is null) return null;
+            return new RelayRolesInfo
+            {
+                RelayNode = true,
+                ServiceAddress = (ep.Address ?? "").Trim()
+            };
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>为本机视角构建设备路径快照（本地 / 组网 / 服务判定）。</summary>
@@ -832,6 +920,8 @@ public sealed class ConnectionManager : IAsyncDisposable
     public void ScheduleReachablePeersBroadcast()
     {
         _ = BroadcastLocalPeerInfoAsync();
+        // 连通/网卡变化时让中继侧拓扑立即补一帧（角色与可达性都可能变了）
+        try { RelayHub.RequestTopologyFlush(); } catch { /* ignore */ }
     }
 
     /// <summary>边缘切换要求对端可达且双方均具备 EdgeMouse。</summary>
@@ -2559,9 +2649,8 @@ public sealed class ConnectionManager : IAsyncDisposable
         }
 
         var tcpPort = req.TcpPort is > 0 and <= 65535 ? req.TcpPort : (_settings.TcpPort > 0 ? _settings.TcpPort : 15155);
-        var peerPlatform = GetPeerRemoteInfo(peerName)?.Platform;
-        if (string.IsNullOrWhiteSpace(peerPlatform))
-            peerPlatform = LocalPeerIdentity.Platform;
+        // 对端平台未知时留空而不是套用节点自身平台（否则中继侧把 Android 显示成 Windows）
+        var peerPlatform = GetPeerRemoteInfo(peerName)?.Platform?.Trim();
         var ct = _cts?.Token ?? CancellationToken.None;
         try
         {
@@ -2572,10 +2661,12 @@ public sealed class ConnectionManager : IAsyncDisposable
                 deviceId,
                 roomKey,
                 machineName,
-                peerPlatform!,
+                peerPlatform,
                 tcpPort,
                 dialCandidates,
                 req.EndpointId,
+                _settings.EnsureRelayDeviceId(),
+                LocalMachine,
                 dialCt => DialProxiedPeerAsync(peerName, dialCandidates, tcpPort, dialCt),
                 ct).ConfigureAwait(false);
 

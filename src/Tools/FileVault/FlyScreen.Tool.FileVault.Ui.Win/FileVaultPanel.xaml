@@ -96,13 +96,78 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- 控件库 ui:MenuItem 的默认模板只有一个「▶」箭头，没有子菜单 Popup，导致
+         「排序 → 更多」「查看 → 显示」「右键 → 导入/导出」这些二级菜单永远打不开。
+         这里补一份完整模板：Role=SubmenuHeader 时才挂 Popup + ItemsPresenter。 -->
+    <ControlTemplate x:Key="VaultMenuItemTemplate" TargetType="MenuItem">
+      <Border x:Name="Bd" Background="Transparent" CornerRadius="4"
+              Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <Path x:Name="CheckGlyph" Grid.Column="0" Width="10" Height="10" Margin="0,0,8,0"
+                VerticalAlignment="Center" Stretch="Uniform"
+                Data="M1,5 L4,8 L10,1" Stroke="{DynamicResource Text}" StrokeThickness="1.6"
+                StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                Visibility="Collapsed"/>
+          <ContentPresenter x:Name="IconPresenter" Grid.Column="1" Content="{TemplateBinding Icon}"
+                            Margin="0,0,8,0" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="2" ContentSource="Header" RecognizesAccessKey="True"
+                            VerticalAlignment="Center"/>
+          <Path x:Name="SubMenuArrow" Grid.Column="3" Margin="12,0,0,0" VerticalAlignment="Center"
+                Data="M0,0 L4,4 L0,8 Z" Fill="{DynamicResource Muted}" Visibility="Collapsed"/>
+          <Popup x:Name="PART_Popup"
+                 PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                 Placement="Right"
+                 HorizontalOffset="0"
+                 VerticalOffset="0"
+                 IsOpen="{TemplateBinding IsSubmenuOpen}"
+                 AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+            <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}"
+                    BorderThickness="1" CornerRadius="8" Padding="4" Margin="0"
+                    SnapsToDevicePixels="True">
+              <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
+                <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="Icon" Value="{x:Null}">
+          <Setter TargetName="IconPresenter" Property="Visibility" Value="Collapsed"/>
+          <Setter TargetName="IconPresenter" Property="Margin" Value="0"/>
+        </Trigger>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible"/>
+        </Trigger>
+        <Trigger Property="IsHighlighted" Value="True">
+          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BlueHover}"/>
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Opacity" Value="0.45"/>
+        </Trigger>
+        <Trigger Property="Role" Value="SubmenuHeader">
+          <Setter TargetName="SubMenuArrow" Property="Visibility" Value="Visible"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+
     <Style x:Key="VaultMenuItem" TargetType="MenuItem">
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Padding" Value="8,4"/>
       <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="Template" Value="{StaticResource VaultMenuItemTemplate}"/>
     </Style>
+
+    <!-- 运行时用代码 new 出来的菜单项（排序/查看/导入/导出）走隐式样式，同样要带二级 Popup -->
+    <Style TargetType="MenuItem" BasedOn="{StaticResource VaultMenuItem}"/>
     <Style x:Key="VaultMenuSep" TargetType="Separator">
       <Setter Property="Margin" Value="8,4"/>
       <Setter Property="Template">

@@ -26,8 +26,24 @@ builder.Services.AddControllers();
 
 builder.Services.AddSingleton(new RelayPorts(edgeEp.Port, adminEp.Port));
 
+// 拓扑快照在 64 台设备时可达数百 KB，gzip 后约二十分之一；SSE 逐帧 FlushAsync 会被压缩中间件同步刷出
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.MimeTypes =
+    [
+        "application/json",
+        "text/event-stream",
+        "text/html",
+        "text/css",
+        "application/javascript",
+        "text/javascript"
+    ];
+});
+
 var app = builder.Build();
 
+app.UseResponseCompression();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions

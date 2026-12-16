@@ -19,10 +19,12 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
         string deviceId,
         string roomKey,
         string machineName,
-        string platform,
+        string? platform,
         int tcpPort,
         List<RelayAddressCandidate>? candidates,
         string clientEndpointId,
+        string proxyNodeId,
+        string proxyNodeName,
         Func<CancellationToken, Task<System.Net.Sockets.TcpClient?>>? peerDial,
         CancellationToken ct)
     {
@@ -63,8 +65,16 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
         _sessions[key] = session;
 
         var sw = Stopwatch.StartNew();
+        var proxyNode = proxyNodeId.Trim().Length == 0
+            ? null
+            : new ProxyNodeRefInfo
+            {
+                DeviceId = proxyNodeId.Trim(),
+                Name = string.IsNullOrWhiteSpace(proxyNodeName) ? null : proxyNodeName.Trim(),
+                ServiceAddress = serviceAddress
+            };
         var result = await session.EnsureRegisteredAsync(
-            wsUrl, roomKey, machineName, platform, tcpPort, candidates, ct).ConfigureAwait(false);
+            wsUrl, roomKey, machineName, platform, tcpPort, candidates, proxyNode, ct).ConfigureAwait(false);
         if (!result.Ok)
         {
             if (_sessions.TryRemove(key, out var failed) && ReferenceEquals(failed, session))

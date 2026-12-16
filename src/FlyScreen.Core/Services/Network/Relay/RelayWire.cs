@@ -48,8 +48,92 @@ public sealed class RelayWireMessage
     public string? Message { get; set; }
     public bool? Ok { get; set; }
 
+    /// <summary>welcome 下发的服务端能力（老服务无此字段）。</summary>
+    public List<string>? Capabilities { get; set; }
+
     /// <summary>本机物理/无线 LanEpoch；旧信令忽略。</summary>
     public List<string>? LanEpochIds { get; set; }
+
+    /// <summary>hello（topology.v1）：网卡快照，供管理页拓扑分层。</summary>
+    public List<RelayNicDescriptor>? Nics { get; set; }
+
+    /// <summary>设备角色：中继节点 / 被代注册。</summary>
+    public RelayRolesInfo? Roles { get; set; }
+
+    /// <summary>代注册方填入：本连接的持有节点身份，规避同 deviceId 互踢。</summary>
+    public ProxyNodeRefInfo? ProxyNode { get; set; }
+
+    /// <summary>topology.report 载荷。</summary>
+    public RelayTopologyReport? Topology { get; set; }
+}
+
+/// <summary>一张网卡（只上报拓扑需要的字段）。</summary>
+public sealed class RelayNicDescriptor
+{
+    /// <summary>physical | wifi | overlay | vpn | virtual</summary>
+    public string? Kind { get; set; }
+    public string? Name { get; set; }
+    public string? Ipv4 { get; set; }
+    /// <summary>CIDR 前缀长度。</summary>
+    public int? Prefix { get; set; }
+    public string? Mac { get; set; }
+    /// <summary>tailscale | zerotier | oray | wireguard | openvpn | other</summary>
+    public string? Provider { get; set; }
+    public bool? Overlay { get; set; }
+}
+
+public sealed class RelayRolesInfo
+{
+    /// <summary>本机勾选「作为中继节点」且对应服务已注册。</summary>
+    public bool? RelayNode { get; set; }
+    public string? ServiceAddress { get; set; }
+    /// <summary>本连接由哪个节点代持（仅代注册方填写）。</summary>
+    public ProxyNodeRefInfo? ProxiedBy { get; set; }
+}
+
+public sealed class ProxyNodeRefInfo
+{
+    public string? DeviceId { get; set; }
+    public string? Name { get; set; }
+    public string? ServiceAddress { get; set; }
+}
+
+public sealed class RelayTopologyReport
+{
+    public long? Ts { get; set; }
+    public int? Seq { get; set; }
+    public List<RelayNicDescriptor>? Nics { get; set; }
+    public List<string>? LanEpochIds { get; set; }
+    public RelayNatInfo? Nat { get; set; }
+    public List<RelayPeerReachability>? Peers { get; set; }
+    public RelayRolesInfo? Roles { get; set; }
+}
+
+public sealed class RelayNatInfo
+{
+    public string? PublicIp { get; set; }
+    public string? Srflx { get; set; }
+}
+
+/// <summary>本机实测到的对端路径（只报本房间设备）。</summary>
+public sealed class RelayPeerReachability
+{
+    public string? PeerId { get; set; }
+    public string? PeerName { get; set; }
+    /// <summary>lan | overlay | relay-node | service | none</summary>
+    public string? Path { get; set; }
+    public string? Host { get; set; }
+    public int? RttMs { get; set; }
+    /// <summary>ok | fail</summary>
+    public string? State { get; set; }
+    public DateTimeOffset? LastOkAt { get; set; }
+    public string? Error { get; set; }
+    public string? ViaNodeId { get; set; }
+}
+
+public static class RelayCapabilities
+{
+    public const string TopologyV1 = "topology.v1";
 }
 
 public sealed class RelayAddressCandidate
@@ -80,12 +164,13 @@ public static class RelayMessageTypes
     public const string Signal = "signal";
     public const string RelayOpen = "relay.open";
     public const string RelayClose = "relay.close";
-    public const string Welcome = "welcome";
-    public const string Registered = "registered";
+    public const string Welcome = "welcome";    public const string Registered = "registered";
     public const string Devices = "devices";
     public const string DeviceUpdated = "device.updated";
     public const string Pong = "pong";
     public const string RelayReady = "relay.ready";
     public const string RelayPeerLeft = "relay.peer-left";
     public const string Error = "error";
+    /// <summary>拓扑上报（仅服务端 welcome 宣告 topology.v1 后发送）。</summary>
+    public const string TopologyReport = "topology.report";
 }

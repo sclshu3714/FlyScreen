@@ -58,7 +58,9 @@ public sealed class EdgeWebSocketHandler
                 Stun = opts.StunUdpPort > 0
                     ? new StunHint { Host = ctx.Request.Host.Host, Port = opts.StunUdpPort }
                     : null,
-                ConnectAdvice = new ConnectAdvice()
+                ConnectAdvice = new ConnectAdvice(),
+                // 拓扑上报能力：客户端据此决定是否发送 topology.report（老客户端忽略）
+                Capabilities = [WireCapabilities.TopologyV1]
             }).ConfigureAwait(false);
 
             var buffer = new byte[Math.Max(64 * 1024, opts.MaxRelayFrameBytes + 64)];
@@ -206,6 +208,10 @@ public sealed class EdgeWebSocketHandler
                 await PushDeviceListAsync(device).ConfigureAwait(false);
                 break;
 
+            case MessageTypes.TopologyReport:
+                ApplyTopologyReport(device, msg);
+                break;
+
             case MessageTypes.Signal:
                 await ForwardSignalAsync(device, msg, ct).ConfigureAwait(false);
                 break;
@@ -254,8 +260,32 @@ public sealed class EdgeWebSocketHandler
         }
     }
 
-    private async Task ForwardSignalAsync(DeviceConnection from, WireMessage msg, CancellationToken ct)
+    /// <summary>
+    /// 处理客户端拓扑上报：连接级限流（≥800ms）、seq 单调递增，缺省字段回落到顶层同名字段。
+    /// </summary>
+    private void ApplyTopologyReport(DeviceConnection device, WireMessage msg)
     {
+        var now = DateTimeOffset.UtcNow;
+        if (device.TopologyReportedAt != default
+            && (now - device.TopologyReportedAt).TotalMilliseconds < 800)
+            return;
+
+        var report = msg.Topology ?? new TopologyReport();
+        report.Nics ??= msg.Nics;
+        report.LanEpochIds ??= msg.LanEpochIds;
+        report.Roles ??= msg.Roles;
+
+        if (report.Seq is int seq && device.Topology?.Seq is int prev && seq <= prev)
+            return;
+
+        if (report.Peers is { Count: > 128 })
+            report.Peers = [.. report.Peers.Take(128)];
+
+        device.TopologyReportedAt = now;
+        _devices.UpdateTopology(device, report);
+    }
+
+    private async Task ForwardSignalAsync(DeviceConnection from, WireMessage msg, CancellationToken ct)    {
         var to = (msg.To ?? "").Trim();
         if (string.IsNullOrWhiteSpace(to))
         {

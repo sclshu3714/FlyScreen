@@ -405,6 +405,101 @@ public partial class FileVaultPanel : UserControl
         ApplyViewChrome();
         ApplySearchFilter();
         UpdateStatusBar();
+        QueueSelectAllHook();
+    }
+
+    // ===== 列头「全选」复选框 =====
+    // 控件库 ui:ListView 的模板里带一个 PART_SelectAllCheckBox，但它在 WPF GridView 详情视图下
+    // 既没有居中（比行内复选框偏左、且尺寸偏大），Checked/Unchecked 也没被挂上，点了不生效。
+    // 这里自己做三件事：对齐到列中心、接管全选/反选、把勾选状态与 SelectedItems 同步。
+    private System.Windows.Controls.CheckBox? _selectAllBox;
+    private bool _syncingSelectAll;
+    private bool _selectAllHookQueued;
+
+    private void QueueSelectAllHook()
+    {
+        if (_selectAllHookQueued) return;
+        _selectAllHookQueued = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _selectAllHookQueued = false;
+            AttachSelectAllBox();
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void AttachSelectAllBox()
+    {
+        var box = FindVisual<System.Windows.Controls.CheckBox>(EntryList, "PART_SelectAllCheckBox");
+        if (box == null) return;
+
+        if (!ReferenceEquals(box, _selectAllBox))
+        {
+            if (_selectAllBox != null)
+                _selectAllBox.Click -= SelectAllBox_Click;
+            _selectAllBox = box;
+            box.Click -= SelectAllBox_Click;
+            box.Click += SelectAllBox_Click;
+        }
+
+        // 与行内复选框对齐：行是「6px 行内边距 + 40px 复选框列」，列头没有这段内边距，
+        // 所以给列头补同样的左边距，复选框就落在同一列中心（宽度保持 40，避免表头整体右移错位）。
+        box.Width = 40;
+        box.Height = double.NaN;
+        box.HorizontalAlignment = HorizontalAlignment.Center;
+        box.VerticalAlignment = VerticalAlignment.Center;
+        box.Margin = new Thickness(6, 0, 0, 0);
+        box.Padding = new Thickness(0);
+        box.ToolTip ??= "全选";
+        SyncSelectAllBox();
+    }
+
+    private void SelectAllBox_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectAllBox == null || _syncingSelectAll) return;
+        var on = _selectAllBox.IsChecked == true;
+        _syncingSelectAll = true;
+        try
+        {
+            if (on) EntryList.SelectAll();
+            else EntryList.UnselectAll();
+        }
+        finally
+        {
+            _syncingSelectAll = false;
+        }
+
+        UpdateStatusBar();
+        UpdateSidePane();
+        SyncSelectAllBox();
+    }
+
+    private void SyncSelectAllBox()
+    {
+        if (_selectAllBox == null) return;
+        var total = _rows.Count(r => !r.IsHeader);
+        var selected = EntryList.SelectedItems.Count;
+        _syncingSelectAll = true;
+        try
+        {
+            _selectAllBox.IsChecked = total > 0 && selected >= total;
+        }
+        finally
+        {
+            _syncingSelectAll = false;
+        }
+    }
+
+    private static T? FindVisual<T>(DependencyObject root, string? name = null) where T : DependencyObject
+    {
+        if (root is T hit && (name == null || (hit is FrameworkElement fe && fe.Name == name)))
+            return hit;
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var found = FindVisual<T>(System.Windows.Media.VisualTreeHelper.GetChild(root, i), name);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private void ShowGate(string title, string hint, bool needsConfirm, bool actionEnabled)
@@ -518,8 +613,9 @@ public partial class FileVaultPanel : UserControl
         SortMenu.Items.Add(new Separator());
         var group = new MenuItem { Header = Loc.T("Tool.FileVault.SortGroup") };
         foreach (var key in VaultSort.GroupKeys)
-            group.Items.Add(KeyItem(key, true));
+        group.Items.Add(KeyItem(key, true));
         SortMenu.Items.Add(group);
+        ApplyMenuStyles(SortMenu.Items);
     }
 
     private MenuItem KeyItem(VaultSortKey key, bool grouping)
@@ -618,6 +714,7 @@ public partial class FileVaultPanel : UserControl
         }));
         show.Items.Add(ToggleItem(Loc.T("Tool.FileVault.ViewHidden"), VaultView.HiddenIcon, _view.ShowHidden, v => _view.ShowHidden = v));
         ViewMenu.Items.Add(show);
+        ApplyMenuStyles(ViewMenu.Items);
     }
 
     private MenuItem SidePaneItem(VaultSidePane pane, string title, string iconCode)
@@ -657,6 +754,17 @@ public partial class FileVaultPanel : UserControl
         catch
         {
             // 没有图标时仍显示文字
+        }
+    }
+
+    private void ApplyMenuStyles(ItemCollection items)
+    {
+        if (TryFindResource("VaultMenuItem") is not Style style) return;
+        foreach (var item in items.OfType<MenuItem>())
+        {
+            if (!ReferenceEquals(item.Style, style))
+                item.Style = style;
+            ApplyMenuStyles(item.Items);
         }
     }
 
@@ -751,6 +859,8 @@ public partial class FileVaultPanel : UserControl
         _detailsView ??= EntryList.View as GridView;
         var mode = _view.Layout;
         var iconSize = VaultView.IconSize(mode);
+        // 行复选框与列头全选框由控件库统一按此开关显隐（图标类视图不显示）
+        EntryList.ShowSelectionCheckBox = _view.ItemCheckBoxes && !VaultView.IsIconLayout(mode);
         if (VaultView.IsIconLayout(mode))
         {
             EntryList.View = null;
@@ -780,6 +890,9 @@ public partial class FileVaultPanel : UserControl
             if (mode == VaultLayoutMode.Details && _detailsView != null)
                 EntryList.View = _detailsView;
         }
+
+        // 视图切换会重建列表模板，列头复选框要重新对齐并接管事件
+        QueueSelectAllHook();
     }
 
     private DataTemplate BuildIconTemplate(double iconSize, bool tiles)
@@ -788,13 +901,6 @@ public partial class FileVaultPanel : UserControl
         root.SetValue(StackPanel.OrientationProperty, Orientation.Vertical);
         root.SetValue(FrameworkElement.WidthProperty, VaultView.CellWidth(_view.Layout) - 8);
         root.SetValue(FrameworkElement.MarginProperty, new Thickness(4));
-        if (_view.ItemCheckBoxes)
-        {
-            var check = new FrameworkElementFactory(typeof(TextBlock));
-            check.SetValue(TextBlock.TextProperty, "☐");
-            check.SetValue(TextBlock.FontSizeProperty, 11.0);
-            root.AppendChild(check);
-        }
         var icon = new FrameworkElementFactory(typeof(Path));
         icon.SetBinding(Path.DataProperty, new System.Windows.Data.Binding(nameof(EntryRow.IconCode))
         {
@@ -827,14 +933,6 @@ public partial class FileVaultPanel : UserControl
     {
         var root = new FrameworkElementFactory(typeof(DockPanel));
         root.SetValue(FrameworkElement.MarginProperty, new Thickness(8, VaultView.RowPadding(_view), 8, VaultView.RowPadding(_view)));
-        if (_view.ItemCheckBoxes)
-        {
-            var check = new FrameworkElementFactory(typeof(TextBlock));
-            check.SetValue(TextBlock.TextProperty, "☐");
-            check.SetValue(FrameworkElement.WidthProperty, 16.0);
-            check.SetValue(DockPanel.DockProperty, Dock.Left);
-            root.AppendChild(check);
-        }
         var icon = new FrameworkElementFactory(typeof(Path));
         icon.SetBinding(Path.DataProperty, new System.Windows.Data.Binding(nameof(EntryRow.IconCode))
         {
@@ -865,6 +963,7 @@ public partial class FileVaultPanel : UserControl
     {
         UpdateStatusBar();
         UpdateSidePane();
+        SyncSelectAllBox();
     }
 
     private void UpdateStatusBar()
@@ -1006,6 +1105,7 @@ public partial class FileVaultPanel : UserControl
         MiExportFolder.IsEnabled = unlocked && row is { IsDir: true };
         MiExportBackup.IsEnabled = _service.HasVault;
         MiIdleLock.Header = Loc.T("Tool.FileVault.IdleLock") + $" ({_service.Settings.IdleLockMinutes})";
+        ApplyMenuStyles(VaultMenu.Items);
     }
 
     private void EntryList_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)

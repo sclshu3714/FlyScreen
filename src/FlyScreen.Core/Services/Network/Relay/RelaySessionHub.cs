@@ -186,6 +186,17 @@ public sealed class RelaySessionHub
         }
     }
 
+    /// <summary>网络/角色变化后立即补一帧拓扑上报（无连接的客户端直接忽略）。</summary>
+    public void RequestTopologyFlush()
+    {
+        RelayClient[] snapshot;
+        lock (_gate) snapshot = _clients.Values.ToArray();
+        foreach (var client in snapshot)
+        {
+            try { client.RequestTopologyFlush(); } catch { /* ignore */ }
+        }
+    }
+
     /// <summary>
     /// 断开这一条服务注册并移出长连接表。信令服务在 WebSocket 断开后把设备标为离线。
     /// 已从字典移除后再等待关闭，避免关闭期间用户重新测试时拆掉新会话。

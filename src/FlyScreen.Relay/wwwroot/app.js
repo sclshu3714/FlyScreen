@@ -535,6 +535,10 @@ function mountKeyOf(r) {
   return `${lang}:${r.name === "room" ? `room:${r.id}` : r.name}`;
 }
 
+function destroyTopo() {
+  try { if (window.FlyTopo) window.FlyTopo.destroy(); } catch (e) { /* ignore */ }
+}
+
 function homeShell(data) {
   const lead = data.server || "flyscreen-relay";
   const text = `${esc(t("home.uptime"))} <span data-uptime-line>${esc(fmtDur(data.uptimeSec))}</span> · ${esc(t("home.hint"))}`;
@@ -649,10 +653,10 @@ function roomShell(room) {
           created: fmtTime(room.createdAt),
         })))}
       </div>
+      <section class="block topo-block" data-room-topology></section>
       <div class="panel" data-room-devices></div>
     </div>`;
 }
-
 function patchRoom(room) {
   view.querySelectorAll("[data-room-title]").forEach((n) => {
     if (n.textContent !== room.roomNo) n.textContent = room.roomNo;
@@ -679,6 +683,9 @@ function patchRoom(room) {
     placeholder: t("filter.devices"),
     clearLabel: t("clear.devices"),
   });
+
+  const topoHost = view.querySelector("[data-room-topology]");
+  if (topoHost && window.FlyTopo) window.FlyTopo.attach(topoHost, room.roomId);
 }
 
 function signalsShell() {
@@ -933,6 +940,7 @@ function applySnap(data) {
   if (r.name === "icons") return;
   setNav(r.name);
   const key = mountKeyOf(r);
+  if (r.name !== "room") destroyTopo();
 
   if (r.name === "home") {
     if (mountedKey !== key) {
@@ -968,6 +976,7 @@ function applySnap(data) {
     const room = (data.rooms || []).find((x) => x.roomId === r.id);
     if (!room) {
       mountedKey = key;
+      destroyTopo();
       view.innerHTML = `
         <div class="page">
           <div class="crumb"><a href="#/rooms">${esc(t("nav.rooms"))}</a></div>
@@ -990,6 +999,7 @@ function showLoading() {
   setNav(r.name);
   mountedKey = "";
   stopUptime();
+  destroyTopo();
   const title = r.name === "signals" ? t("signals.title")
     : (r.name === "icons" ? t("icons.title")
       : (r.name === "rooms" || r.name === "room" ? t("rooms.title") : t("home.title")));

@@ -59,9 +59,10 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         string wsUrl,
         string roomKey,
         string machineName,
-        string platform,
+        string? platform,
         int tcpPort,
         List<RelayAddressCandidate>? candidates,
+        ProxyNodeRefInfo? proxyNode,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(wsUrl))
@@ -74,7 +75,7 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         _runCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = _runCts.Token;
         _runTask = Task.Run(
-            () => RunSessionAsync(wsUrl, roomKey, machineName, platform, tcpPort, candidates, token),
+            () => RunSessionAsync(wsUrl, roomKey, machineName, platform, tcpPort, candidates, proxyNode, token),
             token);
 
         var sw = Stopwatch.StartNew();
@@ -150,9 +151,10 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         string wsUrl,
         string roomKey,
         string machineName,
-        string platform,
+        string? platform,
         int tcpPort,
         List<RelayAddressCandidate>? candidates,
+        ProxyNodeRefInfo? proxyNode,
         CancellationToken ct)
     {
         try
@@ -171,9 +173,18 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
                 DeviceId = DeviceId,
                 Name = machineName,
                 RoomKey = roomKey,
-                Platform = platform,
+                Platform = string.IsNullOrWhiteSpace(platform) ? null : platform,
                 TcpPort = tcpPort > 0 ? tcpPort : null,
-                Candidates = candidates is { Count: > 0 } ? candidates : null
+                Candidates = candidates is { Count: > 0 } ? candidates : null,
+                // 代注册标记：服务端据此允许「直连 + 代持」两条连接并存，并画出经节点访问的边
+                ProxyNode = proxyNode,
+                Roles = proxyNode is null
+                    ? null
+                    : new RelayRolesInfo
+                    {
+                        ServiceAddress = proxyNode.ServiceAddress,
+                        ProxiedBy = proxyNode
+                    }
             };
             await SendAsync(socket, hello, ct).ConfigureAwait(false);
             await WaitRegisteredAsync(socket, ct).ConfigureAwait(false);

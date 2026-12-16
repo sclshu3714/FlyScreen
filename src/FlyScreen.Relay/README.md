@@ -133,7 +133,7 @@ docker compose up -d
 
 | 字段 | 说明 |
 |------|------|
-| `deviceId` | 本机稳定 Id（建议 GUID 去横线）。空则服务端分配。同 Id 重连会踢掉旧连接。 |
+| `deviceId` | 本机稳定 Id（建议 GUID 去横线）。空则服务端分配。同 Id **同路径**（都直连或都由同一节点代持）重连会踢掉旧连接；直连与代持允许并存。 |
 | `name` | 显示名，会出现在 UDP 发现的 `MachineName` 里。 |
 | `roomKey` | **房间密钥**。服务端存 `SHA256(roomKey)` 前 16 位 hex 作为 `roomId`；同一密钥才能互见、互发信令。建议与客户端「安全密钥」一致。 |
 | `candidates` | 本机可达地址，供对端做 P2P。`kind`：`host` / `ipv6` / `srflx`（STUN 后补）。 |
@@ -187,7 +187,76 @@ curl "http://relay.example.com:8443/v1/devices?roomKey=demo-room"
 curl "http://relay.example.com:8443/v1/discover"
 ```
 
-管理页 http://relay.example.com:9080/ ：左侧「首页」是看板，「房间」列出已注册房间及其设备。房间号是该房间第一台注册电脑的名称。
+管理页 http://relay.example.com:9080/ ：左侧「首页」是看板，「房间」列出已注册房间及其设备。房间号是该房间第一台注册电脑的名称。房间详情页顶部是**网络拓扑图**（见 1.6 / 1.7）。
+
+### 1.6 拓扑身份：`hello` 扩展字段（可选，旧服务忽略未知字段）
+
+```json
+{
+  "type": "hello",
+  "deviceId": "a1b2c3d4e5f6789012345678abcdef01",
+  "name": "家里台式机",
+  "roomKey": "…",
+  "platform": "windows",
+  "tcpPort": 15155,
+  "candidates": [ { "kind": "host", "address": "192.168.1.20:15155", "priority": 100 } ],
+
+  "nics": [
+    { "kind": "physical", "name": "以太网", "ipv4": "192.168.1.20", "prefix": 24, "mac": "AA-BB-CC-00-00-01" },
+    { "kind": "overlay", "name": "Tailscale", "ipv4": "100.64.0.5", "prefix": 32, "provider": "tailscale", "overlay": true }
+  ],
+  "lanEpochIds": [ "9f3c1a7d2b4e" ],
+  "roles": { "relayNode": true, "serviceAddress": "relay.example.com:8443" }
+}
+```
+
+| 字段 | 说明 |
+|------|------|
+| `nics` | 网卡快照：`kind`=`physical`/`wifi`/`overlay`/`vpn`，带 `prefix`（CIDR）才能参与网段聚簇；`provider` 取 `tailscale`/`zerotier`/`oray`/`wireguard`/`openvpn`/`other`。 |
+| `lanEpochIds` | **广播域世代** id（客户端发现服务持久化），同 epoch 即同广播域，比网段数字可靠。 |
+| `roles` | `relayNode`=本机是否勾选「作为中继节点」且服务已连接；`serviceAddress`=对应信令服务。 |
+| `proxyNode` | **仅代注册方填**：`{deviceId,name,serviceAddress}`，表示这条连接是该节点代持的。 |
+| `publicKey` | 预留，当前不参与鉴权。 |
+
+`welcome.capabilities` 含 `"topology.v1"` 表示服务端支持拓扑实测；客户端在此之后才发 `topology.report`，旧服务不会收到未知消息。
+
+### 1.7 `topology.report`（动态量，30s 一次 + 变化即发）
+
+```json
+{
+  "type": "topology.report",
+  "topology": {
+    "seq": 12,
+    "ts": 1737000000000,
+    "nics": [ … ],            // 可省略，省略时沿用 hello
+    "lanEpochIds": [ … ],
+    "roles": { … },
+    "peers": [
+      { "peerName": "公司笔记本", "path": "lan", "host": "192.168.1.31", "state": "ok", "rttMs": 3 },
+      { "peerName": "平板", "path": "overlay", "host": "100.64.0.7", "state": "ok" }
+    ]
+  }
+}
+```
+
+- `path` 只认 `lan` / `overlay` / `relay-node` / `service`；服务端把它当**实测证据**，没有实测的对子在管理页标「推断」。
+- 服务端 `seq` 单调校验（800ms 连接级限流），`peers` 截断 128 条。
+
+### 1.8 管理口拓扑 API
+
+```bash
+# 单次快照（房间不存在 404 {"error":"not_found"}）
+curl "http://relay.example.com:9080/api/rooms/{roomId}/topology"
+
+# SSE：event: topology（结构同上，revision 不变不推）/ event: gone（房间被删）
+curl -N "http://relay.example.com:9080/api/rooms/{roomId}/topology/stream"
+```
+
+快照字段：`service / nodes[] / networks[] / edges[] / warnings[] / onlineCount / totalCount / reachablePairs / totalPairs / revision`。
+`edges[].kind` 取值：`lan`（局域网直连）、`overlay`（虚拟局域网）、`relay-node`（经中继节点）、`relay-node-via-service`（经中继节点 + 信令服务）、`service`（经信令服务中转）、`signaling`（仅信令可达）、`unreachable`；`direction` 由 `forward`/`backward` 合成，用于单向/双向标注。
+
+`revision` 只在拓扑相关内容变化时前进（对照快照指纹），信令握手等抖动不会刷新 SSE 帧。响应开启 gzip（含 `text/event-stream`）：64 台设备房间快照 607 KB → 约 32 KB，SSE 首帧 391 KB → 约 30 KB。管理页在边数超过 600 时默认折叠 `signaling` / `unreachable`，选中设备后只绘制与其相关的路径。
+
 
 ---
 

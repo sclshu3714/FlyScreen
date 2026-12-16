@@ -21,6 +21,19 @@ public sealed class DeviceConnection
     public int? TcpPort { get; set; }
     public List<AddressCandidate> Candidates { get; set; } = [];
     public string? RemoteAddress { get; set; }
+    /// <summary>非空 = 该连接由中继节点代持（同设备可同时存在直连 + 代持两条连接）。</summary>
+    public string? ProxyNodeId { get; set; }
+    public string? ProxyNodeName { get; set; }
+    /// <summary>hello 上报的网卡（topology.v1，可为空）。</summary>
+    public List<NicDescriptor> Nics { get; set; } = [];
+    /// <summary>hello 上报的物理广播域世代。</summary>
+    public List<string> LanEpochIds { get; set; } = [];
+    public RelayRoles? Roles { get; set; }
+    /// <summary>最近一次 topology.report（动态可达性）；null = 客户端未上报。</summary>
+    public TopologyReport? Topology { get; set; }
+    public DateTimeOffset TopologyAt { get; set; }
+    /// <summary>上一次接受上报的时间（连接级限流，防刷）。</summary>
+    public DateTimeOffset TopologyReportedAt { get; set; }
     public DateTimeOffset ConnectedAt { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset LastSeen { get; set; } = DateTimeOffset.UtcNow;
     public long BytesSent { get; set; }
@@ -86,6 +99,7 @@ public sealed class DeviceRegistry
     private readonly RelayStore _store;
     private readonly AdminChangeNotifier _adminNotify;
     private readonly ILogger<DeviceRegistry> _log;
+    private long _topologyRevision;
 
     public DeviceRegistry(
         IOptionsMonitor<RelayOptions> options,
@@ -120,12 +134,12 @@ public sealed class DeviceRegistry
         string? remoteAddress)
     {
         var opts = _options.CurrentValue;
-        var deviceId = string.IsNullOrWhiteSpace(hello.DeviceId)
-            ? Guid.NewGuid().ToString("N")
-            : hello.DeviceId!.Trim();
+        var deviceId = NormalizeDeviceId(hello.DeviceId);
         var roomId = HashRoomKey(hello.RoomKey ?? "");
         var name = string.IsNullOrWhiteSpace(hello.Name) ? deviceId[..Math.Min(8, deviceId.Length)] : hello.Name!.Trim();
         if (name.Length > 200) name = name[..200];
+
+        var proxyNodeId = NormalizeProxyNodeId(hello.ProxyNode?.DeviceId);
 
         if (_rooms.TryGetValue(roomId, out var existing) && existing.Count >= opts.MaxDevicesPerRoom
             && !_deviceToConnection.ContainsKey(deviceId))
@@ -133,13 +147,29 @@ public sealed class DeviceRegistry
             throw new InvalidOperationException($"房间已满（上限 {opts.MaxDevicesPerRoom}）");
         }
 
-        // 同 deviceId 重连：踢掉旧连接
-        if (_deviceToConnection.TryGetValue(deviceId, out var oldConnId)
-            && _byConnection.TryRemove(oldConnId, out var old))
+        // 同 deviceId：同路径（都直连 / 都由同一节点代持）视为重连，踢旧；
+        // 不同路径（直连 ↔ 代持）并存，避免互踢导致「经中继节点 + 信令服务」链路闪断。
+        if (_deviceToConnection.TryGetValue(deviceId, out var oldConnId))
         {
-            _log.LogInformation("设备 {DeviceId} 重连，关闭旧连接 {Old}", deviceId, oldConnId);
-            try { old.Lifetime.Cancel(); } catch { /* ignore */ }
-            RemoveFromRoom(old.RoomId, old.DeviceId);
+            _byConnection.TryGetValue(oldConnId, out var old);
+            if (old is not null && SameRegistrationPath(old.ProxyNodeId, proxyNodeId))
+            {
+                if (_byConnection.TryRemove(oldConnId, out var removed))
+                {
+                    _log.LogInformation("设备 {DeviceId} 重连，关闭旧连接 {Old}", deviceId, oldConnId);
+                    try { removed.Lifetime.Cancel(); } catch { /* ignore */ }
+                    if (FindConnections(deviceId).Count == 0)
+                        RemoveFromRoom(removed.RoomId, removed.DeviceId);
+                }
+            }
+            else if (old is not null)
+            {
+                _log.LogInformation(
+                    "设备 {DeviceId} 已有 {OldPath} 连接，新增 {NewPath} 连接（并存）",
+                    deviceId,
+                    string.IsNullOrWhiteSpace(old.ProxyNodeId) ? "直连" : $"代持({old.ProxyNodeId})",
+                    proxyNodeId.Length == 0 ? "直连" : $"代持({proxyNodeId})");
+            }
         }
 
         var conn = new DeviceConnection
@@ -155,32 +185,141 @@ public sealed class DeviceRegistry
             TcpPort = hello.TcpPort,
             Candidates = hello.Candidates ?? [],
             RemoteAddress = remoteAddress,
+            ProxyNodeId = proxyNodeId.Length == 0 ? null : proxyNodeId,
+            ProxyNodeName = proxyNodeId.Length == 0 ? null : (hello.ProxyNode?.Name ?? "").Trim(),
+            Nics = NormalizeNics(hello.Nics),
+            LanEpochIds = NormalizeEpochs(hello.LanEpochIds),
+            Roles = hello.Roles
         };
 
         _byConnection[connectionId] = conn;
-        _deviceToConnection[deviceId] = connectionId;
+        // 主连接优先直连：代注册连接后到不抢占直连
+        _deviceToConnection[deviceId] = ResolvePrimaryConnectionId(deviceId, conn);
         var room = _rooms.GetOrAdd(roomId, _ => new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase));
         room[deviceId] = 0;
 
         var roomNo = name;
-        try
+        if (string.Equals(_deviceToConnection[deviceId], connectionId, StringComparison.Ordinal))
         {
-            roomNo = _store.EnsureRoom(roomId, name, deviceId);
-            _store.UpsertDevice(conn);
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "写入注册库失败 {DeviceId}", deviceId);
+            try
+            {
+                roomNo = _store.EnsureRoom(roomId, name, deviceId);
+                _store.UpsertDevice(conn);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "写入注册库失败 {DeviceId}", deviceId);
+            }
         }
 
-        _log.LogInformation("设备注册 {DeviceId} name={Name} roomNo={RoomNo} room={Room} from={Remote}",
-            deviceId, name, roomNo, roomId, remoteAddress);
+        _log.LogInformation("设备注册 {DeviceId} name={Name} roomNo={RoomNo} room={Room} from={Remote} path={Path}",
+            deviceId, name, roomNo, roomId, remoteAddress, conn.ProxyNodeId is null ? "direct" : $"proxy:{conn.ProxyNodeId}");
         _adminNotify.Notify();
         return conn;
     }
 
+    /// <summary>deviceId 规范：去空白、限长 64（与 devices.device_id 列一致）。</summary>
+    private string NormalizeDeviceId(string? raw)
+    {
+        var id = (raw ?? "").Trim();
+        if (id.Length == 0) return Guid.NewGuid().ToString("N");
+        if (id.Length > 64)
+        {
+            _log.LogWarning("设备 Id 超长（{Len}），按 64 截断 {Id}", id.Length, id[..16]);
+            id = id[..64];
+        }
+
+        return id;
+    }
+
+    private static string NormalizeProxyNodeId(string? raw)
+    {
+        var id = (raw ?? "").Trim();
+        return id.Length > 64 ? id[..64] : id;
+    }
+
+    private static bool SameRegistrationPath(string? a, string? b)
+        => string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static List<NicDescriptor> NormalizeNics(List<NicDescriptor>? nics)
+    {
+        if (nics is not { Count: > 0 }) return [];
+        return nics
+            .Where(n => n is not null && !string.IsNullOrWhiteSpace(n.Ipv4))
+            .Take(32)
+            .Select(n => new NicDescriptor
+            {
+                Kind = Trim(n.Kind, 16),
+                Name = Trim(n.Name, 64),
+                Ipv4 = Trim(n.Ipv4, 64),
+                Prefix = n.Prefix is >= 0 and <= 128 ? n.Prefix : null,
+                Mac = Trim(n.Mac, 32),
+                Provider = Trim(n.Provider, 24),
+                Overlay = n.Overlay
+            })
+            .ToList();
+    }
+
+    private static List<string> NormalizeEpochs(List<string>? epochs)
+        => epochs is not { Count: > 0 }
+            ? []
+            : epochs.Where(e => !string.IsNullOrWhiteSpace(e))
+                .Select(e => e.Trim())
+                .Where(e => e.Length <= 64)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(16)
+                .ToList();
+
+    private static string? Trim(string? value, int max)
+    {
+        var text = (value ?? "").Trim();
+        if (text.Length == 0) return null;
+        return text.Length > max ? text[..max] : text;
+    }
+
+    private string ResolvePrimaryConnectionId(string deviceId, DeviceConnection candidate)
+    {
+        var conns = FindConnections(deviceId);
+        var direct = conns.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.ProxyNodeId));
+        if (direct is not null) return direct.ConnectionId;
+        return candidate.ConnectionId;
+    }
+
     public void Touch(DeviceConnection conn)
         => conn.LastSeen = DateTimeOffset.UtcNow;
+
+    /// <summary>同设备全部在线连接（直连 + 代持）。</summary>
+    public IReadOnlyList<DeviceConnection> FindConnections(string deviceId)
+        => _byConnection.Values
+            .Where(c => string.Equals(c.DeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+    /// <summary>房间内全部在线连接（含代持备份连接），供拓扑聚合。</summary>
+    public IReadOnlyList<DeviceConnection> ListConnections(string roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var set)) return [];
+        var ids = set.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return _byConnection.Values.Where(c => ids.Contains(c.DeviceId)).ToList();
+    }
+
+    /// <summary>拓扑数据版本：每次上报自增，供管理页快照缓存失效。</summary>
+    public long TopologyRevision => Interlocked.Read(ref _topologyRevision);
+
+    public void UpdateTopology(DeviceConnection conn, TopologyReport report)
+    {
+        conn.Topology = report;
+        conn.TopologyAt = DateTimeOffset.UtcNow;
+        conn.LastSeen = conn.TopologyAt;
+        // 上报里若带网卡/广播域/角色刷新（老端只发一次 hello），一并覆盖
+        if (report.Nics is { Count: > 0 }) conn.Nics = NormalizeNics(report.Nics);
+        if (report.LanEpochIds is { Count: > 0 }) conn.LanEpochIds = NormalizeEpochs(report.LanEpochIds);
+        if (report.Roles is not null) conn.Roles = report.Roles;
+        Interlocked.Increment(ref _topologyRevision);
+        // 拓扑变化不逐次唤醒管理页 SSE（1s 兜底），避免多设备周期上报打爆推送
+    }
+
+    public TopologyReport? GetTopology(string deviceId)
+        => TryGetByDeviceId(deviceId, out var conn) ? conn?.Topology : null;
 
     public void UpdateCandidates(DeviceConnection conn, List<AddressCandidate>? candidates)
     {
@@ -215,8 +354,12 @@ public sealed class DeviceRegistry
         return list.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>全部在线设备（每设备一行，取主连接；直连 + 代持并存时不重复）。</summary>
     public IReadOnlyList<DeviceDto> ListAll()
-        => _byConnection.Values.Select(c => c.ToDto())
+        => _deviceToConnection.Values
+            .Select(id => _byConnection.GetValueOrDefault(id))
+            .Where(c => c is not null)
+            .Select(c => c!.ToDto())
             .OrderBy(d => d.RoomId).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
     public IReadOnlyList<(string RoomId, int Count)> ListRooms()
@@ -225,13 +368,32 @@ public sealed class DeviceRegistry
     public void Unregister(string connectionId)
     {
         if (!_byConnection.TryRemove(connectionId, out var conn)) return;
-        if (_deviceToConnection.TryGetValue(conn.DeviceId, out var cid) && cid == connectionId)
-            _deviceToConnection.TryRemove(conn.DeviceId, out _);
-        RemoveFromRoom(conn.RoomId, conn.DeviceId);
+
+        var remaining = FindConnections(conn.DeviceId);
+        if (_deviceToConnection.TryGetValue(conn.DeviceId, out var primary)
+            && string.Equals(primary, connectionId, StringComparison.Ordinal))
+        {
+            // 主连接断开：优先提升直连备份，其次任一代持连接
+            var next = remaining.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.ProxyNodeId))
+                       ?? remaining.FirstOrDefault();
+            if (next is not null) _deviceToConnection[conn.DeviceId] = next.ConnectionId;
+            else _deviceToConnection.TryRemove(conn.DeviceId, out _);
+        }
+
+        if (remaining.Count == 0)
+        {
+            RemoveFromRoom(conn.RoomId, conn.DeviceId);
+            try { _store.Touch(conn.DeviceId, conn.LastSeen); }
+            catch (Exception ex) { _log.LogDebug(ex, "更新离线时间失败 {DeviceId}", conn.DeviceId); }
+            _log.LogInformation("设备离线 {DeviceId} room={Room}", conn.DeviceId, conn.RoomId);
+        }
+        else
+        {
+            _log.LogInformation("设备 {DeviceId} 关闭一条连接（{Path}），仍有 {Count} 条在线",
+                conn.DeviceId, conn.ProxyNodeId is null ? "直连" : $"代持({conn.ProxyNodeId})", remaining.Count);
+        }
+
         try { conn.Lifetime.Cancel(); } catch { /* ignore */ }
-        try { _store.Touch(conn.DeviceId, conn.LastSeen); }
-        catch (Exception ex) { _log.LogDebug(ex, "更新离线时间失败 {DeviceId}", conn.DeviceId); }
-        _log.LogInformation("设备离线 {DeviceId} room={Room}", conn.DeviceId, conn.RoomId);
         _adminNotify.Notify();
     }
 
@@ -260,24 +422,27 @@ public sealed class DeviceRegistry
 
     public async Task KickAsync(string deviceId)
     {
-        if (!TryGetByDeviceId(deviceId, out var conn) || conn is null) return;
-        try
+        if (!TryGetByDeviceId(deviceId, out var primary) || primary is null) return;
+        foreach (var conn in FindConnections(deviceId))
         {
-            await conn.SendTextAsync(JsonSerialize(new WireMessage
+            try
             {
-                Type = MessageTypes.Error,
-                Code = "kicked",
-                Message = "已被管理员踢出"
-            })).ConfigureAwait(false);
-            if (conn.Socket.State == WebSocketState.Open)
-                await conn.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "kicked", CancellationToken.None)
-                    .ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
-        finally
-        {
-            conn.Lifetime.Cancel();
-            Unregister(conn.ConnectionId);
+                await conn.SendTextAsync(JsonSerialize(new WireMessage
+                {
+                    Type = MessageTypes.Error,
+                    Code = "kicked",
+                    Message = "已被管理员踢出"
+                })).ConfigureAwait(false);
+                if (conn.Socket.State == WebSocketState.Open)
+                    await conn.Socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "kicked", CancellationToken.None)
+                        .ConfigureAwait(false);
+            }
+            catch { /* ignore */ }
+            finally
+            {
+                try { conn.Lifetime.Cancel(); } catch { /* ignore */ }
+                Unregister(conn.ConnectionId);
+            }
         }
     }
 
