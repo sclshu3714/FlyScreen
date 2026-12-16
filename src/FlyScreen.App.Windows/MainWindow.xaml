@@ -533,7 +533,16 @@
                                 <ui:CheckBox x:Name="AutoStartCheck" Content="开机自动启动并连接"
                           ToolTip="登录后约 15 秒以管理员权限启动（任务计划程序）。因需提权，不能用普通启动项。"/>
                                 <ui:CheckBox x:Name="BlockSaverCheck" Content="阻止其他机器屏保"
-                          ToolTip="有已连接电脑时阻止空闲睡眠和休眠。未锁屏且本项开启时还会阻止屏保和息屏；已锁屏则允许显示器熄灭。"/>
+                          ToolTip="有已连接电脑时阻止空闲睡眠和休眠；组内有一台电脑正在被使用时全组阻止屏保和息屏；全组都离开后按下一项放行系统电源策略。"/>
+                                <ui:CheckBox x:Name="ReleaseAllIdleCheck" Content="全组空闲时允许睡眠" Margin="20,0,0,2"
+                          ToolTip="所有已连接电脑都超过空闲判定时间没人使用时，放行系统电源策略（锁屏、息屏、睡眠）。关闭时只放行息屏，仍阻止睡眠以保住连接。"/>
+                                <StackPanel Orientation="Horizontal" Margin="20,0,0,4">
+                                    <ui:TextBlock x:Name="IdleActiveLabel" Text="空闲判定" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Muted}" Margin="0,0,6,0"/>
+                                    <ui:ComboBox x:Name="IdleActiveCombo" Width="86" MinHeight="28" VerticalAlignment="Center"/>
+                                    <ui:TextBlock x:Name="IdleActiveUnitLabel" Text="秒无输入视为离开" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Muted}" Margin="6,0,0,0"/>
+                                </StackPanel>
                                 <ui:CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"
                           ToolTip="使用相对位移转发鼠标移动。部分游戏或远程桌面场景可能更流畅，一般办公建议关闭。"/>
                                 <ui:CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"
@@ -1564,8 +1573,8 @@
                     <ui:Button x:Name="ExitBtn" Appearance="Secondary" Content="退出" Click="Exit_Click"/>
                 </StackPanel>
                 <ui:TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="0,0,12,0"
-                           Foreground="{DynamicResource Muted}" FontSize="11"
-                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="32"
+                           Foreground="{DynamicResource Muted}" FontSize="10"
+                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="30"
                            HorizontalAlignment="Stretch" TextAlignment="Left"
                            ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            Text="就绪"/>

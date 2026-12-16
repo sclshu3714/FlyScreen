@@ -32,9 +32,20 @@ public sealed class AppSettings
     public bool DrawMouseCursor { get; set; } = true;
     public bool SameSubnetOnly { get; set; }
     /// <summary>
-    /// 未锁屏且有存活对端时，额外阻止屏保/息屏。有存活对端时无论本项是否开启都会阻止空闲睡眠/休眠。
+    /// 有存活对端时，组内至少一台「在用途」则全组阻止屏保/息屏。
+    /// 未开启时仍阻止空闲睡眠/休眠（保证可远程唤醒）。
     /// </summary>
     public bool BlockScreenSaver { get; set; } = true;
+    /// <summary>
+    /// 「在用途」判定：本机（及对端自报）空闲超过该秒数视为已离开。
+    /// 本机项，不参与 BehaviorSync：推送的是原始空闲秒数，各机用自己阈值判定。
+    /// </summary>
+    public int IdleActiveSeconds { get; set; } = FlyScreen.Services.Idle.IdleBlockPolicy.DefaultActiveIdleSeconds;
+    /// <summary>
+    /// 全组都不在用途时是否完全放行（允许系统锁屏、息屏、睡眠）。
+    /// 关闭则退到「只阻止睡眠」，保住连接以便随时远程唤醒。
+    /// </summary>
+    public bool ReleaseWhenAllIdle { get; set; } = true;
     public bool MoveMouseRelatively { get; set; }
     public bool BlockMouseAtCorners { get; set; }
     public bool ShowStatusMessages { get; set; } = true;
@@ -182,11 +193,54 @@ public sealed class AppSettings
         LanEpochByNicId ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
+    private int _saveSuspend;
+    private int _savePending;
+
+    /// <summary>
+    /// 批量保存：期间 <see cref="Save"/> 只标脏不落盘，作用域结束一次性写盘。
+    /// 用于「应用」这类一次点击会触发多次 Save 的路径，避免 UI 线程反复整份重写。
+    /// </summary>
+    public IDisposable BeginBatchSave() => new SaveBatch(this);
+
+    private void EndBatchSave()
+    {
+        if (Interlocked.Decrement(ref _saveSuspend) > 0) return;
+        if (Volatile.Read(ref _savePending) != 0) SaveNow();
+    }
+
+    private sealed class SaveBatch(AppSettings owner) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            owner.EndBatchSave();
+        }
+    }
+
     public void Save()
     {
+        if (Volatile.Read(ref _saveSuspend) > 0)
+        {
+            Volatile.Write(ref _savePending, 1);
+            return;
+        }
+
+        SaveNow();
+    }
+
+    /// <summary>落盘完成后触发：已落盘的设置即新的差异基线（控件可能直接改设置对象后自行保存）。</summary>
+    public event Action<AppSettings>? Saved;
+
+    /// <summary>立即落盘（退出、重启网络等不可延后的路径用）。</summary>
+    public void SaveNow()
+    {
+        Volatile.Write(ref _savePending, 0);
         var dir = Path.GetDirectoryName(SettingsPath)!;
         Directory.CreateDirectory(dir);
         File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
+        try { Saved?.Invoke(this); } catch { /* ignore */ }
     }
 
     public void EnsureLocalMachineSlot()

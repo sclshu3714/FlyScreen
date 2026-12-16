@@ -33,6 +33,9 @@ public sealed class ConnectionManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _bulkBusy = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>对端最近一次 ScreenLockState；缺省未知。</summary>
     private readonly ConcurrentDictionary<string, bool> _peerScreenLocked = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>对端最近一次 ActivityState（空闲秒数 + 接收时刻 TickCount64）。</summary>
+    private readonly ConcurrentDictionary<string, (double IdleSeconds, long ReceivedTick)> _peerIdle =
+        new(StringComparer.OrdinalIgnoreCase);
     private long _lastDialTick;
 
     /// <summary>布局内对端自动出站最多尝试次数；失败后需点卡片重试或「刷新连接」。</summary>
@@ -849,6 +852,17 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(peerName)) return;
         _peerScreenLocked[peerName.Trim()] = locked;
+    }
+
+    /// <summary>对端最近一次使用状态；<c>null</c> 表示从未收到（旧端 / 未采样）。过期由调用方判定。</summary>
+    public PeerIdleSample? GetPeerIdle(string peerName)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return null;
+        if (!_peerIdle.TryGetValue(peerName.Trim(), out var sample)) return null;
+
+        var ageMs = Environment.TickCount64 - sample.ReceivedTick;
+        if (ageMs < 0) ageMs = 0;
+        return new PeerIdleSample(TimeSpan.FromSeconds(sample.IdleSeconds), TimeSpan.FromMilliseconds(ageMs));
     }
 
     /// <summary>查询对端出入站连接状态（诊断用）。</summary>
@@ -2195,6 +2209,12 @@ public sealed class ConnectionManager : IAsyncDisposable
                 return;
             }
 
+            if (msg.Type == MessageType.ActivityState)
+            {
+                ApplyActivityState(session.PeerName, msg);
+                return;
+            }
+
             MessageReceived?.Invoke(session.PeerName, msg);
         }
         catch
@@ -2211,6 +2231,22 @@ public sealed class ConnectionManager : IAsyncDisposable
         _peerScreenLocked[peerName.Trim()] = p.Locked;
         if (!string.IsNullOrWhiteSpace(p.MachineName))
             _peerScreenLocked[p.MachineName.Trim()] = p.Locked;
+    }
+
+    private void ApplyActivityState(string peerName, NetMessage msg)
+    {
+        var p = MessageCodec.DecodeJson<ActivityStatePayload>(msg.Payload);
+        if (p == null) return;
+
+        var idle = p.IdleSeconds < 0 ? 0 : p.IdleSeconds;
+        var sample = (IdleSeconds: (double)idle, ReceivedTick: Environment.TickCount64);
+        // 同 ApplyScreenLockState：会话名 + 自报名各记一份
+        _peerIdle[peerName.Trim()] = sample;
+        _peerScreenLocked[peerName.Trim()] = p.Locked;
+        if (string.IsNullOrWhiteSpace(p.MachineName)) return;
+
+        _peerIdle[p.MachineName.Trim()] = sample;
+        _peerScreenLocked[p.MachineName.Trim()] = p.Locked;
     }
 
     private void ApplyPeerInfoUpdate(string peerName, NetMessage msg)

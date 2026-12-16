@@ -1,3 +1,4 @@
+using System.Globalization;
 using FlyScreen.Models;
 
 namespace FlyScreen.Services.Network;
@@ -11,6 +12,7 @@ public sealed class BehaviorSyncHelper
     private readonly AppSettings _settings;
     private readonly ConnectionManager _connections;
     private int _applyingRemote;
+    private string? _lastBroadcastFingerprint;
 
     public event Action<string>? BehaviorSyncedFromPeer;
     public event Action<string>? StatusMessage;
@@ -33,15 +35,44 @@ public sealed class BehaviorSyncHelper
     {
         if (Volatile.Read(ref _applyingRemote) != 0) return;
 
+        var payload = BuildPayload();
+        var fingerprint = Fingerprint(payload);
+        if (string.Equals(fingerprint, _lastBroadcastFingerprint, StringComparison.Ordinal))
+        {
+            // 一个字段都没变：不要再升修订、不要写盘、不要惊动整组
+            StatusMessage?.Invoke("功能与行为未变化，跳过同步");
+            return;
+        }
+
+        _lastBroadcastFingerprint = fingerprint;
         _settings.BehaviorRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _settings.Save();
 
-        var payload = MessageCodec.JsonBytes(BuildPayload());
+        var bytes = MessageCodec.JsonBytes(payload);
         // 功能/行为（含穿边模式）对手机也生效；勿要求 LayoutSync（Android 未宣告该能力）
-        await _connections.BroadcastAsync(MessageType.BehaviorSync, payload, requiredCap: null)
+        await _connections.BroadcastAsync(MessageType.BehaviorSync, bytes, requiredCap: null)
             .ConfigureAwait(false);
         StatusMessage?.Invoke("功能与行为已同步到已连接设备");
     }
+
+    /// <summary>广播内容指纹（不含修订号），用于「未变化不广播」。</summary>
+    private static string Fingerprint(BehaviorSyncPayload p) => string.Join('|', new[]
+    {
+        p.WrapMouse.ToString(),
+        p.ShareClipboard.ToString(),
+        p.TransferFile.ToString(),
+        p.HideMouseAtEdge.ToString(),
+        p.DrawMouseCursor.ToString(),
+        p.SameSubnetOnly.ToString(),
+        p.ShowStatusMessages.ToString(),
+        p.BlockScreenSaver.ToString(),
+        p.MoveMouseRelatively.ToString(),
+        p.BlockMouseAtCorners.ToString(),
+        p.EasyMouse.ToString(),
+        p.LockScreenInputHelper?.ToString() ?? "-",
+        p.EdgeCrossMode.ToString(CultureInfo.InvariantCulture),
+        p.SwitchHotkeyMode.ToString(CultureInfo.InvariantCulture)
+    });
 
     public async Task SendToPeerAsync(string peer)
     {

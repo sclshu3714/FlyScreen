@@ -15,6 +15,7 @@ public sealed class LayoutSyncHelper
     private readonly ConnectionManager _connections;
     private int _applyingRemoteLayout;
     private readonly ConcurrentDictionary<string, long> _lastSendToPeerTick = new(StringComparer.OrdinalIgnoreCase);
+    private string? _lastBroadcastFingerprint;
 
     public event Action<string>? LayoutSyncedFromPeer;
     public event Action<string>? StatusMessage;
@@ -50,6 +51,15 @@ public sealed class LayoutSyncHelper
     {
         if (Volatile.Read(ref _applyingRemoteLayout) != 0) return;
 
+        // 布局内容未变化（例如只改了主题/语言再点应用）：不升修订、不写盘、不惊动整组
+        var fingerprint = BuildFingerprint(mode);
+        if (string.Equals(fingerprint, _lastBroadcastFingerprint, StringComparison.Ordinal))
+        {
+            StatusMessage?.Invoke("电脑布局未变化，跳过同步");
+            return;
+        }
+
+        _lastBroadcastFingerprint = fingerprint;
         _settings.LayoutRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _settings.EnsureLocalMachineSlot();
         _settings.Save();
@@ -72,6 +82,15 @@ public sealed class LayoutSyncHelper
             : mode == LayoutSyncModes.Merge
                 ? "布局已合并同步到其他电脑"
                 : "布局已同步到其他电脑");
+    }
+
+    /// <summary>布局内容指纹（不含修订号）：模式 + 行列 + 本机槽位序列。</summary>
+    private string BuildFingerprint(int mode)
+    {
+        var names = string.Join(',', _settings.MachineSlots.Select(s => (s ?? "").Trim()));
+        return mode.ToString(System.Globalization.CultureInfo.InvariantCulture)
+               + "|" + (_settings.TwoRow ? "1" : "0")
+               + "|" + names;
     }
 
     public async Task SendToPeerAsync(string peer)

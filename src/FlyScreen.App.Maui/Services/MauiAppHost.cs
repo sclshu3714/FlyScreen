@@ -3,6 +3,7 @@ using FlyScreen.Helpers;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Input;
+using FlyScreen.Services.Idle;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
@@ -54,6 +55,8 @@ public sealed class MauiAppHost : IAsyncDisposable
     /// <summary>设备管理投影：Host 源机隐私屏保（当前仅 Windows Host 生效）。</summary>
     public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public ScreenSaverBlockService ScreenSaverBlock { get; }
+    /// <summary>本机使用状态心跳（空闲时长 + 锁屏）广播，供「阻止其他机器屏保」聚合判定。</summary>
+    public ActivityBeaconService ActivityBeacon { get; }
     public IMauiPlatformServices Platform => _platform;
 
     public event Action<string>? StatusMessage;
@@ -165,11 +168,16 @@ public sealed class MauiAppHost : IAsyncDisposable
             LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName);
         };
 #if WINDOWS
+        var idleSource = new FlyScreen.Helpers.WindowsIdleSource();
         ScreenSaverBlock = new ScreenSaverBlockService(
             Settings, Connections, FlyScreen.Helpers.WindowsIdleInhibit.SetMode,
-            () => FlyScreen.LockInput.LockScreenSession.IsLocked);
+            () => FlyScreen.LockInput.LockScreenSession.IsLocked, idleSource);
+        ActivityBeacon = new ActivityBeaconService(
+            Connections, idleSource, () => FlyScreen.LockInput.LockScreenSession.IsLocked);
 #else
+        // 手机端无法采样空闲：心跳不发包，对端按「未锁即视为在用途」回落
         ScreenSaverBlock = new ScreenSaverBlockService(Settings, Connections, static _ => { });
+        ActivityBeacon = new ActivityBeaconService(Connections, NullIdleSource.Instance);
 #endif
         BehaviorSync = new BehaviorSyncHelper(Settings, Connections);
         BehaviorSync.StatusMessage += PublishStatus;
@@ -999,6 +1007,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         bool showStatusMessages = true,
         bool autoStart = false,
         bool blockScreenSaver = true,
+        bool releaseWhenAllIdle = true,
+        int idleActiveSeconds = FlyScreen.Services.Idle.IdleBlockPolicy.DefaultActiveIdleSeconds,
         bool moveMouseRelatively = false,
         bool blockMouseAtCorners = false,
         int switchHotkeyMode = 0,
@@ -1028,6 +1038,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         Settings.ShowStatusMessages = showStatusMessages;
         Settings.AutoStart = autoStart;
         Settings.BlockScreenSaver = blockScreenSaver;
+        Settings.ReleaseWhenAllIdle = releaseWhenAllIdle;
+        Settings.IdleActiveSeconds = FlyScreen.Services.Idle.IdleBlockPolicy.ClampActiveIdleSeconds(idleActiveSeconds);
         Settings.MoveMouseRelatively = moveMouseRelatively;
         Settings.BlockMouseAtCorners = blockMouseAtCorners;
         FlyScreen.Helpers.TraySwitchMenu.ApplyMode(Settings, switchHotkeyMode);
@@ -1039,7 +1051,7 @@ public sealed class MauiAppHost : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(uiLanguage)) Settings.UiLanguage = uiLanguage;
         Settings.EnsureLocalMachineSlot();
 
-        if (_platform.SupportsAutoStart)
+        if (_platform.SupportsAutoStart && Settings.AutoStart != autoStart)
         {
             if (_platform.SetAutoStartEnabled(autoStart))
                 Settings.AutoStart = autoStart;
@@ -1203,6 +1215,7 @@ public sealed class MauiAppHost : IAsyncDisposable
     private void OnLocalScreenLockChanged(bool locked)
     {
         ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ActivityBeacon.SendNow(); } catch { /* ignore */ }
         try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
     }
 #endif
@@ -1293,6 +1306,7 @@ public sealed class MauiAppHost : IAsyncDisposable
         SecurityKeySync.Dispose();
         DisplayInfo.Dispose();
         ScreenSaverBlock.Dispose();
+        ActivityBeacon.Dispose();
         await Connections.DisposeAsync().ConfigureAwait(false);
         Settings.Save();
         if (ReferenceEquals(_instance, this))

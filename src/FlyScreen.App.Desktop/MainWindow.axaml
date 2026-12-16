@@ -659,6 +659,14 @@
                   <ui:TextBlock x:Name="BehTitleText" Text="行为" FontWeight="SemiBold" Margin="0,0,0,6"/>
                   <ui:CheckBox x:Name="AutoStartCheck" Content="开机自动启动并连接"/>
                   <ui:CheckBox x:Name="BlockSaverCheck" Content="阻止其他机器屏保"/>
+                  <ui:CheckBox x:Name="ReleaseAllIdleCheck" Content="全组空闲时允许睡眠" Margin="20,3,0,3"/>
+                  <StackPanel Orientation="Horizontal" Margin="20,0,0,3" Spacing="4">
+                    <ui:TextBlock x:Name="IdleActiveLabel" Text="空闲判定" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Muted}"/>
+                    <ui:ComboBox x:Name="IdleActiveCombo" Width="86" MinHeight="26" VerticalAlignment="Center"/>
+                    <ui:TextBlock x:Name="IdleActiveUnitLabel" Text="秒无输入视为离开" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Muted}"/>
+                  </StackPanel>
                   <ui:CheckBox x:Name="MoveRelCheck" Content="相对移动鼠标"/>
                   <ui:CheckBox x:Name="BlockCornerCheck" Content="屏幕四角阻挡切换"/>
                   <ui:CheckBox x:Name="EasyMouseCheck" Content="轻松鼠标（移出边缘切换）"/>
@@ -1373,10 +1381,10 @@
             <ui:Button x:Name="ExitBtn" Classes="normal" Content="退出" Click="Exit_Click"/>
         </StackPanel>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2" ClipToBounds="True">
-          <ui:TextBlock x:Name="PlatformStatusText" Foreground="{DynamicResource Muted}" FontSize="11"
+          <ui:TextBlock x:Name="PlatformStatusText" Foreground="{DynamicResource Muted}" FontSize="10"
                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                      HorizontalAlignment="Stretch" TextAlignment="Left"/>
-          <ui:TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="11"
+          <ui:TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="10"
                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                      HorizontalAlignment="Stretch" TextAlignment="Left"
                      ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"

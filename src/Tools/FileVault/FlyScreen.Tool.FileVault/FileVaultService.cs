@@ -186,6 +186,11 @@ public sealed class FileVaultService : IFileVaultService
 
     public void ClearPendingRecoveryKey() => _pendingRecovery = null;
 
+    /// <summary>仓库层用固定文本表示「口令/设备密钥不正确」；其它 UnauthorizedAccessException 来自文件系统。</summary>
+    private static bool IsCredentialRejection(UnauthorizedAccessException ex) =>
+        string.Equals(ex.Message, "解锁失败", StringComparison.Ordinal)
+        || string.Equals(ex.Message, "device-missing", StringComparison.Ordinal);
+
     public Task OpenVaultAsync(string root, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -221,6 +226,14 @@ public sealed class FileVaultService : IFileVaultService
         }
         catch (UnauthorizedAccessException ex)
         {
+            // 只有口令/密钥校验失败才算「解锁失败」；文件被占用、目录无权限等 IO 错误要暴露真实原因，
+            // 否则用户只会反复看到「请稍后重试」，永远不知道是权限问题。
+            if (!IsCredentialRejection(ex))
+            {
+                throw new UnauthorizedAccessException(
+                    $"{Loc.T("Tool.FileVault.UnlockFailed")} {ex.Message}", ex);
+            }
+
             await PadUnlockFailureDelayAsync(sw).ConfigureAwait(false);
             OnUnlockFailed();
             if (string.Equals(ex.Message, "device-missing", StringComparison.Ordinal))
@@ -249,8 +262,12 @@ public sealed class FileVaultService : IFileVaultService
             TouchIdle();
             Raise();
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException ex)
         {
+            if (!IsCredentialRejection(ex))
+                throw new UnauthorizedAccessException(
+                    $"{Loc.T("Tool.FileVault.UnlockFailed")} {ex.Message}", ex);
+
             await PadUnlockFailureDelayAsync(sw).ConfigureAwait(false);
             OnUnlockFailed();
             throw new UnauthorizedAccessException(Loc.T("Tool.FileVault.UnlockFailed"));

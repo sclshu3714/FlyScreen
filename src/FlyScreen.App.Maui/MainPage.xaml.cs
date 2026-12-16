@@ -8,6 +8,7 @@ using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services;
+using FlyScreen.Services.Idle;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -44,6 +45,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     private int _pageIndex;
     private bool _initialPageChosen;
     private bool _twoRow = true;
+    private SettingsSnapshot? _settingsBaseline;
     private bool _syncingLayoutSeg;
     private int _devFilterIndex;
     private MachineSlot? _selected;
@@ -254,6 +256,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         _host.BehaviorSyncedFromPeer += _onBehaviorSynced;
         _host.RemoteBindingSyncedFromPeer += _onRemoteBindingSynced;
         _host.SecurityKeySyncedFromPeer += _onSecurityKeySynced;
+        // 任何路径把设置写盘后都视为新基线：控件直改设置对象（连接配置行等）不会漏判
+        _host.Settings.Saved += s => _settingsBaseline = SettingsSnapshot.Capture(s);
         _host.Connections.Discovery.PeersUpdated += _onPeersUpdated;
         _host.Connections.ConnectionEndpointsChanged += _onConnectionEndpointsChanged;
         _host.Connections.PeerLinkChanged += _onPeerLinkChanged;
@@ -1859,6 +1863,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
             ? _host.Platform.GetAutoStartEnabled()
             : s.AutoStart;
         BlockSaverCheck.IsChecked = s.BlockScreenSaver;
+        ReleaseAllIdleCheck.IsChecked = s.ReleaseWhenAllIdle;
+        RefreshIdleActivePicker(s.IdleActiveSeconds);
         RelativeMouseCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornersCheck.IsChecked = s.BlockMouseAtCorners;
         HotkeySettingsEntry.Text = s.HotkeySettings;
@@ -1881,6 +1887,9 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         ReloadEndpointListFromSettings();
 
         SyncSlotsFromSettings();
+
+        // 取差异基线：此后控件对设置对象的直接改动都能在「应用」时被检出
+        _settingsBaseline = SettingsSnapshot.Capture(s);
     }
 
     private void ApplyLocalizedUi()
@@ -1929,6 +1938,12 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         ShowStatusLabel.Text = Loc.T("Opt.ShowStatus");
         AutoStartLabel.Text = Loc.T("Opt.AutoStart");
         BlockSaverLabel.Text = Loc.T("Opt.BlockSaver");
+        ReleaseAllIdleLabel.Text = Loc.T("Opt.ReleaseAllIdle");
+        IdleActiveLabel.Text = Loc.T("Opt.IdleActive");
+        IdleActiveUnitLabel.Text = Loc.T("Opt.IdleActive.Unit");
+        ToolTipProperties.SetText(ReleaseAllIdleLabel, Loc.T("Tip.ReleaseAllIdle"));
+        ToolTipProperties.SetText(IdleActiveLabel, Loc.T("Tip.IdleActive"));
+        RefreshIdleActivePicker(_host.Settings.IdleActiveSeconds);
         RelativeMouseLabel.Text = Loc.T("Opt.MoveRel");
         BlockCornersLabel.Text = Loc.T("Opt.BlockCorner");
         EasyMouseLabel.Text = Loc.T("Opt.EasyMouse");
@@ -5456,6 +5471,9 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         var prevIp = _host.Settings.PreferredLocalIp ?? "";
         var prevKey = _host.Settings.SecurityKey ?? "";
 
+        // 基线在界面加载时取（控件会直接把设置对象改掉），最迟也要在所有写入之前取
+        var snapshot = _settingsBaseline ?? SettingsSnapshot.Capture(_host.Settings);
+
         if (NicPicker.SelectedItem is NicInfo nic)
         {
             _host.Settings.PreferredNicId = nic.Id;
@@ -5481,7 +5499,9 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         var layoutMerge = !removedAny && newSet.Count >= prevSet.Count;
 
         var wantAutoStart = AutoStartCheck.IsChecked == true;
-        _host.ApplyFromUi(
+        using (var batch = _host.Settings.BeginBatchSave())
+        {
+            _host.ApplyFromUi(
             KeyEntry.Password ?? "",
             newSlots,
             _twoRow,
@@ -5497,6 +5517,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
             ShowStatusCheck.IsChecked == true,
             wantAutoStart,
             BlockSaverCheck.IsChecked == true,
+            ReleaseAllIdleCheck.IsChecked == true,
+            ReadIdleActiveSeconds(),
             RelativeMouseCheck.IsChecked == true,
             BlockCornersCheck.IsChecked == true,
             switchMode,
@@ -5508,31 +5530,57 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
             lang,
             ReadEdgeCrossModeUi());
 
-        Loc.SetCulture(lang);
-        UiWallpaperStore.ApplyThemePolicy(
-            _host.Settings,
-            MauiThemeService.SupportsWallpaper(theme),
-            switchedOntoWallpaperTheme: !MauiThemeService.SupportsWallpaper(prevTheme)
-                && MauiThemeService.SupportsWallpaper(theme));
-        _host.Settings.Save();
-        MauiThemeService.Apply(theme, this, _host.Settings.UiWallpaperPath);
+            Loc.SetCulture(lang);
+            UiWallpaperStore.ApplyThemePolicy(
+                _host.Settings,
+                MauiThemeService.SupportsWallpaper(theme),
+                switchedOntoWallpaperTheme: !MauiThemeService.SupportsWallpaper(prevTheme)
+                    && MauiThemeService.SupportsWallpaper(theme));
+            _host.Settings.Save();
+        }
+
+        // 差异检测：只重刷真正变化的部分，避免每次「应用」都把主线程铺满
+        var change = snapshot.Diff(_host.Settings);
+        if (change == SettingsChange.None)
+        {
+            StatusLabel.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
+            return;
+        }
+
+        if (change.Has(SettingsChange.Appearance))
+        {
+            MauiThemeService.Apply(theme, this, _host.Settings.UiWallpaperPath);
+            RefreshWallpaperUi();
+        }
+
         ApplyResponsiveLayout(Width);
-        LoadUi();
-        ApplyLocalizedUi();
-        RefreshWallpaperUi();
-        if (PageTools.IsVisible)
-            RefreshToolsPage();
-        // 本地化会改 Radio 文案；再强制字色（含延迟，避免 WinUI 仍用旧主题前景）
-        RefreshOptionsRadioChrome();
-        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), RefreshOptionsRadioChrome);
-        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(250), RefreshOptionsRadioChrome);
+
+        if (change.Has(SettingsChange.Language))
+        {
+            LoadUi();
+            ApplyLocalizedUi();
+            if (PageTools.IsVisible)
+                RefreshToolsPage();
+            // 本地化会改 Radio 文案；再强制字色（含延迟，避免 WinUI 仍用旧主题前景）
+            RefreshOptionsRadioChrome();
+            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), RefreshOptionsRadioChrome);
+            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(250), RefreshOptionsRadioChrome);
+        }
+
         RebuildMatrix();
-        if (layoutMerge)
-            await _host.BroadcastLayoutMergeAsync();
-        else
-            await _host.BroadcastLayoutSyncAsync();
-        // 默认保持连接；仅端口/网卡/密钥变化才整网重启
-        await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+
+        if (change.Has(SettingsChange.Layout))
+        {
+            if (layoutMerge)
+                await _host.BroadcastLayoutMergeAsync();
+            else
+                await _host.BroadcastLayoutSyncAsync();
+        }
+        // 默认保持连接；仅端口/网卡/密钥/连接配置变化才重新评估对端
+        if (change.Has(SettingsChange.Networking)
+            || change.Has(SettingsChange.SecurityKey)
+            || change.Has(SettingsChange.Endpoints))
+            await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
         if (_host.Platform.SupportsAutoStart
             && _host.Platform.GetAutoStartEnabled() != wantAutoStart)
         {
@@ -5543,7 +5591,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         else
             StatusLabel.Text = Loc.T("Sys.Applied");
 
-        await _host.BroadcastBehaviorSyncAsync();
+        if (change.Has(SettingsChange.Behavior))
+            await _host.BroadcastBehaviorSyncAsync();
     }
 
     public async Task OpenProjectionDialogAsync()
@@ -5709,6 +5758,26 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         if (EdgeCrossHotkeyRadio.IsChecked == true) return 3;
         return 0;
     }
+
+    /// <summary>「空闲判定」下拉预设（秒）。</summary>
+    private static readonly int[] IdleActiveOptions = [60, 120, 300, 600];
+
+    /// <summary>重建「空闲判定」选择项（语言切换或加载设置时），并选中 <paramref name="seconds"/>。</summary>
+    private void RefreshIdleActivePicker(int seconds)
+    {
+        var target = IdleBlockPolicy.ClampActiveIdleSeconds(seconds);
+        var items = IdleActiveOptions.ToList();
+        if (!items.Contains(target)) items.Add(target);
+        items.Sort();
+
+        IdleActivePicker.ItemsSource = items;
+        IdleActivePicker.SelectedItem = target;
+    }
+
+    private int ReadIdleActiveSeconds()
+        => IdleActivePicker.SelectedItem is int seconds
+            ? IdleBlockPolicy.ClampActiveIdleSeconds(seconds)
+            : IdleBlockPolicy.DefaultActiveIdleSeconds;
 
     private void EdgeCrossMode_Changed(object? sender, CheckedChangedEventArgs e)
     {

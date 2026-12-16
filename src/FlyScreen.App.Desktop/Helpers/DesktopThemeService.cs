@@ -1,3 +1,4 @@
+using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -22,6 +23,10 @@ public static class DesktopThemeService
     public const string Custom = "Custom";
 
     public static string Current { get; private set; } = Light;
+
+    // 上次真正刷过资源树的目标（主题 + 壁纸 + 窗口），同目标再 Apply 只同步壁纸层
+    private static string? _appliedKey;
+    private static WeakReference<Window>? _appliedWindow;
 
     /// <summary>业务主题 id → 控件库主题。</summary>
     public static ApplicationTheme ResolveTheme(string? theme) => theme switch
@@ -54,12 +59,24 @@ public static class DesktopThemeService
         new ThemeOption(Custom, "Sys.StyleCustom")
     };
 
-    public static void Apply(string? theme, Window? window = null, string? wallpaperPath = null)
+    public static void Apply(string? theme, Window? window = null, string? wallpaperPath = null, bool force = false)
     {
         var appTheme = ResolveTheme(theme);
         Current = ThemeId(appTheme);
         var dark = appTheme == ApplicationTheme.Dark;
         var supportsWallpaper = appTheme == ApplicationTheme.Wallpaper;
+
+        // 主题与壁纸都没变：只同步壁纸层，跳过资源重写与 Invalidate
+        var resolvedWallpaper = UiWallpaperStore.ResolveExisting(wallpaperPath);
+        var applyKey = Current + "|" + (resolvedWallpaper ?? "");
+        if (!force && window != null
+            && string.Equals(applyKey, _appliedKey, StringComparison.Ordinal)
+            && _appliedWindow != null && _appliedWindow.TryGetTarget(out var appliedWindow)
+            && ReferenceEquals(appliedWindow, window))
+        {
+            ApplyWallpaper(window, supportsWallpaper, wallpaperPath);
+            return;
+        }
 
         var app = Application.Current;
         if (app != null)
@@ -90,6 +107,35 @@ public static class DesktopThemeService
 
         ApplyWallpaper(window, supportsWallpaper, wallpaperPath);
         window.InvalidateVisual();
+
+        _appliedKey = applyKey;
+        _appliedWindow = new WeakReference<Window>(window);
+    }
+
+    /// <summary>壁纸缓存（路径 → 文件时间/长度/位图），避免每次「应用」都重新解码整图。</summary>
+    private static readonly Dictionary<string, (DateTime WriteTime, long Length, Bitmap Bitmap)> WallpaperCache
+        = new(StringComparer.OrdinalIgnoreCase);
+
+    private static Bitmap? LoadWallpaperCached(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return null;
+
+            if (WallpaperCache.TryGetValue(path, out var cached)
+                && cached.WriteTime == info.LastWriteTimeUtc
+                && cached.Length == info.Length)
+                return cached.Bitmap;
+
+            var bmp = new Bitmap(path);
+            WallpaperCache[path] = (info.LastWriteTimeUtc, info.Length, bmp);
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -140,19 +186,20 @@ public static class DesktopThemeService
 
         if (path != null)
         {
-            try
+            var bmp = LoadWallpaperCached(path);
+            if (bmp != null)
             {
-                var bmp = new Bitmap(path);
                 if (image != null)
                 {
-                    image.Source = bmp;
+                    if (!ReferenceEquals(image.Source, bmp))
+                        image.Source = bmp;
                     image.IsVisible = true;
                 }
                 if (scrim != null) scrim.IsVisible = true;
                 if (clip != null) clip.Background = Brushes.Transparent;
                 if (title != null) title.Background = paneBg;
             }
-            catch
+            else
             {
                 ClearWallpaperVisual(image, scrim, clip, title, winBg);
             }

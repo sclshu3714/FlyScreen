@@ -70,6 +70,8 @@ public enum MessageType : byte
     UnlockScreen = 74,
     /// <summary>本机锁屏状态广播（Locked）；旧端忽略。</summary>
     ScreenLockState = 75,
+    /// <summary>本机使用状态心跳（空闲时长 + 锁屏），供「阻止其他机器屏保」聚合判定；旧端忽略。</summary>
+    ActivityState = 105,
     /// <summary>请对端关机（旧端忽略未知类型）。</summary>
     ShutdownComputer = 76,
     /// <summary>电脑→手机：跨屏中文组字状态（拼音 + 候选）。</summary>
@@ -778,6 +780,20 @@ public sealed class UnlockScreenPayload
 public sealed class ScreenLockStatePayload
 {
     public string MachineName { get; set; } = "";
+    public bool Locked { get; set; }
+}
+
+/// <summary>
+/// 本机使用状态心跳：空闲时长 + 锁屏。接收方用**本机**阈值判定是否「在用途」，
+/// 因此阈值本身不参与同步。旧端忽略未知类型即可。
+/// </summary>
+public sealed class ActivityStatePayload
+{
+    public string MachineName { get; set; } = "";
+
+    /// <summary>距最近一次真实用户输入的秒数（已滤掉本应用自身的抑制噪声）。</summary>
+    public int IdleSeconds { get; set; }
+
     public bool Locked { get; set; }
 }
 

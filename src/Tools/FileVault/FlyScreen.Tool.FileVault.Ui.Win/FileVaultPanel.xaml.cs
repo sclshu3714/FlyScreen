@@ -495,6 +495,11 @@ public partial class FileVaultPanel : UserControl
     private void SortBtn_Click(object sender, RoutedEventArgs e)
     {
         if (!SortBtn.IsEnabled) return;
+        // 必须在打开前指定锚点，否则 ContextMenu 会落到屏幕左上角 (0,0)
+        SortMenu.PlacementTarget = SortBtn;
+        SortMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        SortMenu.HorizontalOffset = 0;
+        SortMenu.VerticalOffset = 2;
         Dispatcher.BeginInvoke(new Action(() => SortMenu.IsOpen = true));
     }
 
@@ -555,6 +560,11 @@ public partial class FileVaultPanel : UserControl
     private void ViewBtn_Click(object sender, RoutedEventArgs e)
     {
         if (!ViewBtn.IsEnabled) return;
+        // 同上：没有 PlacementTarget 时会弹到屏幕左上角
+        ViewMenu.PlacementTarget = ViewBtn;
+        ViewMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        ViewMenu.HorizontalOffset = 0;
+        ViewMenu.VerticalOffset = 2;
         Dispatcher.BeginInvoke(new Action(() => ViewMenu.IsOpen = true));
     }
 

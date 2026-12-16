@@ -188,6 +188,15 @@
                                             <CheckBox x:Name="BlockSaverCheck" IsChecked="True" VerticalOptions="Center" />
                                             <ui:TextBlock x:Name="BlockSaverLabel" Text="阻止其他机器屏保" VerticalOptions="Center" FontSize="13" />
                                         </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
+                                            <CheckBox x:Name="ReleaseAllIdleCheck" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="ReleaseAllIdleLabel" Text="全组空闲时允许睡眠" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
+                                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
+                                            <ui:TextBlock x:Name="IdleActiveLabel" Text="空闲判定" VerticalOptions="Center" FontSize="13" />
+                                            <Picker x:Name="IdleActivePicker" WidthRequest="92" HeightRequest="32" VerticalOptions="Center" />
+                                            <ui:TextBlock x:Name="IdleActiveUnitLabel" Text="秒" VerticalOptions="Center" FontSize="13" />
+                                        </HorizontalStackLayout>
                                         <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
                                             <CheckBox x:Name="RelativeMouseCheck" VerticalOptions="Center" />
                                             <ui:TextBlock x:Name="RelativeMouseLabel" Text="相对移动鼠标" VerticalOptions="Center" FontSize="13" />
@@ -887,10 +896,10 @@
                 <!-- 底部：右侧按钮始终单行；左侧状态吃剩余宽度并截断 -->
                 <Grid x:Name="FooterBar" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
                     <VerticalStackLayout VerticalOptions="Center" Margin="0,0,12,0" Spacing="2">
-                        <ui:TextBlock x:Name="PlatformLabel" TextColor="{DynamicResource Muted}" FontSize="11"
+                        <ui:TextBlock x:Name="PlatformLabel" TextColor="{DynamicResource Muted}" FontSize="10"
                            LineBreakMode="TailTruncation" MaxLines="1"
                            HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
-                        <ui:TextBlock x:Name="StatusLabel" Text="就绪" TextColor="{DynamicResource Muted}" FontSize="11"
+                        <ui:TextBlock x:Name="StatusLabel" Text="就绪" TextColor="{DynamicResource Muted}" FontSize="10"
                            LineBreakMode="TailTruncation" MaxLines="1"
                            HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
                     </VerticalStackLayout>

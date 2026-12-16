@@ -12,6 +12,7 @@ using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Input;
+using FlyScreen.Services.Idle;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -54,6 +55,8 @@ public sealed class MacAppHost : IAsyncDisposable
     private readonly ProjectionAudioBridge _projectionAudio;
     public EdgeFileDragService EdgeDrag { get; }
     public ScreenSaverBlockService ScreenSaverBlock { get; }
+    /// <summary>本机使用状态心跳（空闲时长 + 锁屏）广播，供「阻止其他机器屏保」聚合判定。</summary>
+    public ActivityBeaconService ActivityBeacon { get; }
     /// <summary>macOS 上始终可跟手读指针；未授辅助功能时引导设置，仍尝试跟手放下。</summary>
     public bool CanFollowEdgeFileDrag => AccessibilityPermission.IsMacOS;
 
@@ -161,8 +164,10 @@ public sealed class MacAppHost : IAsyncDisposable
         {
             LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName);
         };
+        var idleSource = new MacIdleSource();
         ScreenSaverBlock = new ScreenSaverBlockService(
-            Settings, Connections, MacIdleInhibit.SetMode, () => MacLockScreenSession.IsLocked);
+            Settings, Connections, MacIdleInhibit.SetMode, () => MacLockScreenSession.IsLocked, idleSource);
+        ActivityBeacon = new ActivityBeaconService(Connections, idleSource, () => MacLockScreenSession.IsLocked);
         BehaviorSync = new BehaviorSyncHelper(Settings, Connections);
         BehaviorSync.StatusMessage += PublishStatus;
         BehaviorSync.BehaviorSyncedFromPeer += peer =>
@@ -525,6 +530,7 @@ public sealed class MacAppHost : IAsyncDisposable
     private void OnLocalScreenLockChanged(bool locked)
     {
         ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ActivityBeacon.SendNow(); } catch { /* ignore */ }
         try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
     }
 
@@ -714,6 +720,7 @@ public sealed class MacAppHost : IAsyncDisposable
         WindowsEdge?.Dispose();
         Capture.Dispose();
         ScreenSaverBlock.Dispose();
+        ActivityBeacon.Dispose();
         await Connections.DisposeAsync().ConfigureAwait(false);
         if (ReferenceEquals(_instance, this))
             _instance = null;

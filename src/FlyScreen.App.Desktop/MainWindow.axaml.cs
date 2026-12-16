@@ -25,6 +25,7 @@ using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Idle;
 using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
@@ -84,6 +85,7 @@ public partial class MainWindow : Window
     private EdgeFileDragOverlay? _edgeFileDrag;
     private TrayIcon? _trayIcon;
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
+    private SettingsSnapshot? _settingsBaseline;
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
     private string _networkSubPage = "conn";
     private int _discoveryRefreshQueued;
@@ -653,6 +655,8 @@ public partial class MainWindow : Window
             SetSecurityKey(_host.Settings.SecurityKey ?? "");
             StatusText.Text = $"已同步安全密钥 ← {from}";
         });
+        // 任何路径把设置写盘后都视为新基线：控件直改设置对象（连接配置行等）不会漏判
+        _host.Settings.Saved += s => _settingsBaseline = SettingsSnapshot.Capture(s);
         _host.Connections.PeerLinkChanged += OnPeerLinkChanged;
         _host.Connections.Discovery.PeersUpdated += _ => Dispatcher.UIThread.Post(QueueDiscoveryRefresh);
         _host.Connections.ConnectionEndpointsChanged += () => Dispatcher.UIThread.Post(QueueDiscoveryRefresh);
@@ -1051,6 +1055,8 @@ public partial class MainWindow : Window
         SameSubnetCheck.IsChecked = s.SameSubnetOnly;
         ShowStatusCheck.IsChecked = s.ShowStatusMessages;
         BlockSaverCheck.IsChecked = s.BlockScreenSaver;
+        ReleaseAllIdleCheck.IsChecked = s.ReleaseWhenAllIdle;
+        RefreshIdleActiveCombo(s.IdleActiveSeconds);
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
@@ -1122,6 +1128,9 @@ public partial class MainWindow : Window
         var local = _slots.FirstOrDefault(x => x.IsLocal) ?? _slots.FirstOrDefault();
         if (local != null) SelectSlot(local, announce: false);
         ShowPage(0);
+
+        // 取差异基线：此后控件对设置对象的任何直接改动都能在「应用」时被检出
+        _settingsBaseline = SettingsSnapshot.Capture(s);
     }
 
     private void ApplyLocalizedChrome()
@@ -1220,6 +1229,12 @@ public partial class MainWindow : Window
         SetOpt(ShowStatusCheck, "Opt.ShowStatus", "Tip.ShowStatus");
         SetOpt(AutoStartCheck, "Opt.AutoStart", "Tip.AutoStart");
         SetOpt(BlockSaverCheck, "Opt.BlockSaver", "Tip.BlockSaver");
+        SetOpt(ReleaseAllIdleCheck, "Opt.ReleaseAllIdle", "Tip.ReleaseAllIdle");
+        IdleActiveLabel.Text = Loc.T("Opt.IdleActive");
+        ToolTip.SetTip(IdleActiveLabel, Loc.T("Tip.IdleActive"));
+        ToolTip.SetTip(IdleActiveCombo, Loc.T("Tip.IdleActive"));
+        IdleActiveUnitLabel.Text = Loc.T("Opt.IdleActive.Unit");
+        RefreshIdleActiveCombo(_host.Settings.IdleActiveSeconds);
         SetOpt(MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
         SetOpt(BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
         SetOpt(EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
@@ -1333,9 +1348,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ApplySettingsFromUi()
+    private SettingsChange ApplySettingsFromUi()
     {
         var s = _host.Settings;
+        // 基线在「界面加载时」取（控件可能直接改设置对象），否则这些改动会被判成「无变化」
+        var snapshot = _settingsBaseline ?? SettingsSnapshot.Capture(s);
+        using var batch = s.BeginBatchSave();
         s.SecurityKey = GetSecurityKey().Trim();
         s.TwoRow = _twoRowLayout;
         s.WrapMouse = WrapMouseCheck.IsChecked == true;
@@ -1346,6 +1364,8 @@ public partial class MainWindow : Window
         s.SameSubnetOnly = SameSubnetCheck.IsChecked == true;
         s.ShowStatusMessages = ShowStatusCheck.IsChecked == true;
         s.BlockScreenSaver = BlockSaverCheck.IsChecked == true;
+        s.ReleaseWhenAllIdle = ReleaseAllIdleCheck.IsChecked == true;
+        s.IdleActiveSeconds = ReadIdleActiveSeconds();
         s.MoveMouseRelatively = MoveRelCheck.IsChecked == true;
         s.BlockMouseAtCorners = BlockCornerCheck.IsChecked == true;
         s.EasyMouse = EasyMouseCheck.IsChecked == true;
@@ -1391,15 +1411,27 @@ public partial class MainWindow : Window
             DesktopThemeService.SupportsWallpaper(s.UiTheme),
             switchedOntoWallpaperTheme: !DesktopThemeService.SupportsWallpaper(prevTheme)
                 && DesktopThemeService.SupportsWallpaper(s.UiTheme));
-        DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
-        RefreshWallpaperUi();
-        Loc.SetCulture(s.UiLanguage);
-        ApplyLocalizedChrome();
 
         s.MachineSlots = _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList();
         while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
         s.EnsureLocalMachineSlot();
+
+        // 差异检测必须放在所有字段写入之后，否则本页改动会被判成「无变化」
+        var change = snapshot.Diff(s);
+        if (change.Has(SettingsChange.Appearance))
+        {
+            DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
+            RefreshWallpaperUi();
+        }
+
+        if (change.Has(SettingsChange.Language))
+        {
+            Loc.SetCulture(s.UiLanguage);
+            ApplyLocalizedChrome();
+        }
+
         s.Save();
+        return change;
     }
 
     private async void Apply_Click(object? sender, RoutedEventArgs e)
@@ -1411,12 +1443,25 @@ public partial class MainWindow : Window
         var prevIp = s.PreferredLocalIp ?? "";
         var prevKey = s.SecurityKey ?? "";
 
-        ApplySettingsFromUi();
-        await _host.BroadcastLayoutSyncAsync();
-        await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+        var change = ApplySettingsFromUi();
+        if (change == SettingsChange.None)
+        {
+            StatusText.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
+            return;
+        }
+
+        if (change.Has(SettingsChange.Layout))
+            await _host.BroadcastLayoutSyncAsync();
+
+        if (change.Has(SettingsChange.Networking)
+            || change.Has(SettingsChange.SecurityKey)
+            || change.Has(SettingsChange.Endpoints))
+            await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+
         SyncSlotLocalFlags();
 
-        await _host.BroadcastBehaviorSyncAsync();
+        if (change.Has(SettingsChange.Behavior))
+            await _host.BroadcastBehaviorSyncAsync();
 
         StatusText.Text = Loc.T("Sys.Applied");
     }
@@ -1437,6 +1482,39 @@ public partial class MainWindow : Window
         EasyMouseCheck.IsChecked = s.EasyMouse;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
     }
+
+    /// <summary>「空闲判定」下拉预设（秒）。</summary>
+    private static readonly int[] IdleActiveOptions = [60, 120, 300, 600];
+
+    /// <summary>重建「空闲判定」下拉项（语言切换或加载设置时），并选中 <paramref name="seconds"/>。</summary>
+    private void RefreshIdleActiveCombo(int seconds)
+    {
+        var target = IdleBlockPolicy.ClampActiveIdleSeconds(seconds);
+        IdleActiveCombo.Items.Clear();
+        foreach (var option in IdleActiveOptions)
+            IdleActiveCombo.Items.Add(BuildIdleActiveItem(option));
+        if (Array.IndexOf(IdleActiveOptions, target) < 0)
+            IdleActiveCombo.Items.Add(BuildIdleActiveItem(target));
+
+        foreach (var item in IdleActiveCombo.Items.OfType<ComboBoxItem>())
+        {
+            if (item.Tag is int sec && sec == target)
+            {
+                IdleActiveCombo.SelectedItem = item;
+                return;
+            }
+        }
+
+        IdleActiveCombo.SelectedIndex = 0;
+    }
+
+    private static ComboBoxItem BuildIdleActiveItem(int seconds)
+        => new() { Content = Loc.T("Idle.Seconds", seconds), Tag = seconds };
+
+    private int ReadIdleActiveSeconds()
+        => IdleActiveCombo.SelectedItem is ComboBoxItem { Tag: int seconds }
+            ? IdleBlockPolicy.ClampActiveIdleSeconds(seconds)
+            : IdleBlockPolicy.DefaultActiveIdleSeconds;
 
     private void Hide_Click(object? sender, RoutedEventArgs e)
     {

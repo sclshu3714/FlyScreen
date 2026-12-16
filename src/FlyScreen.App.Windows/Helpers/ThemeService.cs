@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
@@ -27,6 +28,15 @@ public static class ThemeService
     public const string Custom = "Custom";
 
     public static string Current { get; private set; } = Light;
+
+    // 上次真正刷过资源树的目标（主题 + 壁纸）。同目标再 Apply 只做壁纸层同步，
+    // 避免每次「应用」都遍历整棵可视化树并让整窗重排版。
+    private static string? _appliedKey;
+    private static WeakReference<FrameworkElement>? _appliedRoot;
+
+    // 壁纸解码缓存：路径 → (文件时间, 长度, 已冻结位图)。每次应用都重新解码 4K 图会卡住 UI 线程。
+    private static readonly Dictionary<string, (DateTime WriteTime, long Length, Media.ImageSource Bitmap)> WallpaperCache
+        = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>业务主题 id → 控件库主题。</summary>
     public static ApplicationTheme ResolveTheme(string? theme) => theme switch
@@ -59,10 +69,23 @@ public static class ThemeService
         new ThemeOption(Custom, "Sys.StyleCustom")
     };
 
-    public static void Apply(string? theme, FrameworkElement? root = null, string? wallpaperPath = null)
+    public static void Apply(string? theme, FrameworkElement? root = null, string? wallpaperPath = null, bool force = false)
     {
         var appTheme = ResolveTheme(theme);
         Current = ThemeId(appTheme);
+
+        var resolvedWallpaper = UiWallpaperStore.ResolveExisting(wallpaperPath);
+        var applyKey = Current + "|" + (resolvedWallpaper ?? "");
+
+        // 主题与壁纸都没变：跳过整树资源重写与 Invalidate（「应用」最大的一笔开销）
+        if (!force && root != null
+            && string.Equals(applyKey, _appliedKey, StringComparison.Ordinal)
+            && _appliedRoot != null && _appliedRoot.TryGetTarget(out var appliedRoot)
+            && ReferenceEquals(appliedRoot, root))
+        {
+            ApplyWallpaper(root, appTheme, appTheme == ApplicationTheme.Wallpaper, wallpaperPath, root.Resources);
+            return;
+        }
 
         // ① 先走控件库主题服务：切换 ThemesDictionary（Colors.* 的 Color/StaticResource 令牌）
         //    并重写 AccentBrush / TextPrimaryBrush 等库控件真正消费的 Color+Brush 双键，
@@ -108,6 +131,38 @@ public static class ThemeService
 
         root.InvalidateVisual();
         root.InvalidateArrange();
+
+        _appliedKey = applyKey;
+        _appliedRoot = new WeakReference<FrameworkElement>(root);
+    }
+
+    /// <summary>按 路径+时间戳+长度 缓存已冻结的壁纸位图，避免每次应用都同步解码整图。</summary>
+    private static Media.ImageSource? LoadWallpaperCached(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return null;
+
+            if (WallpaperCache.TryGetValue(path, out var cached)
+                && cached.WriteTime == info.LastWriteTimeUtc
+                && cached.Length == info.Length)
+                return cached.Bitmap;
+
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+
+            WallpaperCache[path] = (info.LastWriteTimeUtc, info.Length, bmp);
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>仅 SupportsWallpaper 主题铺图；淡色/深色必清壁纸层。标题/外框跟 PaneBg/WinBg（可含 Alpha）。</summary>
@@ -128,24 +183,7 @@ public static class ThemeService
         // 控件库 FluentWindow 自带壁纸层与描边，走官方接口而非端内手绘层
         if (root is FlyScreen.Ui.Controls.FluentWindow fluent)
         {
-            Media.ImageSource? wallpaper = null;
-            if (path != null)
-            {
-                try
-                {
-                    var bmp = new BitmapImage();
-                    bmp.BeginInit();
-                    bmp.CacheOption = BitmapCacheOption.OnLoad;
-                    bmp.UriSource = new Uri(path, UriKind.Absolute);
-                    bmp.EndInit();
-                    bmp.Freeze();
-                    wallpaper = bmp;
-                }
-                catch
-                {
-                    wallpaper = null;
-                }
-            }
+            Media.ImageSource? wallpaper = path != null ? LoadWallpaperCached(path) : null;
 
             fluent.WallpaperSource = wallpaper;
             fluent.ApplyThemeChrome(appTheme, wallpaper);
@@ -158,17 +196,13 @@ public static class ThemeService
 
         if (path != null)
         {
-            try
+            var bmp = LoadWallpaperCached(path);
+            if (bmp != null)
             {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.UriSource = new Uri(path, UriKind.Absolute);
-                bmp.EndInit();
-                bmp.Freeze();
                 if (image != null)
                 {
-                    image.Source = bmp;
+                    if (!ReferenceEquals(image.Source, bmp))
+                        image.Source = bmp;
                     image.Visibility = Visibility.Visible;
                 }
                 if (scrim != null) scrim.Visibility = Visibility.Visible;
@@ -176,7 +210,7 @@ public static class ThemeService
                 if (outer != null) outer.Background = Media.Brushes.Transparent;
                 if (title != null) title.Background = paneBg;
             }
-            catch
+            else
             {
                 ClearWallpaperVisual(image, scrim, outer, title, winBg);
             }

@@ -20,6 +20,10 @@ public static class WindowsIdleInhibit
     private static readonly AutoResetEvent Signal = new(false);
     private static Thread? _thread;
     private static IdleInhibitMode _mode;
+    private static int _lastNudgeTick;
+
+    /// <summary>最近一次零位移 SendInput 的产生的 TickCount；供 <see cref="WindowsIdleSource"/> 滤掉自噪声。</summary>
+    public static uint LastNudgeTick => unchecked((uint)Volatile.Read(ref _lastNudgeTick));
 
     public static void SetMode(IdleInhibitMode mode)
     {
@@ -83,6 +87,9 @@ public static class WindowsIdleInhibit
     {
         try
         {
+            // 先记 tick 再注入：让空闲采样能把这次注入识别为自身噪声
+            Volatile.Write(ref _lastNudgeTick, unchecked((int)unchecked((uint)Environment.TickCount)));
+
             var input = new NativeMethods.INPUT
             {
                 type = NativeMethods.INPUT_MOUSE,

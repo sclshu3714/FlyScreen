@@ -11,6 +11,7 @@ using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Input;
+using FlyScreen.Services.Idle;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
@@ -51,6 +52,8 @@ public sealed class LinuxAppHost : IAsyncDisposable
     private readonly ProjectionAudioBridge _projectionAudio;
     public EdgeFileDragService EdgeDrag { get; }
     public ScreenSaverBlockService ScreenSaverBlock { get; }
+    /// <summary>本机使用状态心跳（空闲时长 + 锁屏）广播，供「阻止其他机器屏保」聚合判定。</summary>
+    public ActivityBeaconService ActivityBeacon { get; }
     public bool CanFollowEdgeFileDrag => Injector is X11InputInjector x11 && x11.IsAvailable;
 
     private FlyScreen.ToolSdk.ISharedDevicesRuntime? _sharedDevices;
@@ -151,8 +154,10 @@ public sealed class LinuxAppHost : IAsyncDisposable
             Injector.EnsureCursorVisible();
             LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName);
         };
+        var idleSource = new LinuxIdleSource();
         ScreenSaverBlock = new ScreenSaverBlockService(
-            Settings, Connections, LinuxIdleInhibit.SetMode, () => LinuxLockScreenSession.IsLocked);
+            Settings, Connections, LinuxIdleInhibit.SetMode, () => LinuxLockScreenSession.IsLocked, idleSource);
+        ActivityBeacon = new ActivityBeaconService(Connections, idleSource, () => LinuxLockScreenSession.IsLocked);
         BehaviorSync = new BehaviorSyncHelper(Settings, Connections);
         BehaviorSync.StatusMessage += PublishStatus;
         BehaviorSync.BehaviorSyncedFromPeer += peer =>
@@ -504,6 +509,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
     private void OnLocalScreenLockChanged(bool locked)
     {
         ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ActivityBeacon.SendNow(); } catch { /* ignore */ }
         try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
     }
 
@@ -705,6 +711,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
         ScreenExtend.Dispose();
         EdgeDrag.Dispose();
         ScreenSaverBlock.Dispose();
+        ActivityBeacon.Dispose();
         if (Injector is IDisposable d)
             d.Dispose();
         await Connections.DisposeAsync().ConfigureAwait(false);

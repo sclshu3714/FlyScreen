@@ -19,6 +19,11 @@ public static class MauiThemeService
 
     public static string Current { get; private set; } = Light;
 
+    // 上次真正刷过的目标（主题 + 壁纸 + 页面）：同目标再 Apply 直接返回，
+    // 不再重复刷 Radio/Button/Picker 与标题栏（每次「应用」都会连带抖动主线程）。
+    private static string? _appliedKey;
+    private static WeakReference<Page>? _appliedPage;
+
     /// <summary>业务主题 id → 控件库主题。</summary>
     public static ApplicationTheme ResolveTheme(string? theme) => theme switch
     {
@@ -50,12 +55,20 @@ public static class MauiThemeService
         new ThemeOption(Custom, "Sys.StyleCustom")
     };
 
-    public static void Apply(string? theme, Page? page = null, string? wallpaperPath = null)
+    public static void Apply(string? theme, Page? page = null, string? wallpaperPath = null, bool force = false)
     {
         var appTheme = ResolveTheme(theme);
         Current = ThemeId(appTheme);
         var dark = appTheme == ApplicationTheme.Dark;
         var supportsWallpaper = appTheme == ApplicationTheme.Wallpaper;
+
+        var target = page ?? TryGetMainPage();
+        var applyKey = Current + "|" + (supportsWallpaper ? UiWallpaperStore.ResolveExisting(wallpaperPath) ?? "" : "");
+        if (!force && target != null
+            && string.Equals(applyKey, _appliedKey, StringComparison.Ordinal)
+            && _appliedPage != null && _appliedPage.TryGetTarget(out var appliedPage)
+            && ReferenceEquals(appliedPage, target))
+            return;
 
         var app = Application.Current;
         if (app != null)
@@ -119,6 +132,10 @@ public static class MauiThemeService
 #endif
             });
         }
+
+        _appliedKey = applyKey;
+        if (target != null)
+            _appliedPage = new WeakReference<Page>(target);
     }
 
     /// <summary>遮罩弹层：ForDialog 实心 + 壳外全透明。</summary>

@@ -30,36 +30,61 @@ public static class LockScreenInputHost
     }
 
     /// <summary>
-    /// 行为勾选：开启 = 能力开 + 修复并重启守护；关闭 = 仅关能力（保留服务）。
+    /// 行为勾选应用。默认只对齐目标状态，**不做服务重启**：
+    /// 能力位/服务状态/已部署组件都符合时直接返回，避免每次「应用」都把全组守护服务停起重装一遍。
+    /// <paramref name="forceRepair"/> 仅由「重置服务」按钮使用：强制重写组件并重启服务。
     /// </summary>
-    public static bool Apply(bool wantEnabled)
+    public static bool Apply(bool wantEnabled, bool forceRepair = false)
     {
         LockScreenSession.EnsureStarted();
         ArmAppWatchBestEffort();
 
-        bool ok;
-        if (wantEnabled)
+        if (!wantEnabled)
         {
-            ok = LockScreenInputServiceControl.SetCapability(true);
-            if (ok)
-                ok = LockScreenInputServiceControl.RepairAndRestart()
-                     || LockScreenInputServiceControl.IsServiceRunning();
-        }
-        else
-        {
-            ok = LockScreenInputServiceControl.SetCapability(false);
+            // 已经是关闭态：不再碰服务与注册表
+            if (!GuardRuntimeState.IsLockInputCapabilityEnabled() && !LockScreenInputBridge.HelperEnabled)
+                return true;
+
+            var off = LockScreenInputServiceControl.SetCapability(false);
+            LockScreenInputBridge.HelperEnabled = false;
+            LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, false);
+            try { _ = ConnectionsBroadcastPeerInfo?.Invoke(); } catch { /* ignore */ }
+            return off;
         }
 
         var running = LockScreenInputServiceControl.IsServiceRunning();
-        LockScreenInputBridge.HelperEnabled = wantEnabled && ok && running;
+        var deployed = LockScreenInputServiceControl.IsDeployedExeCurrent();
+
+        // 服务已在跑且组件是当前版本：只需对齐能力位与内存标志，零进程、零文件写
+        if (!forceRepair && running && deployed)
+        {
+            var changed = !GuardRuntimeState.IsLockInputCapabilityEnabled()
+                          || !LockScreenInputBridge.HelperEnabled;
+            if (changed)
+            {
+                GuardRuntimeState.SetLockInputCapability(true);
+                LockScreenInputBridge.HelperEnabled = true;
+                LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, true);
+                try { _ = ConnectionsBroadcastPeerInfo?.Invoke(); } catch { /* ignore */ }
+            }
+            return true;
+        }
+
+        // 组件缺失或版本不符：安装/重写一次
+        var ok = LockScreenInputServiceControl.SetCapability(true);
+        if (forceRepair || !ok || !LockScreenInputServiceControl.IsServiceRunning())
+            ok = LockScreenInputServiceControl.RepairAndRestart() || LockScreenInputServiceControl.IsServiceRunning();
+
+        var runningNow = LockScreenInputServiceControl.IsServiceRunning();
+        LockScreenInputBridge.HelperEnabled = ok && runningNow;
         LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, LockScreenInputBridge.HelperEnabled);
         try { _ = ConnectionsBroadcastPeerInfo?.Invoke(); } catch { /* ignore */ }
-        return wantEnabled ? LockScreenInputBridge.HelperEnabled : true;
+        return LockScreenInputBridge.HelperEnabled;
     }
 
     /// <summary>帮助「重置服务」：重新部署并启动玄鸟·守护，同时打开锁屏/UAC 控制增强能力。</summary>
     public static bool ResetGuardService()
-        => Apply(wantEnabled: true);
+        => Apply(wantEnabled: true, forceRepair: true);
 
     /// <summary>正常退出 / 更新前调用，禁止守护拉起主程序。</summary>
     public static void DisarmAppWatch()

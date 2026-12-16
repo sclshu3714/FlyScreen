@@ -14,6 +14,7 @@ using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services;
+using FlyScreen.Services.Idle;
 using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
@@ -53,6 +54,9 @@ public partial class MainWindow : FluentWindow
     private int _discoveryRefreshQueued;
     private bool _refreshDiscoveryRunning;
     private bool _refreshDiscoveryPending;
+    private bool _refreshDiscoveryScheduled;
+    /// <summary>界面加载时的设置快照：用于「应用」差异检测（控件可能直接改设置对象）。</summary>
+    private SettingsSnapshot? _settingsBaseline;
     private WinForms.NotifyIcon? _tray;
     private System.Drawing.Icon? _trayIcon;
     private System.Windows.Point _dragStart;
@@ -381,6 +385,8 @@ public partial class MainWindow : FluentWindow
         _host.BehaviorSyncedFromPeer += OnBehaviorSyncedFromPeer;
         _host.RemoteBindingSyncedFromPeer += OnRemoteBindingSyncedFromPeer;
         _host.SecurityKeySyncedFromPeer += OnSecurityKeySyncedFromPeer;
+        // 任何路径把设置写盘后都视为新基线：控件直改设置对象（连接配置行、拖拽加机器等）不会漏判
+        _host.Settings.Saved += s => _settingsBaseline = SettingsSnapshot.Capture(s);
 
         _host.Clipboard.Start(this);
         await _host.StartAsync();
@@ -599,6 +605,8 @@ public partial class MainWindow : FluentWindow
         SameSubnetCheck.IsChecked = s.SameSubnetOnly;
         ShowStatusCheck.IsChecked = s.ShowStatusMessages;
         BlockSaverCheck.IsChecked = s.BlockScreenSaver;
+        ReleaseAllIdleCheck.IsChecked = s.ReleaseWhenAllIdle;
+        RefreshIdleActiveCombo(s.IdleActiveSeconds);
         MoveRelCheck.IsChecked = s.MoveMouseRelatively;
         BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         EasyMouseCheck.IsChecked = s.EasyMouse;
@@ -668,6 +676,9 @@ public partial class MainWindow : FluentWindow
         var local = _slots.FirstOrDefault(s => s.IsLocal) ?? _slots.FirstOrDefault();
         if (local != null) SelectSlot(local);
         ShowPage(0);
+
+        // 取差异基线：此后控件（含连接配置各行）对设置对象的任何改动都能在「应用」时被检出
+        _settingsBaseline = SettingsSnapshot.Capture(s);
     }
 
     private void RefreshSlotBoundRemotes()
@@ -1004,9 +1015,13 @@ public partial class MainWindow : FluentWindow
         MachineSlot.SyncLocalLayoutIndices(_slots);
     }
 
-    private void ApplySettingsFromUi()
+    private SettingsChange ApplySettingsFromUi()
     {
         var s = _host.Settings;
+        // 基线在「界面加载时」取：连接配置行等控件会直接改设置对象本身，
+        // 若等到点应用才取基线，这些改动会被判成「无变化」而漏掉。
+        var snapshot = _settingsBaseline ?? SettingsSnapshot.Capture(s);
+        using var batch = s.BeginBatchSave();
         s.SecurityKey = GetSecurityKey().Trim();
         s.TwoRow = _layoutSegIndex == 1;
         s.WrapMouse = WrapMouseCheck.IsChecked == true;
@@ -1017,6 +1032,8 @@ public partial class MainWindow : FluentWindow
         s.SameSubnetOnly = SameSubnetCheck.IsChecked == true;
         s.ShowStatusMessages = ShowStatusCheck.IsChecked == true;
         s.BlockScreenSaver = BlockSaverCheck.IsChecked == true;
+        s.ReleaseWhenAllIdle = ReleaseAllIdleCheck.IsChecked == true;
+        s.IdleActiveSeconds = ReadIdleActiveSeconds();
         s.MoveMouseRelatively = MoveRelCheck.IsChecked == true;
         s.BlockMouseAtCorners = BlockCornerCheck.IsChecked == true;
         s.EasyMouse = EasyMouseCheck.IsChecked == true;
@@ -1059,19 +1076,32 @@ public partial class MainWindow : FluentWindow
             ThemeService.SupportsWallpaper(s.UiTheme),
             switchedOntoWallpaperTheme: !ThemeService.SupportsWallpaper(prevTheme)
                 && ThemeService.SupportsWallpaper(s.UiTheme));
-        ThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
-        RefreshWallpaperUi();
-
-        Loc.SetCulture(s.UiLanguage);
-        ApplyLocalizedUi();
 
         s.MachineSlots = _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList();
         while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
         s.EnsureLocalMachineSlot();
+
+        // 差异检测：只在真正变化时重刷外观/本地化，避免每次「应用」都整窗重排 + 全量重建控件
+        // 注意必须放在所有字段写入之后，否则本页改动会被判成「无变化」
+        var change = snapshot.Diff(s);
+        if (change.Has(SettingsChange.Appearance))
+        {
+            ThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
+            RefreshWallpaperUi();
+        }
+
+        if (change.Has(SettingsChange.Language))
+        {
+            Loc.SetCulture(s.UiLanguage);
+            ApplyLocalizedUi();
+        }
+
         s.Save();
+        _settingsBaseline = SettingsSnapshot.Capture(s);
 
         // 开机自启由 Apply_Click 等待完成，避免「应用成功」盖住失败提示、勾选被静默打回
         _pendingAutoStart = wantAutoStart;
+        return change;
     }
 
     private bool? _pendingAutoStart;
@@ -1079,7 +1109,8 @@ public partial class MainWindow : FluentWindow
     private async Task ApplyAutoStartAsync(bool wantAutoStart)
     {
         var ok = await Task.Run(() => AutoStartHelper.SetEnabled(wantAutoStart)).ConfigureAwait(true);
-        var actual = AutoStartHelper.IsEnabled();
+        // schtasks 查询会拉起进程（实测 60~100ms/次），不要留在 UI 线程上
+        var actual = await Task.Run(AutoStartHelper.IsEnabled).ConfigureAwait(true);
         var s = _host.Settings;
         if (s.AutoStart != actual)
         {
@@ -1243,6 +1274,12 @@ public partial class MainWindow : FluentWindow
         SetOpt(ShowStatusCheck, "Opt.ShowStatus", "Tip.ShowStatus");
         SetOpt(AutoStartCheck, "Opt.AutoStart", "Tip.AutoStart");
         SetOpt(BlockSaverCheck, "Opt.BlockSaver", "Tip.BlockSaver");
+        SetOpt(ReleaseAllIdleCheck, "Opt.ReleaseAllIdle", "Tip.ReleaseAllIdle");
+        IdleActiveLabel.Text = Loc.T("Opt.IdleActive");
+        IdleActiveLabel.ToolTip = Loc.T("Tip.IdleActive");
+        IdleActiveCombo.ToolTip = Loc.T("Tip.IdleActive");
+        IdleActiveUnitLabel.Text = Loc.T("Opt.IdleActive.Unit");
+        RefreshIdleActiveCombo(_host.Settings.IdleActiveSeconds);
         SetOpt(MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
         SetOpt(BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
         SetOpt(EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
@@ -1395,18 +1432,41 @@ public partial class MainWindow : FluentWindow
         var prevKey = s.SecurityKey ?? "";
 
         _pendingAutoStart = null;
-        ApplySettingsFromUi();
-        await _host.BroadcastLayoutSyncAsync();
-        // 默认保持连接；仅端口/网卡/密钥变化才整网重启
-        await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+        var applyWatch = System.Diagnostics.Stopwatch.StartNew();
+        var change = ApplySettingsFromUi();
+        AppLog.Info($"[Apply] UI 提交 {applyWatch.ElapsedMilliseconds} ms，变化：{change}");
+
+        if (change == SettingsChange.None)
+        {
+            // 连接配置行（含「作为中继节点」）等控件是即时生效并即时落盘，走到这里说明确实没有待应用的改动
+            StatusText.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
+            AppLog.Info($"[Apply] 无变化，耗时 {applyWatch.ElapsedMilliseconds} ms");
+            return;
+        }
+
+        // 只有布局/行为/连接项真的变了才广播；否则不再惊动整组
+        if (change.Has(SettingsChange.Layout))
+            await _host.BroadcastLayoutSyncAsync();
+
+        // 默认保持连接；仅端口/网卡/密钥/连接配置变化才重新评估对端
+        if (change.Has(SettingsChange.Networking)
+            || change.Has(SettingsChange.SecurityKey)
+            || change.Has(SettingsChange.Endpoints))
+            await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+
         SyncSlotLocalFlags();
 
         if (_pendingAutoStart is { } wantAuto)
             await ApplyAutoStartAsync(wantAuto).ConfigureAwait(true);
 
-        await _host.BroadcastBehaviorSyncAsync();
+        if (change.Has(SettingsChange.Behavior))
+            await _host.BroadcastBehaviorSyncAsync();
+
+        // 广播过程会补写修订号等字段，重新取基线，避免下次误判为「有变化」
+        _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
 
         StatusText.Text = Loc.T("Sys.Applied");
+        AppLog.Info($"[Apply] 总耗时 {applyWatch.ElapsedMilliseconds} ms（变化：{change}）");
     }
 
     private void OnLayoutSyncedFromPeer(string from)
@@ -1414,6 +1474,7 @@ public partial class MainWindow : FluentWindow
         Dispatcher.Invoke(() =>
         {
             ApplyLayoutFromSettings();
+            _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
             StatusText.Text = $"已同步布局 ← {from}";
         });
     }
@@ -1423,6 +1484,8 @@ public partial class MainWindow : FluentWindow
         Dispatcher.Invoke(() =>
         {
             ApplyBehaviorFromSettings();
+            // 对端推来的行为值不是本机改动，刷新基线，避免下次「应用」把它当成本机修改再推回去
+            _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
             StatusText.Text = $"已同步功能与行为 ← {from}";
         });
     }
@@ -1433,6 +1496,7 @@ public partial class MainWindow : FluentWindow
         {
             RefreshSlotBoundRemotes();
             RefreshDiscovery();
+            _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
             StatusText.Text = $"已同步远程投影关联 ← {from}";
         });
     }
@@ -1468,6 +1532,39 @@ public partial class MainWindow : FluentWindow
         _host.Input.EasyMouseEnabled = s.EasyMouse;
         _host.Input.RefreshEdgeCrossFromSettings();
     }
+
+    /// <summary>「空闲判定」下拉预设（秒）。</summary>
+    private static readonly int[] IdleActiveOptions = [60, 120, 300, 600];
+
+    /// <summary>重建「空闲判定」下拉项（语言切换或加载设置时），并选中 <paramref name="seconds"/>。</summary>
+    private void RefreshIdleActiveCombo(int seconds)
+    {
+        var target = IdleBlockPolicy.ClampActiveIdleSeconds(seconds);
+        IdleActiveCombo.Items.Clear();
+        foreach (var option in IdleActiveOptions)
+            IdleActiveCombo.Items.Add(BuildIdleActiveItem(option));
+        if (Array.IndexOf(IdleActiveOptions, target) < 0)
+            IdleActiveCombo.Items.Add(BuildIdleActiveItem(target));
+
+        foreach (var item in IdleActiveCombo.Items.OfType<ComboBoxItem>())
+        {
+            if (item.Tag is int sec && sec == target)
+            {
+                IdleActiveCombo.SelectedItem = item;
+                return;
+            }
+        }
+
+        IdleActiveCombo.SelectedIndex = 0;
+    }
+
+    private static ComboBoxItem BuildIdleActiveItem(int seconds)
+        => new() { Content = Loc.T("Idle.Seconds", seconds), Tag = seconds };
+
+    private int ReadIdleActiveSeconds()
+        => IdleActiveCombo.SelectedItem is ComboBoxItem { Tag: int seconds }
+            ? IdleBlockPolicy.ClampActiveIdleSeconds(seconds)
+            : IdleBlockPolicy.DefaultActiveIdleSeconds;
 
     /// <summary>用设置中的 MachineSlots / TwoRow 刷新矩阵 UI（对端同步时调用）。</summary>
     private void ApplyLayoutFromSettings()
@@ -1714,7 +1811,27 @@ public partial class MainWindow : FluentWindow
         }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
+    /// <summary>
+    /// 设备清单重建：同一帧内多次触发（一次握手会连发出入站两条 PeerLinkChanged）只跑一次，
+    /// 真正重建推迟到 Background 优先级，避免在建连风暴里反复重建卡片与图标。
+    /// </summary>
     private void RefreshDiscovery()
+    {
+        if (_refreshDiscoveryScheduled)
+        {
+            _refreshDiscoveryPending = true;
+            return;
+        }
+
+        _refreshDiscoveryScheduled = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        {
+            _refreshDiscoveryScheduled = false;
+            RefreshDiscoveryNow();
+        }));
+    }
+
+    private void RefreshDiscoveryNow()
     {
         if (_refreshDiscoveryRunning)
         {

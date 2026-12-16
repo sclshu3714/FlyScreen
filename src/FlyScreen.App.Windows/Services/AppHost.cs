@@ -7,6 +7,7 @@ using FlyScreen.Models;
 using FlyScreen.ScreenExtend;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
+using FlyScreen.Services.Idle;
 using FlyScreen.Services.Messaging;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
@@ -54,6 +55,8 @@ public sealed class AppHost : IAsyncDisposable
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
         new(StringComparer.OrdinalIgnoreCase);
     public ScreenSaverBlockService ScreenSaverBlock { get; }
+    /// <summary>本机使用状态心跳（空闲时长 + 锁屏）广播，供「阻止其他机器屏保」聚合判定。</summary>
+    public ActivityBeaconService ActivityBeacon { get; }
     private AppHost()
     {
         ProgramUiCompatibility.ConfigureLocalHost(ProgramHostKind.WinWpf);
@@ -126,8 +129,10 @@ public sealed class AppHost : IAsyncDisposable
         // 勿永久关掉 EasyMouseEnabled（否则会话异常结束时穿边会一直失效）
         Input.TryHandleLocalFilePasteHotkey = () => Clipboard.TryHandlePasteHotkey();
         Input.PrefetchRemoteFilesForLikelyPaste = () => Clipboard.PrefetchForLikelyPaste();
+        var idleSource = new WindowsIdleSource();
         ScreenSaverBlock = new ScreenSaverBlockService(
-            Settings, Connections, WindowsIdleInhibit.SetMode, () => LockScreenSession.IsLocked);
+            Settings, Connections, WindowsIdleInhibit.SetMode, () => LockScreenSession.IsLocked, idleSource);
+        ActivityBeacon = new ActivityBeaconService(Connections, idleSource, () => LockScreenSession.IsLocked);
         _behaviorSync = new BehaviorSyncHelper(Settings, Connections);
         _behaviorSync.StatusMessage += PublishStatus;
         _behaviorSync.BehaviorSyncedFromPeer += from =>
@@ -850,6 +855,7 @@ public sealed class AppHost : IAsyncDisposable
     private void OnLocalScreenLockChanged(bool locked)
     {
         ScreenLockStateBroadcaster.Broadcast(Connections, locked);
+        try { ActivityBeacon.SendNow(); } catch { /* ignore */ }
         try { ScreenSaverBlock.Refresh(); } catch { /* ignore */ }
     }
 
@@ -971,6 +977,7 @@ public sealed class AppHost : IAsyncDisposable
         EdgeDrag.Dispose();
         Input.Dispose();
         ScreenSaverBlock.Dispose();
+        ActivityBeacon.Dispose();
         await Connections.DisposeAsync().ConfigureAwait(false);
         Settings.Save();
     }

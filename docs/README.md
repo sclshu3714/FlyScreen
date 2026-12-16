@@ -19,6 +19,8 @@
 | [../third_party/licenses/](../third_party/licenses/) | Monaco / VDD 等 MIT 许可文本 |
 | [device-matrix.md](device-matrix.md) | 设备形态（手机/平板/电视/桌面/鸿蒙电脑）× 功能矩阵 |
 | [protocol.md](protocol.md) | 协议版本与能力位协商概要 |
+| [idle-block-policy.md](idle-block-policy.md) | **阻止其他机器屏保**：空闲聚合判定、`ActivityState` 心跳、自身噪声过滤 |
+| [apply-path-performance.md](apply-path-performance.md) | **「应用」差量提交**：只重刷/只广播变化的子系统、壁纸缓存、守护服务幂等 |
 | [compatibility.md](compatibility.md) | 产品版本、协议兼容、分发包命名 |
 | [runbooks/regression-windows.md](runbooks/regression-windows.md) | Windows stable 回归门禁清单 |
 | [runbooks/release-windows.md](runbooks/release-windows.md) | Windows 发版步骤 |

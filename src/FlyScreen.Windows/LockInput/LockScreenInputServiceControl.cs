@@ -214,6 +214,56 @@ public static class LockScreenInputServiceControl
         LockScreenInputClient.Reset();
     }
 
+    /// <summary>已部署守护 exe 路径。</summary>
+    public static string DeployedExePath
+        => Path.Combine(GuardRuntimeState.GuardDirectory, LockScreenInputProtocol.ExeName);
+
+    /// <summary>部署标记文件：记录落地时的程序版本+资源长度。</summary>
+    private static string DeployMarkerPath => DeployedExePath + ".ver";
+
+    /// <summary>当前程序期望的守护组件标识（版本 + 内嵌资源长度，重新编译即变化）。</summary>
+    private static string CurrentGuardStamp()
+    {
+        var ver = typeof(LockScreenInputServiceControl).Assembly.GetName().Version?.ToString() ?? "0";
+        long len = 0;
+        try
+        {
+            using var s = OpenBundledStream();
+            if (s != null) len = s.Length;
+        }
+        catch { /* ignore */ }
+
+        return ver + ":" + len.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// 已部署组件是否就是当前程序要用的那份。用于「应用」时跳过重复重写 exe 与服务重启。
+    /// 老版本没有标记文件时返回 false，只会多修复一次，之后即有标记。
+    /// </summary>
+    public static bool IsDeployedExeCurrent()
+    {
+        try
+        {
+            if (!File.Exists(DeployedExePath)) return false;
+            if (!File.Exists(DeployMarkerPath)) return false;
+            var marker = File.ReadAllText(DeployMarkerPath).Trim();
+            return string.Equals(marker, CurrentGuardStamp(), StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void WriteDeployMarker()
+    {
+        try
+        {
+            File.WriteAllText(DeployMarkerPath, CurrentGuardStamp());
+        }
+        catch { /* ignore */ }
+    }
+
     public static string? EnsureDeployedExe(bool forceRewrite = false)
     {
         try
@@ -228,7 +278,10 @@ public static class LockScreenInputServiceControl
                 if (forceRewrite || !File.Exists(dest) || !FilesLikelySame(installBeside, dest))
                     TryCopyFile(installBeside, dest);
                 if (File.Exists(dest))
+                {
+                    WriteDeployMarker();
                     return dest;
+                }
                 return installBeside;
             }
 
@@ -257,6 +310,7 @@ public static class LockScreenInputServiceControl
             }
 
             File.Move(tmp, dest);
+            WriteDeployMarker();
             return dest;
         }
         catch
