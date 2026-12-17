@@ -10,6 +10,8 @@ using AClipboard = global::Android.Content.ClipboardManager;
 using AMenu = global::Android.Views.IMenu;
 using AMenuItem = global::Android.Views.IMenuItem;
 
+using FlyScreen.AppMaui.Views.Controls;
+
 namespace FlyScreen.AppMaui.Platforms.Android;
 
 /// <summary>
@@ -857,3 +859,4 @@ internal sealed class PhoneRemoteInputConnection : InputConnectionWrapper
     }
 }
 #endif
+

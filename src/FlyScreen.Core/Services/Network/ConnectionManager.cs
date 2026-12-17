@@ -28,6 +28,8 @@ public sealed class ConnectionManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, long> _connectFailNotice = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>布局出站连续失败次数；达到 <see cref="MaxOutboundAttempts"/> 后暂停自动拨号，直至手动重试/刷新。</summary>
     private readonly ConcurrentDictionary<string, int> _outboundFailCount = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>进入「暂停自动拨号」的时刻（TickCount64）；用于冷却后自动解除，避免对端恢复后永久卡死。</summary>
+    private readonly ConcurrentDictionary<string, long> _outboundPauseAt = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>设备管理直接投影等临时保活对端（不进布局/绑定）。</summary>
     private readonly ConcurrentDictionary<string, byte> _adHocPeers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _outboundBusy = new(StringComparer.OrdinalIgnoreCase);
@@ -138,16 +140,30 @@ public sealed class ConnectionManager : IAsyncDisposable
     private static string? FirstNonEmpty(string? first, string? second)
         => !string.IsNullOrWhiteSpace(first) ? first : (!string.IsNullOrWhiteSpace(second) ? second : null);
 
+    /// <summary>
+    /// 本机是否请求作为中继节点：以本机级开关为准；
+    /// 兼容旧版逐行勾选（WPF 仍在用行内复选框）。
+    /// </summary>
+    private bool RelayNodeRequested
+    {
+        get
+        {
+            if (_settings.ActAsRelayNode) return true;
+            var list = _settings.ConnectionEndpoints;
+            return list != null && list.Any(e => e.ActAsRelayNode);
+        }
+    }
+
     /// <summary>本机是否作为某信令服务的中继节点（供管理页拓扑标识）。</summary>
     private RelayRolesInfo? BuildTopologyRoles()
     {
         try
         {
             var endpoints = _settings.ConnectionEndpoints;
+            if (!RelayNodeRequested) return null;
             if (endpoints is null || endpoints.Count == 0) return null;
             var ep = endpoints.FirstOrDefault(e =>
-                e.ActAsRelayNode
-                && e.Kind == ConnectionEndpoint.KindRelay
+                e.Kind == ConnectionEndpoint.KindRelay
                 && e.State == ConnectionEndpoint.StateConnected);
             if (ep is null) return null;
             return new RelayRolesInfo
@@ -255,6 +271,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         await StopAsync().ConfigureAwait(false);
         _outboundFailCount.Clear();
+        _outboundPauseAt.Clear();
         _cts = new CancellationTokenSource();
 
         LocalPeerIdentity.SetMachineNameOverride(
@@ -359,9 +376,8 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         // 已勾选「作为中继节点」且注册成功：主动通告布局对端（握手可能早于注册完成）
         _settings.EnsureCollections();
-        if ((_settings.ConnectionEndpoints ?? []).Any(e =>
-                e.ActAsRelayNode
-                && e.Kind == ConnectionEndpoint.KindRelay
+        if (RelayNodeRequested && (_settings.ConnectionEndpoints ?? []).Any(e =>
+                e.Kind == ConnectionEndpoint.KindRelay
                 && e.State == ConnectionEndpoint.StateConnected
                 && !string.IsNullOrWhiteSpace(e.Address)))
         {
@@ -391,7 +407,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 result = via;
         }
 
-        if (result.Ok && ep.ActAsRelayNode)
+        if (result.Ok && RelayNodeRequested)
             _ = BroadcastLocalPeerInfoAsync();
 
         try { _settings.Save(); } catch { /* ignore */ }
@@ -403,14 +419,26 @@ public sealed class ConnectionManager : IAsyncDisposable
         => RelayHub.ReleaseAsync(endpointId);
 
     /// <summary>勾选/取消「作为中继节点」后通告布局对端；取消时释放代注册并通知对端清状态。</summary>
-    public void NotifyRelayNodeOptionChanged(ConnectionEndpoint ep)
+    public void NotifyRelayNodeOptionChanged()
     {
-        if (ep == null) return;
-        if (!ep.ActAsRelayNode)
-            _ = RevokeRelayNodeAsync(ep);
-        else
+        _settings.EnsureCollections();
+        if (!RelayNodeRequested)
+        {
+            var targets = (_settings.ConnectionEndpoints ?? [])
+                .Where(e => e.Kind == ConnectionEndpoint.KindRelay)
+                .ToList();
+            foreach (var ep in targets)
+                _ = RevokeRelayNodeAsync(ep);
             _ = BroadcastLocalPeerInfoAsync();
+        }
+        else
+        {
+            _ = BroadcastLocalPeerInfoAsync();
+        }
     }
+
+    /// <summary>兼容旧调用：行内复选框勾选后由调用方写好 ep.ActAsRelayNode。</summary>
+    public void NotifyRelayNodeOptionChanged(ConnectionEndpoint ep) => NotifyRelayNodeOptionChanged();
 
     private async Task RevokeRelayNodeAsync(ConnectionEndpoint ep)
     {
@@ -906,13 +934,12 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (epochs.Count > 0)
                 payload.LanEpochIds = epochs;
 
-            var ep = (_settings.ConnectionEndpoints ?? [])
-                .Where(e => e.ActAsRelayNode
-                            && e.State == ConnectionEndpoint.StateConnected
+            var ep = RelayNodeRequested ? (_settings.ConnectionEndpoints ?? [])
+                .Where(e => e.State == ConnectionEndpoint.StateConnected
                             && e.Kind == ConnectionEndpoint.KindRelay
                             && !string.IsNullOrWhiteSpace(e.Address))
                 .OrderBy(e => e.LastRttMs ?? int.MaxValue)
-                .FirstOrDefault();
+                .FirstOrDefault() : null;
             if (ep == null)
             {
                 payload.IsRelayNode = false;
@@ -1130,17 +1157,42 @@ public sealed class ConnectionManager : IAsyncDisposable
         _layoutJoinUntil.TryRemove(peerName.Trim(), out _);
     }
 
-    public async Task ReconnectNowAsync()
+    /// <summary>
+    /// 手动刷新连接：已「双向已连接」（出站与入站控制面都活着）的对端原样保留，
+    /// 不重拨、不重新请求布局加入，避免把正在用的链路打断；只补未连接/单向连接的对端。
+    /// </summary>
+    public async Task<LayoutRefreshResult> ReconnectNowAsync()
     {
-        if (_cts == null) return;
+        if (_cts == null) return new LayoutRefreshResult(0, 0);
+
+        var skipped = 0;
+        var retried = 0;
         foreach (var peer in ConfiguredPeers())
         {
+            if (IsDualLinkConnected(peer))
+            {
+                skipped++;
+                continue;
+            }
+
+            retried++;
             ClearOutboundPause(peer);
             // 刷新/重连时重新请求对端把本机加入布局（仅 45 秒，避免被移除的电脑后台一直加回）
             ArmLayoutJoin(peer);
             await EnsureOutboundAsync(peer, _cts.Token).ConfigureAwait(false);
             await EnsureOutboundBulkAsync(peer, _cts.Token).ConfigureAwait(false);
         }
+
+        return new LayoutRefreshResult(skipped, retried);
+    }
+
+    /// <summary>出站与入站控制面都活着，即卡片上的「双向已连接」。</summary>
+    public bool IsDualLinkConnected(string peerName)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return false;
+        return _links.TryGetValue(peerName.Trim(), out var link)
+               && link.Outbound is { IsAlive: true, Authenticated: true }
+               && link.Inbound is { IsAlive: true, Authenticated: true };
     }
 
     /// <summary>布局出站是否因连续失败已暂停自动重试。</summary>
@@ -1154,6 +1206,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(peerName)) return;
         _outboundFailCount.TryRemove(peerName.Trim(), out _);
+        _outboundPauseAt.TryRemove(peerName.Trim(), out _);
     }
 
     /// <summary>手动重试单个布局对端：清零失败计数后最多再拨 <see cref="MaxOutboundAttempts"/> 次。</summary>
@@ -1422,7 +1475,13 @@ public sealed class ConnectionManager : IAsyncDisposable
                 foreach (var peer in ConfiguredPeers())
                 {
                     if (IsOutboundPaused(peer))
-                        continue;
+                    {
+                        // 冷却 30s 后自动解除暂停再试；对端换网/重开会话时也能自愈，不必等人工点重试
+                        var since = _outboundPauseAt.TryGetValue(peer.Trim(), out var t) ? t : 0;
+                        if (since != 0 && Environment.TickCount64 - since < 30_000)
+                            continue;
+                        ClearOutboundPause(peer);
+                    }
                     var name = peer;
                     _ = Task.Run(async () =>
                     {
@@ -1971,6 +2030,8 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
 
             ClearLayoutJoin(peerName);
+            // 连上即清零失败计数，避免卡在「已暂停自动连接」
+            ClearOutboundPause(peerName);
             session.SetPeerIdentity(peerName, remote);
             await link.SetOutboundAsync(session).ConfigureAwait(false);
             link.UpdateRemoteInfo(remote);
@@ -2247,11 +2308,17 @@ public sealed class ConnectionManager : IAsyncDisposable
 
     private void NoteOutboundFailure(string peerName, string detail)
     {
+        // 该对端已经有存活链路（对端主动入站/中继等）时，出站拨号失败不代表断连，不计入暂停
+        if (_links.TryGetValue(peerName.Trim(), out var linked) && linked.ControlAlive)
+            return;
         var n = _outboundFailCount.AddOrUpdate(peerName, 1, (_, c) => c + 1);
         ReportConnectFailed(peerName, detail);
         if (n == MaxOutboundAttempts)
+        {
+            _outboundPauseAt[peerName.Trim()] = Environment.TickCount64;
             StatusMessage?.Invoke(string.Format(
                 Helpers.Localization.Loc.T("Status.ConnectPaused"), peerName, MaxOutboundAttempts));
+        }
     }
 
     private void ReportConnectFailed(string peerName, string detail)
@@ -2703,7 +2770,7 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         _settings.EnsureCollections();
         var localEp = (_settings.ConnectionEndpoints ?? [])
-            .FirstOrDefault(e => e.ActAsRelayNode
+            .FirstOrDefault(e => RelayNodeRequested
                                  && e.State == ConnectionEndpoint.StateConnected
                                  && e.Kind == ConnectionEndpoint.KindRelay
                                  && RelayNodeProxyHub.SameServiceAddress(e.Address, req.ServiceAddress));
@@ -3014,6 +3081,8 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             await link.SetInboundAsync(session).ConfigureAwait(false);
             link.UpdateRemoteInfo(remote);
+            // 对端已主动连上：解除该对端的自动拨号暂停，否则会一直显示暂停且不再回拨
+            ClearOutboundPause(hs.MachineName);
             RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
             AbsorbPeerLanEpochs(hs.MachineName, remote.LanEpochIds);
             NotifyLink(hs.MachineName, link);

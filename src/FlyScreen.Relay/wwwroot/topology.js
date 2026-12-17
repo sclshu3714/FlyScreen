@@ -246,7 +246,6 @@
       "class": "topo-svg",
       viewBox: "0 0 " + layout.width + " " + layout.height,
       width: "100%",
-      height: layout.height,
       "preserveAspectRatio": "xMidYMin meet"
     }, canvas);
 

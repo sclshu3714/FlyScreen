@@ -239,9 +239,10 @@ public sealed class PeerSession : IAsyncDisposable
 
         try { _sendQueue.Writer.TryComplete(); } catch { /* ignore */ }
 
-        // 先关 socket，唤醒阻塞中的读写；勿依赖 CTS 取消 ReadAsync（会抛 OCE）
-        try { _stream.Close(); } catch { /* ignore */ }
-        try { _client.Close(); } catch { /* ignore */ }
+        // 优雅停机：先 Shutdown 唤醒挂起的 ReadAsync，让它返回 0 走正常收尾。
+        // 直接 Close/Dispose 会让挂起的读以 SocketError.OperationAborted 抛出
+        // “Unable to read data from the transport connection: 由于线程退出或应用程序请求，已中止 I/O 操作。”
+        try { _client.Client?.Shutdown(SocketShutdown.Both); } catch { /* 已断开 */ }
 
         try
         {
@@ -262,6 +263,9 @@ public sealed class PeerSession : IAsyncDisposable
         }
         catch { /* ignore timeout / faults */ }
 
+        // 收发循环已退出（或超时兜底）后再真正关套接字，避免打断仍在挂起的读写
+        try { _stream.Dispose(); } catch { /* ignore */ }
+        try { _client.Close(); } catch { /* ignore */ }
         try { _cts.Dispose(); } catch { /* ignore */ }
     }
 

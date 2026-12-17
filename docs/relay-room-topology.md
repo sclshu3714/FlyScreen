@@ -621,6 +621,7 @@ window.FlyTopo?.update(room);   // 设备增删/在线态变化时增量刷新�
 - 边密度守卫：边数 > `EDGE_BUDGET = 600` 时首次渲染自动把 `signaling` / `unreachable` 置为隐藏（图例可再次打开），并在警告条追加 `topo.dense` 提示；边数回落到预算内自动恢复。
 - 选中隔离：已选设备且边数 > 200 时只绘制与它相关的路径（详情面板仍列全部对端）。
 - 拖动增量重算：`S.edgeIndex` 记录 `{path, edge}`，`requestAnimationFrame` 每帧只更新碰到拖动节点的边，不再整层重建。
+- 自适应高度：区块去掉 `height: clamp(280px,42vh,540px)`，SVG 只给 `width: 100%` + `viewBox`（不再写死 `height` 属性），由 aspect-ratio 按容器宽度等比出高；`.topo-canvas` 改为 `flex: 0 0 auto` + `max-height: min(760px, max(320px, 72vh))`，小房间贴合内容、大房间内部滚动。3 台设备实测画布 148px（SVG 146px + 边框 2px），不再出现 540px 区块里 190px 图的空白。
 
 **压测数据**（`tools/topology-load.ps1`，64 设备 / 2016 对 / 其中 703 对 LAN 实测、1313 对仅信令）
 

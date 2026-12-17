@@ -57,14 +57,6 @@ public static class LayoutSlotMerge
         return true;
     }
 
-    public static List<string> Normalize(IEnumerable<string?> slots)
-    {
-        var names = NonEmptyNames(slots).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxSlots).ToList();
-        while (names.Count < MaxSlots)
-            names.Add("");
-        return names;
-    }
-
     public static bool ContainsName(IEnumerable<string?> slots, string name)
         => NonEmptyNames(slots).Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
 
@@ -100,9 +92,23 @@ public static class LayoutSlotMerge
         }
     }
 
+    /// <summary>四槽逐位一致（含空位；绝对格位比较，空位挪动也算变化）。</summary>
+    public static bool SameSlots(IReadOnlyList<string?> a, IReadOnlyList<string?> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (!string.Equals((a[i] ?? "").Trim(), (b[i] ?? "").Trim(),
+                    StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// 面向指定对端裁剪布局：只保留本机、对端，以及 <paramref name="includeThirdParty"/> 认可的互通第三方。
-    /// 保持源槽位中的相对顺序；不要求绝对槽位一致。
+    /// 被裁掉的名字留成空位，<b>绝对格位不变</b>——对端按同一格位落座，卡片位置才与发起方一致。
     /// </summary>
     public static List<string> FilterForPeer(
         IReadOnlyList<string?> slots,
@@ -112,81 +118,72 @@ public static class LayoutSlotMerge
     {
         var local = (localName ?? "").Trim();
         var peer = (peerName ?? "").Trim();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var filtered = new List<string>(MaxSlots);
-        foreach (var n in NonEmptyNames(slots))
+        for (var i = 0; i < MaxSlots; i++)
         {
-            if (string.Equals(n, local, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(n, peer, StringComparison.OrdinalIgnoreCase)
-                || (includeThirdParty?.Invoke(n) ?? false))
-            {
-                if (filtered.Any(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-                filtered.Add(n);
-            }
+            var n = i < slots.Count ? (slots[i] ?? "").Trim() : "";
+            var keep = n.Length > 0
+                       && (string.Equals(n, local, StringComparison.OrdinalIgnoreCase)
+                           || string.Equals(n, peer, StringComparison.OrdinalIgnoreCase)
+                           || (includeThirdParty?.Invoke(n) ?? false))
+                       && seen.Add(n);
+            filtered.Add(keep ? n : "");
         }
 
-        while (filtered.Count < MaxSlots)
-            filtered.Add("");
         return filtered;
     }
 
     /// <summary>
-    /// 按对端给出的相对顺序更新本机槽位：只调整共有设备次序，可追加对端带来的新名；
-    /// 不在对端列表中的本机名，由 <paramref name="keepIfNotInRemote"/> 决定保留或清除（用于清掉不通的陈旧项）。
+    /// 按原索引补齐到 4 槽：空位保留，重复名只保留首次出现。
+    /// 布局同步载荷一律走这里，避免把空位压掉导致对端位置整体前移。
     /// </summary>
-    public static List<string> ApplyRelativeOrder(
+    public static List<string> PadTo4(IEnumerable<string?> slots)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>(MaxSlots);
+        foreach (var raw in slots)
+        {
+            if (result.Count >= MaxSlots) break;
+            var n = raw?.Trim() ?? "";
+            if (n.Length == 0 || !seen.Add(n))
+            {
+                result.Add("");
+                continue;
+            }
+
+            result.Add(n);
+        }
+
+        while (result.Count < MaxSlots)
+            result.Add("");
+        return result;
+    }
+
+    /// <summary>
+    /// 以对端槽位为绝对坐标落座：远端给出的名字占各自格位（空位保留），
+    /// 本机额外成员由 <paramref name="keepIfNotInRemote"/> 决定是否塞进剩余空位。
+    /// </summary>
+    public static List<string> ApplyAbsoluteOrder(
         IReadOnlyList<string?> localSlots,
-        IReadOnlyList<string?> remoteOrder,
+        IReadOnlyList<string?> remoteSlots,
         Func<string, bool>? keepIfNotInRemote = null)
     {
-        var remoteNames = NonEmptyNames(remoteOrder)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(MaxSlots)
-            .ToList();
-        var remoteSet = new HashSet<string>(remoteNames, StringComparer.OrdinalIgnoreCase);
+        var result = PadTo4(remoteSlots).ToArray();
+        var used = new HashSet<string>(NonEmptyNames(result), StringComparer.OrdinalIgnoreCase);
 
-        var kept = new List<string>(MaxSlots);
-        foreach (var n in NonEmptyNames(localSlots))
+        foreach (var raw in NonEmptyNames(localSlots))
         {
-            if (kept.Any(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            if (remoteSet.Contains(n) || (keepIfNotInRemote?.Invoke(n) ?? true))
-                kept.Add(n);
+            var n = raw.Trim();
+            if (used.Contains(n)) continue;
+            if (!(keepIfNotInRemote?.Invoke(n) ?? false)) continue;
+            var idx = Array.IndexOf(result, "");
+            if (idx < 0) break;
+            result[idx] = n;
+            used.Add(n);
         }
 
-        foreach (var n in remoteNames)
-        {
-            if (kept.Any(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            if (kept.Count >= MaxSlots)
-                break;
-            kept.Add(n);
-        }
-
-        // 共有名在 kept 中的子序列改为 remoteNames 顺序；其他名槽位相对位置不变
-        var positions = new List<int>();
-        for (var i = 0; i < kept.Count; i++)
-        {
-            if (remoteSet.Contains(kept[i]))
-                positions.Add(i);
-        }
-
-        var ordered = new List<string>(positions.Count);
-        foreach (var n in remoteNames)
-        {
-            if (kept.Any(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase)))
-                ordered.Add(n);
-        }
-
-        var limit = Math.Min(positions.Count, ordered.Count);
-        for (var i = 0; i < limit; i++)
-            kept[positions[i]] = ordered[i];
-
-        while (kept.Count < MaxSlots)
-            kept.Add("");
-        if (kept.Count > MaxSlots)
-            kept = kept.Take(MaxSlots).ToList();
-        return kept;
+        return [.. result];
     }
 }
 

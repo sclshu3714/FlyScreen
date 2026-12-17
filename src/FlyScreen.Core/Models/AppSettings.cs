@@ -134,6 +134,12 @@ public sealed class AppSettings
     /// <summary>对本机发现/握手名的覆盖；空则自动（WSL 会加发行版后缀避免与宿主机撞名）。</summary>
     public string MachineNameOverride { get; set; } = "";
     /// <summary>
+    /// 本机是否作为中继节点（本机级开关，与是否配置了服务/远程无关）。
+    /// 有已注册的服务行时，用该服务做代注册/中转；没有服务行也允许打开，
+    /// 后续接入服务即自动生效。
+    /// </summary>
+    public bool ActAsRelayNode { get; set; }
+    /// <summary>
     /// 连接配置附加行（远程设备 / 中转服务）。只保存在本机，不随布局同步。
     /// </summary>
     public List<ConnectionEndpoint> ConnectionEndpoints { get; set; } = [];
@@ -187,6 +193,12 @@ public sealed class AppSettings
     public void EnsureCollections()
     {
         ConnectionEndpoints ??= [];
+        // 旧版「作为中继节点」是逐行的，迁移为本机级开关
+        if (!ActAsRelayNode && ConnectionEndpoints.Any(e => e is { ActAsRelayNode: true }))
+        {
+            ActAsRelayNode = true;
+            foreach (var e in ConnectionEndpoints) e.ActAsRelayNode = false;
+        }
         RemoteBindings ??= [];
         ActiveRemoteByLocalDevice ??= new Dictionary<string, string>();
         MachineSlots ??= ["", "", "", ""];

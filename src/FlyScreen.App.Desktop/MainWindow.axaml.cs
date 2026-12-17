@@ -1,8 +1,3 @@
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
-using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -13,8 +8,11 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using BreadcrumbSegment = FlyScreen.Ui.Navigation.CapsuleBreadcrumbSegment;
+using FlyBreadcrumbBar = FlyScreen.Ui.Avalonia.Controls.CapsuleBreadcrumbBar;
 using FlyScreen.DesktopUi.Dialogs;
 using FlyScreen.DesktopUi.Helpers;
 using FlyScreen.DesktopUi.Services;
@@ -33,14 +31,16 @@ using FlyScreen.Services.ScreenExtend;
 using FlyScreen.Services.Tools;
 using FlyScreen.Services.Tools.Hosting;
 using FlyScreen.Services.Update;
-using FlyScreen.Ui.Avalonia;
 using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Avalonia;
 using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Theme;
-using BreadcrumbSegment = FlyScreen.Ui.Navigation.CapsuleBreadcrumbSegment;
-using FlyBreadcrumbBar = FlyScreen.Ui.Avalonia.Controls.CapsuleBreadcrumbBar;
 using GalleryNavEntry = FlyScreen.Ui.Navigation.GalleryNavEntry;
 using GalleryNavItemEventArgs = FlyScreen.Ui.Navigation.GalleryNavItemEventArgs;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using ToolBarItem = FlyScreen.Ui.Avalonia.Controls.ToolBarItem;
 
 namespace FlyScreen.DesktopUi;
@@ -92,7 +92,7 @@ public partial class MainWindow : Window
     private readonly FlyBreadcrumbBar _networkBreadcrumb = new();
     private readonly FlyBreadcrumbBar _toolsBreadcrumb = new();
     private bool _toolsBreadcrumbWired;
-    /// <summary>当前 ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
+    /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
     private string? _toolsWorkspaceContentToolId;
 
     // 标题栏拖动：Wayland→BeginMoveDrag；X11→屏幕绝对坐标 - 抓取偏移
@@ -142,8 +142,8 @@ public partial class MainWindow : Window
         Closing += OnClosing;
 
         // 库 ToolBar 在 Relayout/换肤时会重设底色与下边线；本窗口内要求「无底色无边框」，此处守住
-        FlattenToolBar(LayoutActionsBar);
-        FlattenToolBar(XferToolBar);
+        FlattenToolBar(PageBasic.LayoutActionsBar);
+        FlattenToolBar(PageTransfer.XferToolBar);
     }
 
     /// <summary>让库 ToolBar 保持透明无边框（库 ApplyChrome 会写回 Layer 底色 + 1px 下边线）。</summary>
@@ -403,187 +403,3217 @@ public partial class MainWindow : Window
 
         return false;
     }
+    private void RefreshSlotBoundRemotes()
+        => RemoteBindingHelper.ApplyToSlots(_slots, _host.Settings);
 
-    private bool _titleProjectHovered;
-    private bool _updatingChrome;
-    private bool? _chromeWantsTransparent;
-    private bool _restoredByTitleDrag;
-
-    private async void TitleMsg_Click(object? sender, RoutedEventArgs e)
+    internal void RemoteShadowMenu_Click(object? sender, RoutedEventArgs e)
     {
-        var win = new AppMessageWindow(_host);
-        await win.ShowDialog(this);
-        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
+        if (sender is not Control fe) return;
+        var slot = SlotFromControl(fe);
+        if (slot == null || !slot.HasActiveRemote) return;
+        e.Handled = true;
+        OpenRemoteShadowMenu(fe, slot);
     }
 
-    private void WireMessageInbox()
+    private void OpenRemoteShadowMenu(Control anchor, MachineSlot slot)
     {
-        AppMessageInbox.Shared.Changed += count =>
-            Dispatcher.UIThread.Post(() => RefreshMessageBadge(count));
-        AppMessageInbox.Shared.Added += item =>
-            Dispatcher.UIThread.Post(() => ProjectionFeatureToastWindow.ShowFor(this, _host, item));
-        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
-    }
-
-    private void RefreshMessageBadge(int count)
-    {
-        if (TitleMsgBadge == null || TitleMsgBadgeText == null) return;
-        if (count <= 0)
+        var menu = new ContextMenu();
+        if (slot.CanSwitchRemote)
         {
-            TitleMsgBadge.IsVisible = false;
-            return;
+            var switchItem = new MenuItem { Header = Loc.T("Remote.Switch") };
+            switchItem.Click += async (_, _) => await PromptSwitchRemoteAsync(slot).ConfigureAwait(true);
+            menu.Items.Add(switchItem);
         }
 
-        TitleMsgBadgeText.Text = count > 99 ? "99+" : count.ToString();
-        TitleMsgBadge.IsVisible = true;
-    }
+        var rebindItem = new MenuItem { Header = Loc.T("Remote.Rebind") };
+        rebindItem.Click += async (_, _) => await PromptRebindRemoteAsync(slot).ConfigureAwait(true);
+        menu.Items.Add(rebindItem);
 
-    private void TitleProject_Click(object? sender, RoutedEventArgs e)
-        => _ = OpenProjectionFromUiAsync();
-
-    /// <summary>标题栏 / 托盘「投影」：与主界面同一流程。</summary>
-    private async Task OpenProjectionFromUiAsync()
-    {
-        if (_host.ScreenExtend.IsRelaying)
+        var projecting = slot.ActiveRemoteIsProjecting;
+        var projectItem = new MenuItem
         {
-            var confirm = await ConfirmDialog.ShowAsync(this,
-                Loc.T("ProjUi.Relay.StopTitle"),
-                Loc.T("ProjUi.Relay.StopConfirm"),
-                primaryText: Loc.T("ProjUi.Relay.StopPrimary"),
-                secondaryText: null).ConfigureAwait(true);
-            if (confirm != UiConfirmChoice.Primary) return;
-            await _host.StopProjectionAsync();
-            OnDeviceProjectSessionEnded();
-            RefreshTitleProjectButton();
-            ApplyTrayLocalized();
-            return;
-        }
-
-        if (_host.ScreenExtend.IsActive && _host.ScreenExtend.Role == ScreenExtendRole.Host)
-        {
-            await _host.StopProjectionAsync();
-            RefreshTitleProjectButton();
-            ApplyTrayLocalized();
-            return;
-        }
-
-        if (_host.ScreenExtend.IsActive && _host.ScreenExtend.Role == ScreenExtendRole.Sink)
-        {
-            await ConfirmDialog.ShowAsync(this, "投影",
-                ScreenExtendConflict.DescribeLocalBusy(
-                    ScreenExtendRole.Sink, _host.ScreenExtend.Peer),
-                primaryText: "确定", cancelText: null);
-            return;
-        }
-
-        ShowFromTray();
-        var dlg = new ProjectionDialog(_host);
-        await dlg.ShowDialog(this);
-        RefreshTitleProjectButton();
-        ApplyTrayLocalized();
-    }
-
-    private void EnsureTitleProjectHoverHooks()
-    {
-        if (TitleProjectBtn == null || TitleProjectBtn.Tag as string == "projHover") return;
-        TitleProjectBtn.Tag = "projHover";
-        TitleProjectBtn.PointerEntered += (_, _) =>
-        {
-            _titleProjectHovered = true;
-            RefreshTitleProjectButton();
+            Header = projecting ? Loc.T("Remote.StopProject") : Loc.T("Remote.Project")
         };
-        TitleProjectBtn.PointerExited += (_, _) =>
+        projectItem.Click += async (_, _) =>
         {
-            _titleProjectHovered = false;
-            RefreshTitleProjectButton();
+            if (projecting) await StopRemoteProjectAsync(slot).ConfigureAwait(true);
+            else await StartRemoteProjectAsync(slot).ConfigureAwait(true);
         };
+        menu.Items.Add(projectItem);
+        menu.Open(anchor);
     }
 
-    private void RefreshTitleProjectButton()
+    private async Task PromptSwitchRemoteAsync(MachineSlot slot)
     {
-        if (TitleProjectBtn == null) return;
-        EnsureTitleProjectHoverHooks();
-        var phase = ProjectionUi.Resolve(_host.ScreenExtend);
-        var chrome = ProjectionUi.Title(phase, _titleProjectHovered);
-        ToolTip.SetTip(TitleProjectBtn, phase == ProjectionUiPhase.Relaying
-            ? ProjectionUi.RelayTooltip(_host.ScreenExtend)
-            : chrome.Tooltip);
-        TitleProjectBtn.Width = chrome.SuggestedWidth;
-        TitleProjectBtn.Padding = new Thickness(8, 0, 8, 0);
-        IBrush? fg = null;
-        if (chrome.Emphasized)
+        if (slot.ActiveRemoteIsProjecting)
         {
-            fg = new SolidColorBrush(Color.Parse("#2563EB"));
-            if (Application.Current?.TryGetResource("Blue", ActualThemeVariant, out var res) == true
-                && res is IBrush b)
-                fg = b;
-            TitleProjectBtn.Foreground = fg;
-        }
-        else
-        {
-            TitleProjectBtn.ClearValue(Button.ForegroundProperty);
-            fg = TitleProjectBtn.Foreground;
+            StatusText.Text = Loc.T("Remote.SwitchNeedStop");
+            return;
         }
 
-        TitleProjectBtn.Content = BuildProjectionTitleContent(chrome, fg);
+        var pool = RemoteBindingHelper.ListPool(_host.Settings, slot.Name);
+        if (pool.Count <= 1) return;
+
+        var labels = pool.Select(b =>
+        {
+            var mode = b.Mode == RemoteBinding.ModeP2P ? "P2P" : "中转";
+            var mark = string.Equals(b.RemoteId, slot.ActiveRemoteId, StringComparison.OrdinalIgnoreCase) ? "● " : "○ ";
+            var rtt = b.RttMs is int ms ? $" {ms}ms" : "";
+            return $"{mark}{b.RemoteName}  [{mode}]{rtt}";
+        }).ToArray();
+
+        var choice = await PromptPickAsync(Loc.T("Remote.SwitchTitle"), labels).ConfigureAwait(true);
+        if (choice < 0 || choice >= pool.Count) return;
+        var pick = pool[choice];
+        if (!RemoteBindingHelper.SetActive(_host.Settings, slot.Name, pick.RemoteId))
+        {
+            StatusText.Text = Loc.T("Remote.SwitchNeedStop");
+            return;
+        }
+
+        _host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        _ = _host.BroadcastRemoteBindingSyncAsync();
+        StatusText.Text = string.Format(Loc.T("Remote.Switched"), pick.RemoteName);
     }
 
-    private static StackPanel BuildProjectionTitleContent(ProjectionUiChrome chrome, IBrush? foreground)
+    private async Task PromptRebindRemoteAsync(MachineSlot slot)
     {
-        var fg = foreground ?? Brushes.Gray;
-        var icon = AvaloniaIcon.Create(chrome.IconCode, fg, 14);
-        icon.Margin = new Thickness(0, 0, 5, 0);
-        icon.VerticalAlignment = VerticalAlignment.Center;
-        var label = new TextBlock
+        var binding = RemoteBindingHelper.FindById(_host.Settings, slot.ActiveRemoteId)
+                      ?? RemoteBindingHelper.GetActive(_host.Settings, slot.Name);
+        if (binding == null) return;
+
+        if (binding.State == RemoteBinding.StateProjecting)
+            await StopRemoteProjectAsync(slot).ConfigureAwait(true);
+
+        var targets = RemoteBindingHelper.ListLayoutTargets(_slots);
+        if (targets.Count == 0)
         {
-            Text = chrome.Label,
-            FontSize = 11,
-            Foreground = foreground,
-            VerticalAlignment = VerticalAlignment.Center
+            StatusText.Text = Loc.T("Net.BindNoLayout");
+            return;
+        }
+
+        var selected = await RemoteBindDialog.ShowAsync(this, binding.RemoteName, targets, binding.BoundLocalDeviceId)
+            .ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(selected)) return;
+        if (string.Equals(selected, binding.BoundLocalDeviceId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        RemoteBindingHelper.Rebind(_host.Settings, binding, selected);
+        _host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        RefreshDiscovery();
+        _ = _host.Connections.RefreshConfiguredPeersAsync();
+        _ = _host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
+        var pos = targets.FirstOrDefault(t =>
+            string.Equals(t.DeviceId, selected, StringComparison.OrdinalIgnoreCase)).Label;
+        if (string.IsNullOrEmpty(pos)) pos = selected;
+        StatusText.Text = string.Format(Loc.T("Remote.Rebound"), binding.RemoteName, pos);
+    }
+
+    private async Task StartRemoteProjectAsync(MachineSlot slot)
+    {
+        var binding = RemoteBindingHelper.FindById(_host.Settings, slot.ActiveRemoteId)
+                      ?? RemoteBindingHelper.GetActive(_host.Settings, slot.Name);
+        if (binding == null) return;
+
+        await _host.Connections.RefreshConfiguredPeersAsync().ConfigureAwait(true);
+        var remote = binding.RemoteName.Trim();
+        var st = _host.Connections.GetPeerStatus(remote);
+        if (!st.AnyAlive && !st.Bidirectional)
+        {
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
+            return;
+        }
+
+        var sink = binding.BoundLocalDeviceId.Trim();
+        var localSlot = _slots.FirstOrDefault(s =>
+            string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase));
+        if (localSlot?.IsLocal == true
+            || string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
+            sink = LocalPeerIdentity.MachineName;
+        try
+        {
+            var remembered = RemoteProjectChoice.FromSettings(_host.Settings, sink);
+            var (ok, err) = await _host.ScreenExtend.RequestPeerBecomeHostAsync(
+                remote,
+                sink,
+                preferredWidth: remembered.Width,
+                preferredHeight: remembered.Height,
+                fps: remembered.Fps,
+                remoteControl: true,
+                jpegQuality: remembered.JpegQuality,
+                privacyHostShield: remembered.PrivacyHostShield,
+                privacyHostShieldStyle: remembered.PrivacyHostShieldStyle).ConfigureAwait(true);
+            if (!ok)
+            {
+                StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
+                return;
+            }
+
+            RemoteBindingHelper.SetProjecting(_host.Settings, binding, true);
+            _host.Settings.Save();
+            RefreshSlotBoundRemotes();
+            _ = _host.BroadcastRemoteBindingSyncAsync();
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
+        {
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
+        }
+    }
+
+    private async Task StopRemoteProjectAsync(MachineSlot slot)
+    {
+        var binding = RemoteBindingHelper.FindById(_host.Settings, slot.ActiveRemoteId)
+                      ?? RemoteBindingHelper.GetActive(_host.Settings, slot.Name);
+        if (binding == null) return;
+
+        var remote = binding.RemoteName.Trim();
+        var sink = binding.BoundLocalDeviceId.Trim();
+        try
+        {
+            if (_host.ScreenExtend.IsActive)
+                await _host.StopProjectionAsync().ConfigureAwait(true);
+            else
+                await _host.ScreenExtend.RequestPeerEndHostAsync(remote, sink).ConfigureAwait(true);
+        }
+        catch
+        {
+            // ignore
+        }
+
+        RemoteBindingHelper.SetProjecting(_host.Settings, binding, false);
+        _host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        _ = _host.BroadcastRemoteBindingSyncAsync();
+        StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), binding.RemoteName);
+    }
+
+    private async Task<int> PromptPickAsync(string title, string[] options)
+    {
+        if (options.Length == 0) return -1;
+        var dlg = new Window
+        {
+            Title = title,
+            Width = 360,
+            Height = 280,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false
         };
-        return new StackPanel
+
+        var list = new ListBox { ItemsSource = options, Margin = new Thickness(12) };
+        list.SelectedIndex = 0;
+        var ok = new Button { Content = Loc.T("Dlg.Ok"), Width = 88 };
+        var cancel = new Button { Content = Loc.T("Dlg.Cancel"), Width = 88, Margin = new Thickness(0, 0, 8, 0) };
+        var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 0,
-            Children = { icon, label }
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(12),
+            Spacing = 8,
+            Children = { cancel, ok }
         };
+        var root = new DockPanel();
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        root.Children.Add(buttons);
+        root.Children.Add(list);
+        dlg.Content = root;
+
+        var tcs = new TaskCompletionSource<int>();
+        var settled = false;
+        ok.Click += (_, _) =>
+        {
+            settled = true;
+            tcs.TrySetResult(list.SelectedIndex);
+            dlg.Close();
+        };
+        cancel.Click += (_, _) =>
+        {
+            settled = true;
+            tcs.TrySetResult(-1);
+            dlg.Close();
+        };
+        dlg.Closed += (_, _) =>
+        {
+            if (!settled) tcs.TrySetResult(-1);
+        };
+        await dlg.ShowDialog(this).ConfigureAwait(true);
+        return await tcs.Task.ConfigureAwait(true);
     }
 
-    private void TitleMin_Click(object? sender, RoutedEventArgs e)
-        => WindowState = WindowState.Minimized;
-
-    private void TitleMax_Click(object? sender, RoutedEventArgs e)
-        => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-
-    private void TitleClose_Click(object? sender, RoutedEventArgs e)
-        => Close();
-
-    private void TryApplyWindowIcon()
+    private void LocateLayoutSlot(int index)
     {
-        Icon = LoadAppWindowIcon();
+        ShowPage(0);
+        if (index < 0 || index >= _slots.Count) return;
+        SelectSlot(_slots[index]);
+        StatusText.Text = string.Format(Loc.T("Net.LocatedSlot"), _slots[index].PositionLabel);
+    }
+    internal void DevicePrimaryAction_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: DeviceInventoryItem item }) return;
+        switch (item.Kind)
+        {
+            case DeviceInventoryItem.KindLocal:
+                // 布局中的其它电脑：与远程/服务一样，请对端作 Host 推到所选 Sink
+                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
+                {
+                    _ = ToggleDeviceProjectAsync(item);
+                    break;
+                }
+
+                if (item.LayoutSlotIndex >= 0)
+                    LocateLayoutSlot(item.LayoutSlotIndex);
+                else if (item.Peer != null)
+                    TryAddPeer(item.Peer);
+                else
+                    StatusText.Text = Loc.T("Net.NoPeerToAdd");
+                break;
+            case DeviceInventoryItem.KindRemote:
+            case DeviceInventoryItem.KindService:
+                _ = ToggleDeviceProjectAsync(item);
+                break;
+        }
     }
 
-    private static WindowIcon? LoadAppWindowIcon()
+    internal void DeviceSecondaryAction_Click(object? sender, RoutedEventArgs e)
     {
-        foreach (var path in new[]
-                 {
-                     "avares://FlyScreen.App.Desktop/Assets/app_icon.png",
-                     "avares://FlyScreen.App.Desktop/Assets/wlogo_tu.ico"
-                 })
+        if (sender is not Control { Tag: DeviceInventoryItem item }) return;
+        switch (item.Kind)
+        {
+            case DeviceInventoryItem.KindLocal when item.LayoutSlotIndex >= 0 && !item.IsLocalMachine:
+            {
+                var slot = _slots.ElementAtOrDefault(item.LayoutSlotIndex);
+                if (slot != null) TryRemoveSlot(slot);
+                break;
+            }
+            case DeviceInventoryItem.KindRemote:
+            case DeviceInventoryItem.KindService:
+                _ = PromptUnbindDeviceAsync(item);
+                break;
+        }
+    }
+
+    private async Task ToggleDeviceProjectAsync(DeviceInventoryItem item)
+    {
+        var remote = (item.Name ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(remote)) return;
+
+        if (item.IsProjecting || IsDeviceProjectingPeer(remote))
         {
             try
             {
-                return new WindowIcon(AssetLoader.Open(new Uri(path)));
+                await _host.ScreenExtend.RequestPeerEndHostAsync(remote).ConfigureAwait(true);
+                await _host.ScreenExtend.StopSessionAsync(remote, "device-mgmt-stop").ConfigureAwait(true);
             }
-            catch
+            catch { /* ignore */ }
+            await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+            ClearDeviceProjectRemoteAlias(remote);
+            RefreshDiscovery();
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
+            return;
+        }
+
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
+            RefreshDiscovery();
+            return;
+        }
+
+        IReadOnlyList<RemoteBindingHelper.LayoutTarget> BuildTargets(bool relayOn)
+        {
+            var cands = ProjectionRoutePolicy.ListSinkCandidatesForHost(
+                _host.Connections, remote, relayOn);
+            return cands.Select(c => new RemoteBindingHelper.LayoutTarget(
+                c.PeerName,
+                c.Label,
+                c.ViaOperatorRelay ? "relay" : "")).ToList();
+        }
+
+        var relayOn = _host.Settings.ProjectionOperatorRelay;
+        var targets = BuildTargets(relayOn);
+        if (targets.Count == 0 && !relayOn)
+            targets = BuildTargets(true);
+        if (targets.Count == 0)
+        {
+            StatusText.Text = "无可达接收端";
+            return;
+        }
+
+        var choice = await RemoteBindDialog.ShowChoiceAsync(
+                this, remote, targets, LocalPeerIdentity.MachineName, _host.Settings, BuildTargets)
+            .ConfigureAwait(true);
+        if (choice == null || string.IsNullOrWhiteSpace(choice.DeviceId)) return;
+
+        choice.WriteRemembered(_host.Settings);
+        _host.Settings.Save();
+
+        var sink = choice.DeviceId.Trim();
+        if (string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase)
+            || _slots.FirstOrDefault(s =>
+                   string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase))?.IsLocal == true)
+            sink = LocalPeerIdentity.MachineName;
+
+        var route = ProjectionRoutePolicy.ResolveRoute(
+            _host.Connections, remote, sink, choice.OperatorRelay);
+        if (route.Kind == ProjectionRouteKind.None)
+        {
+            StatusText.Text = "所选接收端当前不可达";
+            return;
+        }
+        var relayPeer = route.Kind == ProjectionRouteKind.ViaOperatorRelay
+            ? (route.RelayPeer ?? LocalPeerIdentity.MachineName)
+            : null;
+
+        try
+        {
+            StatusText.Text = Loc.T("Remote.Projecting") + " · " + remote;
+            await _host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
+            var st = _host.Connections.GetPeerStatus(remote);
+            if (!st.AnyAlive && !st.Bidirectional
+                && string.IsNullOrWhiteSpace(_host.Connections.FindRelayNodeForServicePeer(remote)))
             {
-                // try next
+                await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+                StatusText.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
+                return;
             }
+
+            var (ok, err) = await _host.ScreenExtend.RequestPeerBecomeHostAsync(
+                remote,
+                sink,
+                preferredWidth: choice.Width,
+                preferredHeight: choice.Height,
+                fps: choice.Fps,
+                remoteControl: true,
+                jpegQuality: choice.JpegQuality,
+                relayPeer: relayPeer,
+                privacyHostShield: choice.PrivacyHostShield,
+                privacyHostShieldStyle: choice.PrivacyHostShieldStyle).ConfigureAwait(true);
+            if (!ok)
+            {
+                await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+                ClearDeviceProjectRemoteAlias(remote);
+                StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
+                RefreshDiscovery();
+                return;
+            }
+
+            _deviceMgmtProjectRemotes.Add(remote);
+            RefreshDiscovery();
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
+        {
+            await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+            ClearDeviceProjectRemoteAlias(remote);
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
+            RefreshDiscovery();
+        }
+        catch (Exception ex)
+        {
+            await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+            ClearDeviceProjectRemoteAlias(remote);
+            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
+            RefreshDiscovery();
+        }
+    }
+
+    private async Task PromptUnbindDeviceAsync(DeviceInventoryItem item)
+    {
+        var confirm = await ConfirmDialog.ShowAsync(this,
+            Loc.T("Net.BindTitle"),
+            string.Format(Loc.T("Net.UnbindConfirm"), item.Name),
+            Loc.T("Dlg.Ok")).ConfigureAwait(true);
+        if (confirm != UiConfirmChoice.Primary) return;
+
+        RemoteBindingHelper.Unbind(_host.Settings, item);
+        _host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        RefreshDiscovery();
+        _ = _host.Connections.RefreshConfiguredPeersAsync();
+        _ = _host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
+        StatusText.Text = string.Format(Loc.T("Net.UnbindDone"), item.Name);
+    }
+    private IBrush? TryGetHelpBrush(string key)
+    {
+        if (Application.Current?.Resources.TryGetResource(key, null, out var r) == true && r is IBrush b)
+            return b;
+        if (Resources.TryGetResource(key, null, out var local) && local is IBrush lb)
+            return lb;
+        return null;
+    }
+
+    private TextBlock HelpDocTitle(string text) => new()
+    {
+        Text = text,
+        FontSize = 16,
+        FontWeight = FontWeight.SemiBold,
+        Foreground = HelpTextBrush(),
+        Margin = new Thickness(0, 0, 0, 10),
+        TextWrapping = TextWrapping.Wrap
+    };
+
+    private TextBlock HelpHeading(string text) => new()
+    {
+        Text = text,
+        FontSize = 14,
+        FontWeight = FontWeight.SemiBold,
+        Foreground = HelpTextBrush(),
+        Margin = new Thickness(0, 12, 0, 6),
+        TextWrapping = TextWrapping.Wrap
+    };
+
+    private TextBlock HelpPara(string text, bool muted = true) => new()
+    {
+        Text = text,
+        Foreground = muted ? HelpMutedBrush() : HelpTextBrush(),
+        Margin = new Thickness(0, 0, 0, 4),
+        TextWrapping = TextWrapping.Wrap,
+        FontFamily = muted
+            ? FontFamily
+            : new FontFamily("Consolas, DejaVu Sans Mono, monospace")
+    };
+
+    private void AddHelpNumbered(params string[] items)
+    {
+        for (var i = 0; i < items.Length; i++)
+            PageHelp.HelpContent.Children.Add(HelpPara($"{i + 1}. {items[i]}"));
+    }
+
+    private void AddHelpBullets(params string[] items)
+    {
+        foreach (var item in items)
+            PageHelp.HelpContent.Children.Add(HelpPara("• " + item));
+    }
+
+    private static void TryOpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+    internal void LayoutSegOne_Click(object? sender, RoutedEventArgs e) => SetLayoutSegIndex(0);
+
+    internal void LayoutSegTwo_Click(object? sender, RoutedEventArgs e) => SetLayoutSegIndex(1);
+
+    private void SetLayoutSegIndex(int index, bool apply = true)
+    {
+        if (PageBasic.LayoutSegOneBtn != null)
+            PageBasic.LayoutSegOneBtn.Appearance = index == 0 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        if (PageBasic.LayoutSegTwoBtn != null)
+            PageBasic.LayoutSegTwoBtn.Appearance = index == 1 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        if (!apply) return;
+        if (_syncingLayout) return;
+        _twoRowLayout = index == 1;
+        ApplyLayoutGrid();
+    }
+
+    private void ApplyLayoutGrid()
+    {
+        if (PageBasic.MachineMatrix == null) return;
+
+        _syncingLayout = true;
+        try
+        {
+            var index = _twoRowLayout ? 1 : 0;
+            SetLayoutSegIndex(index, apply: false);
+        }
+        finally
+        {
+            _syncingLayout = false;
+        }
+
+        ApplyUniformGridDimensions(_twoRowLayout);
+        RefreshPositionLabels(_twoRowLayout);
+    }
+
+    private void ApplyUniformGridDimensions(bool twoRow)
+    {
+        // 重建 ItemsPanel，避免仅改 Rows/Columns 时 Avalonia UniformGrid 不刷新
+        PageBasic.MachineMatrix.ItemsPanel = new FuncTemplate<Panel?>(() => new UniformGrid
+        {
+            Rows = twoRow ? 2 : 1,
+            Columns = twoRow ? 2 : 4
+        });
+        PageBasic.MachineMatrix.InvalidateMeasure();
+        PageBasic.MachineMatrix.InvalidateArrange();
+        PageBasic.MachineMatrix.UpdateLayout();
+    }
+
+    private void RefreshPositionLabels(bool? twoRowOverride = null)
+    {
+        var twoRow = twoRowOverride ?? _twoRowLayout;
+        for (var i = 0; i < _slots.Count; i++)
+        {
+            _slots[i].Index = i;
+            _slots[i].SetLayoutHint(twoRow);
+        }
+
+        MachineSlot.SyncLocalLayoutIndices(_slots);
+    }
+
+    private void ApplyLayoutFromSettings()
+    {
+        var s = _host.Settings;
+        s.EnsureLocalMachineSlot();
+        _twoRowLayout = s.TwoRow;
+        SetLayoutSegIndex(_twoRowLayout ? 1 : 0, apply: false);
+
+        for (var i = 0; i < 4; i++)
+        {
+            var name = i < s.MachineSlots.Count ? s.MachineSlots[i] : "";
+            name = string.IsNullOrWhiteSpace(name) ? "" : name.Trim();
+            var slot = _slots[i];
+            slot.Name = name;
+            slot.Enabled = !string.IsNullOrWhiteSpace(name);
+            slot.IsLocal = string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
+            if (slot.IsLocal)
+            {
+                slot.OutboundOk = true;
+                slot.InboundOk = true;
+            }
+            else if (!string.IsNullOrEmpty(name))
+            {
+                var st = _host.Connections.GetPeerStatus(name);
+                slot.OutboundOk = st.Outbound;
+                slot.InboundOk = st.Inbound;
+                if (!string.IsNullOrEmpty(st.DiscoveredIp))
+                    slot.ResolvedIp = st.DiscoveredIp;
+            }
+            else
+            {
+                slot.OutboundOk = false;
+                slot.InboundOk = false;
+                slot.ResolvedIp = "";
+            }
+
+            slot.RefreshStatus();
+        }
+
+        MachineSlot.SyncLocalLayoutIndices(_slots);
+        ApplyLayoutGrid();
+        RefreshSlotBoundRemotes();
+        RefreshDiscovery();
+    }
+    private string GetSecurityKey() => PageSecurity.SecurityKeyBox.Password ?? "";
+
+    private void SetSecurityKey(string key) => PageSecurity.SecurityKeyBox.Password = key ?? "";
+
+    internal void NewKey_Click(object? sender, RoutedEventArgs e)
+    {
+        SetSecurityKey(AppSettings.GenerateKey());
+        PageSecurity.SecurityKeyBox.IsPasswordRevealed = true;
+    }
+
+    internal async void SyncKey_Click(object? sender, RoutedEventArgs e)
+    {
+        var s = _host.Settings;
+        var prevKey = s.SecurityKey ?? "";
+        ApplySettingsFromUi();
+        var (ok, msg) = await _host.SyncSecurityKeyAsync();
+        if (ok)
+            await _host.ApplyNetworkingAsync(s.TcpPort, s.UdpPort, s.PreferredNicId ?? "", s.PreferredLocalIp ?? "", prevKey);
+        StatusText.Text = msg;
+    }
+
+    internal async void Reconnect_Click(object? sender, RoutedEventArgs e)
+    {
+        var s = _host.Settings;
+        var prevTcp = s.TcpPort;
+        var prevUdp = s.UdpPort;
+        var prevNic = s.PreferredNicId ?? "";
+        var prevIp = s.PreferredLocalIp ?? "";
+        var prevKey = s.SecurityKey ?? "";
+        ApplySettingsFromUi();
+        await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+        StatusText.Text = "正在重新连接…";
+    }
+
+    internal void RefreshNics_Click(object? sender, RoutedEventArgs e) => RefreshNics();
+
+    private void RefreshNics()
+    {
+        var nics = NicService.ListSelectableIpv4Nics();
+        PageNetwork.NicCombo.ItemsSource = nics;
+        PageNetwork.NicCombo.SelectedItem = null;
+        var preferred = NicService.ResolvePreferred(_host.Settings.PreferredNicId, _host.Settings.PreferredLocalIp);
+        if (preferred != null)
+            PageNetwork.NicCombo.SelectedItem = nics.FirstOrDefault(n => n.Id == preferred.Id && n.IPv4 == preferred.IPv4)
+                                    ?? nics.FirstOrDefault();
+        else if (nics.Count > 0)
+            PageNetwork.NicCombo.SelectedIndex = 0;
+    }
+
+    private void RefreshListeningStatusLabel()
+    {
+        var endpoint = $"{_host.Connections.BindIp}:{_host.Settings.TcpPort}";
+        var text = StatusText.Text ?? "";
+        if (text.Contains(endpoint, StringComparison.Ordinal)
+            || text.Contains(_host.Connections.BindIp, StringComparison.Ordinal))
+            StatusText.Text = Loc.T("Status.Listening", endpoint);
+    }
+
+    internal async void RefreshDiscovery_Click(object? sender, RoutedEventArgs e)
+    {
+        StatusText.Text = Loc.T("Net.RefreshDiscovery");
+        try
+        {
+            await RevalidateEndpointsAsync().ConfigureAwait(true);
+            await _host.Connections.RefreshDiscoveryProbeAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            // 探测失败仍刷新清单
+        }
+
+        RefreshDiscovery();
+        StatusText.Text = Loc.T("Net.DeviceMgmtTitle") + " · " + Loc.T("Net.RefreshDiscovery");
+    }
+
+    private void RefreshDiscovery()
+    {
+        foreach (var slot in _slots.Where(s => s.Enabled && !s.IsLocal))
+        {
+            var ip = _host.Connections.Discovery.FindIp(slot.Name);
+            if (ip != null) slot.ResolvedIp = ip;
+        }
+
+        var items = DeviceInventoryBuilder.Build(
+            _host.Connections.Discovery.GetPeers(),
+            _slots.ToList(),
+            _endpoints.ToList(),
+            _host.Settings.RemoteBindings,
+            LocalPeerIdentity.MachineName,
+            CollectDeviceProjectingPeers(),
+            _host.Connections.LocalAnnounceIp,
+            _host.Connections.BuildPeerPathContext());
+
+        var filter = _devFilterIndex switch
+        {
+            2 => DeviceInventoryItem.KindRemote,
+            3 => DeviceInventoryItem.KindService,
+            1 => DeviceInventoryItem.KindLocal,
+            _ => (int?)null
+        };
+
+        var filtered = filter is int kind
+            ? items.Where(i => i.Kind == kind).ToList()
+            : items;
+        DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
+
+        if (PageNetwork.DiscoveryList != null)
+            PageNetwork.DiscoveryList.ItemsSource = UnusedDiscoveredPeers();
+    }
+    private void ApplyLocalizedChrome()
+    {
+        BuildNavItems();
+        PageTools.ToolsTitleText.Text = Loc.T("Tool.Title");
+        PageTools.ToolsHintText.Text = Loc.T("Tool.Hint");
+        if (PageTools.ToolsImportBtn != null)
+            PageTools.ToolsImportBtn.Content = Loc.T("Tool.Import");
+        PageLog.LogTitleText.Text = Loc.T("Log.Title");
+        RefreshToolsPage();
+        BuildToolBars();
+        EnsureLogLevelFilterItems();
+        RefreshLogHint();
+        PagePrograms.ProgTitleText.Text = Loc.T("Prog.Title");
+        PagePrograms.ProgHintText.Text = Loc.T("Prog.Hint");
+        PagePrograms.ProgColName.Text = Loc.T("Prog.ColName");
+        PagePrograms.ProgColLang.Text = Loc.T("Prog.ColLang");
+        PagePrograms.ProgColSize.Text = Loc.T("Prog.ColSize");
+        PagePrograms.ProgColStatus.Text = Loc.T("Prog.ColStatus");
+        PagePrograms.ProgColActions.Text = Loc.T("Prog.ColActions");
+        PageHelp.HelpDocBtn.Content = Loc.T("Help.ShowDoc");
+        RefreshHelpToolbarLabels();
+        RefreshAboutPage();
+        if (PageHelp.IsVisible)
+            ShowHelpDocument();
+        ApplyBtn.Content = Loc.T("Btn.Apply");
+        HideTrayBtn.Content = Loc.T("Btn.HideTray");
+        ExitBtn.Content = Loc.T("Btn.Exit");
+        if (PageOptions.SysTitleText != null) PageOptions.SysTitleText.Text = Loc.T("Sys.Title");
+        if (PageOptions.SysStyleLabel != null) PageOptions.SysStyleLabel.Text = Loc.T("Sys.Style");
+        if (PageOptions.SysLangLabel != null) PageOptions.SysLangLabel.Text = Loc.T("Sys.Language");
+        if (PageOptions.SysWallpaperLabel != null) PageOptions.SysWallpaperLabel.Text = Loc.T("Sys.Wallpaper");
+        if (PageOptions.WallpaperPickBtn != null) PageOptions.WallpaperPickBtn.Content = Loc.T("Sys.WallpaperPick");
+        if (PageOptions.WallpaperClearBtn != null) PageOptions.WallpaperClearBtn.Content = Loc.T("Sys.WallpaperClear");
+        ToolTip.SetTip(PageOptions.ThemeCombo, Loc.T("Sys.StyleTip"));
+        ToolTip.SetTip(PageOptions.LanguageCombo, Loc.T("Sys.LangTip"));
+        if (PageOptions.SysWallpaperLabel != null) ToolTip.SetTip(PageOptions.SysWallpaperLabel, Loc.T("Sys.WallpaperTip"));
+        if (PageOptions.WallpaperPickBtn != null) ToolTip.SetTip(PageOptions.WallpaperPickBtn, Loc.T("Sys.WallpaperTip"));
+        RefreshThemeComboLabels();
+        RefreshWallpaperUi();
+        ApplyTrayLocalized();
+        if (PageTransfer.XferTitleText != null) PageTransfer.XferTitleText.Text = Loc.T("Xfer.Title");
+        if (PageTransfer.XferHintText != null) PageTransfer.XferHintText.Text = Loc.T("Xfer.Hint");
+        if (PageTransfer.DirectTransferBtn != null) PageTransfer.DirectTransferBtn.Header = Loc.T("Xfer.Direct");
+        if (PageTransfer.OpenInboxBtn != null) PageTransfer.OpenInboxBtn.Header = Loc.T("Xfer.OpenInbox");
+        if (PageTransfer.ReceiveClipboardBtn != null) PageTransfer.ReceiveClipboardBtn.Header = Loc.T("Xfer.ReceiveClipboard");
+        if (PageTransfer.ClearTransfersBtn != null) PageTransfer.ClearTransfersBtn.Header = Loc.T("Xfer.ClearDone");
+        if (PageTransfer.XferColDir != null) PageTransfer.XferColDir.Text = Loc.T("Xfer.Col.Dir");
+        if (PageTransfer.XferColName != null) PageTransfer.XferColName.Text = Loc.T("Xfer.Col.Name");
+        if (PageTransfer.XferColPeer != null) PageTransfer.XferColPeer.Text = Loc.T("Xfer.Col.Peer");
+        if (PageTransfer.XferColSize != null) PageTransfer.XferColSize.Text = Loc.T("Xfer.Col.Size");
+        if (PageTransfer.XferColStatus != null) PageTransfer.XferColStatus.Text = Loc.T("Xfer.Col.Status");
+        if (PageTransfer.TransferPlaceholder != null) PageTransfer.TransferPlaceholder.Text = Loc.T("Xfer.Empty");
+        if (PageNetwork.NicTitleText != null) PageNetwork.NicTitleText.Text = Loc.T("Net.NicTitle");
+        if (PageNetwork.NicHintText != null) PageNetwork.NicHintText.Text = Loc.T("Net.NicHint");
+        if (PageNetwork.RefreshNicsBtn != null) ToolTip.SetTip(PageNetwork.RefreshNicsBtn, Loc.T("Net.RefreshNics"));
+        if (PageNetwork.TcpPortLabel != null) PageNetwork.TcpPortLabel.Text = Loc.T("Net.TcpPortShort");
+        if (PageNetwork.UdpPortLabel != null) PageNetwork.UdpPortLabel.Text = Loc.T("Net.UdpPortShort");
+        if (PageNetwork.ConnConfigTitleText != null) PageNetwork.ConnConfigTitleText.Text = Loc.T("Net.ConnConfigTitle");
+        if (PageNetwork.ConnConfigHintText != null) PageNetwork.ConnConfigHintText.Text = Loc.T("Net.ConnConfigHint");
+        if (PageNetwork.ConnColType != null) PageNetwork.ConnColType.Text = Loc.T("Net.Col.Type");
+        if (PageNetwork.ConnColAddr != null) PageNetwork.ConnColAddr.Text = Loc.T("Net.Col.Address");
+        if (PageNetwork.ConnColOp != null) PageNetwork.ConnColOp.Text = Loc.T("Net.Col.Action");
+        if (PageNetwork.AddEndpointBtn != null) ToolTip.SetTip(PageNetwork.AddEndpointBtn, Loc.T("Net.AddEndpoint"));
+        if (PageNetwork.DiscoveryTitleText != null) PageNetwork.DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
+        if (PageNetwork.DiscoveryHintText != null) PageNetwork.DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
+        if (PageNetwork.RefreshDiscoveryBtn != null) ToolTip.SetTip(PageNetwork.RefreshDiscoveryBtn, Loc.T("Net.RefreshDiscovery"));
+        if (PageNetwork.RefreshDiscoveryBtn != null) PageNetwork.RefreshDiscoveryBtn.Content = Loc.T("Net.RefreshDiscovery");
+        if (PageNetwork.DevFilterAll != null) PageNetwork.DevFilterAll.Content = Loc.T("Net.Filter.All");
+        if (PageNetwork.DevFilterLocal != null) PageNetwork.DevFilterLocal.Content = Loc.T("Net.Filter.Local");
+        if (PageNetwork.DevFilterRemote != null) PageNetwork.DevFilterRemote.Content = Loc.T("Net.Filter.Remote");
+        if (PageNetwork.DevFilterService != null) PageNetwork.DevFilterService.Content = Loc.T("Net.Filter.Service");
+        if (PageNetwork.DevColName != null) PageNetwork.DevColName.Text = Loc.T("Net.Col.DeviceName");
+        if (PageNetwork.DevColKind != null) PageNetwork.DevColKind.Text = Loc.T("Net.Col.Kind");
+        if (PageNetwork.DevColAddr != null) PageNetwork.DevColAddr.Text = Loc.T("Net.Col.Address");
+        if (PageNetwork.DevColStatus != null) PageNetwork.DevColStatus.Text = Loc.T("Net.Col.Status");
+        if (PageNetwork.DevColOp != null) PageNetwork.DevColOp.Text = Loc.T("Net.Col.Action");
+        RefreshNetworkBreadcrumb();
+        Title = Loc.T("App.Name");
+        if (PageSecurity.SecurityTitleText != null) PageSecurity.SecurityTitleText.Text = Loc.T("Sec.Title");
+        if (PageSecurity.SecurityHintText != null) PageSecurity.SecurityHintText.Text = Loc.T("Sec.Hint");
+        if (PageSecurity.NewKeyBtn != null) PageSecurity.NewKeyBtn.Content = Loc.T("Sec.NewKey");
+        if (PageSecurity.SyncKeyBtn != null) PageSecurity.SyncKeyBtn.Content = Loc.T("Sec.SyncKey");
+        if (PageSecurity.SecuritySyncHintText != null) PageSecurity.SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
+
+        if (PageOptions.FeatTitleText != null) PageOptions.FeatTitleText.Text = Loc.T("Feat.Title");
+        if (PageOptions.BehTitleText != null) PageOptions.BehTitleText.Text = Loc.T("Beh.Title");
+
+        SetOpt(PageOptions.WrapMouseCheck, "Opt.WrapMouse", "Tip.WrapMouse");
+        SetOpt(PageOptions.ShareClipboardCheck, "Opt.ShareClipboard", "Tip.ShareClipboard");
+        SetOpt(PageOptions.TransferFileCheck, "Opt.TransferFile", "Tip.TransferFile");
+        SetOpt(PageOptions.HideMouseCheck, "Opt.HideMouse", "Tip.HideMouse");
+        SetOpt(PageOptions.DrawCursorCheck, "Opt.DrawCursor", "Tip.DrawCursor");
+        SetOpt(PageOptions.SameSubnetCheck, "Opt.SameSubnet", "Tip.SameSubnet");
+        SetOpt(PageOptions.ShowStatusCheck, "Opt.ShowStatus", "Tip.ShowStatus");
+        SetOpt(PageOptions.AutoStartCheck, "Opt.AutoStart", "Tip.AutoStart");
+        SetOpt(PageOptions.BlockSaverCheck, "Opt.BlockSaver", "Tip.BlockSaver");
+        SetOpt(PageOptions.ReleaseAllIdleCheck, "Opt.ReleaseAllIdle", "Tip.ReleaseAllIdle");
+        PageOptions.IdleActiveLabel.Text = Loc.T("Opt.IdleActive");
+        ToolTip.SetTip(PageOptions.IdleActiveLabel, Loc.T("Tip.IdleActive"));
+        ToolTip.SetTip(PageOptions.IdleActiveCombo, Loc.T("Tip.IdleActive"));
+        PageOptions.IdleActiveUnitLabel.Text = Loc.T("Opt.IdleActive.Unit");
+        RefreshIdleActiveCombo(_host.Settings.IdleActiveSeconds);
+        SetOpt(PageOptions.MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
+        SetOpt(PageOptions.BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
+        SetOpt(PageOptions.EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
+        if (PageHelp.HelpResetServiceBtn != null)
+        {
+            PageHelp.HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
+            ToolTip.SetTip(PageHelp.HelpResetServiceBtn, Loc.T("Help.ResetService.Tip"));
+        }
+        PageOptions.EdgeCrossTitleText.Text = Loc.T("Opt.EdgeCrossMode");
+        PageOptions.EdgeCrossBarrierRadio.Content = Loc.T("Opt.EdgeCross.BarrierFree");
+        PageOptions.EdgeCrossDoubleRadio.Content = Loc.T("Opt.EdgeCross.DoubleTap");
+        PageOptions.EdgeCrossSpeedRadio.Content = Loc.T("Opt.EdgeCross.SpeedBurst");
+        PageOptions.EdgeCrossHotkeyRadio.Content = Loc.T("Opt.EdgeCross.HotkeyOnly");
+        RefreshEdgeCrossTip();
+
+        foreach (var item in _host.Transfers.Items.ToList())
+            item.RefreshLocalized();
+        foreach (var slot in _slots.ToList())
+            slot.RefreshStatus();
+        foreach (var ep in _endpoints.ToList())
+            ep.RefreshLocalized();
+        RefreshNics();
+        RefreshListeningStatusLabel();
+    }
+
+    private static void SetOpt(CheckBox box, string contentKey, string tipKey)
+    {
+        box.Content = Loc.T(contentKey);
+        ToolTip.SetTip(box, Loc.T(tipKey));
+    }
+
+    private void LoadEdgeCrossModeUi(int mode)
+    {
+        PageOptions.EdgeCrossBarrierRadio.IsChecked = mode is < 1 or > 3;
+        PageOptions.EdgeCrossDoubleRadio.IsChecked = mode == 1;
+        PageOptions.EdgeCrossSpeedRadio.IsChecked = mode == 2;
+        PageOptions.EdgeCrossHotkeyRadio.IsChecked = mode == 3;
+        RefreshEdgeCrossTip();
+    }
+
+    private int ReadEdgeCrossModeUi()
+    {
+        if (PageOptions.EdgeCrossDoubleRadio.IsChecked == true) return 1;
+        if (PageOptions.EdgeCrossSpeedRadio.IsChecked == true) return 2;
+        if (PageOptions.EdgeCrossHotkeyRadio.IsChecked == true) return 3;
+        return 0;
+    }
+
+    internal void EdgeCrossMode_Changed(object? sender, RoutedEventArgs e)
+        => RefreshEdgeCrossTip();
+
+    private void RefreshEdgeCrossTip()
+    {
+        if (PageOptions.EdgeCrossTipText == null) return;
+        var key = ReadEdgeCrossModeUi() switch
+        {
+            1 => "Tip.EdgeCross.DoubleTap",
+            2 => "Tip.EdgeCross.SpeedBurst",
+            3 => "Tip.EdgeCross.HotkeyOnly",
+            _ => "Tip.EdgeCross.BarrierFree"
+        };
+        PageOptions.EdgeCrossTipText.Text = Loc.T(key);
+    }
+
+    /// <summary>高级顶栏：宽屏功能/行为/穿边三列，窄屏纵向堆叠。</summary>
+    internal void OptionsFeatGrid_SizeChanged(object? sender, SizeChangedEventArgs e)
+        => ApplyOptionsFeatPlacement(PageOptions.OptionsFeatGrid.Bounds.Width);
+
+    private void ApplyOptionsFeatPlacement(double width)
+    {
+        if (!IsLoaded || width <= 1 || PageOptions.FeatColumn == null || PageOptions.BehColumn == null || PageOptions.EdgeCrossColumn == null)
+            return;
+        var stacked = width < 640;
+        if (stacked == _optionsFeatStacked && PageOptions.OptionsFeatGrid.ColumnDefinitions.Count == (stacked ? 1 : 3))
+            return;
+        _optionsFeatStacked = stacked;
+
+        PageOptions.OptionsFeatGrid.ColumnDefinitions.Clear();
+        PageOptions.OptionsFeatGrid.RowDefinitions.Clear();
+        if (stacked)
+        {
+            PageOptions.OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            Grid.SetRow(PageOptions.FeatColumn, 0);
+            Grid.SetColumn(PageOptions.FeatColumn, 0);
+            Grid.SetRow(PageOptions.BehColumn, 1);
+            Grid.SetColumn(PageOptions.BehColumn, 0);
+            Grid.SetRow(PageOptions.EdgeCrossColumn, 2);
+            Grid.SetColumn(PageOptions.EdgeCrossColumn, 0);
+            PageOptions.FeatColumn.Margin = new Thickness(0, 0, 0, 12);
+            PageOptions.BehColumn.Margin = new Thickness(0, 0, 0, 12);
+            PageOptions.EdgeCrossColumn.Margin = new Thickness(0);
+        }
+        else
+        {
+            PageOptions.OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            PageOptions.OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            PageOptions.OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            Grid.SetRow(PageOptions.FeatColumn, 0);
+            Grid.SetColumn(PageOptions.FeatColumn, 0);
+            Grid.SetRow(PageOptions.BehColumn, 0);
+            Grid.SetColumn(PageOptions.BehColumn, 1);
+            Grid.SetRow(PageOptions.EdgeCrossColumn, 0);
+            Grid.SetColumn(PageOptions.EdgeCrossColumn, 2);
+            PageOptions.FeatColumn.Margin = new Thickness(0, 0, 8, 0);
+            PageOptions.BehColumn.Margin = new Thickness(4, 0);
+            PageOptions.EdgeCrossColumn.Margin = new Thickness(8, 0, 0, 0);
+        }
+    }
+    private SettingsChange ApplySettingsFromUi()
+    {
+        var s = _host.Settings;
+        // 基线在「界面加载时」取（控件可能直接改设置对象），否则这些改动会被判成「无变化」
+        var snapshot = _settingsBaseline ?? SettingsSnapshot.Capture(s);
+        using var batch = s.BeginBatchSave();
+        s.SecurityKey = GetSecurityKey().Trim();
+        s.TwoRow = _twoRowLayout;
+        s.WrapMouse = PageOptions.WrapMouseCheck.IsChecked == true;
+        s.ShareClipboard = PageOptions.ShareClipboardCheck.IsChecked == true;
+        s.TransferFile = PageOptions.TransferFileCheck.IsChecked == true;
+        s.HideMouseAtEdge = PageOptions.HideMouseCheck.IsChecked == true;
+        s.DrawMouseCursor = PageOptions.DrawCursorCheck.IsChecked == true;
+        s.SameSubnetOnly = PageOptions.SameSubnetCheck.IsChecked == true;
+        s.ShowStatusMessages = PageOptions.ShowStatusCheck.IsChecked == true;
+        s.BlockScreenSaver = PageOptions.BlockSaverCheck.IsChecked == true;
+        s.ReleaseWhenAllIdle = PageOptions.ReleaseAllIdleCheck.IsChecked == true;
+        s.IdleActiveSeconds = ReadIdleActiveSeconds();
+        s.MoveMouseRelatively = PageOptions.MoveRelCheck.IsChecked == true;
+        s.BlockMouseAtCorners = PageOptions.BlockCornerCheck.IsChecked == true;
+        s.EasyMouse = PageOptions.EasyMouseCheck.IsChecked == true;
+        _host.RefreshScreenSaverBlock();
+        s.EdgeCrossMode = ReadEdgeCrossModeUi();
+
+        if (_host.SupportsAutoStart)
+        {
+            var wantAuto = PageOptions.AutoStartCheck.IsChecked == true;
+            _host.SetAutoStartEnabled(wantAuto);
+            // 以实际写入结果为准（关闭失败时不要把设置落成 false）
+            s.AutoStart = _host.GetAutoStartEnabled();
+            PageOptions.AutoStartCheck.IsChecked = s.AutoStart;
+        }
+
+        TraySwitchMenu.ApplyMode(s, PageOptions.HotNum.IsChecked == true ? 1 : PageOptions.HotOff.IsChecked == true ? 2 : 0);
+        s.HotkeySettings = PageOptions.HkSettings.Text?.Trim() ?? "";
+        s.HotkeyReconnect = PageOptions.HkReconnect.Text?.Trim() ?? "";
+        s.HotkeyExit = PageOptions.HkExit.Text?.Trim() ?? "";
+        s.HotkeyLock = PageOptions.HkLock.Text?.Trim() ?? "";
+        if (int.TryParse(PageNetwork.TcpPortBox.Text, out var tcp)) s.TcpPort = tcp;
+        if (int.TryParse(PageNetwork.UdpPortBox.Text, out var udp)) s.UdpPort = udp;
+
+        if (PageNetwork.NicCombo.SelectedItem is NicInfo nic)
+        {
+            s.PreferredNicId = nic.Id;
+            s.PreferredLocalIp = nic.IPv4;
+        }
+
+        s.ConnectionEndpoints = _endpoints.ToList();
+
+        if (PageOptions.LanguageCombo.SelectedItem is LanguageOption lang)
+            s.UiLanguage = lang.Code;
+        else
+            s.UiLanguage = Loc.DefaultCulture;
+
+        var prevTheme = s.UiTheme;
+        s.UiTheme = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti
+            ? ti.Id
+            : DesktopThemeService.Light;
+        UiWallpaperStore.ApplyThemePolicy(
+            s,
+            DesktopThemeService.SupportsWallpaper(s.UiTheme),
+            switchedOntoWallpaperTheme: !DesktopThemeService.SupportsWallpaper(prevTheme)
+                && DesktopThemeService.SupportsWallpaper(s.UiTheme));
+
+        s.MachineSlots = _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList();
+        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
+        s.EnsureLocalMachineSlot();
+
+        // 差异检测必须放在所有字段写入之后，否则本页改动会被判成「无变化」
+        var change = snapshot.Diff(s);
+        if (change.Has(SettingsChange.Appearance))
+        {
+            DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
+            RefreshWallpaperUi();
+        }
+
+        if (change.Has(SettingsChange.Language))
+        {
+            Loc.SetCulture(s.UiLanguage);
+            ApplyLocalizedChrome();
+        }
+
+        s.Save();
+        return change;
+    }
+
+    private async void Apply_Click(object? sender, RoutedEventArgs e)
+    {
+        var s = _host.Settings;
+        var prevTcp = s.TcpPort;
+        var prevUdp = s.UdpPort;
+        var prevNic = s.PreferredNicId ?? "";
+        var prevIp = s.PreferredLocalIp ?? "";
+        var prevKey = s.SecurityKey ?? "";
+
+        var change = ApplySettingsFromUi();
+        if (change == SettingsChange.None)
+        {
+            StatusText.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
+            return;
+        }
+
+        if (change.Has(SettingsChange.Layout))
+            await _host.BroadcastLayoutSyncAsync();
+
+        if (change.Has(SettingsChange.Networking)
+            || change.Has(SettingsChange.SecurityKey)
+            || change.Has(SettingsChange.Endpoints))
+            await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+
+        SyncSlotLocalFlags();
+
+        if (change.Has(SettingsChange.Behavior))
+            await _host.BroadcastBehaviorSyncAsync();
+
+        StatusText.Text = Loc.T("Sys.Applied");
+    }
+
+    private void ApplyBehaviorFromSettings()
+    {
+        var s = _host.Settings;
+        PageOptions.WrapMouseCheck.IsChecked = s.WrapMouse;
+        PageOptions.ShareClipboardCheck.IsChecked = s.ShareClipboard;
+        PageOptions.TransferFileCheck.IsChecked = s.TransferFile;
+        PageOptions.HideMouseCheck.IsChecked = s.HideMouseAtEdge;
+        PageOptions.DrawCursorCheck.IsChecked = s.DrawMouseCursor;
+        PageOptions.SameSubnetCheck.IsChecked = s.SameSubnetOnly;
+        PageOptions.ShowStatusCheck.IsChecked = s.ShowStatusMessages;
+        PageOptions.BlockSaverCheck.IsChecked = s.BlockScreenSaver;
+        PageOptions.MoveRelCheck.IsChecked = s.MoveMouseRelatively;
+        PageOptions.BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
+        PageOptions.EasyMouseCheck.IsChecked = s.EasyMouse;
+        LoadEdgeCrossModeUi(s.EdgeCrossMode);
+    }
+
+    /// <summary>「空闲判定」下拉预设（秒）。</summary>
+    private static readonly int[] IdleActiveOptions = [60, 120, 300, 600];
+
+    /// <summary>重建「空闲判定」下拉项（语言切换或加载设置时），并选中 <paramref name="seconds"/>。</summary>
+    private void RefreshIdleActiveCombo(int seconds)
+    {
+        var target = IdleBlockPolicy.ClampActiveIdleSeconds(seconds);
+        PageOptions.IdleActiveCombo.Items.Clear();
+        foreach (var option in IdleActiveOptions)
+            PageOptions.IdleActiveCombo.Items.Add(BuildIdleActiveItem(option));
+        if (Array.IndexOf(IdleActiveOptions, target) < 0)
+            PageOptions.IdleActiveCombo.Items.Add(BuildIdleActiveItem(target));
+
+        foreach (var item in PageOptions.IdleActiveCombo.Items.OfType<ComboBoxItem>())
+        {
+            if (item.Tag is int sec && sec == target)
+            {
+                PageOptions.IdleActiveCombo.SelectedItem = item;
+                return;
+            }
+        }
+
+        PageOptions.IdleActiveCombo.SelectedIndex = 0;
+    }
+
+    private static ComboBoxItem BuildIdleActiveItem(int seconds)
+        => new() { Content = Loc.T("Idle.Seconds", seconds), Tag = seconds };
+
+    private int ReadIdleActiveSeconds()
+        => PageOptions.IdleActiveCombo.SelectedItem is ComboBoxItem { Tag: int seconds }
+            ? IdleBlockPolicy.ClampActiveIdleSeconds(seconds)
+            : IdleBlockPolicy.DefaultActiveIdleSeconds;
+
+    private void Hide_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_host.SupportsTray)
+            Hide();
+        else
+            WindowState = WindowState.Minimized;
+    }
+
+    private void Exit_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desk)
+            desk.Shutdown();
+        else
+            Close();
+    }
+
+    /// <summary>诊断修复后刷新布局槽位与连接状态显示。</summary>
+    public void ReloadAfterDiagnostics()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            ApplyLayoutFromSettings();
+            RefreshDiscovery();
+            RefreshPositionLabels();
+        });
+    }
+    private void RefreshAboutPage()
+    {
+        PageAbout.AboutTitleText.Text = Loc.T("About.Title");
+        PageAbout.AboutBodyHost.Children.Clear();
+        var linkBrush = this.TryFindResource("Blue", ActualThemeVariant, out var br) && br is IBrush b
+            ? b
+            : Brushes.DodgerBlue;
+
+        foreach (var para in AboutDocument.Build(AppVersionDisplay.Current))
+        {
+            if (para.Spans.Count == 0)
+            {
+                PageAbout.AboutBodyHost.Children.Add(new Border { Height = 8 });
+                continue;
+            }
+
+            var wrap = new WrapPanel();
+            foreach (var span in para.Spans)
+            {
+                if (!string.IsNullOrEmpty(span.Url))
+                {
+                    var url = span.Url;
+                    var btn = new HyperlinkButton
+                    {
+                        Content = span.Text,
+                        NavigateUri = new Uri(url),
+                        Padding = new Thickness(0),
+                        FontSize = 13,
+                        Foreground = linkBrush
+                    };
+                    btn.Click += (_, _) => TryOpenUrl(url);
+                    wrap.Children.Add(btn);
+                }
+                else
+                {
+                    wrap.Children.Add(new TextBlock
+                    {
+                        Text = span.Text,
+                        FontSize = 13,
+                        FontWeight = para.IsHeading ? FontWeight.SemiBold : FontWeight.Normal,
+                        TextWrapping = TextWrapping.Wrap,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+            }
+
+            PageAbout.AboutBodyHost.Children.Add(wrap);
+        }
+
+        if (!string.IsNullOrWhiteSpace(_host.PlatformStatusLine))
+        {
+            PageAbout.AboutBodyHost.Children.Add(new Border { Height = 8 });
+            PageAbout.AboutBodyHost.Children.Add(new TextBlock
+            {
+                Text = _host.PlatformStatusLine,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+    }
+
+    private void RefreshHelpToolbarLabels()
+    {
+        PageHelp.HelpUpdateBtn.Content = _helpUpdateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
+        PageHelp.HelpDiagBtn.Content = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
+        if (PageHelp.HelpResetServiceBtn != null)
+            PageHelp.HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
+        PageHelp.HelpUpdateBtn.Classes.Set("primary", _helpUpdateReady);
+        PageHelp.HelpUpdateBtn.Classes.Set("softBlue", !_helpUpdateReady);
+        PageHelp.HelpDiagBtn.Classes.Set("primary", _helpFixReady);
+        PageHelp.HelpDiagBtn.Classes.Set("softWarn", !_helpFixReady);
+    }
+
+    internal void HelpDoc_Click(object? sender, RoutedEventArgs e) => ShowHelpDocument();
+
+    internal async void HelpUpdate_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_helpUpdateReady)
+            await ApplyHelpUpdateAsync();
+        else
+            await CheckHelpUpdateAsync();
+    }
+
+    internal async void HelpDiag_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_helpFixReady)
+            await FixHelpDiagAsync();
+        else
+            await CheckHelpDiagAsync();
+    }
+
+    private async Task CheckHelpUpdateAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            ShowHelpLog(Loc.T("Help.CheckingUpdate"));
+            var result = await _helpUpdater.CheckAsync().ConfigureAwait(true);
+            _helpLastCheck = result;
+            _helpUpdateReady = result is { Success: true, UpdateAvailable: true };
+            RefreshHelpToolbarLabels();
+            if (result.Success && result.UpdateAvailable)
+            {
+                var notes = string.IsNullOrWhiteSpace(result.ReleaseNotes)
+                    ? result.Message
+                    : $"版本 {result.RemoteVersion}\n\n{result.ReleaseNotes}";
+                ShowHelpLog(notes);
+            }
+            else if (result.Success)
+                ShowHelpLog(string.IsNullOrWhiteSpace(result.Message) ? Loc.T("Help.NoUpdate") : result.Message);
+            else
+                ShowHelpLog(result.Message);
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    private async Task ApplyHelpUpdateAsync()
+    {
+        if (_helpLastCheck is not { Success: true, UpdateAvailable: true })
+        {
+            _helpUpdateReady = false;
+            RefreshHelpToolbarLabels();
+            ShowHelpLog(Loc.T("Help.NeedCheckFirst"));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_helpLastCheck.AssetDownloadUrl))
+        {
+            var url = string.IsNullOrWhiteSpace(_helpLastCheck.ReleaseUrl)
+                ? GitHubReleaseChecker.ReleasesUrl
+                : _helpLastCheck.ReleaseUrl;
+            ShowHelpLog(_helpLastCheck.Message + "\n\n" + url + "\n" + GitHubReleaseChecker.GiteeReleasesUrl);
+            TryOpenUrl(url);
+            return;
+        }
+
+        var confirm = await ConfirmDialog.ShowAsync(
+            this,
+            Loc.T("Help.ConfirmUpdateTitle"),
+            string.Format(
+                Loc.T("Help.ConfirmUpdate"),
+                _helpLastCheck.RemoteVersion,
+                _helpLastCheck.AssetName ?? Loc.T("Help.AssetUnnamed")),
+            primaryText: "是",
+            cancelText: "否").ConfigureAwait(true);
+        if (confirm != UiConfirmChoice.Primary) return;
+
+        SetHelpBusy(true);
+        ShowHelpUpdateProgress(0, indeterminate: false);
+        try
+        {
+            var progress = new Progress<UpdateDownloadProgress>(OnHelpUpdateProgress);
+            var apply = await _helpUpdater.DownloadAndApplyAsync(_helpLastCheck, progress)
+                .ConfigureAwait(true);
+            ShowHelpLog(apply.Message);
+            if (apply.ShouldExit)
+            {
+                ShowHelpLog(Loc.T("Help.Restarting"));
+                PageHelp.HelpUpdateProgressBar.IsIndeterminate = true;
+                PageHelp.HelpUpdateProgressBar.IsVisible = true;
+                await Task.Delay(400).ConfigureAwait(true);
+                if (Application.Current?.ApplicationLifetime is IControlledApplicationLifetime lifetime)
+                    lifetime.Shutdown();
+                else
+                    Environment.Exit(0);
+                return;
+            }
+
+            HideHelpUpdateProgress();
+        }
+        catch (Exception ex)
+        {
+            HideHelpUpdateProgress();
+            ShowHelpLog(ex.Message);
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    private void OnHelpUpdateProgress(UpdateDownloadProgress p)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var msg = string.IsNullOrWhiteSpace(p.Message)
+                ? string.Format(Loc.T("Help.Downloading"), Math.Max(0, p.Percent))
+                : p.Message;
+            ShowHelpLog(msg);
+            ShowHelpUpdateProgress(p.Percent, p.IsIndeterminate);
+        });
+    }
+
+    private void ShowHelpUpdateProgress(double percent, bool indeterminate)
+    {
+        PageHelp.HelpUpdateProgressBar.IsVisible = true;
+        PageHelp.HelpUpdateProgressBar.IsIndeterminate = indeterminate;
+        if (!indeterminate)
+            PageHelp.HelpUpdateProgressBar.Value = Math.Clamp(percent, 0, 100);
+    }
+
+    private void HideHelpUpdateProgress()
+    {
+        PageHelp.HelpUpdateProgressBar.IsIndeterminate = false;
+        PageHelp.HelpUpdateProgressBar.Value = 0;
+        PageHelp.HelpUpdateProgressBar.IsVisible = false;
+    }
+
+    private async Task CheckHelpDiagAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            ShowHelpLog(Loc.T("Help.CheckingConn"));
+            var diag = new DesktopConnectionDiagnostics(_host);
+            var report = await diag.CheckAsync().ConfigureAwait(true);
+            _helpFixReady = report.Items.Any(i =>
+                i.Level is DesktopDiagnosticLevel.Error or DesktopDiagnosticLevel.Warn);
+            RefreshHelpToolbarLabels();
+            var text = report.FormatText();
+            if (!_helpFixReady)
+                text += "\n\n" + Loc.T("Help.NoProblems");
+            ShowHelpLog(text);
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    private async Task FixHelpDiagAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            var diag = new DesktopConnectionDiagnostics(_host);
+            var progress = new Progress<string>(s =>
+                Dispatcher.UIThread.Post(() => ShowHelpLog(s)));
+            var report = await diag.FixAsync(progress).ConfigureAwait(true);
+            _helpFixReady = report.Items.Any(i =>
+                i.Level is DesktopDiagnosticLevel.Error or DesktopDiagnosticLevel.Warn);
+            RefreshHelpToolbarLabels();
+            ShowHelpLog(report.FormatText());
+            ReloadAfterDiagnostics();
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    private void SetHelpBusy(bool busy)
+    {
+        PageHelp.HelpDocBtn.IsEnabled = !busy;
+        PageHelp.HelpUpdateBtn.IsEnabled = !busy;
+        PageHelp.HelpDiagBtn.IsEnabled = !busy;
+        if (PageHelp.HelpResetServiceBtn != null)
+            PageHelp.HelpResetServiceBtn.IsEnabled = !busy;
+        Cursor = busy
+            ? new Cursor(StandardCursorType.Wait)
+            : Cursor.Default;
+    }
+
+    internal async void HelpResetService_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!_host.SupportsGuardReset) return;
+        SetHelpBusy(true);
+        try
+        {
+            StatusText.Text = Loc.T("Help.ResetService.Working");
+            ShowHelpLog(Loc.T("Help.ResetService.Working"));
+            var ok = await Task.Run(() => _host.ResetGuardService()).ConfigureAwait(true);
+            var s = _host.Settings;
+            var actual = ok && _host.IsLockInputHelperRunning;
+            if (s.LockScreenInputHelper != actual)
+            {
+                s.LockScreenInputHelper = actual;
+                s.Save();
+            }
+
+            try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
+            await _host.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
+
+            if (actual)
+            {
+                var msg = Loc.T("Help.ResetService.Ok");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Info(msg);
+            }
+            else
+            {
+                var msg = Loc.T("Help.ResetService.Fail");
+                StatusText.Text = msg;
+                ShowHelpLog(msg);
+                AppLog.Warn(msg);
+            }
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    private void ShowHelpDocument()
+    {
+        PageHelp.HelpUpdateProgressBar.IsVisible = false;
+        PageHelp.HelpContent.Children.Clear();
+        PageHelp.HelpContent.Children.Add(HelpDocTitle(Loc.T("Help.Doc.Title")));
+        PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.Intro")));
+        PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Quick")));
+        AddHelpNumbered(
+            Loc.T("Help.Doc.Q1"), Loc.T("Help.Doc.Q2"), Loc.T("Help.Doc.Q3"),
+            Loc.T("Help.Doc.Q4"), Loc.T("Help.Doc.Q5"));
+        PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Clip")));
+        AddHelpBullets(
+            Loc.T("Help.Doc.C1"), Loc.T("Help.Doc.C2"),
+            Loc.T("Help.Doc.C3"), Loc.T("Help.Doc.C4"), Loc.T("Help.Doc.C5"));
+        PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Opts")));
+        AddHelpBullets(
+            Loc.T("Help.Doc.O1"), Loc.T("Help.Doc.O2"), Loc.T("Help.Doc.O3"),
+            Loc.T("Help.Doc.O4"), Loc.T("Help.Doc.O5"), Loc.T("Help.Doc.O6"), Loc.T("Help.Doc.O7"));
+        PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Hot")));
+        PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.H1")));
+        PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.H2")));
+        PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Net")));
+        PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.N1")));
+        PageHelp.HelpContent.Children.Add(HelpPara(HelpConfigDirLine()));
+        PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Update")));
+        PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.U1")));
+        PageHelp.HelpContent.Children.Add(HelpPara(GitHubReleaseChecker.ReleasesUrl));
+        PageHelp.HelpContent.Children.Add(HelpPara(GitHubReleaseChecker.GiteeReleasesUrl));
+        PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Diag")));
+        PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.D1")));
+    }
+
+    private void ShowHelpLog(string text)
+    {
+        PageHelp.HelpContent.Children.Clear();
+        foreach (var line in (text ?? "").Replace("\r\n", "\n").Split('\n'))
+            PageHelp.HelpContent.Children.Add(HelpPara(line, muted: false));
+    }
+
+    private static string HelpConfigDirLine()
+    {
+        if (OperatingSystem.IsWindows())
+            return Loc.T("Help.Doc.N2");
+        var dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "FlyScreen");
+        return $"配置目录：{dir}";
+    }
+
+    private IBrush? HelpTextBrush()
+        => TryGetHelpBrush("Text") ?? Brushes.Black;
+
+    private IBrush? HelpMutedBrush()
+        => TryGetHelpBrush("Muted") ?? Brushes.Gray;
+    private void RefreshProgramsPage()
+    {
+        var svc = ProgramService.Instance;
+        foreach (var p in svc.Catalog.Items)
+        {
+            svc.Catalog.RefreshSize(p);
+            svc.Runner.SyncStatus(p);
+        }
+        PagePrograms.ProgList.ItemsSource = null;
+        PagePrograms.ProgList.ItemsSource = svc.Catalog.Items;
+    }
+
+    private void RefreshToolsPage()
+    {
+        if (PageTools.ToolsList == null) return;
+        ToolIconRegistry.EnsureFromLoadedAssemblies();
+        ToolCardIcons.ClearCache();
+        PageTools.ToolsList.ItemsSource = ToolCardRows.Build();
+        Dispatcher.UIThread.Post(ApplyToolsWrapColumns, DispatcherPriority.Loaded);
+        RefreshToolsShortcuts();
+        RefreshToolsWorkspace();
+    }
+
+    private void RefreshToolsShortcuts()
+    {
+        if (PageTools.ToolsShortcutBar == null) return;
+        PageTools.ToolsShortcutBar.Children.Clear();
+        var rows = ToolCardRows.Build();
+        var occupied = ToolService.Instance.Shortcuts.Occupied;
+        TryGetThemeBrush("Muted", out var muted);
+        TryGetThemeBrush("Text", out var textBrush);
+        TryGetThemeBrush("Line", out var line);
+        TryGetThemeBrush("SubtleBg", out var subtle);
+        if (subtle == null)
+            TryGetThemeBrush("CardBg", out subtle);
+
+        for (var i = 0; i < occupied.Count; i++)
+        {
+            var index = i;
+            var id = occupied[i];
+            var row = rows.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (row == null) continue;
+
+            var slot = new Border
+            {
+                Width = 64,
+                Background = Brushes.Transparent,
+                Tag = index,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+            };
+            var iconBox = new Border
+            {
+                Width = 40,
+                Height = 40,
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = line,
+                Background = subtle,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                Child = CreateToolShortcutIcon(row.IconKey, textBrush, size: 28)
+            };
+            var name = new TextBlock
+            {
+                Text = row.Name,
+                FontSize = 11,
+                Foreground = textBrush,
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 64,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            slot.Child = new StackPanel
+            {
+                Spacing = 0,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                Children = { iconBox, name }
+            };
+            slot.PointerReleased += async (_, e) =>
+            {
+                if (e.InitialPressMouseButton == MouseButton.Left)
+                    await HandleToolActionAsync(row, primary: true);
+                else if (e.InitialPressMouseButton == MouseButton.Right)
+                {
+                    ToolService.Instance.Shortcuts.SetSlot(index, null);
+                    RefreshToolsShortcuts();
+                }
+            };
+            WireToolsShortcutDrop(slot, rows, replaceIndex: index);
+            PageTools.ToolsShortcutBar.Children.Add(slot);
+        }
+
+        if (!ToolService.Instance.Shortcuts.IsFull)
+        {
+            var placeholder = new Border
+            {
+                Width = 64,
+                Background = Brushes.Transparent,
+                Tag = -1,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+            };
+            var dash = new Avalonia.Controls.Shapes.Rectangle
+            {
+                Width = 40,
+                Height = 40,
+                RadiusX = 8,
+                RadiusY = 8,
+                Stroke = muted,
+                StrokeThickness = 1.5,
+                StrokeDashArray = [3, 2],
+                Fill = Brushes.Transparent,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
+            };
+            var label = new TextBlock
+            {
+                Text = Loc.T("Tool.Shortcut.DragHere"),
+                FontSize = 11,
+                Foreground = muted,
+                TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            placeholder.Child = new StackPanel
+            {
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                Children = { dash, label }
+            };
+            WireToolsShortcutDrop(placeholder, rows, replaceIndex: null);
+            PageTools.ToolsShortcutBar.Children.Add(placeholder);
+        }
+    }
+
+    private static Control CreateToolShortcutIcon(string? iconKey, IBrush? textBrush, double size)
+    {
+        if (ToolCardIcons.TryGet(iconKey) is { } bmp)
+        {
+            return new Image
+            {
+                Source = bmp,
+                Width = size,
+                Height = size,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            };
+        }
+
+        var path = AvaloniaIcon.Create(IconCodes.Placeholder, textBrush ?? Brushes.Gray, size * 0.65);
+        path.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+        path.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        return path;
+    }
+
+    private static string ResolvePlatformActionIcon(string? icon) => icon switch
+    {
+        "⌨" => IconCodes.Keyboard,
+        "⏺" => IconCodes.Cast,
+        _ when !string.IsNullOrWhiteSpace(icon) && IconCatalog.TryGetPath(icon, out _) => icon!,
+        _ => IconCodes.Settings
+    };
+
+    private void WireToolsShortcutDrop(Border slot, IReadOnlyList<ToolCardRow> rows, int? replaceIndex)
+    {
+        DragDrop.SetAllowDrop(slot, true);
+        slot.AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            e.DragEffects = e.Data.Contains(DataFormats.Text) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        });
+        slot.AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            var toolId = e.Data.GetText();
+            if (string.IsNullOrWhiteSpace(toolId)) return;
+            var hit = rows.FirstOrDefault(r =>
+                string.Equals(r.Id, toolId, StringComparison.OrdinalIgnoreCase));
+            if (hit == null || !hit.IsInstalled) return;
+            if (replaceIndex is int idx)
+                ToolService.Instance.Shortcuts.SetSlot(idx, toolId);
+            else
+                ToolService.Instance.Shortcuts.TryAppend(toolId);
+            RefreshToolsShortcuts();
+            e.Handled = true;
+        });
+    }
+
+    internal async void ToolsImport_Click(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Loc.T("Tool.ImportTitle"),
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("flytool") { Patterns = ["*.flytool"] },
+                new FilePickerFileType("executable")
+                {
+                    Patterns = ["*.exe", "*.bat", "*.cmd", "*.sh", "*.AppImage", "*"]
+                }
+            ]
+        });
+        if (files.Count == 0) return;
+        try
+        {
+            var path = files[0].TryGetLocalPath();
+            if (string.IsNullOrEmpty(path)) return;
+
+            var plan = ToolService.Instance.AnalyzeImport(path);
+            if (!plan.Ok)
+            {
+                StatusText.Text = plan.Message;
+                return;
+            }
+
+            var overwrite = true;
+            if (plan.HasConflict)
+            {
+                var choice = await ConfirmDialog.ShowAsync(
+                    this,
+                    Loc.T("Tool.ImportTitle"),
+                    string.Format(Loc.T("Tool.ImportOverwrite"), plan.DisplayName),
+                    primaryText: Loc.T("Tool.Overwrite"),
+                    cancelText: Loc.T("Tool.Discard"));
+                if (choice != UiConfirmChoice.Primary)
+                {
+                    StatusText.Text = Loc.T("Tool.ImportDiscarded");
+                    return;
+                }
+            }
+
+            var r = await ToolService.Instance.CommitImportAsync(plan, overwrite);
+            StatusText.Text = r.Message;
+            RefreshToolsPage();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+        }
+    }
+
+    internal void ToolsCatalogHost_SizeChanged(object? sender, SizeChangedEventArgs e)
+        => ApplyToolsWrapColumns();
+
+    /// <summary>对齐 Win/Maui：≥400 至少两列，更宽按 240 槽加列；列表置顶不垂直居中。</summary>
+    private void ApplyToolsWrapColumns()
+    {
+        if (PageTools.ToolsCatalogHost == null || PageTools.ToolsList == null) return;
+        var host = PageTools.ToolsCatalogHost.Bounds.Width;
+        if (host < 80) return;
+        const double minCardSlot = 240;
+        var byWidth = Math.Max(1, (int)Math.Floor(host / minCardSlot));
+        var cols = host >= 400 ? Math.Max(2, byWidth) : byWidth;
+        PageTools.ToolsList.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+        var grid = PageTools.ToolsList.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault();
+        if (grid == null) return;
+        if (grid.Columns != cols)
+            grid.Columns = cols;
+        var count = 0;
+        if (PageTools.ToolsList.ItemsSource is System.Collections.ICollection col)
+            count = col.Count;
+        else if (PageTools.ToolsList.ItemCount > 0)
+            count = PageTools.ToolsList.ItemCount;
+        var rows = Math.Max(1, (int)Math.Ceiling(count / (double)Math.Max(1, cols)));
+        if (grid.Rows != rows)
+            grid.Rows = rows;
+        grid.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+        grid.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+    }
+    private void ReloadEndpointListFromSettings()
+    {
+        var s = _host.Settings;
+        s.EnsureCollections();
+        var before = s.ConnectionEndpoints.Count;
+        RemoteBindingSyncHelper.DeduplicateEndpoints(s);
+        if (s.ConnectionEndpoints.Count != before)
+            s.Save();
+        _endpoints.Clear();
+        foreach (var ep in s.ConnectionEndpoints)
+            _endpoints.Add(ep);
+        if (PageNetwork.EndpointList != null)
+            PageNetwork.EndpointList.ItemsSource = _endpoints;
+    }
+
+    private void PersistEndpoints(bool saveFile = true)
+    {
+        var s = _host.Settings;
+        s.EnsureCollections();
+        s.ConnectionEndpoints = _endpoints.ToList();
+        RemoteBindingSyncHelper.DeduplicateEndpoints(s);
+        _endpoints.Clear();
+        foreach (var ep in s.ConnectionEndpoints)
+            _endpoints.Add(ep);
+        if (saveFile)
+            s.Save();
+        try { _host.Connections.RefreshDiscoveryProbeHosts(); } catch { /* ignore */ }
+    }
+
+    internal void AddEndpoint_Click(object? sender, RoutedEventArgs e)
+    {
+        _endpoints.Add(new ConnectionEndpoint
+        {
+            Kind = ConnectionEndpoint.KindRemote,
+            Address = "",
+            State = ConnectionEndpoint.StateUnknown
+        });
+        PersistEndpoints();
+        PageNetwork.EndpointList.ItemsSource = null;
+        PageNetwork.EndpointList.ItemsSource = _endpoints;
+        StatusText.Text = Loc.T("Net.EndpointAdded");
+    }
+
+    internal void EndpointKind_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box)
+            return;
+        var kind = box.SelectedValue switch
+        {
+            int i => i,
+            EndpointKindChoice choice => choice.Value,
+            _ => -1
+        };
+        if (kind < 0) return;
+        ApplyEndpointKindChange(ep, kind);
+    }
+
+    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int kind)
+    {
+        var prev = ep.Kind;
+        if (prev == kind) return;
+
+        ep.Kind = kind;
+        if (kind == ConnectionEndpoint.KindDisabled)
+        {
+            ep.ApplyDisabledLocalState();
+            _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
+        }
+        else if (prev == ConnectionEndpoint.KindRelay)
+        {
+            DropRelayRegistration(ep);
+        }
+
+        PersistEndpoints();
+        if (kind == ConnectionEndpoint.KindDisabled || prev == ConnectionEndpoint.KindRelay)
+            RefreshDiscovery();
+    }
+
+    internal void RelayNode_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
+        ep.ActAsRelayNode = box.IsChecked == true;
+        try { _host.Settings.Save(); } catch { /* ignore */ }
+        _host.Connections.NotifyRelayNodeOptionChanged(ep);
+    }
+
+    /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
+    private void DropRelayRegistration(ConnectionEndpoint ep)
+    {
+        ep.ClearVerification();
+        ep.LastError = "";
+        ep.State = ConnectionEndpoint.StateDisconnected;
+        _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
+    }
+
+    internal async void TestEndpoint_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: ConnectionEndpoint ep }) return;
+        await TestEndpointAsync(ep).ConfigureAwait(true);
+    }
+
+    private async Task RevalidateEndpointsAsync()
+    {
+        foreach (var ep in _endpoints.ToList())
+        {
+            if (ep.Kind == ConnectionEndpoint.KindDisabled) continue;
+            if (string.IsNullOrWhiteSpace(ep.Address)) continue;
+            await TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
+        }
+    }
+
+    private int ReadUiTcpPort()
+        => int.TryParse(PageNetwork.TcpPortBox?.Text, out var p) && p is > 0 and <= 65535
+            ? p
+            : (_host.Settings.TcpPort > 0 ? _host.Settings.TcpPort : 15155);
+
+    private async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
+    {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
+        if (updateStatusBar)
+            StatusText.Text = Loc.T("Net.TestingEndpoint");
+
+        bool ok;
+        string message;
+        if (ep.Kind == ConnectionEndpoint.KindRelay)
+        {
+            var relay = await _host.Connections.ConnectRelayEndpointAsync(ep).ConfigureAwait(true);
+            ok = relay.Ok;
+            message = relay.Message;
+        }
+        else
+        {
+            var result = await ConnectionEndpointProbe.TestAsync(ep, ReadUiTcpPort()).ConfigureAwait(true);
+            ok = result.Ok;
+            message = result.Message;
+            if (result.Ok)
+            {
+                ep.LastError = "";
+                ep.LastRttMs = result.RttMs;
+                ep.DiscoveredDevices = [];
+                ep.VerifiedPeerName = result.VerifiedPeerName?.Trim() ?? "";
+                ep.State = ConnectionEndpoint.StateConnected;
+            }
+            else
+            {
+                ep.ClearVerification();
+                ep.LastError = result.Message;
+                ep.State = ConnectionEndpoint.StateError;
+            }
+        }
+
+        PersistEndpoints();
+        if (updateStatusBar)
+            StatusText.Text = ok ? $"{Loc.T("Net.TestOk")}: {message}" : $"{Loc.T("Net.TestFail")}: {message}";
+        RefreshDiscovery();
+    }
+
+    internal async void DeleteEndpoint_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: ConnectionEndpoint ep }) return;
+        var bound = (_host.Settings.RemoteBindings ?? [])
+            .Any(b => string.Equals(b.EndpointId, ep.Id, StringComparison.OrdinalIgnoreCase)
+                      || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
+        if (bound)
+        {
+            var confirm = await ConfirmDialog.ShowAsync(
+                this,
+                Loc.T("App.Name"),
+                Loc.T("Net.DeleteEndpointBoundConfirm"),
+                primaryText: Loc.T("Btn.Ok"),
+                cancelText: Loc.T("Btn.Cancel")).ConfigureAwait(true);
+            if (confirm != UiConfirmChoice.Primary) return;
+            _host.Settings.RemoteBindings.RemoveAll(b =>
+                string.Equals(b.EndpointId, ep.Id, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
+            _host.Settings.Save();
+        }
+        DropRelayRegistration(ep);
+        _endpoints.Remove(ep);
+        PersistEndpoints();
+        PageNetwork.EndpointList.ItemsSource = null;
+        PageNetwork.EndpointList.ItemsSource = _endpoints;
+        RefreshDiscovery();
+    }
+    private AppLogLevelFilter CurrentLogLevelFilter()
+    {
+        if (PageLog.LogLevelFilter.SelectedItem is ComboBoxItem { Tag: AppLogLevelFilter f })
+            return f;
+        return AppLogLevelFilter.All;
+    }
+
+    private void EnsureLogLevelFilterItems()
+    {
+        var selected = CurrentLogLevelFilter();
+        _logFilterReady = false;
+        PageLog.LogLevelFilter.Items.Clear();
+        void Add(AppLogLevelFilter f, string key)
+            => PageLog.LogLevelFilter.Items.Add(new ComboBoxItem { Content = Loc.T(key), Tag = f });
+        Add(AppLogLevelFilter.All, "Log.LevelAll");
+        Add(AppLogLevelFilter.Debug, "Log.LevelDebug");
+        Add(AppLogLevelFilter.Info, "Log.LevelInfo");
+        Add(AppLogLevelFilter.Warn, "Log.LevelWarn");
+        Add(AppLogLevelFilter.Error, "Log.LevelError");
+        var idx = 0;
+        for (var i = 0; i < PageLog.LogLevelFilter.Items.Count; i++)
+        {
+            if (PageLog.LogLevelFilter.Items[i] is ComboBoxItem { Tag: AppLogLevelFilter f } && f == selected)
+            {
+                idx = i;
+                break;
+            }
+        }
+        PageLog.LogLevelFilter.SelectedIndex = idx;
+        _logFilterReady = true;
+    }
+
+    private void ApplyLogPageChrome(AppLogPage page)
+    {
+        _logPageFromLatest = page.PageFromLatest;
+        _logTotalPages = page.TotalPages;
+        _logKnownTotal = page.TotalCount;
+        PageLog.LogPageText.Text = FormatLogPageText(page.TotalCount, page.PageFromLatest, page.TotalPages);
+        if (LogPrevItem is not null) LogPrevItem.IsEnabled = page.HasOlder;
+        if (LogNextItem is not null) LogNextItem.IsEnabled = page.HasNewer;
+        if (LogLatestItem is not null) LogLatestItem.IsEnabled = page.HasNewer || _logFrom != null || _logTo != null;
+    }
+
+    private string FormatLogPageText(int totalCount, int pageFromLatest, int totalPages)
+    {
+        if (totalCount == 0)
+            return Loc.T("Log.Empty");
+        if (_logFrom != null || _logTo != null)
+        {
+            var from = _logFrom ?? DateTime.MinValue;
+            var to = _logTo ?? DateTime.MaxValue;
+            return pageFromLatest == 0
+                ? string.Format(Loc.T("Log.PageDateLatest"), from, to, totalCount)
+                : string.Format(Loc.T("Log.PageDate"), from, to, pageFromLatest + 1, totalPages, totalCount);
+        }
+        return pageFromLatest == 0
+            ? string.Format(Loc.T("Log.PageLatest"), totalCount)
+            : string.Format(Loc.T("Log.Page"), pageFromLatest + 1, totalPages, totalCount);
+    }
+
+    private bool IsLogLiveMode()
+        => _logPageFromLatest == 0 && _logFrom == null && _logTo == null;
+
+    private void ReplaceLogItems(IReadOnlyList<AppLogEntry> items)
+    {
+        _logItems.Clear();
+        foreach (var e in items)
+            _logItems.Add(e);
+    }
+
+    /// <summary>日志工具条由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多）。</summary>
+    private void ScrollLogToEndQuiet()
+    {
+        var sv = PageLog.LogList.FindDescendantOfType<ScrollViewer>();
+        sv?.ScrollToEnd();
+    }
+
+    private bool LogItemsSameTail(IReadOnlyList<AppLogEntry> items)
+    {
+        if (_logItems.Count != items.Count) return false;
+        if (items.Count == 0) return true;
+        return ReferenceEquals(_logItems[0], items[0])
+               && ReferenceEquals(_logItems[^1], items[^1]);
+    }
+
+    private void RefreshLogPageLive()
+    {
+        if (!IsLogLiveMode()) return;
+        var level = CurrentLogLevelFilter();
+        var stick = _logStickToBottom;
+        var delta = AppLog.DeltaSince(
+            _logWatermark, level, _logProgramId, _logProgramName, AppLog.DefaultPageSize,
+            _logFrom, _logTo);
+        var uiChanged = false;
+
+        if (delta.Reset)
+        {
+            uiChanged = !LogItemsSameTail(delta.Items);
+            if (uiChanged)
+                ReplaceLogItems(delta.Items);
+            _logWatermark = _logItems.Count > 0 ? _logItems[^1] : null;
+            if (uiChanged)
+                _logKnownTotal = Math.Max(_logKnownTotal, _logItems.Count);
+        }
+        else if (delta.Items.Count > 0)
+        {
+            foreach (var e in delta.Items)
+                _logItems.Add(e);
+            _logWatermark = _logItems[^1];
+            _logKnownTotal = Math.Max(_logKnownTotal + delta.Items.Count, _logItems.Count);
+            uiChanged = true;
+        }
+        else
+            return;
+
+        if (!uiChanged)
+            return;
+
+        PageLog.LogPageText.Text = FormatLogPageText(_logKnownTotal, 0, _logTotalPages);
+        if (LogPrevItem is not null) LogPrevItem.IsEnabled = _logKnownTotal > AppLog.DefaultPageSize || _logTotalPages > 1;
+        if (LogNextItem is not null) LogNextItem.IsEnabled = false;
+        if (LogLatestItem is not null) LogLatestItem.IsEnabled = false;
+
+        _logStickToBottom = stick;
+        if (stick)
+            Dispatcher.UIThread.Post(ScrollLogToEndQuiet, DispatcherPriority.Background);
+    }
+
+    private void RefreshLogPage()
+    {
+        var level = CurrentLogLevelFilter();
+        var page = AppLog.GetPage(
+            _logPageFromLatest,
+            AppLog.DefaultPageSize,
+            level,
+            _logProgramId,
+            _logProgramName,
+            _logFrom,
+            _logTo);
+        ApplyLogPageChrome(page);
+        if (page.PageFromLatest == 0 && IsLogLiveMode())
+        {
+            var delta = AppLog.DeltaSince(
+                null, level, _logProgramId, _logProgramName, AppLog.DefaultPageSize, _logFrom, _logTo);
+            if (delta.Items.Count > 0)
+                ReplaceLogItems(delta.Items);
+            else
+                ReplaceLogItems(page.Items);
+            // 始终记下尾部水印；DeltaSince 用 SameEntry 兜底，避免每条日志 Reset 整表
+            _logWatermark = _logItems.Count > 0 ? _logItems[^1] : null;
+            _logStickToBottom = true;
+            Dispatcher.UIThread.Post(ScrollLogToEndQuiet, DispatcherPriority.Loaded);
+        }
+        else
+        {
+            ReplaceLogItems(page.Items);
+            _logWatermark = null;
+            _logStickToBottom = page.PageFromLatest == 0;
+            if (_logStickToBottom)
+                Dispatcher.UIThread.Post(ScrollLogToEndQuiet, DispatcherPriority.Loaded);
+        }
+    }
+
+    internal void LogFilter_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_logFilterReady) return;
+        _logPageFromLatest = 0;
+        if (PageLog.IsVisible)
+            RefreshLogPage();
+    }
+
+    private void LogPrev_Click(object? sender, RoutedEventArgs e)
+    {
+        _logPageFromLatest++;
+        RefreshLogPage();
+    }
+
+    private void LogNext_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_logPageFromLatest > 0)
+            _logPageFromLatest--;
+        RefreshLogPage();
+    }
+
+    private void LogLatest_Click(object? sender, RoutedEventArgs e)
+    {
+        _logFrom = null;
+        _logTo = null;
+        _logPageFromLatest = 0;
+        RefreshLogPage();
+    }
+
+    private async void LogDate_Click(object? sender, RoutedEventArgs e)
+    {
+        var (kind, from, to) = await LogDateRangeDialog.ShowAsync(this, _logFrom, _logTo).ConfigureAwait(true);
+        if (kind == LogDateRangeDialog.ResultKind.Cancel) return;
+        if (kind == LogDateRangeDialog.ResultKind.Clear)
+        {
+            _logFrom = null;
+            _logTo = null;
+        }
+        else
+        {
+            _logFrom = from;
+            _logTo = to;
+        }
+        _logPageFromLatest = 0;
+        RefreshLogPage();
+    }
+
+    private void LogClear_Click(object? sender, RoutedEventArgs e)
+    {
+        AppLog.Clear();
+        _logPageFromLatest = 0;
+        _logTotalPages = 0;
+        _logKnownTotal = 0;
+        _logFrom = null;
+        _logTo = null;
+        _logWatermark = null;
+        _logItems.Clear();
+        PageLog.LogPageText.Text = Loc.T("Log.Empty");
+        if (LogPrevItem is not null) LogPrevItem.IsEnabled = false;
+        if (LogNextItem is not null) LogNextItem.IsEnabled = false;
+        if (LogLatestItem is not null) LogLatestItem.IsEnabled = false;
+    }
+
+    private async void LogDownload_Click(object? sender, RoutedEventArgs e)
+    {
+        var text = AppLog.FormatExport(
+            CurrentLogLevelFilter(),
+            _logProgramId,
+            _logProgramName,
+            _logFrom,
+            _logTo);
+        if (string.IsNullOrEmpty(text))
+        {
+            StatusText.Text = Loc.T("Log.DownloadEmpty");
+            return;
+        }
+
+        try
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = Loc.T("Log.Download"),
+                SuggestedFileName = AppLog.SuggestExportFileName(),
+                DefaultExtension = "txt",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("Text") { Patterns = ["*.txt"] },
+                    new FilePickerFileType("All") { Patterns = ["*.*"] }
+                ]
+            }).ConfigureAwait(true);
+
+            if (file == null) return;
+
+            await using (var stream = await file.OpenWriteAsync().ConfigureAwait(true))
+            await using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                await writer.WriteAsync(text).ConfigureAwait(true);
+
+            var path = file.TryGetLocalPath() ?? file.Name;
+            StatusText.Text = string.Format(Loc.T("Log.DownloadOk"), path);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = string.Format(Loc.T("Log.DownloadFail"), ex.Message);
+        }
+    }
+
+    private void LogCopy_Click(object? sender, RoutedEventArgs e)
+        => _ = CopySelectedLogEntriesAsync();
+
+    internal void LogList_KeyDown(object? sender, KeyEventArgs e)
+    {
+        var mod = e.KeyModifiers;
+        if (e.Key == Key.C && (mod.HasFlag(KeyModifiers.Control) || mod.HasFlag(KeyModifiers.Meta)))
+        {
+            e.Handled = true;
+            _ = CopySelectedLogEntriesAsync();
+        }
+    }
+
+    private async Task CopySelectedLogEntriesAsync()
+    {
+        var selected = PageLog.LogList.SelectedItems?
+            .OfType<AppLogEntry>()
+            .ToList() ?? [];
+        if (selected.Count == 0)
+        {
+            StatusText.Text = Loc.T("Log.CopyEmpty");
+            return;
+        }
+
+        var ordered = _logItems.Where(selected.Contains).Select(entry => entry.Display);
+        var text = string.Join(Environment.NewLine, ordered);
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard == null)
+            {
+                StatusText.Text = Loc.T("Log.CopyEmpty");
+                return;
+            }
+
+            await clipboard.SetTextAsync(text).ConfigureAwait(true);
+            StatusText.Text = string.Format(Loc.T("Log.CopyOk"), selected.Count);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+        }
+    }
+    private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _deviceMgmtMediaToRemote =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in _deviceMgmtProjectRemotes)
+        {
+            var t = (n ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        foreach (var p in _host.ScreenExtend.GetSinkProjectingPeers())
+        {
+            var t = (p ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        if (_host.ScreenExtend.TryGetRelayPeers(out var upstream, out _)
+            && !string.IsNullOrWhiteSpace(upstream))
+            set.Add(upstream.Trim());
+
+        return set;
+    }
+
+    private bool IsDeviceProjectingPeer(string remote)
+        => CollectDeviceProjectingPeers().Contains(remote);
+
+    private void RememberDeviceProjectMediaPeer(string? mediaPeer)
+    {
+        var media = (mediaPeer ?? "").Trim();
+        if (media.Length == 0 || _deviceMgmtMediaToRemote.ContainsKey(media)) return;
+        foreach (var remote in _deviceMgmtProjectRemotes)
+        {
+            if (_deviceMgmtMediaToRemote.Values.Any(v =>
+                    string.Equals(v, remote, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _deviceMgmtMediaToRemote[media] = remote;
+            return;
+        }
+    }
+
+    private void ClearDeviceProjectRemoteAlias(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        _deviceMgmtProjectRemotes.Remove(peer);
+        if (_deviceMgmtMediaToRemote.TryGetValue(peer, out var logical))
+        {
+            _deviceMgmtMediaToRemote.Remove(peer);
+            _deviceMgmtProjectRemotes.Remove(logical);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(logical);
+        }
+
+        foreach (var key in _deviceMgmtMediaToRemote
+                     .Where(kv => string.Equals(kv.Value, peer, StringComparison.OrdinalIgnoreCase))
+                     .Select(kv => kv.Key)
+                     .ToList())
+            _deviceMgmtMediaToRemote.Remove(key);
+    }
+
+    private void OnDeviceProjectSessionEnded(string? peer = null)
+    {
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            RefreshDiscovery();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(peer))
+        {
+            ClearDeviceProjectRemoteAlias(peer);
+            _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
+            RefreshDiscovery();
+            return;
+        }
+
+        if (_host.ScreenExtend.IsActive || _host.ScreenExtend.GetSinkPeers().Count > 0)
+        {
+            RefreshDiscovery();
+            return;
+        }
+
+        foreach (var item in _deviceInventory.Where(i => i.IsProjecting).ToList())
+            _ = _host.Connections.ReleaseAdHocPeerAsync(item.Name);
+        foreach (var n in _deviceMgmtProjectRemotes.ToList())
+            _ = _host.Connections.ReleaseAdHocPeerAsync(n);
+        _deviceMgmtProjectRemotes.Clear();
+        _deviceMgmtMediaToRemote.Clear();
+        RefreshDiscovery();
+    }
+
+    private void RefreshNetworkBreadcrumb()
+    {
+        var onDevices = _networkSubPage == "devices";
+        _networkBreadcrumb.SetItems(
+        [
+            new BreadcrumbSegment
+            {
+                Id = "network",
+                Title = Loc.T("Nav.Network"),
+                IsActive = false,
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "conn",
+                Title = Loc.T("Net.ConnConfigTitle"),
+                IsActive = !onDevices,
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "devices",
+                Title = Loc.T("Net.DeviceMgmtTitle"),
+                IsActive = onDevices,
+                IsClickable = true
+            }
+        ]);
+    }
+
+    private void OnNetworkBreadcrumbClick(BreadcrumbSegment seg)
+    {
+        if (seg.Id is "network" or "conn")
+            ShowNetworkSubPage("conn");
+        else if (seg.Id == "devices")
+            ShowNetworkSubPage("devices");
+    }
+
+    private void ShowNetworkSubPage(string page)
+    {
+        _networkSubPage = page == "devices" ? "devices" : "conn";
+        if (PageNetwork.PanelConnConfig != null)
+            PageNetwork.PanelConnConfig.IsVisible = _networkSubPage == "conn";
+        if (PageNetwork.PanelDeviceMgmt != null)
+            PageNetwork.PanelDeviceMgmt.IsVisible = _networkSubPage == "devices";
+        RefreshNetworkBreadcrumb();
+        // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
+        if (_networkSubPage == "devices")
+            QueueDiscoveryRefresh();
+    }
+
+    internal void DevFilter_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control c || c.Tag is not string tag || !int.TryParse(tag, out var index))
+            return;
+        SetDeviceFilter(index);
+    }
+
+    /// <summary>设备筛选当前项（0 全部 / 1 本地 / 2 远程 / 3 服务）。</summary>
+    private int _devFilterIndex;
+
+    private void SetDeviceFilter(int index)
+    {
+        _devFilterIndex = index;
+        var map = new[] { PageNetwork.DevFilterAll, PageNetwork.DevFilterLocal, PageNetwork.DevFilterRemote, PageNetwork.DevFilterService };
+        for (var i = 0; i < map.Length; i++)
+        {
+            if (map[i] is { } btn)
+                btn.Appearance = i == index ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        }
+        if (IsLoaded) QueueDiscoveryRefresh();
+    }
+
+    private void QueueDiscoveryRefresh()
+    {
+        if (Interlocked.Exchange(ref _discoveryRefreshQueued, 1) != 0)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _discoveryRefreshQueued, 0);
+            RefreshDiscovery();
+        }, DispatcherPriority.Background);
+    }
+    private static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools"];
+
+    /// <summary>构建左侧 GalleryNav 条目（库控件，支持 Fluent/Expanded/Compact）。</summary>
+    private void BuildNavItems()
+    {
+        if (ShellNav is null) return;
+
+        var current = ShellNav.SelectedKey;
+        ShellNav.Items.Clear();
+        ShellNav.Items.Add(GalleryNavEntry.Create("Basic", Loc.T("Nav.Basic"), Symbol.Home));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Network", Loc.T("Nav.Network"), Symbol.Network));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Security", Loc.T("Nav.Security"), Symbol.Security));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Advanced", Loc.T("Nav.Advanced"), Symbol.Advanced));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Log", Loc.T("Nav.Log"), Symbol.Log, footer: true));
+        ShellNav.Items.Add(GalleryNavEntry.Create("About", Loc.T("Btn.About"), Symbol.About, footer: true));
+        ShellNav.Items.Add(GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));
+
+        if (string.IsNullOrEmpty(current) || Array.IndexOf(NavOrder, current) < 0)
+            current = "Basic";
+        ShellNav.SelectedKey = current;
+    }
+
+    private void ShellNav_ItemInvoked(object? sender, GalleryNavItemEventArgs e)
+    {
+        if (e.Entry.CyclesLayout || _syncingNav) return;
+        var index = Array.IndexOf(NavOrder, e.Entry.Key);
+        if (index >= 0)
+            ShowPage(index);
+    }
+
+    private void ShellNav_SearchQueryChanged(object? sender, FlyScreen.Ui.Navigation.GalleryNavSearchEventArgs e)
+        => NavigateBySearch(e.Query);
+
+    private void NavigateBySearch(string? query)
+    {
+        var q = (query ?? "").Trim();
+        if (string.IsNullOrEmpty(q)) return;
+        if (q.Contains("传输") || q.Contains("文件") || q.Contains("共享") || q.Contains("剪贴")) ShowPage(3);
+        else if (q.Contains("网络") || q.Contains("发现") || q.Contains("网卡") || q.Contains("端口")) ShowPage(2);
+        else if (q.Contains("高级") || q.Contains("热键") || q.Contains("选项") || q.Contains("主题")) ShowPage(1);
+        else if (q.Contains("密钥") || q.Contains("安全")) ShowPage(4);
+        else if (q.Contains("程序") || q.Contains("脚本") || q.Contains("python")) ShowPage(8);
+        else if (q.Contains("工具") || q.Contains("共享设备") || q.Contains("摄像头") || q.Contains("麦克风") || q.Contains("扬声器")) ShowPage(9);
+        else if (q.Contains("日志") || q.Contains("错误")) ShowPage(7);
+        else if (q.Contains("关于") || q.Contains("版本")) ShowPage(5);
+        else if (q.Contains("帮助") || q.Contains("更新") || q.Contains("诊断") || q.Contains("修复")) ShowPage(6);
+        else if (q.Contains("布局") || q.Contains("基础")) ShowPage(0);
+    }
+
+    private void Nav_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (_syncingNav) return;
+    }
+
+    private void ShowPage(int index)
+    {
+        _syncingNav = true;
+        try
+        {
+            PageBasic.IsVisible = index == 0;
+            PageOptions.IsVisible = index == 1;
+            PageNetwork.IsVisible = index == 2;
+            PageTransfer.IsVisible = index == 3;
+            PageSecurity.IsVisible = index == 4;
+            PageAbout.IsVisible = index == 5;
+            PageHelp.IsVisible = index == 6;
+            PageLog.IsVisible = index == 7;
+            PagePrograms.IsVisible = index == 8;
+            PageTools.IsVisible = index == 9;
+
+            if (index >= 0 && index < NavOrder.Length)
+                ShellNav.SelectedKey = NavOrder[index];
+        }
+        finally
+        {
+            _syncingNav = false;
+        }
+
+        if (index == 5)
+            RefreshAboutPage();
+        else if (index == 6)
+            ShowHelpDocument();
+        else if (index == 7)
+        {
+            if (!_openProgramLog)
+            {
+                _logProgramId = null;
+                _logProgramName = null;
+            }
+            _openProgramLog = false;
+            RefreshLogHint();
+            RefreshLogPage();
+        }
+        else if (index == 8)
+        {
+            RefreshProgramsPage();
+        }
+        else if (index == 9)
+            RefreshToolsPage();
+    }
+    private static MachineSlot? SlotFromControl(Control? c)
+    {
+        while (c != null)
+        {
+            if (c.DataContext is MachineSlot dc) return dc;
+            if (c.Tag is MachineSlot tag) return tag;
+            c = c.GetVisualParent() as Control;
         }
 
         return null;
     }
 
+    internal void SlotCard_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control c) return;
+        var slot = SlotFromControl(c);
+        if (slot == null) return;
+
+        // 按下只改选中态，不刷状态栏（避免拖动时反复弹「已选中」）
+        SelectSlot(slot, announce: false);
+
+        var now = Environment.TickCount64;
+        var isDouble = e.ClickCount >= 2
+                       || (ReferenceEquals(slot, _lastClickSlot) && now - _lastClickTicks < 400);
+        _lastClickSlot = slot;
+        _lastClickTicks = now;
+
+        if (isDouble)
+        {
+            e.Handled = true;
+            ClearDragState();
+            TryRemoveSlot(slot);
+            return;
+        }
+
+        if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
+        _dragSlot = slot;
+        _dragSourceVisual = c;
+        _dragStarted = false;
+        _dragStart = e.GetPosition(this);
+        e.Pointer.Capture(c);
+        e.Handled = true;
+    }
+
+    internal void SlotCard_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragSlot == null) return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            FinishSlotDrag(e, commit: false);
+            return;
+        }
+
+        var pos = e.GetPosition(this);
+        if (!_dragStarted)
+        {
+            if (Math.Abs(pos.X - _dragStart.X) < 6 && Math.Abs(pos.Y - _dragStart.Y) < 6)
+                return;
+
+            // 自管拖拽：不走系统 DnD（X11 上慢且无拖影）
+            _dragStarted = true;
+            SuppressSlotTooltips();
+            _dragSourceVisual?.Classes.Add("slot-dragging");
+            _savedCursor = Cursor;
+            _dragCursorActive = true;
+            Cursor = new Cursor(StandardCursorType.DragMove);
+            ShowDragGhost(_dragSlot, _dragSourceVisual, e.GetPosition(DragGhostLayer));
+        }
+        else
+        {
+            MoveDragGhost(e.GetPosition(DragGhostLayer));
+            UpdateDropHighlight(pos);
+        }
+
+        e.Handled = true;
+    }
+
+    internal void SlotCard_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        FinishSlotDrag(e, commit: true);
+    }
+
+    internal void SlotCard_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        // 失焦/切窗时可能没有 Released，仍要清拖拽光标
+        if (_dragSlot == null && !_dragCursorActive) return;
+        ClearDragState();
+    }
+
+    private void FinishSlotDrag(PointerEventArgs e, bool commit)
+    {
+        var wasDragging = _dragStarted;
+        var src = _dragSlot;
+        var pos = e.GetPosition(this);
+
+        if (wasDragging && commit && src != null)
+        {
+            var targetBorder = HitTestSlotBorder(pos);
+            var target = SlotFromControl(targetBorder);
+            if (target != null && !ReferenceEquals(src, target))
+            {
+                SwapSlotData(src, target);
+                SyncSlotLocalFlags();
+                RefreshPositionLabels();
+                RefreshSlotBoundRemotes();
+                PersistSlots();
+                StatusText.Text = "已互换布局位置（点「应用」同步到其他电脑）";
+                SelectSlot(target, announce: false);
+            }
+        }
+        else if (!wasDragging && commit && src != null)
+        {
+            // 单击才提示选中
+            SelectSlot(src, announce: true);
+        }
+
+        ClearDragState();
+        try { e.Pointer.Capture(null); } catch { /* ignore */ }
+        e.Handled = true;
+    }
+
+    private void ClearDragState()
+    {
+        _dragSlot = null;
+        _dragStarted = false;
+        HideDragGhost();
+        ClearDragHighlights();
+        if (_dragSourceVisual != null)
+        {
+            _dragSourceVisual.Classes.Remove("slot-dragging");
+            _dragSourceVisual = null;
+        }
+
+        // 默认 Cursor 常为 null，不能用 _savedCursor!=null 判断是否改过光标
+        if (_dragCursorActive)
+        {
+            Cursor = _savedCursor ?? Cursor.Default;
+            _savedCursor = null;
+            _dragCursorActive = false;
+        }
+    }
+
+    /// <summary>拖动中关闭可能残留的 tip，避免跟指针闪烁。</summary>
+    private void SuppressSlotTooltips()
+    {
+        if (PageBasic.MachineMatrix == null) return;
+        foreach (var c in PageBasic.MachineMatrix.GetVisualDescendants().OfType<Control>())
+        {
+            ToolTip.SetIsOpen(c, false);
+            ToolTip.SetTip(c, null);
+        }
+    }
+
+    private void ClearDragHighlights()
+    {
+        if (_dragHighlight != null)
+        {
+            _dragHighlight.Classes.Remove("slot-drop-target");
+            _dragHighlight = null;
+        }
+
+        foreach (var s in _slots)
+            s.IsDropTarget = false;
+    }
+
+    private void UpdateDropHighlight(Point windowPos)
+    {
+        var border = HitTestSlotBorder(windowPos);
+        if (border != null && (ReferenceEquals(border, _dragSourceVisual) || border.Classes.Contains("slot-dragging")))
+            border = null;
+
+        if (ReferenceEquals(border, _dragHighlight)) return;
+        ClearDragHighlights();
+        if (border == null) return;
+        border.Classes.Add("slot-drop-target");
+        _dragHighlight = border;
+        if (border.DataContext is MachineSlot slot)
+            slot.IsDropTarget = true;
+    }
+
+    private Border? HitTestSlotBorder(Point windowPos)
+    {
+        // 幽灵层不参与命中；从窗口命中结果向上找 slot
+        var hit = this.InputHitTest(windowPos);
+        return FindSlotBorder(hit as Visual);
+    }
+
+    private void ShowDragGhost(MachineSlot slot, Control? source, Point posInLayer)
+    {
+        HideDragGhost();
+        if (DragGhostLayer == null) return;
+
+        var w = source is { Bounds.Width: > 8 } ? source.Bounds.Width : 120;
+        var h = source is { Bounds.Height: > 8 } ? source.Bounds.Height : 88;
+        var blue = TryBrush("Blue") ?? Brushes.DodgerBlue;
+        var bg = TryBrush("BlueSoft") ?? TryBrush("CardBg") ?? Brushes.White;
+        var text = TryBrush("Text") ?? Brushes.Black;
+
+        // 轻量幽灵：无阴影，减少每帧绘制开销
+        _dragGhost = new Border
+        {
+            Width = w,
+            Height = h,
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(2),
+            BorderBrush = blue,
+            Background = bg,
+            Opacity = 0.88,
+            Padding = new Thickness(8),
+            IsHitTestVisible = false,
+            Child = new TextBlock
+            {
+                Text = slot.DisplayName,
+                FontSize = 12,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = text,
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            }
+        };
+
+        Canvas.SetLeft(_dragGhost, posInLayer.X - w / 2);
+        Canvas.SetTop(_dragGhost, posInLayer.Y - h / 2);
+        DragGhostLayer.Children.Add(_dragGhost);
+    }
+
+    private void MoveDragGhost(Point posInLayer)
+    {
+        if (_dragGhost == null) return;
+        Canvas.SetLeft(_dragGhost, posInLayer.X - _dragGhost.Width / 2);
+        Canvas.SetTop(_dragGhost, posInLayer.Y - _dragGhost.Height / 2);
+    }
+
+    private void HideDragGhost()
+    {
+        if (_dragGhost == null) return;
+        DragGhostLayer?.Children.Remove(_dragGhost);
+        _dragGhost = null;
+    }
+
+    private static IBrush? TryBrush(string key)
+    {
+        if (Application.Current?.TryGetResource(key, Application.Current.ActualThemeVariant, out var r) == true
+            && r is IBrush b)
+            return b;
+        return null;
+    }
+
+    private static Border? FindSlotBorder(Visual? v)
+    {
+        while (v != null)
+        {
+            if (v is Border b && (b.DataContext is MachineSlot || b.Classes.Contains("slot")))
+                return b;
+            v = v.GetVisualParent();
+        }
+
+        return null;
+    }
+
+    private static void SwapSlotData(MachineSlot a, MachineSlot b)
+    {
+        (a.Name, b.Name) = (b.Name, a.Name);
+        (a.Enabled, b.Enabled) = (b.Enabled, a.Enabled);
+        (a.IsLocal, b.IsLocal) = (b.IsLocal, a.IsLocal);
+        (a.ResolvedIp, b.ResolvedIp) = (b.ResolvedIp, a.ResolvedIp);
+        var outA = a.OutboundOk;
+        var inA = a.InboundOk;
+        a.OutboundOk = b.OutboundOk;
+        a.InboundOk = b.InboundOk;
+        b.OutboundOk = outA;
+        b.InboundOk = inA;
+        a.RefreshStatus();
+        b.RefreshStatus();
+    }
+    internal void RemoveSelectedMachine_Click(object? sender, RoutedEventArgs e)
+    {
+        var selected = _selectedSlot ?? _slots.FirstOrDefault(s => s.IsSelected);
+        if (selected == null)
+        {
+            StatusText.Text = "请先单击选中一张电脑卡片";
+            return;
+        }
+
+        TryRemoveSlot(selected);
+    }
+
+    private void SelectSlot(MachineSlot slot, bool announce = true)
+    {
+        _selectedSlot = slot;
+        foreach (var s in _slots)
+            s.IsSelected = ReferenceEquals(s, slot);
+        if (!announce) return;
+        StatusText.Text = string.IsNullOrWhiteSpace(slot.Name)
+            ? $"已选中空位（{slot.PositionLabel}）"
+            : $"已选中 {slot.DisplayName}（{slot.PositionLabel}）";
+    }
+
+    private void TryRemoveSlot(MachineSlot slot)
+    {
+        if (slot.IsLocal)
+        {
+            StatusText.Text = "本机不能从布局中移除";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(slot.Name))
+        {
+            StatusText.Text = "该位置已经是空位";
+            return;
+        }
+
+        var name = slot.Name;
+        slot.Name = "";
+        slot.Enabled = false;
+        slot.IsLocal = false;
+        slot.ResolvedIp = "";
+        slot.OutboundOk = false;
+        slot.InboundOk = false;
+        slot.RefreshStatus();
+        PersistSlots();
+        RefreshDiscovery();
+        StatusText.Text = $"已移除 {name}，将从所有已连接电脑布局中踢出";
+        _ = RemovePeerAndSyncAsync(name);
+    }
+
+    private void TryAddPeer(DiscoveredPeer peer)
+    {
+        if (string.Equals(peer.MachineName, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
+        {
+            StatusText.Text = "不能添加本机";
+            return;
+        }
+
+        if (_host.Connections.IsLayoutIneligiblePeer(peer.MachineName)
+            || peer.Origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Service)
+        {
+            StatusText.Text = $"{peer.MachineName} 是远程设备，不能加入电脑布局；请在设备管理中投影";
+            return;
+        }
+
+        if (_slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase)))
+        {
+            StatusText.Text = $"{peer.MachineName} 已在布局中";
+            return;
+        }
+
+        var empty = _slots.FirstOrDefault(s => string.IsNullOrWhiteSpace(s.Name));
+        if (empty == null)
+        {
+            StatusText.Text = "没有空的机器槽位（最多 4 台），请先移除一台电脑。";
+            return;
+        }
+
+        empty.Enabled = true;
+        empty.Name = peer.MachineName;
+        empty.ResolvedIp = peer.Ip;
+        empty.IsLocal = false;
+        empty.OutboundOk = false;
+        empty.InboundOk = false;
+        empty.RefreshStatus();
+        PersistSlots();
+        _host.Connections.ArmLayoutJoin(peer.MachineName);
+        RefreshDiscovery();
+        StatusText.Text = $"已添加 {peer.MachineName}，正在与对端合并布局";
+        _ = RestartAfterSlotChangeAsync(merge: true);
+    }
+
+    private void PersistSlots()
+    {
+        var s = _host.Settings;
+        s.MachineSlots = _slots
+            .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : x.Name.Trim())
+            .ToList();
+        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
+        s.EnsureLocalMachineSlot();
+        s.Save();
+        SyncSlotLocalFlags();
+    }
+
+    private void SyncSlotLocalFlags()
+    {
+        foreach (var slot in _slots)
+        {
+            slot.IsLocal = string.Equals(slot.Name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
+            if (slot.IsLocal) slot.RefreshStatus();
+        }
+    }
+
+    private async Task RestartAfterSlotChangeAsync(bool merge)
+    {
+        try
+        {
+            if (merge)
+                await _host.BroadcastLayoutMergeAsync().ConfigureAwait(true);
+            else
+                await _host.BroadcastLayoutSyncAsync().ConfigureAwait(true);
+            await _host.Connections.RefreshConfiguredPeersAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private async Task RemovePeerAndSyncAsync(string removedPeer)
+    {
+        try
+        {
+            await _host.Connections.DropPeerAsync(removedPeer).ConfigureAwait(true);
+            await _host.BroadcastLayoutSyncAsync().ConfigureAwait(true);
+            await _host.Connections.PruneUnconfiguredLinksAsync().ConfigureAwait(true);
+            // Desktop 壳无 InputRouter；被踢/仅本机时由各平台 Host 的 LayoutSync 回调恢复光标
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    private void OnPeerLinkChanged(string name, bool outbound, bool inbound)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var slot = _slots.FirstOrDefault(s =>
+                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (slot == null) return;
+            slot.OutboundOk = outbound;
+            slot.InboundOk = inbound;
+            var ip = _host.Connections.Discovery.FindIp(name);
+            if (ip != null) slot.ResolvedIp = ip;
+        });
+    }
+    private List<DiscoveredPeer> UnusedDiscoveredPeers()
+    {
+        var used = new HashSet<string>(
+            _slots.Where(s => !string.IsNullOrWhiteSpace(s.Name)).Select(s => s.Name),
+            StringComparer.OrdinalIgnoreCase);
+        used.Add(LocalPeerIdentity.MachineName);
+        return _host.Connections.Discovery.GetPeers()
+            .Where(p => !string.IsNullOrWhiteSpace(p.MachineName) && !used.Contains(p.MachineName))
+            .ToList();
+    }
+
+    private void DiscoveryList_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (PageNetwork.DiscoveryList.SelectedItem is DiscoveredPeer peer)
+            TryAddPeer(peer);
+    }
+
+    private void AddDiscovered_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { Tag: DiscoveredPeer peer })
+            TryAddPeer(peer);
+        else if (PageNetwork.DiscoveryList.SelectedItem is DiscoveredPeer selected)
+            TryAddPeer(selected);
+    }
+
+    internal async void AddMachine_Click(object? sender, RoutedEventArgs e)
+    {
+        var unused = UnusedDiscoveredPeers();
+        if (unused.Count == 0)
+        {
+            ShowPage(2);
+            ShowNetworkSubPage("devices");
+            RefreshDiscovery();
+            StatusText.Text = "暂无新发现的电脑，请先刷新发现或确认对端已启动";
+            return;
+        }
+
+        if (unused.Count == 1)
+        {
+            TryAddPeer(unused[0]);
+            return;
+        }
+
+        var menu = new ContextMenu();
+        foreach (var peer in unused)
+        {
+            var item = new MenuItem
+            {
+                Header = string.IsNullOrEmpty(peer.Ip) ? peer.MachineName : $"{peer.MachineName}  ({peer.Ip})",
+                Tag = peer
+            };
+            item.Click += (_, _) =>
+            {
+                if (item.Tag is DiscoveredPeer p) TryAddPeer(p);
+            };
+            menu.Items.Add(item);
+        }
+
+        if (sender is Control c)
+        {
+            menu.Open(c);
+        }
+    }
+    private void BuildPlatformActions()
+    {
+        TitlePlatformActionsPanel.Children.Clear();
+        foreach (var (label, icon, invoke) in _host.PlatformActions)
+        {
+            var iconCode = ResolvePlatformActionIcon(icon);
+            IBrush? fg = null;
+            if (Application.Current?.TryGetResource("Text", ActualThemeVariant, out var fgRes) == true && fgRes is IBrush b)
+                fg = b;
+            var btn = new Button
+            {
+                Content = AvaloniaIcon.Create(iconCode, fg ?? Brushes.Gray, 16),
+                Classes = { "link" },
+                Width = 36,
+                Height = 32,
+                Padding = new Thickness(0),
+                Margin = new Thickness(0)
+            };
+            ToolTip.SetTip(btn, label);
+            btn.Click += (_, _) => invoke();
+            TitlePlatformActionsPanel.Children.Add(btn);
+        }
+    }
+
+    private void LoadUiFromSettings()
+    {
+        var s = _host.Settings;
+        s.EnsureLocalMachineSlot();
+        SetSecurityKey(s.SecurityKey);
+        _twoRowLayout = s.TwoRow;
+        SetLayoutSegIndex(_twoRowLayout ? 1 : 0, apply: false);
+        PageOptions.WrapMouseCheck.IsChecked = s.WrapMouse;
+        PageOptions.ShareClipboardCheck.IsChecked = s.ShareClipboard;
+        PageOptions.TransferFileCheck.IsChecked = s.TransferFile;
+        PageOptions.HideMouseCheck.IsChecked = s.HideMouseAtEdge;
+        PageOptions.DrawCursorCheck.IsChecked = s.DrawMouseCursor;
+        PageOptions.SameSubnetCheck.IsChecked = s.SameSubnetOnly;
+        PageOptions.ShowStatusCheck.IsChecked = s.ShowStatusMessages;
+        PageOptions.BlockSaverCheck.IsChecked = s.BlockScreenSaver;
+        PageOptions.ReleaseAllIdleCheck.IsChecked = s.ReleaseWhenAllIdle;
+        RefreshIdleActiveCombo(s.IdleActiveSeconds);
+        PageOptions.MoveRelCheck.IsChecked = s.MoveMouseRelatively;
+        PageOptions.BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
+        PageOptions.EasyMouseCheck.IsChecked = s.EasyMouse;
+        if (PageHelp.HelpResetServiceBtn != null)
+            PageHelp.HelpResetServiceBtn.IsVisible = _host.SupportsGuardReset;
+        LoadEdgeCrossModeUi(s.EdgeCrossMode);
+
+        // 以实际自启状态为准，禁止 settings OR 强制写回
+        var autoStart = _host.SupportsAutoStart && _host.GetAutoStartEnabled();
+        PageOptions.AutoStartCheck.IsChecked = autoStart;
+        if (_host.SupportsAutoStart && s.AutoStart != autoStart)
+        {
+            s.AutoStart = autoStart;
+            s.Save();
+        }
+
+        PageNetwork.TcpPortBox.Text = s.TcpPort.ToString();
+        PageNetwork.UdpPortBox.Text = s.UdpPort.ToString();
+        if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
+            s.Save();
+        ReloadEndpointListFromSettings();
+        PageOptions.HotF.IsChecked = s.SwitchHotkeyMode == 0;
+        PageOptions.HotNum.IsChecked = s.SwitchHotkeyMode == 1;
+        PageOptions.HotOff.IsChecked = s.SwitchHotkeyMode == 2;
+        PageOptions.HkSettings.Text = s.HotkeySettings;
+        PageOptions.HkReconnect.Text = s.HotkeyReconnect;
+        PageOptions.HkExit.Text = s.HotkeyExit;
+        PageOptions.HkLock.Text = s.HotkeyLock;
+
+        PageOptions.LanguageCombo.ItemsSource = Loc.Languages;
+        var lang = Loc.Languages.FirstOrDefault(l =>
+                       string.Equals(l.Code, s.UiLanguage, StringComparison.OrdinalIgnoreCase))
+                   ?? Loc.Languages[0];
+        PageOptions.LanguageCombo.SelectedItem = lang;
+        Loc.SetCulture(lang.Code);
+
+        BindThemeCombo(s.UiTheme);
+        UiWallpaperStore.ApplyThemePolicy(
+            s,
+            DesktopThemeService.SupportsWallpaper(s.UiTheme),
+            switchedOntoWallpaperTheme: false);
+        DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
+        RefreshWallpaperUi();
+
+        Title = Loc.T("App.Name");
+        ApplyLocalizedChrome();
+
+        _slots.Clear();
+        for (var i = 0; i < 4; i++)
+        {
+            var name = i < s.MachineSlots.Count ? s.MachineSlots[i] : "";
+            var isLocal = string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
+            _slots.Add(new MachineSlot
+            {
+                Index = i,
+                Name = string.IsNullOrWhiteSpace(name) ? "" : name,
+                Enabled = !string.IsNullOrWhiteSpace(name),
+                IsLocal = isLocal,
+                StatusText = isLocal
+                    ? Loc.T("Slot.Local")
+                    : (string.IsNullOrWhiteSpace(name) ? Loc.T("Slot.Disconnected") : Loc.T("Slot.RetryConnect"))
+            });
+        }
+
+        PageSecurity.SecurityKeyBox.IsPasswordRevealed = false;
+        ApplyLayoutGrid();
+        RefreshPositionLabels();
+        RefreshSlotBoundRemotes();
+        var local = _slots.FirstOrDefault(x => x.IsLocal) ?? _slots.FirstOrDefault();
+        if (local != null) SelectSlot(local, announce: false);
+        ShowPage(0);
+
+        // 取差异基线：此后控件对设置对象的任何直接改动都能在「应用」时被检出
+        _settingsBaseline = SettingsSnapshot.Capture(s);
+    }
+    private void BindThemeCombo(string? selectedId)
+    {
+        var items = DesktopThemeService.Options
+            .Select(t => new ThemeListItem(t.Id, Loc.T(t.DisplayLocKey)))
+            .ToList();
+        PageOptions.ThemeCombo.ItemsSource = items;
+        PageOptions.ThemeCombo.SelectedItem = items.FirstOrDefault(i =>
+                                      string.Equals(i.Id, selectedId, StringComparison.OrdinalIgnoreCase))
+                                  ?? items.FirstOrDefault();
+    }
+
+    private void RefreshThemeComboLabels()
+    {
+        var id = PageOptions.ThemeCombo.SelectedItem is ThemeListItem cur ? cur.Id : DesktopThemeService.Current;
+        BindThemeCombo(id);
+    }
+
+    internal void ThemeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+        => RefreshWallpaperUi();
+
+    private void RefreshWallpaperUi()
+    {
+        if (PageOptions.WallpaperPanel == null || PageOptions.WallpaperPathText == null) return;
+        var themeId = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
+        PageOptions.WallpaperPanel.IsVisible = DesktopThemeService.SupportsWallpaper(themeId);
+        var name = UiWallpaperStore.DisplayName(_host.Settings.UiWallpaperPath);
+        PageOptions.WallpaperPathText.Text = string.IsNullOrEmpty(name) ? Loc.T("Sys.WallpaperNone") : name;
+    }
+
+    internal async void WallpaperPick_Click(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Loc.T("Sys.Wallpaper"),
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Image")
+                {
+                    Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp"]
+                }
+            ]
+        });
+        var file = files.FirstOrDefault();
+        if (file == null) return;
+        var local = file.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(local)) return;
+        var rel = UiWallpaperStore.Import(local, out var err);
+        if (rel == null)
+        {
+            if (StatusText != null)
+                StatusText.Text = string.Format(Loc.T("Sys.WallpaperImportFail"), err ?? "");
+            return;
+        }
+
+        _host.Settings.UiWallpaperPath = rel;
+        _host.Settings.UiWallpaperCleared = false;
+        _host.Settings.Save();
+        RefreshWallpaperUi();
+        var themeId = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
+        if (DesktopThemeService.SupportsWallpaper(themeId))
+            DesktopThemeService.Apply(themeId, this, _host.Settings.UiWallpaperPath);
+    }
+
+    internal void WallpaperClear_Click(object? sender, RoutedEventArgs e)
+    {
+        _host.Settings.UiWallpaperPath = "";
+        _host.Settings.UiWallpaperCleared = true;
+        UiWallpaperStore.ClearFiles();
+        _host.Settings.Save();
+        RefreshWallpaperUi();
+        var themeId = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
+        DesktopThemeService.Apply(themeId, this, null);
+    }
+
+    private sealed record ThemeListItem(string Id, string Display)
+    {
+        public override string ToString() => Display;
+    }
     private async void OnOpened(object? sender, EventArgs e)
     {
         UpdateWindowCornerRadius();
@@ -595,17 +3625,17 @@ public partial class MainWindow : Window
             FontFamily = ff;
 
         LoadUiFromSettings();
-        MachineMatrix.ItemsSource = _slots;
-        EndpointList.ItemsSource = _endpoints;
-        DeviceInventoryList.ItemsSource = _deviceInventory;
-        NetworkBreadcrumbHost.Children.Clear();
-        NetworkBreadcrumbHost.Children.Add(_networkBreadcrumb);
+        PageBasic.MachineMatrix.ItemsSource = _slots;
+        PageNetwork.EndpointList.ItemsSource = _endpoints;
+        PageNetwork.DeviceInventoryList.ItemsSource = _deviceInventory;
+        PageNetwork.NetworkBreadcrumbHost.Children.Clear();
+        PageNetwork.NetworkBreadcrumbHost.Children.Add(_networkBreadcrumb);
         _networkBreadcrumb.SegmentClicked += (_, e) => OnNetworkBreadcrumbClick(e.Segment);
         RefreshNetworkBreadcrumb();
-        TransferList.ItemsSource = _host.TransferItems;
+        PageTransfer.TransferList.ItemsSource = _host.TransferItems;
         _host.TransferItems.CollectionChanged += (_, _) =>
-            TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
-        TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
+            PageTransfer.TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
+        PageTransfer.TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
         BuildPlatformActions();
         RefreshNics();
         RefreshDiscovery();
@@ -632,8 +3662,8 @@ public partial class MainWindow : Window
             if (PageLog.IsVisible && IsLogLiveMode())
                 RefreshLogPageLive();
         });
-        LogList.ItemsSource = _logItems;
-        LogList.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => _logStickToBottom = false, RoutingStrategies.Tunnel);
+        PageLog.LogList.ItemsSource = _logItems;
+        PageLog.LogList.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => _logStickToBottom = false, RoutingStrategies.Tunnel);
         _host.LayoutSyncedFromPeer += from => Dispatcher.UIThread.Post(() =>
         {
             ApplyLayoutFromSettings();
@@ -696,7 +3726,7 @@ public partial class MainWindow : Window
         _refreshTimer.Start();
 
         HideTrayBtn.IsVisible = _host.SupportsTray;
-        AutoStartCheck.IsEnabled = _host.SupportsAutoStart;
+        PageOptions.AutoStartCheck.IsEnabled = _host.SupportsAutoStart;
         EnsureDesktopTray();
 
         if (_host.Settings.CheckUpdatesOnStartup)
@@ -959,9 +3989,9 @@ public partial class MainWindow : Window
     private void ApplySwitchHotkeyRadiosFromSettings()
     {
         var mode = _host.Settings.SwitchHotkeyMode;
-        HotF.IsChecked = mode == 0;
-        HotNum.IsChecked = mode == 1;
-        HotOff.IsChecked = mode == 2;
+        PageOptions.HotF.IsChecked = mode == 0;
+        PageOptions.HotNum.IsChecked = mode == 1;
+        PageOptions.HotOff.IsChecked = mode == 2;
     }
 
     private static NativeMenuItem TrayItem(string header, Action action, byte[]? iconPng = null)
@@ -1015,868 +4045,181 @@ public partial class MainWindow : Window
 
         _trayIcon = null;
     }
-
-    private void BuildPlatformActions()
+    private void BuildToolBars()
     {
-        TitlePlatformActionsPanel.Children.Clear();
-        foreach (var (label, icon, invoke) in _host.PlatformActions)
-        {
-            var iconCode = ResolvePlatformActionIcon(icon);
-            IBrush? fg = null;
-            if (Application.Current?.TryGetResource("Text", ActualThemeVariant, out var fgRes) == true && fgRes is IBrush b)
-                fg = b;
-            var btn = new Button
-            {
-                Content = AvaloniaIcon.Create(iconCode, fg ?? Brushes.Gray, 16),
-                Classes = { "link" },
-                Width = 36,
-                Height = 32,
-                Padding = new Thickness(0),
-                Margin = new Thickness(0)
-            };
-            ToolTip.SetTip(btn, label);
-            btn.Click += (_, _) => invoke();
-            TitlePlatformActionsPanel.Children.Add(btn);
-        }
+        BuildProgToolBar();
+        BuildLogToolBar();
     }
 
-    private void LoadUiFromSettings()
+    private void BuildProgToolBar()
     {
-        var s = _host.Settings;
-        s.EnsureLocalMachineSlot();
-        SetSecurityKey(s.SecurityKey);
-        _twoRowLayout = s.TwoRow;
-        SetLayoutSegIndex(_twoRowLayout ? 1 : 0, apply: false);
-        WrapMouseCheck.IsChecked = s.WrapMouse;
-        ShareClipboardCheck.IsChecked = s.ShareClipboard;
-        TransferFileCheck.IsChecked = s.TransferFile;
-        HideMouseCheck.IsChecked = s.HideMouseAtEdge;
-        DrawCursorCheck.IsChecked = s.DrawMouseCursor;
-        SameSubnetCheck.IsChecked = s.SameSubnetOnly;
-        ShowStatusCheck.IsChecked = s.ShowStatusMessages;
-        BlockSaverCheck.IsChecked = s.BlockScreenSaver;
-        ReleaseAllIdleCheck.IsChecked = s.ReleaseWhenAllIdle;
-        RefreshIdleActiveCombo(s.IdleActiveSeconds);
-        MoveRelCheck.IsChecked = s.MoveMouseRelatively;
-        BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
-        EasyMouseCheck.IsChecked = s.EasyMouse;
-        if (HelpResetServiceBtn != null)
-            HelpResetServiceBtn.IsVisible = _host.SupportsGuardReset;
-        LoadEdgeCrossModeUi(s.EdgeCrossMode);
+        if (PagePrograms.ProgToolBar is null) return;
 
-        // 以实际自启状态为准，禁止 settings OR 强制写回
-        var autoStart = _host.SupportsAutoStart && _host.GetAutoStartEnabled();
-        AutoStartCheck.IsChecked = autoStart;
-        if (_host.SupportsAutoStart && s.AutoStart != autoStart)
-        {
-            s.AutoStart = autoStart;
-            s.Save();
-        }
-
-        TcpPortBox.Text = s.TcpPort.ToString();
-        UdpPortBox.Text = s.UdpPort.ToString();
-        if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
-            s.Save();
-        ReloadEndpointListFromSettings();
-        HotF.IsChecked = s.SwitchHotkeyMode == 0;
-        HotNum.IsChecked = s.SwitchHotkeyMode == 1;
-        HotOff.IsChecked = s.SwitchHotkeyMode == 2;
-        HkSettings.Text = s.HotkeySettings;
-        HkReconnect.Text = s.HotkeyReconnect;
-        HkExit.Text = s.HotkeyExit;
-        HkLock.Text = s.HotkeyLock;
-
-        LanguageCombo.ItemsSource = Loc.Languages;
-        var lang = Loc.Languages.FirstOrDefault(l =>
-                       string.Equals(l.Code, s.UiLanguage, StringComparison.OrdinalIgnoreCase))
-                   ?? Loc.Languages[0];
-        LanguageCombo.SelectedItem = lang;
-        Loc.SetCulture(lang.Code);
-
-        BindThemeCombo(s.UiTheme);
-        UiWallpaperStore.ApplyThemePolicy(
-            s,
-            DesktopThemeService.SupportsWallpaper(s.UiTheme),
-            switchedOntoWallpaperTheme: false);
-        DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
-        RefreshWallpaperUi();
-
-        Title = Loc.T("App.Name");
-        ApplyLocalizedChrome();
-
-        _slots.Clear();
-        for (var i = 0; i < 4; i++)
-        {
-            var name = i < s.MachineSlots.Count ? s.MachineSlots[i] : "";
-            var isLocal = string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-            _slots.Add(new MachineSlot
-            {
-                Index = i,
-                Name = string.IsNullOrWhiteSpace(name) ? "" : name,
-                Enabled = !string.IsNullOrWhiteSpace(name),
-                IsLocal = isLocal,
-                StatusText = isLocal
-                    ? Loc.T("Slot.Local")
-                    : (string.IsNullOrWhiteSpace(name) ? Loc.T("Slot.Disconnected") : Loc.T("Slot.RetryConnect"))
-            });
-        }
-
-        SecurityKeyBox.IsPasswordRevealed = false;
-        ApplyLayoutGrid();
-        RefreshPositionLabels();
-        RefreshSlotBoundRemotes();
-        var local = _slots.FirstOrDefault(x => x.IsLocal) ?? _slots.FirstOrDefault();
-        if (local != null) SelectSlot(local, announce: false);
-        ShowPage(0);
-
-        // 取差异基线：此后控件对设置对象的任何直接改动都能在「应用」时被检出
-        _settingsBaseline = SettingsSnapshot.Capture(s);
+        PagePrograms.ProgToolBar.Items.Clear();
+        PagePrograms.ProgToolBar.Items.Add(CreateToolItem(Symbol.Add, Loc.T("Prog.Add"), ProgAdd_Click));
+        PagePrograms.ProgToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Prog.Delete"), ProgDelete_Click));
+        PagePrograms.ProgToolBar.Items.Add(CreateToolItem(Symbol.Play, Loc.T("Prog.Start"), ProgStart_Click));
+        PagePrograms.ProgToolBar.Items.Add(CreateToolItem(Symbol.Stop, Loc.T("Prog.Stop"), ProgStop_Click));
     }
 
-    private void ApplyLocalizedChrome()
+    private void BuildLogToolBar()
     {
-        BuildNavItems();
-        ToolsTitleText.Text = Loc.T("Tool.Title");
-        ToolsHintText.Text = Loc.T("Tool.Hint");
-        if (ToolsImportBtn != null)
-            ToolsImportBtn.Content = Loc.T("Tool.Import");
-        LogTitleText.Text = Loc.T("Log.Title");
-        RefreshToolsPage();
-        BuildToolBars();
-        EnsureLogLevelFilterItems();
-        RefreshLogHint();
-        ProgTitleText.Text = Loc.T("Prog.Title");
-        ProgHintText.Text = Loc.T("Prog.Hint");
-        ProgColName.Text = Loc.T("Prog.ColName");
-        ProgColLang.Text = Loc.T("Prog.ColLang");
-        ProgColSize.Text = Loc.T("Prog.ColSize");
-        ProgColStatus.Text = Loc.T("Prog.ColStatus");
-        ProgColActions.Text = Loc.T("Prog.ColActions");
-        HelpDocBtn.Content = Loc.T("Help.ShowDoc");
-        RefreshHelpToolbarLabels();
-        RefreshAboutPage();
-        if (PageHelp.IsVisible)
-            ShowHelpDocument();
-        ApplyBtn.Content = Loc.T("Btn.Apply");
-        HideTrayBtn.Content = Loc.T("Btn.HideTray");
-        ExitBtn.Content = Loc.T("Btn.Exit");
-        if (SysTitleText != null) SysTitleText.Text = Loc.T("Sys.Title");
-        if (SysStyleLabel != null) SysStyleLabel.Text = Loc.T("Sys.Style");
-        if (SysLangLabel != null) SysLangLabel.Text = Loc.T("Sys.Language");
-        if (SysWallpaperLabel != null) SysWallpaperLabel.Text = Loc.T("Sys.Wallpaper");
-        if (WallpaperPickBtn != null) WallpaperPickBtn.Content = Loc.T("Sys.WallpaperPick");
-        if (WallpaperClearBtn != null) WallpaperClearBtn.Content = Loc.T("Sys.WallpaperClear");
-        ToolTip.SetTip(ThemeCombo, Loc.T("Sys.StyleTip"));
-        ToolTip.SetTip(LanguageCombo, Loc.T("Sys.LangTip"));
-        if (SysWallpaperLabel != null) ToolTip.SetTip(SysWallpaperLabel, Loc.T("Sys.WallpaperTip"));
-        if (WallpaperPickBtn != null) ToolTip.SetTip(WallpaperPickBtn, Loc.T("Sys.WallpaperTip"));
-        RefreshThemeComboLabels();
-        RefreshWallpaperUi();
-        ApplyTrayLocalized();
-        if (XferTitleText != null) XferTitleText.Text = Loc.T("Xfer.Title");
-        if (XferHintText != null) XferHintText.Text = Loc.T("Xfer.Hint");
-        if (DirectTransferBtn != null) DirectTransferBtn.Header = Loc.T("Xfer.Direct");
-        if (OpenInboxBtn != null) OpenInboxBtn.Header = Loc.T("Xfer.OpenInbox");
-        if (ReceiveClipboardBtn != null) ReceiveClipboardBtn.Header = Loc.T("Xfer.ReceiveClipboard");
-        if (ClearTransfersBtn != null) ClearTransfersBtn.Header = Loc.T("Xfer.ClearDone");
-        if (XferColDir != null) XferColDir.Text = Loc.T("Xfer.Col.Dir");
-        if (XferColName != null) XferColName.Text = Loc.T("Xfer.Col.Name");
-        if (XferColPeer != null) XferColPeer.Text = Loc.T("Xfer.Col.Peer");
-        if (XferColSize != null) XferColSize.Text = Loc.T("Xfer.Col.Size");
-        if (XferColStatus != null) XferColStatus.Text = Loc.T("Xfer.Col.Status");
-        if (TransferPlaceholder != null) TransferPlaceholder.Text = Loc.T("Xfer.Empty");
-        if (NicTitleText != null) NicTitleText.Text = Loc.T("Net.NicTitle");
-        if (NicHintText != null) NicHintText.Text = Loc.T("Net.NicHint");
-        if (RefreshNicsBtn != null) ToolTip.SetTip(RefreshNicsBtn, Loc.T("Net.RefreshNics"));
-        if (TcpPortLabel != null) TcpPortLabel.Text = Loc.T("Net.TcpPortShort");
-        if (UdpPortLabel != null) UdpPortLabel.Text = Loc.T("Net.UdpPortShort");
-        if (ConnConfigTitleText != null) ConnConfigTitleText.Text = Loc.T("Net.ConnConfigTitle");
-        if (ConnConfigHintText != null) ConnConfigHintText.Text = Loc.T("Net.ConnConfigHint");
-        if (ConnColType != null) ConnColType.Text = Loc.T("Net.Col.Type");
-        if (ConnColAddr != null) ConnColAddr.Text = Loc.T("Net.Col.Address");
-        if (ConnColOp != null) ConnColOp.Text = Loc.T("Net.Col.Action");
-        if (AddEndpointBtn != null) ToolTip.SetTip(AddEndpointBtn, Loc.T("Net.AddEndpoint"));
-        if (DiscoveryTitleText != null) DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
-        if (DiscoveryHintText != null) DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
-        if (RefreshDiscoveryBtn != null) ToolTip.SetTip(RefreshDiscoveryBtn, Loc.T("Net.RefreshDiscovery"));
-        if (RefreshDiscoveryBtn != null) RefreshDiscoveryBtn.Content = Loc.T("Net.RefreshDiscovery");
-        if (DevFilterAll != null) DevFilterAll.Content = Loc.T("Net.Filter.All");
-        if (DevFilterLocal != null) DevFilterLocal.Content = Loc.T("Net.Filter.Local");
-        if (DevFilterRemote != null) DevFilterRemote.Content = Loc.T("Net.Filter.Remote");
-        if (DevFilterService != null) DevFilterService.Content = Loc.T("Net.Filter.Service");
-        if (DevColName != null) DevColName.Text = Loc.T("Net.Col.DeviceName");
-        if (DevColKind != null) DevColKind.Text = Loc.T("Net.Col.Kind");
-        if (DevColAddr != null) DevColAddr.Text = Loc.T("Net.Col.Address");
-        if (DevColStatus != null) DevColStatus.Text = Loc.T("Net.Col.Status");
-        if (DevColOp != null) DevColOp.Text = Loc.T("Net.Col.Action");
-        RefreshNetworkBreadcrumb();
-        Title = Loc.T("App.Name");
-        if (SecurityTitleText != null) SecurityTitleText.Text = Loc.T("Sec.Title");
-        if (SecurityHintText != null) SecurityHintText.Text = Loc.T("Sec.Hint");
-        if (NewKeyBtn != null) NewKeyBtn.Content = Loc.T("Sec.NewKey");
-        if (SyncKeyBtn != null) SyncKeyBtn.Content = Loc.T("Sec.SyncKey");
-        if (SecuritySyncHintText != null) SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
+        if (PageLog.LogToolBar is null) return;
 
-        if (FeatTitleText != null) FeatTitleText.Text = Loc.T("Feat.Title");
-        if (BehTitleText != null) BehTitleText.Text = Loc.T("Beh.Title");
-
-        SetOpt(WrapMouseCheck, "Opt.WrapMouse", "Tip.WrapMouse");
-        SetOpt(ShareClipboardCheck, "Opt.ShareClipboard", "Tip.ShareClipboard");
-        SetOpt(TransferFileCheck, "Opt.TransferFile", "Tip.TransferFile");
-        SetOpt(HideMouseCheck, "Opt.HideMouse", "Tip.HideMouse");
-        SetOpt(DrawCursorCheck, "Opt.DrawCursor", "Tip.DrawCursor");
-        SetOpt(SameSubnetCheck, "Opt.SameSubnet", "Tip.SameSubnet");
-        SetOpt(ShowStatusCheck, "Opt.ShowStatus", "Tip.ShowStatus");
-        SetOpt(AutoStartCheck, "Opt.AutoStart", "Tip.AutoStart");
-        SetOpt(BlockSaverCheck, "Opt.BlockSaver", "Tip.BlockSaver");
-        SetOpt(ReleaseAllIdleCheck, "Opt.ReleaseAllIdle", "Tip.ReleaseAllIdle");
-        IdleActiveLabel.Text = Loc.T("Opt.IdleActive");
-        ToolTip.SetTip(IdleActiveLabel, Loc.T("Tip.IdleActive"));
-        ToolTip.SetTip(IdleActiveCombo, Loc.T("Tip.IdleActive"));
-        IdleActiveUnitLabel.Text = Loc.T("Opt.IdleActive.Unit");
-        RefreshIdleActiveCombo(_host.Settings.IdleActiveSeconds);
-        SetOpt(MoveRelCheck, "Opt.MoveRel", "Tip.MoveRel");
-        SetOpt(BlockCornerCheck, "Opt.BlockCorner", "Tip.BlockCorner");
-        SetOpt(EasyMouseCheck, "Opt.EasyMouse", "Tip.EasyMouse");
-        if (HelpResetServiceBtn != null)
-        {
-            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
-            ToolTip.SetTip(HelpResetServiceBtn, Loc.T("Help.ResetService.Tip"));
-        }
-        EdgeCrossTitleText.Text = Loc.T("Opt.EdgeCrossMode");
-        EdgeCrossBarrierRadio.Content = Loc.T("Opt.EdgeCross.BarrierFree");
-        EdgeCrossDoubleRadio.Content = Loc.T("Opt.EdgeCross.DoubleTap");
-        EdgeCrossSpeedRadio.Content = Loc.T("Opt.EdgeCross.SpeedBurst");
-        EdgeCrossHotkeyRadio.Content = Loc.T("Opt.EdgeCross.HotkeyOnly");
-        RefreshEdgeCrossTip();
-
-        foreach (var item in _host.Transfers.Items.ToList())
-            item.RefreshLocalized();
-        foreach (var slot in _slots.ToList())
-            slot.RefreshStatus();
-        foreach (var ep in _endpoints.ToList())
-            ep.RefreshLocalized();
-        RefreshNics();
-        RefreshListeningStatusLabel();
+        PageLog.LogToolBar.Items.Clear();
+        LogPrevItem = CreateToolItem(Symbol.ChevronLeft, Loc.T("Log.Prev"), LogPrev_Click);
+        LogNextItem = CreateToolItem(Symbol.ChevronRight, Loc.T("Log.Next"), LogNext_Click);
+        LogLatestItem = CreateToolItem(Symbol.Refresh, Loc.T("Log.Latest"), LogLatest_Click);
+        PageLog.LogToolBar.Items.Add(LogPrevItem);
+        PageLog.LogToolBar.Items.Add(LogNextItem);
+        PageLog.LogToolBar.Items.Add(LogLatestItem);
+        PageLog.LogToolBar.Items.Add(CreateToolItem(Symbol.Calendar, Loc.T("Log.Date"), LogDate_Click));
+        PageLog.LogToolBar.Items.Add(CreateToolItem(Symbol.Download, Loc.T("Log.Download"), LogDownload_Click));
+        PageLog.LogToolBar.Items.Add(CreateToolItem(Symbol.Copy, Loc.T("Log.Copy"), LogCopy_Click,
+            toolTip: Loc.T("Log.SelectTip")));
+        PageLog.LogToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Log.Clear"), LogClear_Click));
     }
 
-    private static void SetOpt(CheckBox box, string contentKey, string tipKey)
+    private static ToolBarItem CreateToolItem(
+        Symbol symbol, string header, EventHandler<RoutedEventArgs>? clicked, string? toolTip = null)
     {
-        box.Content = Loc.T(contentKey);
-        ToolTip.SetTip(box, Loc.T(tipKey));
+        var item = new ToolBarItem { Header = header, Icon = symbol };
+        ToolTip.SetTip(item, toolTip ?? header);
+        if (clicked is not null)
+            item.Click += clicked;
+        return item;
     }
 
-    private void LoadEdgeCrossModeUi(int mode)
+    private ToolBarItem? LogPrevItem;
+    private ToolBarItem? LogNextItem;
+    private ToolBarItem? LogLatestItem;
+
+    private async void ProgAdd_Click(object? sender, RoutedEventArgs e)
     {
-        EdgeCrossBarrierRadio.IsChecked = mode is < 1 or > 3;
-        EdgeCrossDoubleRadio.IsChecked = mode == 1;
-        EdgeCrossSpeedRadio.IsChecked = mode == 2;
-        EdgeCrossHotkeyRadio.IsChecked = mode == 3;
-        RefreshEdgeCrossTip();
-    }
-
-    private int ReadEdgeCrossModeUi()
-    {
-        if (EdgeCrossDoubleRadio.IsChecked == true) return 1;
-        if (EdgeCrossSpeedRadio.IsChecked == true) return 2;
-        if (EdgeCrossHotkeyRadio.IsChecked == true) return 3;
-        return 0;
-    }
-
-    private void EdgeCrossMode_Changed(object? sender, RoutedEventArgs e)
-        => RefreshEdgeCrossTip();
-
-    private void RefreshEdgeCrossTip()
-    {
-        if (EdgeCrossTipText == null) return;
-        var key = ReadEdgeCrossModeUi() switch
-        {
-            1 => "Tip.EdgeCross.DoubleTap",
-            2 => "Tip.EdgeCross.SpeedBurst",
-            3 => "Tip.EdgeCross.HotkeyOnly",
-            _ => "Tip.EdgeCross.BarrierFree"
-        };
-        EdgeCrossTipText.Text = Loc.T(key);
-    }
-
-    /// <summary>高级顶栏：宽屏功能/行为/穿边三列，窄屏纵向堆叠。</summary>
-    private void OptionsFeatGrid_SizeChanged(object? sender, SizeChangedEventArgs e)
-        => ApplyOptionsFeatPlacement(OptionsFeatGrid.Bounds.Width);
-
-    private void ApplyOptionsFeatPlacement(double width)
-    {
-        if (!IsLoaded || width <= 1 || FeatColumn == null || BehColumn == null || EdgeCrossColumn == null)
-            return;
-        var stacked = width < 640;
-        if (stacked == _optionsFeatStacked && OptionsFeatGrid.ColumnDefinitions.Count == (stacked ? 1 : 3))
-            return;
-        _optionsFeatStacked = stacked;
-
-        OptionsFeatGrid.ColumnDefinitions.Clear();
-        OptionsFeatGrid.RowDefinitions.Clear();
-        if (stacked)
-        {
-            OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            Grid.SetRow(FeatColumn, 0);
-            Grid.SetColumn(FeatColumn, 0);
-            Grid.SetRow(BehColumn, 1);
-            Grid.SetColumn(BehColumn, 0);
-            Grid.SetRow(EdgeCrossColumn, 2);
-            Grid.SetColumn(EdgeCrossColumn, 0);
-            FeatColumn.Margin = new Thickness(0, 0, 0, 12);
-            BehColumn.Margin = new Thickness(0, 0, 0, 12);
-            EdgeCrossColumn.Margin = new Thickness(0);
-        }
-        else
-        {
-            OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            OptionsFeatGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            Grid.SetRow(FeatColumn, 0);
-            Grid.SetColumn(FeatColumn, 0);
-            Grid.SetRow(BehColumn, 0);
-            Grid.SetColumn(BehColumn, 1);
-            Grid.SetRow(EdgeCrossColumn, 0);
-            Grid.SetColumn(EdgeCrossColumn, 2);
-            FeatColumn.Margin = new Thickness(0, 0, 8, 0);
-            BehColumn.Margin = new Thickness(4, 0);
-            EdgeCrossColumn.Margin = new Thickness(8, 0, 0, 0);
-        }
-    }
-
-    private SettingsChange ApplySettingsFromUi()
-    {
-        var s = _host.Settings;
-        // 基线在「界面加载时」取（控件可能直接改设置对象），否则这些改动会被判成「无变化」
-        var snapshot = _settingsBaseline ?? SettingsSnapshot.Capture(s);
-        using var batch = s.BeginBatchSave();
-        s.SecurityKey = GetSecurityKey().Trim();
-        s.TwoRow = _twoRowLayout;
-        s.WrapMouse = WrapMouseCheck.IsChecked == true;
-        s.ShareClipboard = ShareClipboardCheck.IsChecked == true;
-        s.TransferFile = TransferFileCheck.IsChecked == true;
-        s.HideMouseAtEdge = HideMouseCheck.IsChecked == true;
-        s.DrawMouseCursor = DrawCursorCheck.IsChecked == true;
-        s.SameSubnetOnly = SameSubnetCheck.IsChecked == true;
-        s.ShowStatusMessages = ShowStatusCheck.IsChecked == true;
-        s.BlockScreenSaver = BlockSaverCheck.IsChecked == true;
-        s.ReleaseWhenAllIdle = ReleaseAllIdleCheck.IsChecked == true;
-        s.IdleActiveSeconds = ReadIdleActiveSeconds();
-        s.MoveMouseRelatively = MoveRelCheck.IsChecked == true;
-        s.BlockMouseAtCorners = BlockCornerCheck.IsChecked == true;
-        s.EasyMouse = EasyMouseCheck.IsChecked == true;
-        _host.RefreshScreenSaverBlock();
-        s.EdgeCrossMode = ReadEdgeCrossModeUi();
-
-        if (_host.SupportsAutoStart)
-        {
-            var wantAuto = AutoStartCheck.IsChecked == true;
-            _host.SetAutoStartEnabled(wantAuto);
-            // 以实际写入结果为准（关闭失败时不要把设置落成 false）
-            s.AutoStart = _host.GetAutoStartEnabled();
-            AutoStartCheck.IsChecked = s.AutoStart;
-        }
-
-        TraySwitchMenu.ApplyMode(s, HotNum.IsChecked == true ? 1 : HotOff.IsChecked == true ? 2 : 0);
-        s.HotkeySettings = HkSettings.Text?.Trim() ?? "";
-        s.HotkeyReconnect = HkReconnect.Text?.Trim() ?? "";
-        s.HotkeyExit = HkExit.Text?.Trim() ?? "";
-        s.HotkeyLock = HkLock.Text?.Trim() ?? "";
-        if (int.TryParse(TcpPortBox.Text, out var tcp)) s.TcpPort = tcp;
-        if (int.TryParse(UdpPortBox.Text, out var udp)) s.UdpPort = udp;
-
-        if (NicCombo.SelectedItem is NicInfo nic)
-        {
-            s.PreferredNicId = nic.Id;
-            s.PreferredLocalIp = nic.IPv4;
-        }
-
-        s.ConnectionEndpoints = _endpoints.ToList();
-
-        if (LanguageCombo.SelectedItem is LanguageOption lang)
-            s.UiLanguage = lang.Code;
-        else
-            s.UiLanguage = Loc.DefaultCulture;
-
-        var prevTheme = s.UiTheme;
-        s.UiTheme = ThemeCombo.SelectedItem is ThemeListItem ti
-            ? ti.Id
-            : DesktopThemeService.Light;
-        UiWallpaperStore.ApplyThemePolicy(
-            s,
-            DesktopThemeService.SupportsWallpaper(s.UiTheme),
-            switchedOntoWallpaperTheme: !DesktopThemeService.SupportsWallpaper(prevTheme)
-                && DesktopThemeService.SupportsWallpaper(s.UiTheme));
-
-        s.MachineSlots = _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList();
-        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
-        s.EnsureLocalMachineSlot();
-
-        // 差异检测必须放在所有字段写入之后，否则本页改动会被判成「无变化」
-        var change = snapshot.Diff(s);
-        if (change.Has(SettingsChange.Appearance))
-        {
-            DesktopThemeService.Apply(s.UiTheme, this, s.UiWallpaperPath);
-            RefreshWallpaperUi();
-        }
-
-        if (change.Has(SettingsChange.Language))
-        {
-            Loc.SetCulture(s.UiLanguage);
-            ApplyLocalizedChrome();
-        }
-
-        s.Save();
-        return change;
-    }
-
-    private async void Apply_Click(object? sender, RoutedEventArgs e)
-    {
-        var s = _host.Settings;
-        var prevTcp = s.TcpPort;
-        var prevUdp = s.UdpPort;
-        var prevNic = s.PreferredNicId ?? "";
-        var prevIp = s.PreferredLocalIp ?? "";
-        var prevKey = s.SecurityKey ?? "";
-
-        var change = ApplySettingsFromUi();
-        if (change == SettingsChange.None)
-        {
-            StatusText.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
-            return;
-        }
-
-        if (change.Has(SettingsChange.Layout))
-            await _host.BroadcastLayoutSyncAsync();
-
-        if (change.Has(SettingsChange.Networking)
-            || change.Has(SettingsChange.SecurityKey)
-            || change.Has(SettingsChange.Endpoints))
-            await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
-
-        SyncSlotLocalFlags();
-
-        if (change.Has(SettingsChange.Behavior))
-            await _host.BroadcastBehaviorSyncAsync();
-
-        StatusText.Text = Loc.T("Sys.Applied");
-    }
-
-    private void ApplyBehaviorFromSettings()
-    {
-        var s = _host.Settings;
-        WrapMouseCheck.IsChecked = s.WrapMouse;
-        ShareClipboardCheck.IsChecked = s.ShareClipboard;
-        TransferFileCheck.IsChecked = s.TransferFile;
-        HideMouseCheck.IsChecked = s.HideMouseAtEdge;
-        DrawCursorCheck.IsChecked = s.DrawMouseCursor;
-        SameSubnetCheck.IsChecked = s.SameSubnetOnly;
-        ShowStatusCheck.IsChecked = s.ShowStatusMessages;
-        BlockSaverCheck.IsChecked = s.BlockScreenSaver;
-        MoveRelCheck.IsChecked = s.MoveMouseRelatively;
-        BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
-        EasyMouseCheck.IsChecked = s.EasyMouse;
-        LoadEdgeCrossModeUi(s.EdgeCrossMode);
-    }
-
-    /// <summary>「空闲判定」下拉预设（秒）。</summary>
-    private static readonly int[] IdleActiveOptions = [60, 120, 300, 600];
-
-    /// <summary>重建「空闲判定」下拉项（语言切换或加载设置时），并选中 <paramref name="seconds"/>。</summary>
-    private void RefreshIdleActiveCombo(int seconds)
-    {
-        var target = IdleBlockPolicy.ClampActiveIdleSeconds(seconds);
-        IdleActiveCombo.Items.Clear();
-        foreach (var option in IdleActiveOptions)
-            IdleActiveCombo.Items.Add(BuildIdleActiveItem(option));
-        if (Array.IndexOf(IdleActiveOptions, target) < 0)
-            IdleActiveCombo.Items.Add(BuildIdleActiveItem(target));
-
-        foreach (var item in IdleActiveCombo.Items.OfType<ComboBoxItem>())
-        {
-            if (item.Tag is int sec && sec == target)
-            {
-                IdleActiveCombo.SelectedItem = item;
-                return;
-            }
-        }
-
-        IdleActiveCombo.SelectedIndex = 0;
-    }
-
-    private static ComboBoxItem BuildIdleActiveItem(int seconds)
-        => new() { Content = Loc.T("Idle.Seconds", seconds), Tag = seconds };
-
-    private int ReadIdleActiveSeconds()
-        => IdleActiveCombo.SelectedItem is ComboBoxItem { Tag: int seconds }
-            ? IdleBlockPolicy.ClampActiveIdleSeconds(seconds)
-            : IdleBlockPolicy.DefaultActiveIdleSeconds;
-
-    private void Hide_Click(object? sender, RoutedEventArgs e)
-    {
-        if (_host.SupportsTray)
-            Hide();
-        else
-            WindowState = WindowState.Minimized;
-    }
-
-    private void Exit_Click(object? sender, RoutedEventArgs e)
-    {
-        if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desk)
-            desk.Shutdown();
-        else
-            Close();
-    }
-
-    /// <summary>诊断修复后刷新布局槽位与连接状态显示。</summary>
-    public void ReloadAfterDiagnostics()
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            ApplyLayoutFromSettings();
-            RefreshDiscovery();
-            RefreshPositionLabels();
-        });
-    }
-
-    private static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools"];
-
-    /// <summary>构建左侧 GalleryNav 条目（库控件，支持 Fluent/Expanded/Compact）。</summary>
-    private void BuildNavItems()
-    {
-        if (ShellNav is null) return;
-
-        var current = ShellNav.SelectedKey;
-        ShellNav.Items.Clear();
-        ShellNav.Items.Add(GalleryNavEntry.Create("Basic", Loc.T("Nav.Basic"), Symbol.Home));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Network", Loc.T("Nav.Network"), Symbol.Network));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Security", Loc.T("Nav.Security"), Symbol.Security));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Advanced", Loc.T("Nav.Advanced"), Symbol.Advanced));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Log", Loc.T("Nav.Log"), Symbol.Log, footer: true));
-        ShellNav.Items.Add(GalleryNavEntry.Create("About", Loc.T("Btn.About"), Symbol.About, footer: true));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));
-
-        if (string.IsNullOrEmpty(current) || Array.IndexOf(NavOrder, current) < 0)
-            current = "Basic";
-        ShellNav.SelectedKey = current;
-    }
-
-    private void ShellNav_ItemInvoked(object? sender, GalleryNavItemEventArgs e)
-    {
-        if (e.Entry.CyclesLayout || _syncingNav) return;
-        var index = Array.IndexOf(NavOrder, e.Entry.Key);
-        if (index >= 0)
-            ShowPage(index);
-    }
-
-    private void ShellNav_SearchQueryChanged(object? sender, FlyScreen.Ui.Navigation.GalleryNavSearchEventArgs e)
-        => NavigateBySearch(e.Query);
-
-    private void NavigateBySearch(string? query)
-    {
-        var q = (query ?? "").Trim();
-        if (string.IsNullOrEmpty(q)) return;
-        if (q.Contains("传输") || q.Contains("文件") || q.Contains("共享") || q.Contains("剪贴")) ShowPage(3);
-        else if (q.Contains("网络") || q.Contains("发现") || q.Contains("网卡") || q.Contains("端口")) ShowPage(2);
-        else if (q.Contains("高级") || q.Contains("热键") || q.Contains("选项") || q.Contains("主题")) ShowPage(1);
-        else if (q.Contains("密钥") || q.Contains("安全")) ShowPage(4);
-        else if (q.Contains("程序") || q.Contains("脚本") || q.Contains("python")) ShowPage(8);
-        else if (q.Contains("工具") || q.Contains("共享设备") || q.Contains("摄像头") || q.Contains("麦克风") || q.Contains("扬声器")) ShowPage(9);
-        else if (q.Contains("日志") || q.Contains("错误")) ShowPage(7);
-        else if (q.Contains("关于") || q.Contains("版本")) ShowPage(5);
-        else if (q.Contains("帮助") || q.Contains("更新") || q.Contains("诊断") || q.Contains("修复")) ShowPage(6);
-        else if (q.Contains("布局") || q.Contains("基础")) ShowPage(0);
-    }
-
-    private void Nav_Changed(object? sender, RoutedEventArgs e)
-    {
-        if (_syncingNav) return;
-    }
-
-    private void ShowPage(int index)
-    {
-        _syncingNav = true;
+        var dlg = new ProgramAddDialog();
+        await dlg.ShowDialog(this);
+        if (!dlg.Confirmed) return;
         try
         {
-            PageBasic.IsVisible = index == 0;
-            PageOptions.IsVisible = index == 1;
-            PageNetwork.IsVisible = index == 2;
-            PageTransfer.IsVisible = index == 3;
-            PageSecurity.IsVisible = index == 4;
-            PageAbout.IsVisible = index == 5;
-            PageHelp.IsVisible = index == 6;
-            PageLog.IsVisible = index == 7;
-            PagePrograms.IsVisible = index == 8;
-            PageTools.IsVisible = index == 9;
-
-            if (index >= 0 && index < NavOrder.Length)
-                ShellNav.SelectedKey = NavOrder[index];
-        }
-        finally
-        {
-            _syncingNav = false;
-        }
-
-        if (index == 5)
-            RefreshAboutPage();
-        else if (index == 6)
-            ShowHelpDocument();
-        else if (index == 7)
-        {
-            if (!_openProgramLog)
-            {
-                _logProgramId = null;
-                _logProgramName = null;
-            }
-            _openProgramLog = false;
-            RefreshLogHint();
-            RefreshLogPage();
-        }
-        else if (index == 8)
-        {
+            var prog = ProgramService.Instance.Catalog.Create(
+                dlg.ProgramName, dlg.SelectedLanguage, dlg.NamespaceValue, dlg.FileNameValue, dlg.SelectedUiKind);
             RefreshProgramsPage();
+            var folder = ProgramService.Instance.Catalog.GetFolder(prog);
+            StatusText.Text = Loc.T("Prog.CreatedExternalDev", prog.Name, folder);
         }
-        else if (index == 9)
-            RefreshToolsPage();
-    }
-
-    private void RefreshProgramsPage()
-    {
-        var svc = ProgramService.Instance;
-        foreach (var p in svc.Catalog.Items)
+        catch (Exception ex)
         {
-            svc.Catalog.RefreshSize(p);
-            svc.Runner.SyncStatus(p);
-        }
-        ProgList.ItemsSource = null;
-        ProgList.ItemsSource = svc.Catalog.Items;
-    }
-
-    private void RefreshToolsPage()
-    {
-        if (ToolsList == null) return;
-        ToolIconRegistry.EnsureFromLoadedAssemblies();
-        ToolCardIcons.ClearCache();
-        ToolsList.ItemsSource = ToolCardRows.Build();
-        Dispatcher.UIThread.Post(ApplyToolsWrapColumns, DispatcherPriority.Loaded);
-        RefreshToolsShortcuts();
-        RefreshToolsWorkspace();
-    }
-
-    private void RefreshToolsShortcuts()
-    {
-        if (ToolsShortcutBar == null) return;
-        ToolsShortcutBar.Children.Clear();
-        var rows = ToolCardRows.Build();
-        var occupied = ToolService.Instance.Shortcuts.Occupied;
-        TryGetThemeBrush("Muted", out var muted);
-        TryGetThemeBrush("Text", out var textBrush);
-        TryGetThemeBrush("Line", out var line);
-        TryGetThemeBrush("SubtleBg", out var subtle);
-        if (subtle == null)
-            TryGetThemeBrush("CardBg", out subtle);
-
-        for (var i = 0; i < occupied.Count; i++)
-        {
-            var index = i;
-            var id = occupied[i];
-            var row = rows.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
-            if (row == null) continue;
-
-            var slot = new Border
-            {
-                Width = 64,
-                Background = Brushes.Transparent,
-                Tag = index,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
-            };
-            var iconBox = new Border
-            {
-                Width = 40,
-                Height = 40,
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(1),
-                BorderBrush = line,
-                Background = subtle,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                Child = CreateToolShortcutIcon(row.IconKey, textBrush, size: 28)
-            };
-            var name = new TextBlock
-            {
-                Text = row.Name,
-                FontSize = 11,
-                Foreground = textBrush,
-                TextAlignment = TextAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 64,
-                Margin = new Thickness(0, 4, 0, 0)
-            };
-            slot.Child = new StackPanel
-            {
-                Spacing = 0,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                Children = { iconBox, name }
-            };
-            slot.PointerReleased += async (_, e) =>
-            {
-                if (e.InitialPressMouseButton == MouseButton.Left)
-                    await HandleToolActionAsync(row, primary: true);
-                else if (e.InitialPressMouseButton == MouseButton.Right)
-                {
-                    ToolService.Instance.Shortcuts.SetSlot(index, null);
-                    RefreshToolsShortcuts();
-                }
-            };
-            WireToolsShortcutDrop(slot, rows, replaceIndex: index);
-            ToolsShortcutBar.Children.Add(slot);
-        }
-
-        if (!ToolService.Instance.Shortcuts.IsFull)
-        {
-            var placeholder = new Border
-            {
-                Width = 64,
-                Background = Brushes.Transparent,
-                Tag = -1,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
-            };
-            var dash = new Avalonia.Controls.Shapes.Rectangle
-            {
-                Width = 40,
-                Height = 40,
-                RadiusX = 8,
-                RadiusY = 8,
-                Stroke = muted,
-                StrokeThickness = 1.5,
-                StrokeDashArray = [3, 2],
-                Fill = Brushes.Transparent,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
-            };
-            var label = new TextBlock
-            {
-                Text = Loc.T("Tool.Shortcut.DragHere"),
-                FontSize = 11,
-                Foreground = muted,
-                TextAlignment = TextAlignment.Center,
-                Margin = new Thickness(0, 4, 0, 0)
-            };
-            placeholder.Child = new StackPanel
-            {
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                Children = { dash, label }
-            };
-            WireToolsShortcutDrop(placeholder, rows, replaceIndex: null);
-            ToolsShortcutBar.Children.Add(placeholder);
+            StatusText.Text = ex.Message;
+            AppLog.Error(ex, "添加程序失败");
         }
     }
 
-    private static Control CreateToolShortcutIcon(string? iconKey, IBrush? textBrush, double size)
+    private async void ProgDelete_Click(object? sender, RoutedEventArgs e)
     {
-        if (ToolCardIcons.TryGet(iconKey) is { } bmp)
+        var list = SelectedPrograms().ToList();
+        if (list.Count == 0)
         {
-            return new Image
-            {
-                Source = bmp,
-                Width = size,
-                Height = size,
-                Stretch = Stretch.Uniform,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            };
+            StatusText.Text = Loc.T("Prog.SelectFirst");
+            return;
         }
-
-        var path = AvaloniaIcon.Create(IconCodes.Placeholder, textBrush ?? Brushes.Gray, size * 0.65);
-        path.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
-        path.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
-        return path;
+        await ProgramService.Instance.Runner.DeleteManyAsync(list);
+        RefreshProgramsPage();
     }
 
-    private static string ResolvePlatformActionIcon(string? icon) => icon switch
+    private async void ProgStart_Click(object? sender, RoutedEventArgs e)
     {
-        "⌨" => IconCodes.Keyboard,
-        "⏺" => IconCodes.Cast,
-        _ when !string.IsNullOrWhiteSpace(icon) && IconCatalog.TryGetPath(icon, out _) => icon!,
-        _ => IconCodes.Settings
-    };
-
-    private void WireToolsShortcutDrop(Border slot, IReadOnlyList<ToolCardRow> rows, int? replaceIndex)
-    {
-        DragDrop.SetAllowDrop(slot, true);
-        slot.AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        var list = SelectedPrograms().ToList();
+        if (list.Count == 0)
         {
-            e.DragEffects = e.Data.Contains(DataFormats.Text) ? DragDropEffects.Copy : DragDropEffects.None;
-            e.Handled = true;
-        });
-        slot.AddHandler(DragDrop.DropEvent, (_, e) =>
-        {
-            var toolId = e.Data.GetText();
-            if (string.IsNullOrWhiteSpace(toolId)) return;
-            var hit = rows.FirstOrDefault(r =>
-                string.Equals(r.Id, toolId, StringComparison.OrdinalIgnoreCase));
-            if (hit == null || !hit.IsInstalled) return;
-            if (replaceIndex is int idx)
-                ToolService.Instance.Shortcuts.SetSlot(idx, toolId);
-            else
-                ToolService.Instance.Shortcuts.TryAppend(toolId);
-            RefreshToolsShortcuts();
-            e.Handled = true;
-        });
+            StatusText.Text = Loc.T("Prog.SelectFirst");
+            return;
+        }
+        await ProgramService.Instance.Runner.StartManyAsync(list);
+        RefreshProgramsPage();
     }
 
-    private async void ToolsImport_Click(object? sender, RoutedEventArgs e)
+    private async void ProgStop_Click(object? sender, RoutedEventArgs e)
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var list = SelectedPrograms().ToList();
+        if (list.Count == 0)
         {
-            Title = Loc.T("Tool.ImportTitle"),
-            AllowMultiple = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("flytool") { Patterns = ["*.flytool"] },
-                new FilePickerFileType("executable")
-                {
-                    Patterns = ["*.exe", "*.bat", "*.cmd", "*.sh", "*.AppImage", "*"]
-                }
-            ]
-        });
-        if (files.Count == 0) return;
+            StatusText.Text = Loc.T("Prog.SelectFirst");
+            return;
+        }
+        await ProgramService.Instance.Runner.StopManyAsync(list);
+        RefreshProgramsPage();
+    }
+
+    internal async void ProgRowStart_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.Tag is not UserProgram prog) return;
+        var runner = ProgramService.Instance.Runner;
+        var stop = runner.IsRunning(prog.Id)
+                   || prog.RuntimeStatus is ProgramStatus.Running or ProgramStatus.Stopping;
         try
         {
-            var path = files[0].TryGetLocalPath();
-            if (string.IsNullOrEmpty(path)) return;
+            if (stop) await runner.StopAsync(prog);
+            else await runner.StartAsync(prog);
+        }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+        RefreshProgramsPage();
+    }
 
-            var plan = ToolService.Instance.AnalyzeImport(path);
-            if (!plan.Ok)
-            {
-                StatusText.Text = plan.Message;
-                return;
-            }
+    internal async void ProgRowEdit_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.Tag is not UserProgram prog) return;
+        var win = new ProgramEditorWindow(prog);
+        await win.ShowDialog(this);
+        RefreshProgramsPage();
+    }
 
-            var overwrite = true;
-            if (plan.HasConflict)
-            {
-                var choice = await ConfirmDialog.ShowAsync(
-                    this,
-                    Loc.T("Tool.ImportTitle"),
-                    string.Format(Loc.T("Tool.ImportOverwrite"), plan.DisplayName),
-                    primaryText: Loc.T("Tool.Overwrite"),
-                    cancelText: Loc.T("Tool.Discard"));
-                if (choice != UiConfirmChoice.Primary)
-                {
-                    StatusText.Text = Loc.T("Tool.ImportDiscarded");
-                    return;
-                }
-            }
+    internal async void ProgRowSettings_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.Tag is not UserProgram prog) return;
+        var win = new ProgramSettingsWindow(prog);
+        await win.ShowDialog(this);
+    }
 
-            var r = await ToolService.Instance.CommitImportAsync(plan, overwrite);
-            StatusText.Text = r.Message;
-            RefreshToolsPage();
+    internal async void ProgRowDelete_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.Tag is not UserProgram prog) return;
+        if (prog.IsBuiltin
+            || string.Equals(prog.Id, BuiltinPrograms.GenericSwipeId, StringComparison.OrdinalIgnoreCase))
+        {
+            StatusText.Text = Loc.T("Prog.BuiltinNoDelete");
+            return;
+        }
+        try { await ProgramService.Instance.Runner.DeleteAsync(prog); }
+        catch (Exception ex) { StatusText.Text = ex.Message; }
+        RefreshProgramsPage();
+    }
+
+    internal void ProgRowLog_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.Tag is not UserProgram prog) return;
+        _logProgramId = prog.Id;
+        _logProgramName = prog.Name;
+        _logPageFromLatest = 0;
+        _openProgramLog = true;
+        ShowPage(7);
+    }
+
+    internal async void ProgRowShare_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.Tag is not UserProgram prog) return;
+        var share = ProgramShareService.Current;
+        if (share == null)
+        {
+            StatusText.Text = Loc.T("Prog.ShareNone");
+            return;
+        }
+
+        try
+        {
+            var result = await share.ShareAsync(prog);
+            StatusText.Text = result.Reachable == 0
+                ? Loc.T("Prog.ShareNone")
+                : string.Format(Loc.T("Prog.ShareSent"), result.Sent);
         }
         catch (Exception ex)
         {
@@ -1884,44 +4227,22 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ToolsCatalogHost_SizeChanged(object? sender, SizeChangedEventArgs e)
-        => ApplyToolsWrapColumns();
-
-    /// <summary>对齐 Win/Maui：≥400 至少两列，更宽按 240 槽加列；列表置顶不垂直居中。</summary>
-    private void ApplyToolsWrapColumns()
+    private void RefreshLogHint()
     {
-        if (ToolsCatalogHost == null || ToolsList == null) return;
-        var host = ToolsCatalogHost.Bounds.Width;
-        if (host < 80) return;
-        const double minCardSlot = 240;
-        var byWidth = Math.Max(1, (int)Math.Floor(host / minCardSlot));
-        var cols = host >= 400 ? Math.Max(2, byWidth) : byWidth;
-        ToolsList.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
-        var grid = ToolsList.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault();
-        if (grid == null) return;
-        if (grid.Columns != cols)
-            grid.Columns = cols;
-        var count = 0;
-        if (ToolsList.ItemsSource is System.Collections.ICollection col)
-            count = col.Count;
-        else if (ToolsList.ItemCount > 0)
-            count = ToolsList.ItemCount;
-        var rows = Math.Max(1, (int)Math.Ceiling(count / (double)Math.Max(1, cols)));
-        if (grid.Rows != rows)
-            grid.Rows = rows;
-        grid.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-        grid.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top;
+        var baseHint = string.IsNullOrEmpty(_logProgramName)
+            ? Loc.T("Log.Hint")
+            : string.Format(Loc.T("Prog.LogFilter"), _logProgramName);
+        PageLog.LogHintText.Text = baseHint + " " + Loc.T("Log.SelectTip");
     }
-
     private void RefreshToolsWorkspace()
     {
-        if (ToolsWorkspaceNavPanel == null || ToolsCatalogHost == null || ToolsWorkspaceHost == null)
+        if (PageTools.ToolsWorkspaceNavPanel == null || PageTools.ToolsCatalogHost == null || PageTools.ToolsWorkspaceHost == null)
             return;
 
         var ws = ToolService.Instance.Workspace;
         var hasTabs = ws.HasOpenTabs;
-        ToolsHintText.IsVisible = !hasTabs || ws.IsShowingCatalog;
-        ToolsTitleText.IsVisible = !hasTabs;
+        PageTools.ToolsHintText.IsVisible = !hasTabs || ws.IsShowingCatalog;
+        PageTools.ToolsTitleText.IsVisible = !hasTabs;
 
         if (!_toolsBreadcrumbWired)
         {
@@ -1947,7 +4268,7 @@ public partial class MainWindow : Window
             _toolsBreadcrumbWired = true;
         }
 
-        ToolsWorkspaceNavPanel.Children.Clear();
+        PageTools.ToolsWorkspaceNavPanel.Children.Clear();
         if (hasTabs)
         {
             var crumbs = new List<BreadcrumbSegment>
@@ -1974,31 +4295,31 @@ public partial class MainWindow : Window
                 });
             }
             _toolsBreadcrumb.SetItems(crumbs);
-            ToolsWorkspaceNavPanel.Children.Add(_toolsBreadcrumb);
+            PageTools.ToolsWorkspaceNavPanel.Children.Add(_toolsBreadcrumb);
         }
 
         var showCatalog = ws.IsShowingCatalog || !hasTabs;
-        if (ToolsShortcutHost != null)
-            ToolsShortcutHost.IsVisible = showCatalog;
+        if (PageTools.ToolsShortcutHost != null)
+            PageTools.ToolsShortcutHost.IsVisible = showCatalog;
 
         if (showCatalog)
         {
-            ToolsCatalogHost.IsVisible = true;
-            ToolsWorkspaceHost.IsVisible = false;
+            PageTools.ToolsCatalogHost.IsVisible = true;
+            PageTools.ToolsWorkspaceHost.IsVisible = false;
             // 有打开页签时保留 Content：视频墙画中画等浮窗依赖工具页未卸载。
             if (!hasTabs
                 || (!string.IsNullOrEmpty(_toolsWorkspaceContentToolId)
                     && !ws.OpenTabs.Any(t =>
                         string.Equals(t.ToolId, _toolsWorkspaceContentToolId, StringComparison.OrdinalIgnoreCase))))
             {
-                ToolsWorkspaceHost.Content = null;
+                PageTools.ToolsWorkspaceHost.Content = null;
                 _toolsWorkspaceContentToolId = null;
             }
         }
         else
         {
-            ToolsCatalogHost.IsVisible = false;
-            ToolsWorkspaceHost.IsVisible = true;
+            PageTools.ToolsCatalogHost.IsVisible = false;
+            PageTools.ToolsWorkspaceHost.IsVisible = true;
             var activeId = ws.ActiveToolId;
             if (string.IsNullOrEmpty(activeId))
                 return;
@@ -2034,17 +4355,17 @@ public partial class MainWindow : Window
                 };
             }
 
-            if (ToolsWorkspaceHost.Content == null
-                || ToolsWorkspaceHost.Content.GetType() != content.GetType())
+            if (PageTools.ToolsWorkspaceHost.Content == null
+                || PageTools.ToolsWorkspaceHost.Content.GetType() != content.GetType())
             {
-                ToolsWorkspaceHost.Content = content;
+                PageTools.ToolsWorkspaceHost.Content = content;
             }
 
             _toolsWorkspaceContentToolId = activeId;
         }
     }
 
-    private async void ToolCard_PointerPressed(object? sender, PointerPressedEventArgs e)
+    internal async void ToolCard_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Control { Tag: ToolCardRow row }) return;
         // 三点按钮自行弹出菜单，勿触发卡片主操作
@@ -2059,7 +4380,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ToolCard_PointerEntered(object? sender, PointerEventArgs e)
+    internal void ToolCard_PointerEntered(object? sender, PointerEventArgs e)
     {
         if (sender is not Border card) return;
         if (TryGetThemeBrush("Blue", out var brush))
@@ -2067,7 +4388,7 @@ public partial class MainWindow : Window
         SetToolCardHoverWash(card, visible: true);
     }
 
-    private void ToolCard_PointerExited(object? sender, PointerEventArgs e)
+    internal void ToolCard_PointerExited(object? sender, PointerEventArgs e)
     {
         if (sender is not Border card) return;
         if (TryGetThemeBrush("Line", out var brush))
@@ -2098,7 +4419,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ToolCardMore_Click(object? sender, RoutedEventArgs e)
+    internal void ToolCardMore_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Control fe) return;
         var row = fe.DataContext as ToolCardRow;
@@ -2257,2457 +4578,15 @@ public partial class MainWindow : Window
     private IEnumerable<UserProgram> SelectedPrograms()
         => ProgramService.Instance.Catalog.Items.Where(p => p.IsSelected);
 
-    private void ProgSelectAll_Changed(object? sender, RoutedEventArgs e)
+    internal void ProgSelectAll_Changed(object? sender, RoutedEventArgs e)
     {
-        var on = ProgSelectAll.IsChecked == true;
+        var on = PagePrograms.ProgSelectAll.IsChecked == true;
         foreach (var p in ProgramService.Instance.Catalog.Items)
             p.IsSelected = on;
     }
 
     /// <summary>程序/日志工具条：由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多）。</summary>
-    private void BuildToolBars()
-    {
-        BuildProgToolBar();
-        BuildLogToolBar();
-    }
-
-    private void BuildProgToolBar()
-    {
-        if (ProgToolBar is null) return;
-
-        ProgToolBar.Items.Clear();
-        ProgToolBar.Items.Add(CreateToolItem(Symbol.Add, Loc.T("Prog.Add"), ProgAdd_Click));
-        ProgToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Prog.Delete"), ProgDelete_Click));
-        ProgToolBar.Items.Add(CreateToolItem(Symbol.Play, Loc.T("Prog.Start"), ProgStart_Click));
-        ProgToolBar.Items.Add(CreateToolItem(Symbol.Stop, Loc.T("Prog.Stop"), ProgStop_Click));
-    }
-
-    private void BuildLogToolBar()
-    {
-        if (LogToolBar is null) return;
-
-        LogToolBar.Items.Clear();
-        LogPrevItem = CreateToolItem(Symbol.ChevronLeft, Loc.T("Log.Prev"), LogPrev_Click);
-        LogNextItem = CreateToolItem(Symbol.ChevronRight, Loc.T("Log.Next"), LogNext_Click);
-        LogLatestItem = CreateToolItem(Symbol.Refresh, Loc.T("Log.Latest"), LogLatest_Click);
-        LogToolBar.Items.Add(LogPrevItem);
-        LogToolBar.Items.Add(LogNextItem);
-        LogToolBar.Items.Add(LogLatestItem);
-        LogToolBar.Items.Add(CreateToolItem(Symbol.Calendar, Loc.T("Log.Date"), LogDate_Click));
-        LogToolBar.Items.Add(CreateToolItem(Symbol.Download, Loc.T("Log.Download"), LogDownload_Click));
-        LogToolBar.Items.Add(CreateToolItem(Symbol.Copy, Loc.T("Log.Copy"), LogCopy_Click,
-            toolTip: Loc.T("Log.SelectTip")));
-        LogToolBar.Items.Add(CreateToolItem(Symbol.Delete, Loc.T("Log.Clear"), LogClear_Click));
-    }
-
-    private static ToolBarItem CreateToolItem(
-        Symbol symbol, string header, EventHandler<RoutedEventArgs>? clicked, string? toolTip = null)
-    {
-        var item = new ToolBarItem { Header = header, Icon = symbol };
-        ToolTip.SetTip(item, toolTip ?? header);
-        if (clicked is not null)
-            item.Click += clicked;
-        return item;
-    }
-
-    private ToolBarItem? LogPrevItem;
-    private ToolBarItem? LogNextItem;
-    private ToolBarItem? LogLatestItem;
-
-    private async void ProgAdd_Click(object? sender, RoutedEventArgs e)
-    {
-        var dlg = new ProgramAddDialog();
-        await dlg.ShowDialog(this);
-        if (!dlg.Confirmed) return;
-        try
-        {
-            var prog = ProgramService.Instance.Catalog.Create(
-                dlg.ProgramName, dlg.SelectedLanguage, dlg.NamespaceValue, dlg.FileNameValue, dlg.SelectedUiKind);
-            RefreshProgramsPage();
-            var folder = ProgramService.Instance.Catalog.GetFolder(prog);
-            StatusText.Text = Loc.T("Prog.CreatedExternalDev", prog.Name, folder);
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = ex.Message;
-            AppLog.Error(ex, "添加程序失败");
-        }
-    }
-
-    private async void ProgDelete_Click(object? sender, RoutedEventArgs e)
-    {
-        var list = SelectedPrograms().ToList();
-        if (list.Count == 0)
-        {
-            StatusText.Text = Loc.T("Prog.SelectFirst");
-            return;
-        }
-        await ProgramService.Instance.Runner.DeleteManyAsync(list);
-        RefreshProgramsPage();
-    }
-
-    private async void ProgStart_Click(object? sender, RoutedEventArgs e)
-    {
-        var list = SelectedPrograms().ToList();
-        if (list.Count == 0)
-        {
-            StatusText.Text = Loc.T("Prog.SelectFirst");
-            return;
-        }
-        await ProgramService.Instance.Runner.StartManyAsync(list);
-        RefreshProgramsPage();
-    }
-
-    private async void ProgStop_Click(object? sender, RoutedEventArgs e)
-    {
-        var list = SelectedPrograms().ToList();
-        if (list.Count == 0)
-        {
-            StatusText.Text = Loc.T("Prog.SelectFirst");
-            return;
-        }
-        await ProgramService.Instance.Runner.StopManyAsync(list);
-        RefreshProgramsPage();
-    }
-
-    private async void ProgRowStart_Click(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.Tag is not UserProgram prog) return;
-        var runner = ProgramService.Instance.Runner;
-        var stop = runner.IsRunning(prog.Id)
-                   || prog.RuntimeStatus is ProgramStatus.Running or ProgramStatus.Stopping;
-        try
-        {
-            if (stop) await runner.StopAsync(prog);
-            else await runner.StartAsync(prog);
-        }
-        catch (Exception ex) { StatusText.Text = ex.Message; }
-        RefreshProgramsPage();
-    }
-
-    private async void ProgRowEdit_Click(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.Tag is not UserProgram prog) return;
-        var win = new ProgramEditorWindow(prog);
-        await win.ShowDialog(this);
-        RefreshProgramsPage();
-    }
-
-    private async void ProgRowSettings_Click(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.Tag is not UserProgram prog) return;
-        var win = new ProgramSettingsWindow(prog);
-        await win.ShowDialog(this);
-    }
-
-    private async void ProgRowDelete_Click(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.Tag is not UserProgram prog) return;
-        if (prog.IsBuiltin
-            || string.Equals(prog.Id, BuiltinPrograms.GenericSwipeId, StringComparison.OrdinalIgnoreCase))
-        {
-            StatusText.Text = Loc.T("Prog.BuiltinNoDelete");
-            return;
-        }
-        try { await ProgramService.Instance.Runner.DeleteAsync(prog); }
-        catch (Exception ex) { StatusText.Text = ex.Message; }
-        RefreshProgramsPage();
-    }
-
-    private void ProgRowLog_Click(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.Tag is not UserProgram prog) return;
-        _logProgramId = prog.Id;
-        _logProgramName = prog.Name;
-        _logPageFromLatest = 0;
-        _openProgramLog = true;
-        ShowPage(7);
-    }
-
-    private async void ProgRowShare_Click(object? sender, RoutedEventArgs e)
-    {
-        if ((sender as Control)?.Tag is not UserProgram prog) return;
-        var share = ProgramShareService.Current;
-        if (share == null)
-        {
-            StatusText.Text = Loc.T("Prog.ShareNone");
-            return;
-        }
-
-        try
-        {
-            var result = await share.ShareAsync(prog);
-            StatusText.Text = result.Reachable == 0
-                ? Loc.T("Prog.ShareNone")
-                : string.Format(Loc.T("Prog.ShareSent"), result.Sent);
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = ex.Message;
-        }
-    }
-
-    private void RefreshLogHint()
-    {
-        var baseHint = string.IsNullOrEmpty(_logProgramName)
-            ? Loc.T("Log.Hint")
-            : string.Format(Loc.T("Prog.LogFilter"), _logProgramName);
-        LogHintText.Text = baseHint + " " + Loc.T("Log.SelectTip");
-    }
-
-    private AppLogLevelFilter CurrentLogLevelFilter()
-    {
-        if (LogLevelFilter.SelectedItem is ComboBoxItem { Tag: AppLogLevelFilter f })
-            return f;
-        return AppLogLevelFilter.All;
-    }
-
-    private void EnsureLogLevelFilterItems()
-    {
-        var selected = CurrentLogLevelFilter();
-        _logFilterReady = false;
-        LogLevelFilter.Items.Clear();
-        void Add(AppLogLevelFilter f, string key)
-            => LogLevelFilter.Items.Add(new ComboBoxItem { Content = Loc.T(key), Tag = f });
-        Add(AppLogLevelFilter.All, "Log.LevelAll");
-        Add(AppLogLevelFilter.Debug, "Log.LevelDebug");
-        Add(AppLogLevelFilter.Info, "Log.LevelInfo");
-        Add(AppLogLevelFilter.Warn, "Log.LevelWarn");
-        Add(AppLogLevelFilter.Error, "Log.LevelError");
-        var idx = 0;
-        for (var i = 0; i < LogLevelFilter.Items.Count; i++)
-        {
-            if (LogLevelFilter.Items[i] is ComboBoxItem { Tag: AppLogLevelFilter f } && f == selected)
-            {
-                idx = i;
-                break;
-            }
-        }
-        LogLevelFilter.SelectedIndex = idx;
-        _logFilterReady = true;
-    }
-
-    private void ApplyLogPageChrome(AppLogPage page)
-    {
-        _logPageFromLatest = page.PageFromLatest;
-        _logTotalPages = page.TotalPages;
-        _logKnownTotal = page.TotalCount;
-        LogPageText.Text = FormatLogPageText(page.TotalCount, page.PageFromLatest, page.TotalPages);
-        if (LogPrevItem is not null) LogPrevItem.IsEnabled = page.HasOlder;
-        if (LogNextItem is not null) LogNextItem.IsEnabled = page.HasNewer;
-        if (LogLatestItem is not null) LogLatestItem.IsEnabled = page.HasNewer || _logFrom != null || _logTo != null;
-    }
-
-    private string FormatLogPageText(int totalCount, int pageFromLatest, int totalPages)
-    {
-        if (totalCount == 0)
-            return Loc.T("Log.Empty");
-        if (_logFrom != null || _logTo != null)
-        {
-            var from = _logFrom ?? DateTime.MinValue;
-            var to = _logTo ?? DateTime.MaxValue;
-            return pageFromLatest == 0
-                ? string.Format(Loc.T("Log.PageDateLatest"), from, to, totalCount)
-                : string.Format(Loc.T("Log.PageDate"), from, to, pageFromLatest + 1, totalPages, totalCount);
-        }
-        return pageFromLatest == 0
-            ? string.Format(Loc.T("Log.PageLatest"), totalCount)
-            : string.Format(Loc.T("Log.Page"), pageFromLatest + 1, totalPages, totalCount);
-    }
-
-    private bool IsLogLiveMode()
-        => _logPageFromLatest == 0 && _logFrom == null && _logTo == null;
-
-    private void ReplaceLogItems(IReadOnlyList<AppLogEntry> items)
-    {
-        _logItems.Clear();
-        foreach (var e in items)
-            _logItems.Add(e);
-    }
-
-    /// <summary>日志工具条由控件库 ToolBar 自适应（Auto：图文 → 仅图标 → 更多）。</summary>
-    private void ScrollLogToEndQuiet()
-    {
-        var sv = LogList.FindDescendantOfType<ScrollViewer>();
-        sv?.ScrollToEnd();
-    }
-
-    private bool LogItemsSameTail(IReadOnlyList<AppLogEntry> items)
-    {
-        if (_logItems.Count != items.Count) return false;
-        if (items.Count == 0) return true;
-        return ReferenceEquals(_logItems[0], items[0])
-               && ReferenceEquals(_logItems[^1], items[^1]);
-    }
-
-    private void RefreshLogPageLive()
-    {
-        if (!IsLogLiveMode()) return;
-        var level = CurrentLogLevelFilter();
-        var stick = _logStickToBottom;
-        var delta = AppLog.DeltaSince(
-            _logWatermark, level, _logProgramId, _logProgramName, AppLog.DefaultPageSize,
-            _logFrom, _logTo);
-        var uiChanged = false;
-
-        if (delta.Reset)
-        {
-            uiChanged = !LogItemsSameTail(delta.Items);
-            if (uiChanged)
-                ReplaceLogItems(delta.Items);
-            _logWatermark = _logItems.Count > 0 ? _logItems[^1] : null;
-            if (uiChanged)
-                _logKnownTotal = Math.Max(_logKnownTotal, _logItems.Count);
-        }
-        else if (delta.Items.Count > 0)
-        {
-            foreach (var e in delta.Items)
-                _logItems.Add(e);
-            _logWatermark = _logItems[^1];
-            _logKnownTotal = Math.Max(_logKnownTotal + delta.Items.Count, _logItems.Count);
-            uiChanged = true;
-        }
-        else
-            return;
-
-        if (!uiChanged)
-            return;
-
-        LogPageText.Text = FormatLogPageText(_logKnownTotal, 0, _logTotalPages);
-        if (LogPrevItem is not null) LogPrevItem.IsEnabled = _logKnownTotal > AppLog.DefaultPageSize || _logTotalPages > 1;
-        if (LogNextItem is not null) LogNextItem.IsEnabled = false;
-        if (LogLatestItem is not null) LogLatestItem.IsEnabled = false;
-
-        _logStickToBottom = stick;
-        if (stick)
-            Dispatcher.UIThread.Post(ScrollLogToEndQuiet, DispatcherPriority.Background);
-    }
-
-    private void RefreshLogPage()
-    {
-        var level = CurrentLogLevelFilter();
-        var page = AppLog.GetPage(
-            _logPageFromLatest,
-            AppLog.DefaultPageSize,
-            level,
-            _logProgramId,
-            _logProgramName,
-            _logFrom,
-            _logTo);
-        ApplyLogPageChrome(page);
-        if (page.PageFromLatest == 0 && IsLogLiveMode())
-        {
-            var delta = AppLog.DeltaSince(
-                null, level, _logProgramId, _logProgramName, AppLog.DefaultPageSize, _logFrom, _logTo);
-            if (delta.Items.Count > 0)
-                ReplaceLogItems(delta.Items);
-            else
-                ReplaceLogItems(page.Items);
-            // 始终记下尾部水印；DeltaSince 用 SameEntry 兜底，避免每条日志 Reset 整表
-            _logWatermark = _logItems.Count > 0 ? _logItems[^1] : null;
-            _logStickToBottom = true;
-            Dispatcher.UIThread.Post(ScrollLogToEndQuiet, DispatcherPriority.Loaded);
-        }
-        else
-        {
-            ReplaceLogItems(page.Items);
-            _logWatermark = null;
-            _logStickToBottom = page.PageFromLatest == 0;
-            if (_logStickToBottom)
-                Dispatcher.UIThread.Post(ScrollLogToEndQuiet, DispatcherPriority.Loaded);
-        }
-    }
-
-    private void LogFilter_Changed(object? sender, SelectionChangedEventArgs e)
-    {
-        if (!_logFilterReady) return;
-        _logPageFromLatest = 0;
-        if (PageLog.IsVisible)
-            RefreshLogPage();
-    }
-
-    private void LogPrev_Click(object? sender, RoutedEventArgs e)
-    {
-        _logPageFromLatest++;
-        RefreshLogPage();
-    }
-
-    private void LogNext_Click(object? sender, RoutedEventArgs e)
-    {
-        if (_logPageFromLatest > 0)
-            _logPageFromLatest--;
-        RefreshLogPage();
-    }
-
-    private void LogLatest_Click(object? sender, RoutedEventArgs e)
-    {
-        _logFrom = null;
-        _logTo = null;
-        _logPageFromLatest = 0;
-        RefreshLogPage();
-    }
-
-    private async void LogDate_Click(object? sender, RoutedEventArgs e)
-    {
-        var (kind, from, to) = await LogDateRangeDialog.ShowAsync(this, _logFrom, _logTo).ConfigureAwait(true);
-        if (kind == LogDateRangeDialog.ResultKind.Cancel) return;
-        if (kind == LogDateRangeDialog.ResultKind.Clear)
-        {
-            _logFrom = null;
-            _logTo = null;
-        }
-        else
-        {
-            _logFrom = from;
-            _logTo = to;
-        }
-        _logPageFromLatest = 0;
-        RefreshLogPage();
-    }
-
-    private void LogClear_Click(object? sender, RoutedEventArgs e)
-    {
-        AppLog.Clear();
-        _logPageFromLatest = 0;
-        _logTotalPages = 0;
-        _logKnownTotal = 0;
-        _logFrom = null;
-        _logTo = null;
-        _logWatermark = null;
-        _logItems.Clear();
-        LogPageText.Text = Loc.T("Log.Empty");
-        if (LogPrevItem is not null) LogPrevItem.IsEnabled = false;
-        if (LogNextItem is not null) LogNextItem.IsEnabled = false;
-        if (LogLatestItem is not null) LogLatestItem.IsEnabled = false;
-    }
-
-    private async void LogDownload_Click(object? sender, RoutedEventArgs e)
-    {
-        var text = AppLog.FormatExport(
-            CurrentLogLevelFilter(),
-            _logProgramId,
-            _logProgramName,
-            _logFrom,
-            _logTo);
-        if (string.IsNullOrEmpty(text))
-        {
-            StatusText.Text = Loc.T("Log.DownloadEmpty");
-            return;
-        }
-
-        try
-        {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = Loc.T("Log.Download"),
-                SuggestedFileName = AppLog.SuggestExportFileName(),
-                DefaultExtension = "txt",
-                FileTypeChoices =
-                [
-                    new FilePickerFileType("Text") { Patterns = ["*.txt"] },
-                    new FilePickerFileType("All") { Patterns = ["*.*"] }
-                ]
-            }).ConfigureAwait(true);
-
-            if (file == null) return;
-
-            await using (var stream = await file.OpenWriteAsync().ConfigureAwait(true))
-            await using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-                await writer.WriteAsync(text).ConfigureAwait(true);
-
-            var path = file.TryGetLocalPath() ?? file.Name;
-            StatusText.Text = string.Format(Loc.T("Log.DownloadOk"), path);
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = string.Format(Loc.T("Log.DownloadFail"), ex.Message);
-        }
-    }
-
-    private void LogCopy_Click(object? sender, RoutedEventArgs e)
-        => _ = CopySelectedLogEntriesAsync();
-
-    private void LogList_KeyDown(object? sender, KeyEventArgs e)
-    {
-        var mod = e.KeyModifiers;
-        if (e.Key == Key.C && (mod.HasFlag(KeyModifiers.Control) || mod.HasFlag(KeyModifiers.Meta)))
-        {
-            e.Handled = true;
-            _ = CopySelectedLogEntriesAsync();
-        }
-    }
-
-    private async Task CopySelectedLogEntriesAsync()
-    {
-        var selected = LogList.SelectedItems?
-            .OfType<AppLogEntry>()
-            .ToList() ?? [];
-        if (selected.Count == 0)
-        {
-            StatusText.Text = Loc.T("Log.CopyEmpty");
-            return;
-        }
-
-        var ordered = _logItems.Where(selected.Contains).Select(entry => entry.Display);
-        var text = string.Join(Environment.NewLine, ordered);
-        try
-        {
-            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-            if (clipboard == null)
-            {
-                StatusText.Text = Loc.T("Log.CopyEmpty");
-                return;
-            }
-
-            await clipboard.SetTextAsync(text).ConfigureAwait(true);
-            StatusText.Text = string.Format(Loc.T("Log.CopyOk"), selected.Count);
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = ex.Message;
-        }
-    }
-
-    private void RefreshAboutPage()
-    {
-        AboutTitleText.Text = Loc.T("About.Title");
-        AboutBodyHost.Children.Clear();
-        var linkBrush = this.TryFindResource("Blue", ActualThemeVariant, out var br) && br is IBrush b
-            ? b
-            : Brushes.DodgerBlue;
-
-        foreach (var para in AboutDocument.Build(AppVersionDisplay.Current))
-        {
-            if (para.Spans.Count == 0)
-            {
-                AboutBodyHost.Children.Add(new Border { Height = 8 });
-                continue;
-            }
-
-            var wrap = new WrapPanel();
-            foreach (var span in para.Spans)
-            {
-                if (!string.IsNullOrEmpty(span.Url))
-                {
-                    var url = span.Url;
-                    var btn = new HyperlinkButton
-                    {
-                        Content = span.Text,
-                        NavigateUri = new Uri(url),
-                        Padding = new Thickness(0),
-                        FontSize = 13,
-                        Foreground = linkBrush
-                    };
-                    btn.Click += (_, _) => TryOpenUrl(url);
-                    wrap.Children.Add(btn);
-                }
-                else
-                {
-                    wrap.Children.Add(new TextBlock
-                    {
-                        Text = span.Text,
-                        FontSize = 13,
-                        FontWeight = para.IsHeading ? FontWeight.SemiBold : FontWeight.Normal,
-                        TextWrapping = TextWrapping.Wrap,
-                        VerticalAlignment = VerticalAlignment.Center
-                    });
-                }
-            }
-
-            AboutBodyHost.Children.Add(wrap);
-        }
-
-        if (!string.IsNullOrWhiteSpace(_host.PlatformStatusLine))
-        {
-            AboutBodyHost.Children.Add(new Border { Height = 8 });
-            AboutBodyHost.Children.Add(new TextBlock
-            {
-                Text = _host.PlatformStatusLine,
-                FontSize = 13,
-                TextWrapping = TextWrapping.Wrap
-            });
-        }
-    }
-
-    private void RefreshHelpToolbarLabels()
-    {
-        HelpUpdateBtn.Content = _helpUpdateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
-        HelpDiagBtn.Content = _helpFixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
-        if (HelpResetServiceBtn != null)
-            HelpResetServiceBtn.Content = Loc.T("Help.ResetService");
-        HelpUpdateBtn.Classes.Set("primary", _helpUpdateReady);
-        HelpUpdateBtn.Classes.Set("softBlue", !_helpUpdateReady);
-        HelpDiagBtn.Classes.Set("primary", _helpFixReady);
-        HelpDiagBtn.Classes.Set("softWarn", !_helpFixReady);
-    }
-
-    private void HelpDoc_Click(object? sender, RoutedEventArgs e) => ShowHelpDocument();
-
-    private async void HelpUpdate_Click(object? sender, RoutedEventArgs e)
-    {
-        if (_helpUpdateReady)
-            await ApplyHelpUpdateAsync();
-        else
-            await CheckHelpUpdateAsync();
-    }
-
-    private async void HelpDiag_Click(object? sender, RoutedEventArgs e)
-    {
-        if (_helpFixReady)
-            await FixHelpDiagAsync();
-        else
-            await CheckHelpDiagAsync();
-    }
-
-    private async Task CheckHelpUpdateAsync()
-    {
-        SetHelpBusy(true);
-        try
-        {
-            ShowHelpLog(Loc.T("Help.CheckingUpdate"));
-            var result = await _helpUpdater.CheckAsync().ConfigureAwait(true);
-            _helpLastCheck = result;
-            _helpUpdateReady = result is { Success: true, UpdateAvailable: true };
-            RefreshHelpToolbarLabels();
-            if (result.Success && result.UpdateAvailable)
-            {
-                var notes = string.IsNullOrWhiteSpace(result.ReleaseNotes)
-                    ? result.Message
-                    : $"版本 {result.RemoteVersion}\n\n{result.ReleaseNotes}";
-                ShowHelpLog(notes);
-            }
-            else if (result.Success)
-                ShowHelpLog(string.IsNullOrWhiteSpace(result.Message) ? Loc.T("Help.NoUpdate") : result.Message);
-            else
-                ShowHelpLog(result.Message);
-        }
-        finally
-        {
-            SetHelpBusy(false);
-        }
-    }
-
-    private async Task ApplyHelpUpdateAsync()
-    {
-        if (_helpLastCheck is not { Success: true, UpdateAvailable: true })
-        {
-            _helpUpdateReady = false;
-            RefreshHelpToolbarLabels();
-            ShowHelpLog(Loc.T("Help.NeedCheckFirst"));
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(_helpLastCheck.AssetDownloadUrl))
-        {
-            var url = string.IsNullOrWhiteSpace(_helpLastCheck.ReleaseUrl)
-                ? GitHubReleaseChecker.ReleasesUrl
-                : _helpLastCheck.ReleaseUrl;
-            ShowHelpLog(_helpLastCheck.Message + "\n\n" + url + "\n" + GitHubReleaseChecker.GiteeReleasesUrl);
-            TryOpenUrl(url);
-            return;
-        }
-
-        var confirm = await ConfirmDialog.ShowAsync(
-            this,
-            Loc.T("Help.ConfirmUpdateTitle"),
-            string.Format(
-                Loc.T("Help.ConfirmUpdate"),
-                _helpLastCheck.RemoteVersion,
-                _helpLastCheck.AssetName ?? Loc.T("Help.AssetUnnamed")),
-            primaryText: "是",
-            cancelText: "否").ConfigureAwait(true);
-        if (confirm != UiConfirmChoice.Primary) return;
-
-        SetHelpBusy(true);
-        ShowHelpUpdateProgress(0, indeterminate: false);
-        try
-        {
-            var progress = new Progress<UpdateDownloadProgress>(OnHelpUpdateProgress);
-            var apply = await _helpUpdater.DownloadAndApplyAsync(_helpLastCheck, progress)
-                .ConfigureAwait(true);
-            ShowHelpLog(apply.Message);
-            if (apply.ShouldExit)
-            {
-                ShowHelpLog(Loc.T("Help.Restarting"));
-                HelpUpdateProgressBar.IsIndeterminate = true;
-                HelpUpdateProgressBar.IsVisible = true;
-                await Task.Delay(400).ConfigureAwait(true);
-                if (Application.Current?.ApplicationLifetime is IControlledApplicationLifetime lifetime)
-                    lifetime.Shutdown();
-                else
-                    Environment.Exit(0);
-                return;
-            }
-
-            HideHelpUpdateProgress();
-        }
-        catch (Exception ex)
-        {
-            HideHelpUpdateProgress();
-            ShowHelpLog(ex.Message);
-        }
-        finally
-        {
-            SetHelpBusy(false);
-        }
-    }
-
-    private void OnHelpUpdateProgress(UpdateDownloadProgress p)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            var msg = string.IsNullOrWhiteSpace(p.Message)
-                ? string.Format(Loc.T("Help.Downloading"), Math.Max(0, p.Percent))
-                : p.Message;
-            ShowHelpLog(msg);
-            ShowHelpUpdateProgress(p.Percent, p.IsIndeterminate);
-        });
-    }
-
-    private void ShowHelpUpdateProgress(double percent, bool indeterminate)
-    {
-        HelpUpdateProgressBar.IsVisible = true;
-        HelpUpdateProgressBar.IsIndeterminate = indeterminate;
-        if (!indeterminate)
-            HelpUpdateProgressBar.Value = Math.Clamp(percent, 0, 100);
-    }
-
-    private void HideHelpUpdateProgress()
-    {
-        HelpUpdateProgressBar.IsIndeterminate = false;
-        HelpUpdateProgressBar.Value = 0;
-        HelpUpdateProgressBar.IsVisible = false;
-    }
-
-    private async Task CheckHelpDiagAsync()
-    {
-        SetHelpBusy(true);
-        try
-        {
-            ShowHelpLog(Loc.T("Help.CheckingConn"));
-            var diag = new DesktopConnectionDiagnostics(_host);
-            var report = await diag.CheckAsync().ConfigureAwait(true);
-            _helpFixReady = report.Items.Any(i =>
-                i.Level is DesktopDiagnosticLevel.Error or DesktopDiagnosticLevel.Warn);
-            RefreshHelpToolbarLabels();
-            var text = report.FormatText();
-            if (!_helpFixReady)
-                text += "\n\n" + Loc.T("Help.NoProblems");
-            ShowHelpLog(text);
-        }
-        finally
-        {
-            SetHelpBusy(false);
-        }
-    }
-
-    private async Task FixHelpDiagAsync()
-    {
-        SetHelpBusy(true);
-        try
-        {
-            var diag = new DesktopConnectionDiagnostics(_host);
-            var progress = new Progress<string>(s =>
-                Dispatcher.UIThread.Post(() => ShowHelpLog(s)));
-            var report = await diag.FixAsync(progress).ConfigureAwait(true);
-            _helpFixReady = report.Items.Any(i =>
-                i.Level is DesktopDiagnosticLevel.Error or DesktopDiagnosticLevel.Warn);
-            RefreshHelpToolbarLabels();
-            ShowHelpLog(report.FormatText());
-            ReloadAfterDiagnostics();
-        }
-        finally
-        {
-            SetHelpBusy(false);
-        }
-    }
-
-    private void SetHelpBusy(bool busy)
-    {
-        HelpDocBtn.IsEnabled = !busy;
-        HelpUpdateBtn.IsEnabled = !busy;
-        HelpDiagBtn.IsEnabled = !busy;
-        if (HelpResetServiceBtn != null)
-            HelpResetServiceBtn.IsEnabled = !busy;
-        Cursor = busy
-            ? new Cursor(StandardCursorType.Wait)
-            : Cursor.Default;
-    }
-
-    private async void HelpResetService_Click(object? sender, RoutedEventArgs e)
-    {
-        if (!_host.SupportsGuardReset) return;
-        SetHelpBusy(true);
-        try
-        {
-            StatusText.Text = Loc.T("Help.ResetService.Working");
-            ShowHelpLog(Loc.T("Help.ResetService.Working"));
-            var ok = await Task.Run(() => _host.ResetGuardService()).ConfigureAwait(true);
-            var s = _host.Settings;
-            var actual = ok && _host.IsLockInputHelperRunning;
-            if (s.LockScreenInputHelper != actual)
-            {
-                s.LockScreenInputHelper = actual;
-                s.Save();
-            }
-
-            try { _ = _host.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
-            await _host.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
-
-            if (actual)
-            {
-                var msg = Loc.T("Help.ResetService.Ok");
-                StatusText.Text = msg;
-                ShowHelpLog(msg);
-                AppLog.Info(msg);
-            }
-            else
-            {
-                var msg = Loc.T("Help.ResetService.Fail");
-                StatusText.Text = msg;
-                ShowHelpLog(msg);
-                AppLog.Warn(msg);
-            }
-        }
-        finally
-        {
-            SetHelpBusy(false);
-        }
-    }
-
-    private void ShowHelpDocument()
-    {
-        HelpUpdateProgressBar.IsVisible = false;
-        HelpContent.Children.Clear();
-        HelpContent.Children.Add(HelpDocTitle(Loc.T("Help.Doc.Title")));
-        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.Intro")));
-        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Quick")));
-        AddHelpNumbered(
-            Loc.T("Help.Doc.Q1"), Loc.T("Help.Doc.Q2"), Loc.T("Help.Doc.Q3"),
-            Loc.T("Help.Doc.Q4"), Loc.T("Help.Doc.Q5"));
-        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Clip")));
-        AddHelpBullets(
-            Loc.T("Help.Doc.C1"), Loc.T("Help.Doc.C2"),
-            Loc.T("Help.Doc.C3"), Loc.T("Help.Doc.C4"), Loc.T("Help.Doc.C5"));
-        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Opts")));
-        AddHelpBullets(
-            Loc.T("Help.Doc.O1"), Loc.T("Help.Doc.O2"), Loc.T("Help.Doc.O3"),
-            Loc.T("Help.Doc.O4"), Loc.T("Help.Doc.O5"), Loc.T("Help.Doc.O6"), Loc.T("Help.Doc.O7"));
-        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Hot")));
-        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.H1")));
-        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.H2")));
-        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Net")));
-        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.N1")));
-        HelpContent.Children.Add(HelpPara(HelpConfigDirLine()));
-        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Update")));
-        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.U1")));
-        HelpContent.Children.Add(HelpPara(GitHubReleaseChecker.ReleasesUrl));
-        HelpContent.Children.Add(HelpPara(GitHubReleaseChecker.GiteeReleasesUrl));
-        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Diag")));
-        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.D1")));
-    }
-
-    private void ShowHelpLog(string text)
-    {
-        HelpContent.Children.Clear();
-        foreach (var line in (text ?? "").Replace("\r\n", "\n").Split('\n'))
-            HelpContent.Children.Add(HelpPara(line, muted: false));
-    }
-
-    private static string HelpConfigDirLine()
-    {
-        if (OperatingSystem.IsWindows())
-            return Loc.T("Help.Doc.N2");
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "FlyScreen");
-        return $"配置目录：{dir}";
-    }
-
-    private IBrush? HelpTextBrush()
-        => TryGetHelpBrush("Text") ?? Brushes.Black;
-
-    private IBrush? HelpMutedBrush()
-        => TryGetHelpBrush("Muted") ?? Brushes.Gray;
-
-    private IBrush? TryGetHelpBrush(string key)
-    {
-        if (Application.Current?.Resources.TryGetResource(key, null, out var r) == true && r is IBrush b)
-            return b;
-        if (Resources.TryGetResource(key, null, out var local) && local is IBrush lb)
-            return lb;
-        return null;
-    }
-
-    private TextBlock HelpDocTitle(string text) => new()
-    {
-        Text = text,
-        FontSize = 16,
-        FontWeight = FontWeight.SemiBold,
-        Foreground = HelpTextBrush(),
-        Margin = new Thickness(0, 0, 0, 10),
-        TextWrapping = TextWrapping.Wrap
-    };
-
-    private TextBlock HelpHeading(string text) => new()
-    {
-        Text = text,
-        FontSize = 14,
-        FontWeight = FontWeight.SemiBold,
-        Foreground = HelpTextBrush(),
-        Margin = new Thickness(0, 12, 0, 6),
-        TextWrapping = TextWrapping.Wrap
-    };
-
-    private TextBlock HelpPara(string text, bool muted = true) => new()
-    {
-        Text = text,
-        Foreground = muted ? HelpMutedBrush() : HelpTextBrush(),
-        Margin = new Thickness(0, 0, 0, 4),
-        TextWrapping = TextWrapping.Wrap,
-        FontFamily = muted
-            ? FontFamily
-            : new FontFamily("Consolas, DejaVu Sans Mono, monospace")
-    };
-
-    private void AddHelpNumbered(params string[] items)
-    {
-        for (var i = 0; i < items.Length; i++)
-            HelpContent.Children.Add(HelpPara($"{i + 1}. {items[i]}"));
-    }
-
-    private void AddHelpBullets(params string[] items)
-    {
-        foreach (var item in items)
-            HelpContent.Children.Add(HelpPara("• " + item));
-    }
-
-    private static void TryOpenUrl(string url)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
-    private void LayoutSegOne_Click(object? sender, RoutedEventArgs e) => SetLayoutSegIndex(0);
-
-    private void LayoutSegTwo_Click(object? sender, RoutedEventArgs e) => SetLayoutSegIndex(1);
-
-    private void SetLayoutSegIndex(int index, bool apply = true)
-    {
-        if (LayoutSegOneBtn != null)
-            LayoutSegOneBtn.Appearance = index == 0 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
-        if (LayoutSegTwoBtn != null)
-            LayoutSegTwoBtn.Appearance = index == 1 ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
-        if (!apply) return;
-        if (_syncingLayout) return;
-        _twoRowLayout = index == 1;
-        ApplyLayoutGrid();
-    }
-
-    private void ApplyLayoutGrid()
-    {
-        if (MachineMatrix == null) return;
-
-        _syncingLayout = true;
-        try
-        {
-            var index = _twoRowLayout ? 1 : 0;
-            SetLayoutSegIndex(index, apply: false);
-        }
-        finally
-        {
-            _syncingLayout = false;
-        }
-
-        ApplyUniformGridDimensions(_twoRowLayout);
-        RefreshPositionLabels(_twoRowLayout);
-    }
-
-    private void ApplyUniformGridDimensions(bool twoRow)
-    {
-        // 重建 ItemsPanel，避免仅改 Rows/Columns 时 Avalonia UniformGrid 不刷新
-        MachineMatrix.ItemsPanel = new FuncTemplate<Panel?>(() => new UniformGrid
-        {
-            Rows = twoRow ? 2 : 1,
-            Columns = twoRow ? 2 : 4
-        });
-        MachineMatrix.InvalidateMeasure();
-        MachineMatrix.InvalidateArrange();
-        MachineMatrix.UpdateLayout();
-    }
-
-    private void RefreshPositionLabels(bool? twoRowOverride = null)
-    {
-        var twoRow = twoRowOverride ?? _twoRowLayout;
-        for (var i = 0; i < _slots.Count; i++)
-        {
-            _slots[i].Index = i;
-            _slots[i].SetLayoutHint(twoRow);
-        }
-
-        MachineSlot.SyncLocalLayoutIndices(_slots);
-    }
-
-    private void ApplyLayoutFromSettings()
-    {
-        var s = _host.Settings;
-        s.EnsureLocalMachineSlot();
-        _twoRowLayout = s.TwoRow;
-        SetLayoutSegIndex(_twoRowLayout ? 1 : 0, apply: false);
-
-        for (var i = 0; i < 4; i++)
-        {
-            var name = i < s.MachineSlots.Count ? s.MachineSlots[i] : "";
-            name = string.IsNullOrWhiteSpace(name) ? "" : name.Trim();
-            var slot = _slots[i];
-            slot.Name = name;
-            slot.Enabled = !string.IsNullOrWhiteSpace(name);
-            slot.IsLocal = string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-            if (slot.IsLocal)
-            {
-                slot.OutboundOk = true;
-                slot.InboundOk = true;
-            }
-            else if (!string.IsNullOrEmpty(name))
-            {
-                var st = _host.Connections.GetPeerStatus(name);
-                slot.OutboundOk = st.Outbound;
-                slot.InboundOk = st.Inbound;
-                if (!string.IsNullOrEmpty(st.DiscoveredIp))
-                    slot.ResolvedIp = st.DiscoveredIp;
-            }
-            else
-            {
-                slot.OutboundOk = false;
-                slot.InboundOk = false;
-                slot.ResolvedIp = "";
-            }
-
-            slot.RefreshStatus();
-        }
-
-        MachineSlot.SyncLocalLayoutIndices(_slots);
-        ApplyLayoutGrid();
-        RefreshSlotBoundRemotes();
-        RefreshDiscovery();
-    }
-
-    private string GetSecurityKey() => SecurityKeyBox.Password ?? "";
-
-    private void SetSecurityKey(string key) => SecurityKeyBox.Password = key ?? "";
-
-    private void NewKey_Click(object? sender, RoutedEventArgs e)
-    {
-        SetSecurityKey(AppSettings.GenerateKey());
-        SecurityKeyBox.IsPasswordRevealed = true;
-    }
-
-    private async void SyncKey_Click(object? sender, RoutedEventArgs e)
-    {
-        var s = _host.Settings;
-        var prevKey = s.SecurityKey ?? "";
-        ApplySettingsFromUi();
-        var (ok, msg) = await _host.SyncSecurityKeyAsync();
-        if (ok)
-            await _host.ApplyNetworkingAsync(s.TcpPort, s.UdpPort, s.PreferredNicId ?? "", s.PreferredLocalIp ?? "", prevKey);
-        StatusText.Text = msg;
-    }
-
-    private async void Reconnect_Click(object? sender, RoutedEventArgs e)
-    {
-        var s = _host.Settings;
-        var prevTcp = s.TcpPort;
-        var prevUdp = s.UdpPort;
-        var prevNic = s.PreferredNicId ?? "";
-        var prevIp = s.PreferredLocalIp ?? "";
-        var prevKey = s.SecurityKey ?? "";
-        ApplySettingsFromUi();
-        await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
-        StatusText.Text = "正在重新连接…";
-    }
-
-    private void RefreshNics_Click(object? sender, RoutedEventArgs e) => RefreshNics();
-
-    private void RefreshNics()
-    {
-        var nics = NicService.ListSelectableIpv4Nics();
-        NicCombo.ItemsSource = nics;
-        NicCombo.SelectedItem = null;
-        var preferred = NicService.ResolvePreferred(_host.Settings.PreferredNicId, _host.Settings.PreferredLocalIp);
-        if (preferred != null)
-            NicCombo.SelectedItem = nics.FirstOrDefault(n => n.Id == preferred.Id && n.IPv4 == preferred.IPv4)
-                                    ?? nics.FirstOrDefault();
-        else if (nics.Count > 0)
-            NicCombo.SelectedIndex = 0;
-    }
-
-    private void RefreshListeningStatusLabel()
-    {
-        var endpoint = $"{_host.Connections.BindIp}:{_host.Settings.TcpPort}";
-        var text = StatusText.Text ?? "";
-        if (text.Contains(endpoint, StringComparison.Ordinal)
-            || text.Contains(_host.Connections.BindIp, StringComparison.Ordinal))
-            StatusText.Text = Loc.T("Status.Listening", endpoint);
-    }
-
-    private async void RefreshDiscovery_Click(object? sender, RoutedEventArgs e)
-    {
-        StatusText.Text = Loc.T("Net.RefreshDiscovery");
-        try
-        {
-            await RevalidateEndpointsAsync().ConfigureAwait(true);
-            await _host.Connections.RefreshDiscoveryProbeAsync().ConfigureAwait(true);
-        }
-        catch
-        {
-            // 探测失败仍刷新清单
-        }
-
-        RefreshDiscovery();
-        StatusText.Text = Loc.T("Net.DeviceMgmtTitle") + " · " + Loc.T("Net.RefreshDiscovery");
-    }
-
-    private void RefreshDiscovery()
-    {
-        foreach (var slot in _slots.Where(s => s.Enabled && !s.IsLocal))
-        {
-            var ip = _host.Connections.Discovery.FindIp(slot.Name);
-            if (ip != null) slot.ResolvedIp = ip;
-        }
-
-        var items = DeviceInventoryBuilder.Build(
-            _host.Connections.Discovery.GetPeers(),
-            _slots.ToList(),
-            _endpoints.ToList(),
-            _host.Settings.RemoteBindings,
-            LocalPeerIdentity.MachineName,
-            CollectDeviceProjectingPeers(),
-            _host.Connections.LocalAnnounceIp,
-            _host.Connections.BuildPeerPathContext());
-
-        var filter = _devFilterIndex switch
-        {
-            2 => DeviceInventoryItem.KindRemote,
-            3 => DeviceInventoryItem.KindService,
-            1 => DeviceInventoryItem.KindLocal,
-            _ => (int?)null
-        };
-
-        var filtered = filter is int kind
-            ? items.Where(i => i.Kind == kind).ToList()
-            : items;
-        DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
-
-        if (DiscoveryList != null)
-            DiscoveryList.ItemsSource = UnusedDiscoveredPeers();
-    }
-
-    private readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _deviceMgmtMediaToRemote =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    private IReadOnlyCollection<string> CollectDeviceProjectingPeers()
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var n in _deviceMgmtProjectRemotes)
-        {
-            var t = (n ?? "").Trim();
-            if (t.Length > 0) set.Add(t);
-        }
-
-        foreach (var p in _host.ScreenExtend.GetSinkProjectingPeers())
-        {
-            var t = (p ?? "").Trim();
-            if (t.Length > 0) set.Add(t);
-        }
-
-        if (_host.ScreenExtend.TryGetRelayPeers(out var upstream, out _)
-            && !string.IsNullOrWhiteSpace(upstream))
-            set.Add(upstream.Trim());
-
-        return set;
-    }
-
-    private bool IsDeviceProjectingPeer(string remote)
-        => CollectDeviceProjectingPeers().Contains(remote);
-
-    private void RememberDeviceProjectMediaPeer(string? mediaPeer)
-    {
-        var media = (mediaPeer ?? "").Trim();
-        if (media.Length == 0 || _deviceMgmtMediaToRemote.ContainsKey(media)) return;
-        foreach (var remote in _deviceMgmtProjectRemotes)
-        {
-            if (_deviceMgmtMediaToRemote.Values.Any(v =>
-                    string.Equals(v, remote, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            _deviceMgmtMediaToRemote[media] = remote;
-            return;
-        }
-    }
-
-    private void ClearDeviceProjectRemoteAlias(string? peer)
-    {
-        if (string.IsNullOrWhiteSpace(peer)) return;
-        _deviceMgmtProjectRemotes.Remove(peer);
-        if (_deviceMgmtMediaToRemote.TryGetValue(peer, out var logical))
-        {
-            _deviceMgmtMediaToRemote.Remove(peer);
-            _deviceMgmtProjectRemotes.Remove(logical);
-            _ = _host.Connections.ReleaseAdHocPeerAsync(logical);
-        }
-
-        foreach (var key in _deviceMgmtMediaToRemote
-                     .Where(kv => string.Equals(kv.Value, peer, StringComparison.OrdinalIgnoreCase))
-                     .Select(kv => kv.Key)
-                     .ToList())
-            _deviceMgmtMediaToRemote.Remove(key);
-    }
-
-    private void OnDeviceProjectSessionEnded(string? peer = null)
-    {
-        if (_host.ScreenExtend.IsRelaying)
-        {
-            RefreshDiscovery();
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(peer))
-        {
-            ClearDeviceProjectRemoteAlias(peer);
-            _ = _host.Connections.ReleaseAdHocPeerAsync(peer);
-            RefreshDiscovery();
-            return;
-        }
-
-        if (_host.ScreenExtend.IsActive || _host.ScreenExtend.GetSinkPeers().Count > 0)
-        {
-            RefreshDiscovery();
-            return;
-        }
-
-        foreach (var item in _deviceInventory.Where(i => i.IsProjecting).ToList())
-            _ = _host.Connections.ReleaseAdHocPeerAsync(item.Name);
-        foreach (var n in _deviceMgmtProjectRemotes.ToList())
-            _ = _host.Connections.ReleaseAdHocPeerAsync(n);
-        _deviceMgmtProjectRemotes.Clear();
-        _deviceMgmtMediaToRemote.Clear();
-        RefreshDiscovery();
-    }
-
-    private void RefreshNetworkBreadcrumb()
-    {
-        var onDevices = _networkSubPage == "devices";
-        _networkBreadcrumb.SetItems(
-        [
-            new BreadcrumbSegment
-            {
-                Id = "network",
-                Title = Loc.T("Nav.Network"),
-                IsActive = false,
-                IsClickable = true
-            },
-            new BreadcrumbSegment
-            {
-                Id = "conn",
-                Title = Loc.T("Net.ConnConfigTitle"),
-                IsActive = !onDevices,
-                IsClickable = true
-            },
-            new BreadcrumbSegment
-            {
-                Id = "devices",
-                Title = Loc.T("Net.DeviceMgmtTitle"),
-                IsActive = onDevices,
-                IsClickable = true
-            }
-        ]);
-    }
-
-    private void OnNetworkBreadcrumbClick(BreadcrumbSegment seg)
-    {
-        if (seg.Id is "network" or "conn")
-            ShowNetworkSubPage("conn");
-        else if (seg.Id == "devices")
-            ShowNetworkSubPage("devices");
-    }
-
-    private void ShowNetworkSubPage(string page)
-    {
-        _networkSubPage = page == "devices" ? "devices" : "conn";
-        if (PanelConnConfig != null)
-            PanelConnConfig.IsVisible = _networkSubPage == "conn";
-        if (PanelDeviceMgmt != null)
-            PanelDeviceMgmt.IsVisible = _networkSubPage == "devices";
-        RefreshNetworkBreadcrumb();
-        // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
-        if (_networkSubPage == "devices")
-            QueueDiscoveryRefresh();
-    }
-
-    private void DevFilter_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control c || c.Tag is not string tag || !int.TryParse(tag, out var index))
-            return;
-        SetDeviceFilter(index);
-    }
-
-    /// <summary>设备筛选当前项（0 全部 / 1 本地 / 2 远程 / 3 服务）。</summary>
-    private int _devFilterIndex;
-
-    private void SetDeviceFilter(int index)
-    {
-        _devFilterIndex = index;
-        var map = new[] { DevFilterAll, DevFilterLocal, DevFilterRemote, DevFilterService };
-        for (var i = 0; i < map.Length; i++)
-        {
-            if (map[i] is { } btn)
-                btn.Appearance = i == index ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
-        }
-        if (IsLoaded) QueueDiscoveryRefresh();
-    }
-
-    private void QueueDiscoveryRefresh()
-    {
-        if (Interlocked.Exchange(ref _discoveryRefreshQueued, 1) != 0)
-            return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            Interlocked.Exchange(ref _discoveryRefreshQueued, 0);
-            RefreshDiscovery();
-        }, DispatcherPriority.Background);
-    }
-
-    private void ReloadEndpointListFromSettings()
-    {
-        var s = _host.Settings;
-        s.EnsureCollections();
-        var before = s.ConnectionEndpoints.Count;
-        RemoteBindingSyncHelper.DeduplicateEndpoints(s);
-        if (s.ConnectionEndpoints.Count != before)
-            s.Save();
-        _endpoints.Clear();
-        foreach (var ep in s.ConnectionEndpoints)
-            _endpoints.Add(ep);
-        if (EndpointList != null)
-            EndpointList.ItemsSource = _endpoints;
-    }
-
-    private void PersistEndpoints(bool saveFile = true)
-    {
-        var s = _host.Settings;
-        s.EnsureCollections();
-        s.ConnectionEndpoints = _endpoints.ToList();
-        RemoteBindingSyncHelper.DeduplicateEndpoints(s);
-        _endpoints.Clear();
-        foreach (var ep in s.ConnectionEndpoints)
-            _endpoints.Add(ep);
-        if (saveFile)
-            s.Save();
-        try { _host.Connections.RefreshDiscoveryProbeHosts(); } catch { /* ignore */ }
-    }
-
-    private void AddEndpoint_Click(object? sender, RoutedEventArgs e)
-    {
-        _endpoints.Add(new ConnectionEndpoint
-        {
-            Kind = ConnectionEndpoint.KindRemote,
-            Address = "",
-            State = ConnectionEndpoint.StateUnknown
-        });
-        PersistEndpoints();
-        EndpointList.ItemsSource = null;
-        EndpointList.ItemsSource = _endpoints;
-        StatusText.Text = Loc.T("Net.EndpointAdded");
-    }
-
-    private void EndpointKind_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (sender is not ComboBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box)
-            return;
-        var kind = box.SelectedValue switch
-        {
-            int i => i,
-            EndpointKindChoice choice => choice.Value,
-            _ => -1
-        };
-        if (kind < 0) return;
-        ApplyEndpointKindChange(ep, kind);
-    }
-
-    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int kind)
-    {
-        var prev = ep.Kind;
-        if (prev == kind) return;
-
-        ep.Kind = kind;
-        if (kind == ConnectionEndpoint.KindDisabled)
-        {
-            ep.ApplyDisabledLocalState();
-            _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
-        }
-        else if (prev == ConnectionEndpoint.KindRelay)
-        {
-            DropRelayRegistration(ep);
-        }
-
-        PersistEndpoints();
-        if (kind == ConnectionEndpoint.KindDisabled || prev == ConnectionEndpoint.KindRelay)
-            RefreshDiscovery();
-    }
-
-    private void RelayNode_Changed(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
-        ep.ActAsRelayNode = box.IsChecked == true;
-        try { _host.Settings.Save(); } catch { /* ignore */ }
-        _host.Connections.NotifyRelayNodeOptionChanged(ep);
-    }
-
-    /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
-    private void DropRelayRegistration(ConnectionEndpoint ep)
-    {
-        ep.ClearVerification();
-        ep.LastError = "";
-        ep.State = ConnectionEndpoint.StateDisconnected;
-        _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
-    }
-
-    private async void TestEndpoint_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control { Tag: ConnectionEndpoint ep }) return;
-        await TestEndpointAsync(ep).ConfigureAwait(true);
-    }
-
-    private async Task RevalidateEndpointsAsync()
-    {
-        foreach (var ep in _endpoints.ToList())
-        {
-            if (ep.Kind == ConnectionEndpoint.KindDisabled) continue;
-            if (string.IsNullOrWhiteSpace(ep.Address)) continue;
-            await TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
-        }
-    }
-
-    private int ReadUiTcpPort()
-        => int.TryParse(TcpPortBox?.Text, out var p) && p is > 0 and <= 65535
-            ? p
-            : (_host.Settings.TcpPort > 0 ? _host.Settings.TcpPort : 15155);
-
-    private async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
-    {
-        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
-
-        if (updateStatusBar)
-            StatusText.Text = Loc.T("Net.TestingEndpoint");
-
-        bool ok;
-        string message;
-        if (ep.Kind == ConnectionEndpoint.KindRelay)
-        {
-            var relay = await _host.Connections.ConnectRelayEndpointAsync(ep).ConfigureAwait(true);
-            ok = relay.Ok;
-            message = relay.Message;
-        }
-        else
-        {
-            var result = await ConnectionEndpointProbe.TestAsync(ep, ReadUiTcpPort()).ConfigureAwait(true);
-            ok = result.Ok;
-            message = result.Message;
-            if (result.Ok)
-            {
-                ep.LastError = "";
-                ep.LastRttMs = result.RttMs;
-                ep.DiscoveredDevices = [];
-                ep.VerifiedPeerName = result.VerifiedPeerName?.Trim() ?? "";
-                ep.State = ConnectionEndpoint.StateConnected;
-            }
-            else
-            {
-                ep.ClearVerification();
-                ep.LastError = result.Message;
-                ep.State = ConnectionEndpoint.StateError;
-            }
-        }
-
-        PersistEndpoints();
-        if (updateStatusBar)
-            StatusText.Text = ok ? $"{Loc.T("Net.TestOk")}: {message}" : $"{Loc.T("Net.TestFail")}: {message}";
-        RefreshDiscovery();
-    }
-
-    private async void DeleteEndpoint_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control { Tag: ConnectionEndpoint ep }) return;
-        var bound = (_host.Settings.RemoteBindings ?? [])
-            .Any(b => string.Equals(b.EndpointId, ep.Id, StringComparison.OrdinalIgnoreCase)
-                      || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
-        if (bound)
-        {
-            var confirm = await ConfirmDialog.ShowAsync(
-                this,
-                Loc.T("App.Name"),
-                Loc.T("Net.DeleteEndpointBoundConfirm"),
-                primaryText: Loc.T("Btn.Ok"),
-                cancelText: Loc.T("Btn.Cancel")).ConfigureAwait(true);
-            if (confirm != UiConfirmChoice.Primary) return;
-            _host.Settings.RemoteBindings.RemoveAll(b =>
-                string.Equals(b.EndpointId, ep.Id, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(b.Endpoint, ep.Address, StringComparison.OrdinalIgnoreCase));
-            _host.Settings.Save();
-        }
-        DropRelayRegistration(ep);
-        _endpoints.Remove(ep);
-        PersistEndpoints();
-        EndpointList.ItemsSource = null;
-        EndpointList.ItemsSource = _endpoints;
-        RefreshDiscovery();
-    }
-
-    private void DevicePrimaryAction_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control { Tag: DeviceInventoryItem item }) return;
-        switch (item.Kind)
-        {
-            case DeviceInventoryItem.KindLocal:
-                // 布局中的其它电脑：与远程/服务一样，请对端作 Host 推到所选 Sink
-                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
-                {
-                    _ = ToggleDeviceProjectAsync(item);
-                    break;
-                }
-
-                if (item.LayoutSlotIndex >= 0)
-                    LocateLayoutSlot(item.LayoutSlotIndex);
-                else if (item.Peer != null)
-                    TryAddPeer(item.Peer);
-                else
-                    StatusText.Text = Loc.T("Net.NoPeerToAdd");
-                break;
-            case DeviceInventoryItem.KindRemote:
-            case DeviceInventoryItem.KindService:
-                _ = ToggleDeviceProjectAsync(item);
-                break;
-        }
-    }
-
-    private void DeviceSecondaryAction_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control { Tag: DeviceInventoryItem item }) return;
-        switch (item.Kind)
-        {
-            case DeviceInventoryItem.KindLocal when item.LayoutSlotIndex >= 0 && !item.IsLocalMachine:
-            {
-                var slot = _slots.ElementAtOrDefault(item.LayoutSlotIndex);
-                if (slot != null) TryRemoveSlot(slot);
-                break;
-            }
-            case DeviceInventoryItem.KindRemote:
-            case DeviceInventoryItem.KindService:
-                _ = PromptUnbindDeviceAsync(item);
-                break;
-        }
-    }
-
-    private async Task ToggleDeviceProjectAsync(DeviceInventoryItem item)
-    {
-        var remote = (item.Name ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(remote)) return;
-
-        if (item.IsProjecting || IsDeviceProjectingPeer(remote))
-        {
-            try
-            {
-                await _host.ScreenExtend.RequestPeerEndHostAsync(remote).ConfigureAwait(true);
-                await _host.ScreenExtend.StopSessionAsync(remote, "device-mgmt-stop").ConfigureAwait(true);
-            }
-            catch { /* ignore */ }
-            await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            ClearDeviceProjectRemoteAlias(remote);
-            RefreshDiscovery();
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
-            return;
-        }
-
-        if (_host.ScreenExtend.IsRelaying)
-        {
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
-            RefreshDiscovery();
-            return;
-        }
-
-        IReadOnlyList<RemoteBindingHelper.LayoutTarget> BuildTargets(bool relayOn)
-        {
-            var cands = ProjectionRoutePolicy.ListSinkCandidatesForHost(
-                _host.Connections, remote, relayOn);
-            return cands.Select(c => new RemoteBindingHelper.LayoutTarget(
-                c.PeerName,
-                c.Label,
-                c.ViaOperatorRelay ? "relay" : "")).ToList();
-        }
-
-        var relayOn = _host.Settings.ProjectionOperatorRelay;
-        var targets = BuildTargets(relayOn);
-        if (targets.Count == 0 && !relayOn)
-            targets = BuildTargets(true);
-        if (targets.Count == 0)
-        {
-            StatusText.Text = "无可达接收端";
-            return;
-        }
-
-        var choice = await RemoteBindDialog.ShowChoiceAsync(
-                this, remote, targets, LocalPeerIdentity.MachineName, _host.Settings, BuildTargets)
-            .ConfigureAwait(true);
-        if (choice == null || string.IsNullOrWhiteSpace(choice.DeviceId)) return;
-
-        choice.WriteRemembered(_host.Settings);
-        _host.Settings.Save();
-
-        var sink = choice.DeviceId.Trim();
-        if (string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase)
-            || _slots.FirstOrDefault(s =>
-                   string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase))?.IsLocal == true)
-            sink = LocalPeerIdentity.MachineName;
-
-        var route = ProjectionRoutePolicy.ResolveRoute(
-            _host.Connections, remote, sink, choice.OperatorRelay);
-        if (route.Kind == ProjectionRouteKind.None)
-        {
-            StatusText.Text = "所选接收端当前不可达";
-            return;
-        }
-        var relayPeer = route.Kind == ProjectionRouteKind.ViaOperatorRelay
-            ? (route.RelayPeer ?? LocalPeerIdentity.MachineName)
-            : null;
-
-        try
-        {
-            StatusText.Text = Loc.T("Remote.Projecting") + " · " + remote;
-            await _host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
-            var st = _host.Connections.GetPeerStatus(remote);
-            if (!st.AnyAlive && !st.Bidirectional
-                && string.IsNullOrWhiteSpace(_host.Connections.FindRelayNodeForServicePeer(remote)))
-            {
-                await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                StatusText.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
-                return;
-            }
-
-            var (ok, err) = await _host.ScreenExtend.RequestPeerBecomeHostAsync(
-                remote,
-                sink,
-                preferredWidth: choice.Width,
-                preferredHeight: choice.Height,
-                fps: choice.Fps,
-                remoteControl: true,
-                jpegQuality: choice.JpegQuality,
-                relayPeer: relayPeer,
-                privacyHostShield: choice.PrivacyHostShield,
-                privacyHostShieldStyle: choice.PrivacyHostShieldStyle).ConfigureAwait(true);
-            if (!ok)
-            {
-                await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                ClearDeviceProjectRemoteAlias(remote);
-                StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
-                RefreshDiscovery();
-                return;
-            }
-
-            _deviceMgmtProjectRemotes.Add(remote);
-            RefreshDiscovery();
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
-        {
-            await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            ClearDeviceProjectRemoteAlias(remote);
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
-            RefreshDiscovery();
-        }
-        catch (Exception ex)
-        {
-            await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-            ClearDeviceProjectRemoteAlias(remote);
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
-            RefreshDiscovery();
-        }
-    }
-
-    private async Task PromptUnbindDeviceAsync(DeviceInventoryItem item)
-    {
-        var confirm = await ConfirmDialog.ShowAsync(this,
-            Loc.T("Net.BindTitle"),
-            string.Format(Loc.T("Net.UnbindConfirm"), item.Name),
-            Loc.T("Dlg.Ok")).ConfigureAwait(true);
-        if (confirm != UiConfirmChoice.Primary) return;
-
-        RemoteBindingHelper.Unbind(_host.Settings, item);
-        _host.Settings.Save();
-        RefreshSlotBoundRemotes();
-        RefreshDiscovery();
-        _ = _host.Connections.RefreshConfiguredPeersAsync();
-        _ = _host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
-        StatusText.Text = string.Format(Loc.T("Net.UnbindDone"), item.Name);
-    }
-
-    private void RefreshSlotBoundRemotes()
-        => RemoteBindingHelper.ApplyToSlots(_slots, _host.Settings);
-
-    private void RemoteShadowMenu_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control fe) return;
-        var slot = SlotFromControl(fe);
-        if (slot == null || !slot.HasActiveRemote) return;
-        e.Handled = true;
-        OpenRemoteShadowMenu(fe, slot);
-    }
-
-    private void OpenRemoteShadowMenu(Control anchor, MachineSlot slot)
-    {
-        var menu = new ContextMenu();
-        if (slot.CanSwitchRemote)
-        {
-            var switchItem = new MenuItem { Header = Loc.T("Remote.Switch") };
-            switchItem.Click += async (_, _) => await PromptSwitchRemoteAsync(slot).ConfigureAwait(true);
-            menu.Items.Add(switchItem);
-        }
-
-        var rebindItem = new MenuItem { Header = Loc.T("Remote.Rebind") };
-        rebindItem.Click += async (_, _) => await PromptRebindRemoteAsync(slot).ConfigureAwait(true);
-        menu.Items.Add(rebindItem);
-
-        var projecting = slot.ActiveRemoteIsProjecting;
-        var projectItem = new MenuItem
-        {
-            Header = projecting ? Loc.T("Remote.StopProject") : Loc.T("Remote.Project")
-        };
-        projectItem.Click += async (_, _) =>
-        {
-            if (projecting) await StopRemoteProjectAsync(slot).ConfigureAwait(true);
-            else await StartRemoteProjectAsync(slot).ConfigureAwait(true);
-        };
-        menu.Items.Add(projectItem);
-        menu.Open(anchor);
-    }
-
-    private async Task PromptSwitchRemoteAsync(MachineSlot slot)
-    {
-        if (slot.ActiveRemoteIsProjecting)
-        {
-            StatusText.Text = Loc.T("Remote.SwitchNeedStop");
-            return;
-        }
-
-        var pool = RemoteBindingHelper.ListPool(_host.Settings, slot.Name);
-        if (pool.Count <= 1) return;
-
-        var labels = pool.Select(b =>
-        {
-            var mode = b.Mode == RemoteBinding.ModeP2P ? "P2P" : "中转";
-            var mark = string.Equals(b.RemoteId, slot.ActiveRemoteId, StringComparison.OrdinalIgnoreCase) ? "● " : "○ ";
-            var rtt = b.RttMs is int ms ? $" {ms}ms" : "";
-            return $"{mark}{b.RemoteName}  [{mode}]{rtt}";
-        }).ToArray();
-
-        var choice = await PromptPickAsync(Loc.T("Remote.SwitchTitle"), labels).ConfigureAwait(true);
-        if (choice < 0 || choice >= pool.Count) return;
-        var pick = pool[choice];
-        if (!RemoteBindingHelper.SetActive(_host.Settings, slot.Name, pick.RemoteId))
-        {
-            StatusText.Text = Loc.T("Remote.SwitchNeedStop");
-            return;
-        }
-
-        _host.Settings.Save();
-        RefreshSlotBoundRemotes();
-        _ = _host.BroadcastRemoteBindingSyncAsync();
-        StatusText.Text = string.Format(Loc.T("Remote.Switched"), pick.RemoteName);
-    }
-
-    private async Task PromptRebindRemoteAsync(MachineSlot slot)
-    {
-        var binding = RemoteBindingHelper.FindById(_host.Settings, slot.ActiveRemoteId)
-                      ?? RemoteBindingHelper.GetActive(_host.Settings, slot.Name);
-        if (binding == null) return;
-
-        if (binding.State == RemoteBinding.StateProjecting)
-            await StopRemoteProjectAsync(slot).ConfigureAwait(true);
-
-        var targets = RemoteBindingHelper.ListLayoutTargets(_slots);
-        if (targets.Count == 0)
-        {
-            StatusText.Text = Loc.T("Net.BindNoLayout");
-            return;
-        }
-
-        var selected = await RemoteBindDialog.ShowAsync(this, binding.RemoteName, targets, binding.BoundLocalDeviceId)
-            .ConfigureAwait(true);
-        if (string.IsNullOrWhiteSpace(selected)) return;
-        if (string.Equals(selected, binding.BoundLocalDeviceId, StringComparison.OrdinalIgnoreCase))
-            return;
-
-        RemoteBindingHelper.Rebind(_host.Settings, binding, selected);
-        _host.Settings.Save();
-        RefreshSlotBoundRemotes();
-        RefreshDiscovery();
-        _ = _host.Connections.RefreshConfiguredPeersAsync();
-        _ = _host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
-        var pos = targets.FirstOrDefault(t =>
-            string.Equals(t.DeviceId, selected, StringComparison.OrdinalIgnoreCase)).Label;
-        if (string.IsNullOrEmpty(pos)) pos = selected;
-        StatusText.Text = string.Format(Loc.T("Remote.Rebound"), binding.RemoteName, pos);
-    }
-
-    private async Task StartRemoteProjectAsync(MachineSlot slot)
-    {
-        var binding = RemoteBindingHelper.FindById(_host.Settings, slot.ActiveRemoteId)
-                      ?? RemoteBindingHelper.GetActive(_host.Settings, slot.Name);
-        if (binding == null) return;
-
-        await _host.Connections.RefreshConfiguredPeersAsync().ConfigureAwait(true);
-        var remote = binding.RemoteName.Trim();
-        var st = _host.Connections.GetPeerStatus(remote);
-        if (!st.AnyAlive && !st.Bidirectional)
-        {
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
-            return;
-        }
-
-        var sink = binding.BoundLocalDeviceId.Trim();
-        var localSlot = _slots.FirstOrDefault(s =>
-            string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase));
-        if (localSlot?.IsLocal == true
-            || string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
-            sink = LocalPeerIdentity.MachineName;
-        try
-        {
-            var remembered = RemoteProjectChoice.FromSettings(_host.Settings, sink);
-            var (ok, err) = await _host.ScreenExtend.RequestPeerBecomeHostAsync(
-                remote,
-                sink,
-                preferredWidth: remembered.Width,
-                preferredHeight: remembered.Height,
-                fps: remembered.Fps,
-                remoteControl: true,
-                jpegQuality: remembered.JpegQuality,
-                privacyHostShield: remembered.PrivacyHostShield,
-                privacyHostShieldStyle: remembered.PrivacyHostShieldStyle).ConfigureAwait(true);
-            if (!ok)
-            {
-                StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
-                return;
-            }
-
-            RemoteBindingHelper.SetProjecting(_host.Settings, binding, true);
-            _host.Settings.Save();
-            RefreshSlotBoundRemotes();
-            _ = _host.BroadcastRemoteBindingSyncAsync();
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
-        {
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
-        }
-    }
-
-    private async Task StopRemoteProjectAsync(MachineSlot slot)
-    {
-        var binding = RemoteBindingHelper.FindById(_host.Settings, slot.ActiveRemoteId)
-                      ?? RemoteBindingHelper.GetActive(_host.Settings, slot.Name);
-        if (binding == null) return;
-
-        var remote = binding.RemoteName.Trim();
-        var sink = binding.BoundLocalDeviceId.Trim();
-        try
-        {
-            if (_host.ScreenExtend.IsActive)
-                await _host.StopProjectionAsync().ConfigureAwait(true);
-            else
-                await _host.ScreenExtend.RequestPeerEndHostAsync(remote, sink).ConfigureAwait(true);
-        }
-        catch
-        {
-            // ignore
-        }
-
-        RemoteBindingHelper.SetProjecting(_host.Settings, binding, false);
-        _host.Settings.Save();
-        RefreshSlotBoundRemotes();
-        _ = _host.BroadcastRemoteBindingSyncAsync();
-        StatusText.Text = string.Format(Loc.T("Remote.ProjectStopped"), binding.RemoteName);
-    }
-
-    private async Task<int> PromptPickAsync(string title, string[] options)
-    {
-        if (options.Length == 0) return -1;
-        var dlg = new Window
-        {
-            Title = title,
-            Width = 360,
-            Height = 280,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            CanResize = false
-        };
-
-        var list = new ListBox { ItemsSource = options, Margin = new Thickness(12) };
-        list.SelectedIndex = 0;
-        var ok = new Button { Content = Loc.T("Dlg.Ok"), Width = 88 };
-        var cancel = new Button { Content = Loc.T("Dlg.Cancel"), Width = 88, Margin = new Thickness(0, 0, 8, 0) };
-        var buttons = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(12),
-            Spacing = 8,
-            Children = { cancel, ok }
-        };
-        var root = new DockPanel();
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        root.Children.Add(buttons);
-        root.Children.Add(list);
-        dlg.Content = root;
-
-        var tcs = new TaskCompletionSource<int>();
-        var settled = false;
-        ok.Click += (_, _) =>
-        {
-            settled = true;
-            tcs.TrySetResult(list.SelectedIndex);
-            dlg.Close();
-        };
-        cancel.Click += (_, _) =>
-        {
-            settled = true;
-            tcs.TrySetResult(-1);
-            dlg.Close();
-        };
-        dlg.Closed += (_, _) =>
-        {
-            if (!settled) tcs.TrySetResult(-1);
-        };
-        await dlg.ShowDialog(this).ConfigureAwait(true);
-        return await tcs.Task.ConfigureAwait(true);
-    }
-
-    private void LocateLayoutSlot(int index)
-    {
-        ShowPage(0);
-        if (index < 0 || index >= _slots.Count) return;
-        SelectSlot(_slots[index]);
-        StatusText.Text = string.Format(Loc.T("Net.LocatedSlot"), _slots[index].PositionLabel);
-    }
-
-    private List<DiscoveredPeer> UnusedDiscoveredPeers()
-    {
-        var used = new HashSet<string>(
-            _slots.Where(s => !string.IsNullOrWhiteSpace(s.Name)).Select(s => s.Name),
-            StringComparer.OrdinalIgnoreCase);
-        used.Add(LocalPeerIdentity.MachineName);
-        return _host.Connections.Discovery.GetPeers()
-            .Where(p => !string.IsNullOrWhiteSpace(p.MachineName) && !used.Contains(p.MachineName))
-            .ToList();
-    }
-
-    private void DiscoveryList_DoubleTapped(object? sender, TappedEventArgs e)
-    {
-        if (DiscoveryList.SelectedItem is DiscoveredPeer peer)
-            TryAddPeer(peer);
-    }
-
-    private void AddDiscovered_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Control { Tag: DiscoveredPeer peer })
-            TryAddPeer(peer);
-        else if (DiscoveryList.SelectedItem is DiscoveredPeer selected)
-            TryAddPeer(selected);
-    }
-
-    private async void AddMachine_Click(object? sender, RoutedEventArgs e)
-    {
-        var unused = UnusedDiscoveredPeers();
-        if (unused.Count == 0)
-        {
-            ShowPage(2);
-            ShowNetworkSubPage("devices");
-            RefreshDiscovery();
-            StatusText.Text = "暂无新发现的电脑，请先刷新发现或确认对端已启动";
-            return;
-        }
-
-        if (unused.Count == 1)
-        {
-            TryAddPeer(unused[0]);
-            return;
-        }
-
-        var menu = new ContextMenu();
-        foreach (var peer in unused)
-        {
-            var item = new MenuItem
-            {
-                Header = string.IsNullOrEmpty(peer.Ip) ? peer.MachineName : $"{peer.MachineName}  ({peer.Ip})",
-                Tag = peer
-            };
-            item.Click += (_, _) =>
-            {
-                if (item.Tag is DiscoveredPeer p) TryAddPeer(p);
-            };
-            menu.Items.Add(item);
-        }
-
-        if (sender is Control c)
-        {
-            menu.Open(c);
-        }
-    }
-
-    private static MachineSlot? SlotFromControl(Control? c)
-    {
-        while (c != null)
-        {
-            if (c.DataContext is MachineSlot dc) return dc;
-            if (c.Tag is MachineSlot tag) return tag;
-            c = c.GetVisualParent() as Control;
-        }
-
-        return null;
-    }
-
-    private void SlotCard_PointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (sender is not Control c) return;
-        var slot = SlotFromControl(c);
-        if (slot == null) return;
-
-        // 按下只改选中态，不刷状态栏（避免拖动时反复弹「已选中」）
-        SelectSlot(slot, announce: false);
-
-        var now = Environment.TickCount64;
-        var isDouble = e.ClickCount >= 2
-                       || (ReferenceEquals(slot, _lastClickSlot) && now - _lastClickTicks < 400);
-        _lastClickSlot = slot;
-        _lastClickTicks = now;
-
-        if (isDouble)
-        {
-            e.Handled = true;
-            ClearDragState();
-            TryRemoveSlot(slot);
-            return;
-        }
-
-        if (!e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
-        _dragSlot = slot;
-        _dragSourceVisual = c;
-        _dragStarted = false;
-        _dragStart = e.GetPosition(this);
-        e.Pointer.Capture(c);
-        e.Handled = true;
-    }
-
-    private void SlotCard_PointerMoved(object? sender, PointerEventArgs e)
-    {
-        if (_dragSlot == null) return;
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
-            FinishSlotDrag(e, commit: false);
-            return;
-        }
-
-        var pos = e.GetPosition(this);
-        if (!_dragStarted)
-        {
-            if (Math.Abs(pos.X - _dragStart.X) < 6 && Math.Abs(pos.Y - _dragStart.Y) < 6)
-                return;
-
-            // 自管拖拽：不走系统 DnD（X11 上慢且无拖影）
-            _dragStarted = true;
-            SuppressSlotTooltips();
-            _dragSourceVisual?.Classes.Add("slot-dragging");
-            _savedCursor = Cursor;
-            _dragCursorActive = true;
-            Cursor = new Cursor(StandardCursorType.DragMove);
-            ShowDragGhost(_dragSlot, _dragSourceVisual, e.GetPosition(DragGhostLayer));
-        }
-        else
-        {
-            MoveDragGhost(e.GetPosition(DragGhostLayer));
-            UpdateDropHighlight(pos);
-        }
-
-        e.Handled = true;
-    }
-
-    private void SlotCard_PointerReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        FinishSlotDrag(e, commit: true);
-    }
-
-    private void SlotCard_PointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
-    {
-        // 失焦/切窗时可能没有 Released，仍要清拖拽光标
-        if (_dragSlot == null && !_dragCursorActive) return;
-        ClearDragState();
-    }
-
-    private void FinishSlotDrag(PointerEventArgs e, bool commit)
-    {
-        var wasDragging = _dragStarted;
-        var src = _dragSlot;
-        var pos = e.GetPosition(this);
-
-        if (wasDragging && commit && src != null)
-        {
-            var targetBorder = HitTestSlotBorder(pos);
-            var target = SlotFromControl(targetBorder);
-            if (target != null && !ReferenceEquals(src, target))
-            {
-                SwapSlotData(src, target);
-                SyncSlotLocalFlags();
-                RefreshPositionLabels();
-                RefreshSlotBoundRemotes();
-                PersistSlots();
-                StatusText.Text = "已互换布局位置（点「应用」同步到其他电脑）";
-                SelectSlot(target, announce: false);
-            }
-        }
-        else if (!wasDragging && commit && src != null)
-        {
-            // 单击才提示选中
-            SelectSlot(src, announce: true);
-        }
-
-        ClearDragState();
-        try { e.Pointer.Capture(null); } catch { /* ignore */ }
-        e.Handled = true;
-    }
-
-    private void ClearDragState()
-    {
-        _dragSlot = null;
-        _dragStarted = false;
-        HideDragGhost();
-        ClearDragHighlights();
-        if (_dragSourceVisual != null)
-        {
-            _dragSourceVisual.Classes.Remove("slot-dragging");
-            _dragSourceVisual = null;
-        }
-
-        // 默认 Cursor 常为 null，不能用 _savedCursor!=null 判断是否改过光标
-        if (_dragCursorActive)
-        {
-            Cursor = _savedCursor ?? Cursor.Default;
-            _savedCursor = null;
-            _dragCursorActive = false;
-        }
-    }
-
-    /// <summary>拖动中关闭可能残留的 tip，避免跟指针闪烁。</summary>
-    private void SuppressSlotTooltips()
-    {
-        if (MachineMatrix == null) return;
-        foreach (var c in MachineMatrix.GetVisualDescendants().OfType<Control>())
-        {
-            ToolTip.SetIsOpen(c, false);
-            ToolTip.SetTip(c, null);
-        }
-    }
-
-    private void ClearDragHighlights()
-    {
-        if (_dragHighlight != null)
-        {
-            _dragHighlight.Classes.Remove("slot-drop-target");
-            _dragHighlight = null;
-        }
-
-        foreach (var s in _slots)
-            s.IsDropTarget = false;
-    }
-
-    private void UpdateDropHighlight(Point windowPos)
-    {
-        var border = HitTestSlotBorder(windowPos);
-        if (border != null && (ReferenceEquals(border, _dragSourceVisual) || border.Classes.Contains("slot-dragging")))
-            border = null;
-
-        if (ReferenceEquals(border, _dragHighlight)) return;
-        ClearDragHighlights();
-        if (border == null) return;
-        border.Classes.Add("slot-drop-target");
-        _dragHighlight = border;
-        if (border.DataContext is MachineSlot slot)
-            slot.IsDropTarget = true;
-    }
-
-    private Border? HitTestSlotBorder(Point windowPos)
-    {
-        // 幽灵层不参与命中；从窗口命中结果向上找 slot
-        var hit = this.InputHitTest(windowPos);
-        return FindSlotBorder(hit as Visual);
-    }
-
-    private void ShowDragGhost(MachineSlot slot, Control? source, Point posInLayer)
-    {
-        HideDragGhost();
-        if (DragGhostLayer == null) return;
-
-        var w = source is { Bounds.Width: > 8 } ? source.Bounds.Width : 120;
-        var h = source is { Bounds.Height: > 8 } ? source.Bounds.Height : 88;
-        var blue = TryBrush("Blue") ?? Brushes.DodgerBlue;
-        var bg = TryBrush("BlueSoft") ?? TryBrush("CardBg") ?? Brushes.White;
-        var text = TryBrush("Text") ?? Brushes.Black;
-
-        // 轻量幽灵：无阴影，减少每帧绘制开销
-        _dragGhost = new Border
-        {
-            Width = w,
-            Height = h,
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(2),
-            BorderBrush = blue,
-            Background = bg,
-            Opacity = 0.88,
-            Padding = new Thickness(8),
-            IsHitTestVisible = false,
-            Child = new TextBlock
-            {
-                Text = slot.DisplayName,
-                FontSize = 12,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = text,
-                TextAlignment = TextAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            }
-        };
-
-        Canvas.SetLeft(_dragGhost, posInLayer.X - w / 2);
-        Canvas.SetTop(_dragGhost, posInLayer.Y - h / 2);
-        DragGhostLayer.Children.Add(_dragGhost);
-    }
-
-    private void MoveDragGhost(Point posInLayer)
-    {
-        if (_dragGhost == null) return;
-        Canvas.SetLeft(_dragGhost, posInLayer.X - _dragGhost.Width / 2);
-        Canvas.SetTop(_dragGhost, posInLayer.Y - _dragGhost.Height / 2);
-    }
-
-    private void HideDragGhost()
-    {
-        if (_dragGhost == null) return;
-        DragGhostLayer?.Children.Remove(_dragGhost);
-        _dragGhost = null;
-    }
-
-    private static IBrush? TryBrush(string key)
-    {
-        if (Application.Current?.TryGetResource(key, Application.Current.ActualThemeVariant, out var r) == true
-            && r is IBrush b)
-            return b;
-        return null;
-    }
-
-    private static Border? FindSlotBorder(Visual? v)
-    {
-        while (v != null)
-        {
-            if (v is Border b && (b.DataContext is MachineSlot || b.Classes.Contains("slot")))
-                return b;
-            v = v.GetVisualParent();
-        }
-
-        return null;
-    }
-
-    private static void SwapSlotData(MachineSlot a, MachineSlot b)
-    {
-        (a.Name, b.Name) = (b.Name, a.Name);
-        (a.Enabled, b.Enabled) = (b.Enabled, a.Enabled);
-        (a.IsLocal, b.IsLocal) = (b.IsLocal, a.IsLocal);
-        (a.ResolvedIp, b.ResolvedIp) = (b.ResolvedIp, a.ResolvedIp);
-        var outA = a.OutboundOk;
-        var inA = a.InboundOk;
-        a.OutboundOk = b.OutboundOk;
-        a.InboundOk = b.InboundOk;
-        b.OutboundOk = outA;
-        b.InboundOk = inA;
-        a.RefreshStatus();
-        b.RefreshStatus();
-    }
-
-    private void RemoveSelectedMachine_Click(object? sender, RoutedEventArgs e)
-    {
-        var selected = _selectedSlot ?? _slots.FirstOrDefault(s => s.IsSelected);
-        if (selected == null)
-        {
-            StatusText.Text = "请先单击选中一张电脑卡片";
-            return;
-        }
-
-        TryRemoveSlot(selected);
-    }
-
-    private void SelectSlot(MachineSlot slot, bool announce = true)
-    {
-        _selectedSlot = slot;
-        foreach (var s in _slots)
-            s.IsSelected = ReferenceEquals(s, slot);
-        if (!announce) return;
-        StatusText.Text = string.IsNullOrWhiteSpace(slot.Name)
-            ? $"已选中空位（{slot.PositionLabel}）"
-            : $"已选中 {slot.DisplayName}（{slot.PositionLabel}）";
-    }
-
-    private void TryRemoveSlot(MachineSlot slot)
-    {
-        if (slot.IsLocal)
-        {
-            StatusText.Text = "本机不能从布局中移除";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(slot.Name))
-        {
-            StatusText.Text = "该位置已经是空位";
-            return;
-        }
-
-        var name = slot.Name;
-        slot.Name = "";
-        slot.Enabled = false;
-        slot.IsLocal = false;
-        slot.ResolvedIp = "";
-        slot.OutboundOk = false;
-        slot.InboundOk = false;
-        slot.RefreshStatus();
-        PersistSlots();
-        RefreshDiscovery();
-        StatusText.Text = $"已移除 {name}，将从所有已连接电脑布局中踢出";
-        _ = RemovePeerAndSyncAsync(name);
-    }
-
-    private void TryAddPeer(DiscoveredPeer peer)
-    {
-        if (string.Equals(peer.MachineName, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
-        {
-            StatusText.Text = "不能添加本机";
-            return;
-        }
-
-        if (_host.Connections.IsLayoutIneligiblePeer(peer.MachineName)
-            || peer.Origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Service)
-        {
-            StatusText.Text = $"{peer.MachineName} 是远程设备，不能加入电脑布局；请在设备管理中投影";
-            return;
-        }
-
-        if (_slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase)))
-        {
-            StatusText.Text = $"{peer.MachineName} 已在布局中";
-            return;
-        }
-
-        var empty = _slots.FirstOrDefault(s => string.IsNullOrWhiteSpace(s.Name));
-        if (empty == null)
-        {
-            StatusText.Text = "没有空的机器槽位（最多 4 台），请先移除一台电脑。";
-            return;
-        }
-
-        empty.Enabled = true;
-        empty.Name = peer.MachineName;
-        empty.ResolvedIp = peer.Ip;
-        empty.IsLocal = false;
-        empty.OutboundOk = false;
-        empty.InboundOk = false;
-        empty.RefreshStatus();
-        PersistSlots();
-        _host.Connections.ArmLayoutJoin(peer.MachineName);
-        RefreshDiscovery();
-        StatusText.Text = $"已添加 {peer.MachineName}，正在与对端合并布局";
-        _ = RestartAfterSlotChangeAsync(merge: true);
-    }
-
-    private void PersistSlots()
-    {
-        var s = _host.Settings;
-        s.MachineSlots = _slots
-            .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : x.Name.Trim())
-            .ToList();
-        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
-        s.EnsureLocalMachineSlot();
-        s.Save();
-        SyncSlotLocalFlags();
-    }
-
-    private void SyncSlotLocalFlags()
-    {
-        foreach (var slot in _slots)
-        {
-            slot.IsLocal = string.Equals(slot.Name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
-            if (slot.IsLocal) slot.RefreshStatus();
-        }
-    }
-
-    private async Task RestartAfterSlotChangeAsync(bool merge)
-    {
-        try
-        {
-            if (merge)
-                await _host.BroadcastLayoutMergeAsync().ConfigureAwait(true);
-            else
-                await _host.BroadcastLayoutSyncAsync().ConfigureAwait(true);
-            await _host.Connections.RefreshConfiguredPeersAsync().ConfigureAwait(true);
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
-    private async Task RemovePeerAndSyncAsync(string removedPeer)
-    {
-        try
-        {
-            await _host.Connections.DropPeerAsync(removedPeer).ConfigureAwait(true);
-            await _host.BroadcastLayoutSyncAsync().ConfigureAwait(true);
-            await _host.Connections.PruneUnconfiguredLinksAsync().ConfigureAwait(true);
-            // Desktop 壳无 InputRouter；被踢/仅本机时由各平台 Host 的 LayoutSync 回调恢复光标
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
-    private void OnPeerLinkChanged(string name, bool outbound, bool inbound)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            var slot = _slots.FirstOrDefault(s =>
-                string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (slot == null) return;
-            slot.OutboundOk = outbound;
-            slot.InboundOk = inbound;
-            var ip = _host.Connections.Discovery.FindIp(name);
-            if (ip != null) slot.ResolvedIp = ip;
-        });
-    }
-
-    private async void SlotRetryConnect_Click(object? sender, RoutedEventArgs e)
+    internal async void SlotRetryConnect_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Control c || c.DataContext is not MachineSlot slot || !slot.ShowRetryConnect)
             return;
@@ -4724,13 +4603,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DirectTransfer_Click(object? sender, RoutedEventArgs e)
+    internal void DirectTransfer_Click(object? sender, RoutedEventArgs e)
     {
         var win = new DirectTransferWindow(_host);
         win.Show(this);
     }
 
-    private async void ClearTransfers_Click(object? sender, RoutedEventArgs e)
+    internal async void ClearTransfers_Click(object? sender, RoutedEventArgs e)
     {
         var hasReceive = _host.Transfers.Items.Any(i =>
             i.Direction == TransferDirection.Receive
@@ -4749,24 +4628,24 @@ public partial class MainWindow : Window
             _host.Transfers.ClearCompleted(deleteReceiveFiles: false);
         }
 
-        TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
+        PageTransfer.TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
     }
 
-    private async void DeleteTransfer_Click(object? sender, RoutedEventArgs e)
+    internal async void DeleteTransfer_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Control { Tag: TransferItem item }) return;
 
         if (item.State is TransferState.Queued or TransferState.Transferring)
         {
             _host.Transfers.RemoveItem(item, deleteCache: true);
-            TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
+            PageTransfer.TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
             return;
         }
 
         if (item.Direction != TransferDirection.Receive)
         {
             _host.Transfers.RemoveItem(item, deleteCache: false);
-            TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
+            PageTransfer.TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
             return;
         }
 
@@ -4776,10 +4655,10 @@ public partial class MainWindow : Window
             Loc.T("Xfer.ConfirmDeleteReceive")).ConfigureAwait(true);
         if (choice == UiConfirmChoice.Cancel) return;
         _host.Transfers.RemoveItem(item, deleteCache: choice == UiConfirmChoice.Primary);
-        TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
+        PageTransfer.TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
     }
 
-    private void OpenInbox_Click(object? sender, RoutedEventArgs e)
+    internal void OpenInbox_Click(object? sender, RoutedEventArgs e)
     {
         var inbox = _host.Transfers.InboxDirectory;
         if (DesktopFolderOpen.TryOpen(inbox, out var error))
@@ -4793,7 +4672,7 @@ public partial class MainWindow : Window
             : $"无法打开收件箱: {error}（{inbox}）";
     }
 
-    private async void ReceiveClipboardFiles_Click(object? sender, RoutedEventArgs e)
+    internal async void ReceiveClipboardFiles_Click(object? sender, RoutedEventArgs e)
     {
         if (!_host.Transfers.HasRemotePendingFiles)
         {
@@ -4842,14 +4721,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void TransferFileName_PointerPressed(object? sender, PointerPressedEventArgs e)
+    internal void TransferFileName_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.ClickCount < 1) return;
         if (sender is Control { DataContext: TransferItem item })
             RevealTransferPath(item);
     }
 
-    private void TransferFileName_DoubleTapped(object? sender, TappedEventArgs e)
+    internal void TransferFileName_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (sender is Control { DataContext: TransferItem item })
             RevealTransferPath(item);
@@ -4860,85 +4739,184 @@ public partial class MainWindow : Window
         if (!FlyScreen.Helpers.PathReveal.TryReveal(item.FullPath, out var error))
             StatusText.Text = string.IsNullOrWhiteSpace(error) ? "无法打开所在文件夹" : error;
     }
+    private bool _titleProjectHovered;
+    private bool _updatingChrome;
+    private bool? _chromeWantsTransparent;
+    private bool _restoredByTitleDrag;
 
-    private void BindThemeCombo(string? selectedId)
+    private async void TitleMsg_Click(object? sender, RoutedEventArgs e)
     {
-        var items = DesktopThemeService.Options
-            .Select(t => new ThemeListItem(t.Id, Loc.T(t.DisplayLocKey)))
-            .ToList();
-        ThemeCombo.ItemsSource = items;
-        ThemeCombo.SelectedItem = items.FirstOrDefault(i =>
-                                      string.Equals(i.Id, selectedId, StringComparison.OrdinalIgnoreCase))
-                                  ?? items.FirstOrDefault();
+        var win = new AppMessageWindow(_host);
+        await win.ShowDialog(this);
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
     }
 
-    private void RefreshThemeComboLabels()
+    private void WireMessageInbox()
     {
-        var id = ThemeCombo.SelectedItem is ThemeListItem cur ? cur.Id : DesktopThemeService.Current;
-        BindThemeCombo(id);
+        AppMessageInbox.Shared.Changed += count =>
+            Dispatcher.UIThread.Post(() => RefreshMessageBadge(count));
+        AppMessageInbox.Shared.Added += item =>
+            Dispatcher.UIThread.Post(() => ProjectionFeatureToastWindow.ShowFor(this, _host, item));
+        RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
     }
 
-    private void ThemeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-        => RefreshWallpaperUi();
-
-    private void RefreshWallpaperUi()
+    private void RefreshMessageBadge(int count)
     {
-        if (WallpaperPanel == null || WallpaperPathText == null) return;
-        var themeId = ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
-        WallpaperPanel.IsVisible = DesktopThemeService.SupportsWallpaper(themeId);
-        var name = UiWallpaperStore.DisplayName(_host.Settings.UiWallpaperPath);
-        WallpaperPathText.Text = string.IsNullOrEmpty(name) ? Loc.T("Sys.WallpaperNone") : name;
-    }
-
-    private async void WallpaperPick_Click(object? sender, RoutedEventArgs e)
-    {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        if (TitleMsgBadge == null || TitleMsgBadgeText == null) return;
+        if (count <= 0)
         {
-            Title = Loc.T("Sys.Wallpaper"),
-            AllowMultiple = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("Image")
-                {
-                    Patterns = ["*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp"]
-                }
-            ]
-        });
-        var file = files.FirstOrDefault();
-        if (file == null) return;
-        var local = file.TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(local)) return;
-        var rel = UiWallpaperStore.Import(local, out var err);
-        if (rel == null)
-        {
-            if (StatusText != null)
-                StatusText.Text = string.Format(Loc.T("Sys.WallpaperImportFail"), err ?? "");
+            TitleMsgBadge.IsVisible = false;
             return;
         }
 
-        _host.Settings.UiWallpaperPath = rel;
-        _host.Settings.UiWallpaperCleared = false;
-        _host.Settings.Save();
-        RefreshWallpaperUi();
-        var themeId = ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
-        if (DesktopThemeService.SupportsWallpaper(themeId))
-            DesktopThemeService.Apply(themeId, this, _host.Settings.UiWallpaperPath);
+        TitleMsgBadgeText.Text = count > 99 ? "99+" : count.ToString();
+        TitleMsgBadge.IsVisible = true;
     }
 
-    private void WallpaperClear_Click(object? sender, RoutedEventArgs e)
+    private void TitleProject_Click(object? sender, RoutedEventArgs e)
+        => _ = OpenProjectionFromUiAsync();
+
+    /// <summary>标题栏 / 托盘「投影」：与主界面同一流程。</summary>
+    private async Task OpenProjectionFromUiAsync()
     {
-        _host.Settings.UiWallpaperPath = "";
-        _host.Settings.UiWallpaperCleared = true;
-        UiWallpaperStore.ClearFiles();
-        _host.Settings.Save();
-        RefreshWallpaperUi();
-        var themeId = ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
-        DesktopThemeService.Apply(themeId, this, null);
+        if (_host.ScreenExtend.IsRelaying)
+        {
+            var confirm = await ConfirmDialog.ShowAsync(this,
+                Loc.T("ProjUi.Relay.StopTitle"),
+                Loc.T("ProjUi.Relay.StopConfirm"),
+                primaryText: Loc.T("ProjUi.Relay.StopPrimary"),
+                secondaryText: null).ConfigureAwait(true);
+            if (confirm != UiConfirmChoice.Primary) return;
+            await _host.StopProjectionAsync();
+            OnDeviceProjectSessionEnded();
+            RefreshTitleProjectButton();
+            ApplyTrayLocalized();
+            return;
+        }
+
+        if (_host.ScreenExtend.IsActive && _host.ScreenExtend.Role == ScreenExtendRole.Host)
+        {
+            await _host.StopProjectionAsync();
+            RefreshTitleProjectButton();
+            ApplyTrayLocalized();
+            return;
+        }
+
+        if (_host.ScreenExtend.IsActive && _host.ScreenExtend.Role == ScreenExtendRole.Sink)
+        {
+            await ConfirmDialog.ShowAsync(this, "投影",
+                ScreenExtendConflict.DescribeLocalBusy(
+                    ScreenExtendRole.Sink, _host.ScreenExtend.Peer),
+                primaryText: "确定", cancelText: null);
+            return;
+        }
+
+        ShowFromTray();
+        var dlg = new ProjectionDialog(_host);
+        await dlg.ShowDialog(this);
+        RefreshTitleProjectButton();
+        ApplyTrayLocalized();
     }
 
-    private sealed record ThemeListItem(string Id, string Display)
+    private void EnsureTitleProjectHoverHooks()
     {
-        public override string ToString() => Display;
+        if (TitleProjectBtn == null || TitleProjectBtn.Tag as string == "projHover") return;
+        TitleProjectBtn.Tag = "projHover";
+        TitleProjectBtn.PointerEntered += (_, _) =>
+        {
+            _titleProjectHovered = true;
+            RefreshTitleProjectButton();
+        };
+        TitleProjectBtn.PointerExited += (_, _) =>
+        {
+            _titleProjectHovered = false;
+            RefreshTitleProjectButton();
+        };
+    }
+
+    private void RefreshTitleProjectButton()
+    {
+        if (TitleProjectBtn == null) return;
+        EnsureTitleProjectHoverHooks();
+        var phase = ProjectionUi.Resolve(_host.ScreenExtend);
+        var chrome = ProjectionUi.Title(phase, _titleProjectHovered);
+        ToolTip.SetTip(TitleProjectBtn, phase == ProjectionUiPhase.Relaying
+            ? ProjectionUi.RelayTooltip(_host.ScreenExtend)
+            : chrome.Tooltip);
+        TitleProjectBtn.Width = chrome.SuggestedWidth;
+        TitleProjectBtn.Padding = new Thickness(8, 0, 8, 0);
+        IBrush? fg = null;
+        if (chrome.Emphasized)
+        {
+            fg = new SolidColorBrush(Color.Parse("#2563EB"));
+            if (Application.Current?.TryGetResource("Blue", ActualThemeVariant, out var res) == true
+                && res is IBrush b)
+                fg = b;
+            TitleProjectBtn.Foreground = fg;
+        }
+        else
+        {
+            TitleProjectBtn.ClearValue(Button.ForegroundProperty);
+            fg = TitleProjectBtn.Foreground;
+        }
+
+        TitleProjectBtn.Content = BuildProjectionTitleContent(chrome, fg);
+    }
+
+    private static StackPanel BuildProjectionTitleContent(ProjectionUiChrome chrome, IBrush? foreground)
+    {
+        var fg = foreground ?? Brushes.Gray;
+        var icon = AvaloniaIcon.Create(chrome.IconCode, fg, 14);
+        icon.Margin = new Thickness(0, 0, 5, 0);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var label = new TextBlock
+        {
+            Text = chrome.Label,
+            FontSize = 11,
+            Foreground = foreground,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 0,
+            Children = { icon, label }
+        };
+    }
+
+    private void TitleMin_Click(object? sender, RoutedEventArgs e)
+        => WindowState = WindowState.Minimized;
+
+    private void TitleMax_Click(object? sender, RoutedEventArgs e)
+        => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void TitleClose_Click(object? sender, RoutedEventArgs e)
+        => Close();
+
+    private void TryApplyWindowIcon()
+    {
+        Icon = LoadAppWindowIcon();
+    }
+
+    private static WindowIcon? LoadAppWindowIcon()
+    {
+        foreach (var path in new[]
+                 {
+                     "avares://FlyScreen.App.Desktop/Assets/app_icon.png",
+                     "avares://FlyScreen.App.Desktop/Assets/wlogo_tu.ico"
+                 })
+        {
+            try
+            {
+                return new WindowIcon(AssetLoader.Open(new Uri(path)));
+            }
+            catch
+            {
+                // try next
+            }
+        }
+
+        return null;
     }
 }
 

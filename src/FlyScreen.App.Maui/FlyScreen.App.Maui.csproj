@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="build\Directory.Build.props" />
 
   <Import Project="..\..\build\FlyScreen.Assets.props" />
 
@@ -192,7 +193,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\FlyScreen.MauiCompat\FlyScreen.MauiCompat.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.20" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
   </ItemGroup>
@@ -319,4 +319,8 @@
   <ItemGroup>
     <PackageReference Include="FlyScreen.Ui.Maui" Version="0.1.0" />
   </ItemGroup>
+  <Import Project="build\Directory.Build.targets" />
 </Project>
+
+
+

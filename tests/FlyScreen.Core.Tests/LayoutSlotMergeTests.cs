@@ -15,11 +15,12 @@ public class LayoutSlotMergeTests
     }
 
     [Fact]
-    public void FilterForPeer_preserves_relative_order_not_absolute_index()
+    public void FilterForPeer_keeps_absolute_index_of_kept_names()
     {
+        // 被裁掉的名字留空位：对端按同一格位落座，位置不会整体前移
         var slots = new[] { "", "A", "", "B" };
         var filtered = LayoutSlotMerge.FilterForPeer(slots, "A", "B");
-        Assert.Equal(["A", "B", "", ""], filtered);
+        Assert.Equal(["", "A", "", "B"], filtered);
     }
 
     [Fact]
@@ -32,32 +33,42 @@ public class LayoutSlotMergeTests
     }
 
     [Fact]
-    public void ApplyRelativeOrder_reorders_shared_subset_keeps_extras()
+    public void PadTo4_preserves_holes_and_drops_duplicates()
     {
-        // 本机已有 X；对端要求 2 在 1 前 → X 保留，1/2 相对顺序更新
-        var local = new[] { "X", "1", "2", "" };
-        var remote = new[] { "2", "1", "", "" };
-        var result = LayoutSlotMerge.ApplyRelativeOrder(local, remote, keepIfNotInRemote: _ => true);
-        Assert.Equal(["X", "2", "1", ""], result);
+        Assert.Equal(["", "A", "", "B"], LayoutSlotMerge.PadTo4(["", "A", "", "B"]));
+        Assert.Equal(["A", "", "B", ""], LayoutSlotMerge.PadTo4(["A", "A", "B"]));
+        Assert.Equal(["A", "", "", ""], LayoutSlotMerge.PadTo4(["A"]));
     }
 
     [Fact]
-    public void ApplyRelativeOrder_drops_unreachable_stale_peers()
+    public void ApplyAbsoluteOrder_follows_remote_slot_positions()
+    {
+        // 2x2 实测复现：本机 [SCLSHU, Mi10, DESKTOP, ""]，对端权威 [SCLSHU, "", DESKTOP, ""]
+        // DESKTOP 必须留在索引 2（左下），Mi 10 填空位而不是把 DESKTOP 顶到右上方
+        var local = new[] { "SCLSHU", "Mi10", "DESKTOP", "" };
+        var remote = new[] { "SCLSHU", "", "DESKTOP", "" };
+        var result = LayoutSlotMerge.ApplyAbsoluteOrder(local, remote, keepIfNotInRemote: _ => true);
+        Assert.Equal(["SCLSHU", "Mi10", "DESKTOP", ""], result);
+        Assert.Equal("DESKTOP", result[2]);
+    }
+
+    [Fact]
+    public void ApplyAbsoluteOrder_drops_unreachable_stale_peers()
     {
         // 1 上误存了不通的 3；收到 [1,2] 后应清掉 3
         var local = new[] { "1", "2", "3", "" };
         var remote = new[] { "1", "2", "", "" };
-        var result = LayoutSlotMerge.ApplyRelativeOrder(
+        var result = LayoutSlotMerge.ApplyAbsoluteOrder(
             local, remote, keepIfNotInRemote: n => n is "1" or "2");
         Assert.Equal(["1", "2", "", ""], result);
     }
 
     [Fact]
-    public void ApplyRelativeOrder_appends_new_accepted_peer()
+    public void ApplyAbsoluteOrder_appends_new_accepted_peer()
     {
         var local = new[] { "1", "", "", "" };
         var remote = new[] { "1", "2", "", "" };
-        var result = LayoutSlotMerge.ApplyRelativeOrder(local, remote, keepIfNotInRemote: _ => true);
+        var result = LayoutSlotMerge.ApplyAbsoluteOrder(local, remote, keepIfNotInRemote: _ => true);
         Assert.Equal(["1", "2", "", ""], result);
     }
 
@@ -67,5 +78,12 @@ public class LayoutSlotMergeTests
         Assert.True(LayoutSlotMerge.SameSet(["A", "B", "", ""], ["B", "A", "", ""]));
         Assert.False(LayoutSlotMerge.SameSequence(["A", "B", "", ""], ["B", "A", "", ""]));
         Assert.True(LayoutSlotMerge.SameSequence(["A", "B", "", ""], ["A", "B", "", ""]));
+    }
+
+    [Fact]
+    public void SameSlots_treats_hole_shift_as_change()
+    {
+        Assert.True(LayoutSlotMerge.SameSlots(["A", "", "B", ""], ["A", "", "B", ""]));
+        Assert.False(LayoutSlotMerge.SameSlots(["A", "B", "", ""], ["A", "", "B", ""]));
     }
 }

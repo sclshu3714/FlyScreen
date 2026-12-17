@@ -6,8 +6,8 @@ namespace FlyScreen.Services.Network;
 
 /// <summary>
 /// 布局同步：添加 → 并集合并；移除 → 权威替换并踢出；最多 4 台。
-/// 向对端推送时按连通性裁剪：只同步本机与对端（及双方皆可达的第三方）的相对顺序，
-/// 不通的设备不写入对端布局；绝对槽位不要求一致。
+/// 向对端推送时按连通性裁剪：只同步本机与对端（及双方皆可达的第三方），
+/// 不通的设备留成空位；<b>绝对格位保持一致</b>，对端卡片位置与发起方相同。
 /// </summary>
 public sealed class LayoutSyncHelper
 {
@@ -15,6 +15,8 @@ public sealed class LayoutSyncHelper
     private readonly ConnectionManager _connections;
     private int _applyingRemoteLayout;
     private readonly ConcurrentDictionary<string, long> _lastSendToPeerTick = new(StringComparer.OrdinalIgnoreCase);
+    // 按来源单调的修订号：各机器时钟不同，跨机比较会误丢包
+    private readonly ConcurrentDictionary<string, long> _lastIncomingRevision = new(StringComparer.OrdinalIgnoreCase);
     private string? _lastBroadcastFingerprint;
 
     public event Action<string>? LayoutSyncedFromPeer;
@@ -60,7 +62,7 @@ public sealed class LayoutSyncHelper
         }
 
         _lastBroadcastFingerprint = fingerprint;
-        _settings.LayoutRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _settings.LayoutRevision = NextRevision();
         _settings.EnsureLocalMachineSlot();
         _settings.Save();
 
@@ -222,14 +224,17 @@ public sealed class LayoutSyncHelper
         if (sync.MachineSlots == null || sync.MachineSlots.Count == 0)
             return;
 
-        // 本机修订更新：忽略对端更旧的 Merge/Replace（防止移除后又被旧包加回）
-        if (sync.Revision > 0 && sync.Revision < _settings.LayoutRevision)
-            return;
+        var source = string.IsNullOrWhiteSpace(sync.SourceMachine) ? peer : sync.SourceMachine!;
 
-        // 同修订且非 Merge 扩大：忽略
-        if (sync.Revision > 0 && sync.Revision == _settings.LayoutRevision
-            && mode != LayoutSyncModes.Merge)
-            return;
+        // 同来源单调去重：旧包不得把已移除的设备加回，但带新成员的 Merge 允许重放
+        if (sync.Revision > 0 && _lastIncomingRevision.TryGetValue(source, out var seen)
+            && sync.Revision <= seen)
+        {
+            var bringsNewName = mode == LayoutSyncModes.Merge
+                                && LayoutSlotMerge.NonEmptyNames(sync.MachineSlots)
+                                    .Any(n => !LayoutSlotMerge.ContainsName(_settings.MachineSlots, n));
+            if (!bringsNewName) return;
+        }
 
         if (Interlocked.CompareExchange(ref _applyingRemoteLayout, 1, 0) != 0)
             return;
@@ -241,43 +246,41 @@ public sealed class LayoutSyncHelper
 
         try
         {
-            var source = string.IsNullOrWhiteSpace(sync.SourceMachine) ? peer : sync.SourceMachine;
-            var accepted = LayoutSlotMerge.NonEmptyNames(sync.MachineSlots)
-                .Where(n => IsAcceptableIncomingName(n, source))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            if (sync.Revision > 0)
+                _lastIncomingRevision[source] = sync.Revision;
+
+            // 保留绝对格位：不可接受的名字留成空位，而不是把后面的名字整体前移
+            var remoteSlots = LayoutSlotMerge.PadTo4(
+                sync.MachineSlots.Select(n => IsAcceptableIncomingName(n, source) ? n : ""));
+            var accepted = LayoutSlotMerge.NonEmptyNames(remoteSlots).ToList();
 
             if (mode == LayoutSyncModes.Merge)
             {
                 if (accepted.Count == 0)
                     return;
 
-                if (!LayoutSlotMerge.TryMerge(_settings.MachineSlots, accepted, out var merged))
+                if (!LayoutSlotMerge.TryMerge(_settings.MachineSlots, accepted, out _))
                 {
                     _ = SendMergeRejectAsync(peer);
                     status = $"合并布局失败（将超过 {LayoutSlotMerge.MaxSlots} 台）← {sync.SourceMachine}";
                     return;
                 }
 
-                // 只按对端给出的相对顺序调整共有设备；保留本机其它已连通成员
-                var ordered = LayoutSlotMerge.ApplyRelativeOrder(
-                    merged, accepted, keepIfNotInRemote: _ => true);
+                // 对端格位为准，本机其它已连通成员填剩余空位
+                var ordered = LayoutSlotMerge.ApplyAbsoluteOrder(
+                    _settings.MachineSlots, remoteSlots, keepIfNotInRemote: _ => true);
 
-                if (LayoutSlotMerge.SameSequence(ordered, _settings.MachineSlots)
-                    && (!sync.TwoRow || _settings.TwoRow))
+                if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots)
+                    && sync.TwoRow == _settings.TwoRow)
                 {
-                    if (sync.Revision > _settings.LayoutRevision)
-                        _settings.LayoutRevision = sync.Revision;
                     return;
                 }
 
                 var expandedBeyondRemote = LayoutSlotMerge.CountUnique(ordered)
-                                           > LayoutSlotMerge.CountUnique(accepted);
+                                           > LayoutSlotMerge.CountUnique(remoteSlots);
                 _settings.MachineSlots = ordered;
-                if (sync.TwoRow) _settings.TwoRow = true;
-                _settings.LayoutRevision = Math.Max(
-                    sync.Revision + 1,
-                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                _settings.TwoRow = sync.TwoRow;
+                _settings.LayoutRevision = NextRevision();
                 _settings.EnsureLocalMachineSlot();
                 _settings.Save();
                 needRebroadcastMerge = expandedBeyondRemote;
@@ -286,8 +289,7 @@ public sealed class LayoutSyncHelper
             }
             else
             {
-                // Replace：对端视角的权威相对顺序（同修订已在上方过滤）
-                var remoteSlots = LayoutSlotMerge.Normalize(sync.MachineSlots);
+                // Replace：对端视角的权威布局（含绝对格位）
                 var local = LocalPeerIdentity.MachineName;
                 if (!LayoutSlotMerge.ContainsName(remoteSlots, local))
                 {
@@ -298,28 +300,19 @@ public sealed class LayoutSyncHelper
                 }
                 else
                 {
-                    // 不通且不在本次同步集合中的陈旧项可清掉；已连通的其它布局成员保留
-                    var ordered = LayoutSlotMerge.ApplyRelativeOrder(
+                    // 不通且不在本次同步集合中的陈旧项可清掉；已连通的其它布局成员补进空位
+                    var ordered = LayoutSlotMerge.ApplyAbsoluteOrder(
                         _settings.MachineSlots,
-                        accepted,
+                        remoteSlots,
                         keepIfNotInRemote: n => IsLocalName(n) || _connections.IsPeerReachable(n));
 
-                    if (LayoutSlotMerge.SameSequence(ordered, _settings.MachineSlots)
+                    if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots)
                         && sync.TwoRow == _settings.TwoRow)
-                    {
-                        if (sync.Revision > _settings.LayoutRevision)
-                        {
-                            _settings.LayoutRevision = sync.Revision;
-                            _settings.Save();
-                        }
                         return;
-                    }
 
                     _settings.MachineSlots = ordered;
                     _settings.TwoRow = sync.TwoRow;
-                    _settings.LayoutRevision = sync.Revision > 0
-                        ? sync.Revision
-                        : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    _settings.LayoutRevision = NextRevision();
                     _settings.EnsureLocalMachineSlot();
                     _settings.Save();
                     slotsChanged = true;
@@ -363,12 +356,12 @@ public sealed class LayoutSyncHelper
 
         try
         {
-            var kept = LayoutSlotMerge.NonEmptyNames(_settings.MachineSlots)
-                .Where(n => !string.Equals(n, rejector, StringComparison.OrdinalIgnoreCase))
+            // 回滚自己那次添加：只把被拒机器所在格位清空，其余格位不动
+            var slots = LayoutSlotMerge.PadTo4(_settings.MachineSlots)
+                .Select(n => string.Equals(n, rejector, StringComparison.OrdinalIgnoreCase) ? "" : n)
                 .ToList();
-            while (kept.Count < LayoutSlotMerge.MaxSlots) kept.Add("");
-            _settings.MachineSlots = kept;
-            _settings.LayoutRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _settings.MachineSlots = slots;
+            _settings.LayoutRevision = NextRevision();
             _settings.EnsureLocalMachineSlot();
             _settings.Save();
             StatusMessage?.Invoke($"添加 {rejector} 失败：合并后将超过 {LayoutSlotMerge.MaxSlots} 台，已回滚");
@@ -411,9 +404,14 @@ public sealed class LayoutSyncHelper
     private void ApplyKickedSolo(string local)
     {
         _settings.MachineSlots = [local, "", "", ""];
-        _settings.LayoutRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _settings.LayoutRevision = NextRevision();
         _settings.Save();
     }
+
+    /// <summary>本机修订号单调递增：绝不低于已达成值，且随时钟推进。</summary>
+    private long NextRevision() => Math.Max(
+        _settings.LayoutRevision + 1,
+        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
     private async Task DropLinksQuietAsync()
     {

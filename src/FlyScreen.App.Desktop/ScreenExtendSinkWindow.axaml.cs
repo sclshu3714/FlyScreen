@@ -1,3 +1,4 @@
+using FlyScreen.DesktopUi.Dialogs;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -1572,3 +1573,4 @@ public partial class ScreenExtendSinkWindow : Window
         catch { /* ignore */ }
     }
 }
+

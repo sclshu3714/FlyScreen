@@ -10,6 +10,8 @@ using AView = Android.Views.View;
 using MotionEventArgs = Android.Views.View.TouchEventArgs;
 using MAbsoluteLayout = Microsoft.Maui.Controls.AbsoluteLayout;
 
+using FlyScreen.AppMaui.Views.Controls;
+
 namespace FlyScreen.AppMaui.Platforms.Android;
 
 /// <summary>
@@ -1372,4 +1374,5 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     }
 }
 #endif
+
 

@@ -1,5 +1,5 @@
 using System.Globalization;
-using FlyScreen.MauiCompat;
+using FlyScreen.Ui.Maui;
 
 namespace FlyScreen.AppMaui.Converters;
 

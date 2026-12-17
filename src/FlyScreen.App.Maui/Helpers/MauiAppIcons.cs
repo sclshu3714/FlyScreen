@@ -1,4 +1,4 @@
-using FlyScreen.MauiCompat;
+using FlyScreen.Ui.Maui;
 using FlyScreen.Ui.Maui;
 using Microsoft.Maui.Controls.Shapes;
 using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
@@ -49,6 +49,24 @@ public static class MauiAppIcons
 
     public static ShapePath CreateIcon(string iconCode, Color fill, double size = DefaultButtonIcon)
         => MauiIcon.Create(iconCode, fill, size);
+
+    /// <summary>
+    /// 直接产出主题着色的图标位图（供 XAML 模板绑定用，避免模板里再声明转换器/资源字典）。
+    /// </summary>
+    public static ImageSource CreateThemedIcon(string iconCode, string? colorKey = null, double size = DefaultButtonIcon)
+    {
+        var fill = colorKey is not null
+            && Application.Current?.Resources.TryGetValue(colorKey, out var value) == true
+            && value is Color color
+            && color.Alpha > 0.05
+                ? color
+                : ResolveForeground();
+
+        if (fill.Alpha < 0.05)
+            fill = Colors.Gray;
+
+        return MauiIconImage.Create(iconCode, fill, size);
+    }
 
     private static Color ResolveForeground()
     {

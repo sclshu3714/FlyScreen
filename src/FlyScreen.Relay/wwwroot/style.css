@@ -916,7 +916,7 @@ html[data-theme="light"] .icon-card-menu {
 /* ===== 房间网络拓扑（topology.js） ===== */
 .topo-block {
   flex: 0 0 auto;
-  height: clamp(280px, 42vh, 540px);
+  height: auto;
   gap: 0.35rem;
 }
 .topo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; flex: none; }
@@ -952,12 +952,12 @@ html[data-theme="light"] .icon-card-menu {
 
 .topo-body { flex: 1 1 auto; min-height: 0; display: flex; gap: 0.5rem; }
 .topo-canvas {
-  flex: 1 1 auto; min-width: 0; overflow: auto; position: relative;
+  flex: 0 0 auto; min-width: 0; max-height: min(760px, max(320px, 72vh)); overflow: auto; position: relative;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
   overscroll-behavior: contain;
 }
 .topo-canvas.dragging { cursor: grabbing; }
-.topo-svg { display: block; user-select: none; touch-action: none; }
+.topo-svg { display: block; width: 100%; height: auto; user-select: none; touch-action: none; }
 .topo-msg { padding: 1rem; color: var(--muted); font-size: 0.8rem; }
 .topo-msg.error { color: var(--bad); }
 

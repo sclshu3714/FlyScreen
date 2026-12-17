@@ -88,7 +88,7 @@ internal static class MauiCloseToTray
                             var root = Application.Current?.Windows.FirstOrDefault()?.Page;
                             var main = FindMainPage(root);
                             if (main != null)
-                                _ = main.OpenProjectionFromTrayAsync();
+                                _ = main.PageTransfer.OpenProjectionFromTrayAsync();
                         }
                         catch { /* ignore */ }
                     });
@@ -101,7 +101,7 @@ internal static class MauiCloseToTray
                         {
                             var root = Application.Current?.Windows.FirstOrDefault()?.Page;
                             var main = FindMainPage(root);
-                            main?.ShowAboutFromTray();
+                            main?.PageTransfer.ShowAboutFromTray();
                         }
                         catch { /* ignore */ }
                     });
@@ -132,3 +132,4 @@ internal static class MauiCloseToTray
     }
 }
 #endif
+

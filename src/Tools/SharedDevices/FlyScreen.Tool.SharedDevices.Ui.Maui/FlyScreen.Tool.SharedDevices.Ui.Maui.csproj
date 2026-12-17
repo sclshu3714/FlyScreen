@@ -10,7 +10,6 @@
     <Description>共享设备 Maui UI（工具包）</Description>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\FlyScreen.MauiCompat\FlyScreen.MauiCompat.csproj" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.20" />
   </ItemGroup>
   <ItemGroup>

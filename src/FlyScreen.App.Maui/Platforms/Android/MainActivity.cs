@@ -258,7 +258,7 @@ public class MainActivity : MauiAppCompatActivity
             Microsoft.Maui.Controls.Application.Current?.Dispatcher.Dispatch(() =>
             {
                 foreach (var w in Microsoft.Maui.Controls.Application.Current?.Windows ?? [])
-                    FindMainPage(w.Page)?.RefreshA11yInjectFromResume();
+                    FindMainPage(w.Page)?.PageTransfer.RefreshA11yInjectFromResume();
             });
         }
         catch
@@ -268,3 +268,4 @@ public class MainActivity : MauiAppCompatActivity
     }
 
 }
+

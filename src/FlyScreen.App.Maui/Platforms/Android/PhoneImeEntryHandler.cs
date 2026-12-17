@@ -2,6 +2,8 @@
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 
+using FlyScreen.AppMaui.Views.Controls;
+
 namespace FlyScreen.AppMaui.Platforms.Android;
 
 public sealed class PhoneImeEntryHandler : EntryHandler
@@ -25,3 +27,4 @@ public sealed class PhoneImeEntryHandler : EntryHandler
     }
 }
 #endif
+
