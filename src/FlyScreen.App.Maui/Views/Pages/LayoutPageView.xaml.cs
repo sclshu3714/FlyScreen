@@ -45,7 +45,12 @@ public partial class LayoutPageView : Grid
     private void OpenTouchpad_Clicked(object? sender, EventArgs e) => Host?.PageOptions.OpenTouchpad_Clicked(sender, e);
     internal void ApplyResponsiveLayout(double width)
     {
-        if (width <= 0) return;
+        // 断点必须按整窗宽高判断：页面视图的宽度取决于「侧栏此刻是否显示」，
+        // 拿它判断会自激——侧栏在 → 页面变窄 → 误判紧凑 → 收起侧栏 → 又是另一套宽度。
+        // （「应用」按钮传进来的也是页面视图宽度，所以在这里统一改回主窗尺寸。）
+        var w = Host?.Width > 0 ? Host!.Width : width;
+        var h = Host?.Height > 0 ? Host!.Height : Height;
+        if (w <= 0) return;
 
         // 模态弹层期间主页常被错误量成窄宽；若此时切抽屉，关弹窗后侧栏不会自动回来
         try
@@ -58,9 +63,11 @@ public partial class LayoutPageView : Grid
             // ignore
         }
 
-        var metrics = MauiUiProfile.Resolve(width, Height);
+        var metrics = MauiUiProfile.Resolve(w, h);
         Host!._ui = metrics;
         var compact = metrics.CompactNav;
+        if (Host!._compactLayout != compact)
+            AppLog.Info($"响应式布局：窗口 {w:0}x{h:0} · {metrics.Kind} · 紧凑侧栏 {(compact ? "开" : "关")}");
         Host!._compactLayout = compact;
 
         Host!.PhoneTopBar.IsVisible = compact;
@@ -84,7 +91,7 @@ public partial class LayoutPageView : Grid
         Host!.PagePrograms.ApplyLayoutActionsPlacement(compact);
         Host!.PagePrograms.ApplyOptionsPlacement(compact);
         Host!.PageOptions.EnsureOptionsScrollPolicy();
-        Host!.PageBasic.ApplyXferToolbarLabels(iconOnly: compact || width < 640 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
+        Host!.PageBasic.ApplyXferToolbarLabels(iconOnly: compact || w < 640 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
         Host!.PagePrograms.ApplyProgListColumns();
         Host!.PageBasic.ApplyXferListColumns();
         Host!.PageNetwork.ConnConfigView.ApplyMetrics(metrics);
@@ -405,25 +412,19 @@ public partial class LayoutPageView : Grid
         Host!.PageTransfer.ColStatus.IsVisible = true;
         Host!.PageTransfer.ColOption.IsVisible = true;
 
-        foreach (var row in FindXferRows(Host!.PageTransfer.TransferList))
+        foreach (var row in Host!.PageTransfer.TransferListRows.Children.OfType<TransferListRowView>())
             row.ApplySharedWidths();
+
+        if (!_xferListLogged)
+        {
+            _xferListLogged = true;
+            var rows = Host!.PageTransfer.TransferListRows;
+            AppLog.Info(
+                $"传输列表：容器 {hostW:0} 宽 · 行容器 {rows.Width:0} 高 · 行数 {rows.Children.Count - 1} · 行宽 [{string.Join(",", widths.Select(w => w.ToString("0")))}]");
+        }
     }
 
-    internal static IEnumerable<TransferListRowView> FindXferRows(IView? root)
-    {
-        if (root is TransferListRowView row)
-        {
-            yield return row;
-            yield break;
-        }
-        if (root is not IVisualTreeElement vte) yield break;
-        foreach (var child in vte.GetVisualChildren())
-        {
-            if (child is not IView v) continue;
-            foreach (var r in FindXferRows(v))
-                yield return r;
-        }
-    }
+    private bool _xferListLogged;
 
     // 勾选 / 语言 / 状态 / 操作 必显；窄屏只可隐藏大小
     internal const double ProgWCheck = 32;

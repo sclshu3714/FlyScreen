@@ -93,7 +93,8 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
 #if WINDOWS
         WireWindowsScreenExtendMultiTab();
 #endif
-        PageTransfer.TransferList.ItemsSource = _host.Transfers.Items;
+        PageTransfer.BindTransferItems(_host.Transfers.Items);
+        PagePrograms.BindProgramItems(ProgramService.Instance.Catalog.Items);
         TrayBtn.IsVisible = _host.Platform.SupportsTray;
         // 触控板入口：手机（及 Android 平板）按需打开，默认不进触控板页
         PageBasic.TouchpadBtn.IsVisible =

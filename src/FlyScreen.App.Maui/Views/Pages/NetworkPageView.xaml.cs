@@ -511,7 +511,18 @@ public partial class NetworkPageView : Grid
 
         Host!._connConfigVm.PersistNow();
         if (updateStatusBar)
-            Host!.StatusLabel.Text = ok ? $"{Loc.T("Net.TestOk")}: {message}" : $"{Loc.T("Net.TestFail")}: {message}";
+        {
+            // 服务行是真发 hello 注册；远程行只是 TCP 探测。两者必须用不同措辞，
+            // 否则「测试成功」会被误读成「设备已在中继注册」。
+            var isRelay = ep.Kind == ConnectionEndpoint.KindRelay;
+            var prefix = Loc.T(ok
+                ? (isRelay ? "Net.RegisterOk" : "Net.TestOk")
+                : (isRelay ? "Net.RegisterFail" : "Net.TestFail"));
+            Host!.StatusLabel.Text = $"{prefix}: {message}";
+            AppLog.Info(isRelay
+                ? $"中继注册{(ok ? "成功" : "失败")} · {ep.Address} · {message}"
+                : $"远程探测{(ok ? "成功" : "失败")} · {ep.Address} · {message}");
+        }
         Host!.PageNetwork.RefreshDiscovery();
     }
 

@@ -719,7 +719,17 @@ internal async void TestEndpoint_Click(object sender, RoutedEventArgs e)
 
         PersistEndpoints();
         if (updateStatusBar)
-            StatusText.Text = ok ? $"{Loc.T("Net.TestOk")}: {message}" : $"{Loc.T("Net.TestFail")}: {message}";
+        {
+            // 服务行是真发 hello 注册；远程行只是 TCP 探测，措辞必须区分
+            var isRelay = ep.Kind == ConnectionEndpoint.KindRelay;
+            var prefix = Loc.T(ok
+                ? (isRelay ? "Net.RegisterOk" : "Net.TestOk")
+                : (isRelay ? "Net.RegisterFail" : "Net.TestFail"));
+            StatusText.Text = $"{prefix}: {message}";
+            AppLog.Info(isRelay
+                ? $"中继注册{(ok ? "成功" : "失败")} · {ep.Address} · {message}"
+                : $"远程探测{(ok ? "成功" : "失败")} · {ep.Address} · {message}");
+        }
         RefreshDiscovery();
     }
 internal void DeleteEndpoint_Click(object sender, RoutedEventArgs e)

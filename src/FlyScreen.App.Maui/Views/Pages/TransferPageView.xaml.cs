@@ -39,6 +39,55 @@ public partial class TransferPageView : Grid
     private MainPage? Host => this.FindMainPage();
     private void XferToolBarHost_SizeChanged(object? sender, EventArgs e) => Host?.PageBasic.XferToolBarHost_SizeChanged(sender, e);
     private void TransferListHost_SizeChanged(object? sender, EventArgs e) => Host?.PageBasic.TransferListHost_SizeChanged(sender, e);
+
+    /// <summary>当前绑定的传输集合；为空表示还没绑定。</summary>
+    private ObservableCollection<TransferItem>? _transferItems;
+
+    /// <summary>
+    /// 传输列表绑定：集合变化即按行重建。
+    /// 不用 CollectionView/WinUI 虚拟化——本页实测一行为都不渲染，且 EmptyView 也不显示；
+    /// 行数受历史 200 条上限约束，直接建视图最稳。
+    /// </summary>
+    internal void BindTransferItems(ObservableCollection<TransferItem> items)
+    {
+        if (ReferenceEquals(_transferItems, items)) return;
+        if (_transferItems != null)
+            _transferItems.CollectionChanged -= OnTransferItemsChanged;
+
+        _transferItems = items;
+        _transferItems.CollectionChanged += OnTransferItemsChanged;
+        RebuildTransferRows();
+    }
+
+    private void OnTransferItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        => RunOnUi(RebuildTransferRows);
+
+    /// <summary>按集合重建全部行（首个子元素是空态文案，始终保留）。</summary>
+    private void RebuildTransferRows()
+    {
+        if (TransferListRows == null) return;
+
+        while (TransferListRows.Children.Count > 1)
+            TransferListRows.Children.RemoveAt(TransferListRows.Children.Count - 1);
+
+        var items = _transferItems;
+        var count = items?.Count ?? 0;
+        XferEmptyText.IsVisible = count == 0;
+
+        if (items != null)
+        {
+            foreach (var item in items)
+            {
+                var row = new TransferListRowView { BindingContext = item };
+                TransferListRows.Children.Add(row);
+            }
+        }
+
+        foreach (var row in TransferListRows.Children.OfType<TransferListRowView>())
+            row.ApplySharedWidths();
+
+        AppLog.Info($"传输列表：已重建 {count} 行");
+    }
     internal void WireHostOnce()
     {
         if (Host!._hostWired) return;
@@ -433,6 +482,10 @@ public partial class TransferPageView : Grid
 
     internal async void OnLoaded(object? sender, EventArgs e)
     {
+        // 列表绑定兜底：页面重新挂载/宿主重建后若绑定丢失，这里补回同一集合
+        BindTransferItems(Host!._host.Transfers.Items);
+        AppLog.Info($"传输列表：页已加载 · 行数 {Host!._host.Transfers.Items.Count}");
+
         // 未预热则在此补齐；已预热则跳过重活，只刷新状态
         if (!Host!._uiPrepared)
             Host!.PrepareHeavyUi();

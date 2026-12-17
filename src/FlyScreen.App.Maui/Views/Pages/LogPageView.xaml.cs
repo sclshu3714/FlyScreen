@@ -39,8 +39,7 @@ public partial class LogPageView : Grid
             svc.Catalog.RefreshSize(p);
             svc.Runner.SyncStatus(p);
         }
-        Host!.ProgramsHost.ProgList.ItemsSource = null;
-        Host!.ProgramsHost.ProgList.ItemsSource = svc.Catalog.Items;
+        Host!.PagePrograms.BindProgramItems(svc.Catalog.Items);
         Dispatcher.Dispatch(() => Host!.PagePrograms.ApplyProgListColumns());
     }
 

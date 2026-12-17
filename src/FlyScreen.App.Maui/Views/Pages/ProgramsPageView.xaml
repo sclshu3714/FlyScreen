@@ -48,14 +48,15 @@
                         <ui:TextBlock x:Name="ProgColActions" x:FieldModifier="public" Grid.Column="5" Text="操作"
                        FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
                     </Grid>
-                    <CollectionView x:Name="ProgList" x:FieldModifier="public" Grid.Row="1" SelectionMode="None"
-                              BackgroundColor="{DynamicResource ListBg}">
-                        <CollectionView.ItemTemplate>
-                            <DataTemplate>
-                                <local:ProgListRowView />
-                            </DataTemplate>
-                        </CollectionView.ItemTemplate>
-                    </CollectionView>
+                    <!-- 不用 CollectionView：本机 WinUI 下一行都不渲染（与传输列表同源），改手工建行 -->
+                    <ScrollView x:Name="ProgListScroll" x:FieldModifier="public" Grid.Row="1"
+                                BackgroundColor="{DynamicResource ListBg}"
+                                VerticalScrollBarVisibility="Always">
+                        <VerticalStackLayout x:Name="ProgListRows" x:FieldModifier="public">
+                            <ui:TextBlock x:Name="ProgEmptyText" x:FieldModifier="public" Text="暂无程序。"
+                                          HorizontalOptions="Center" Margin="0,40" />
+                        </VerticalStackLayout>
+                    </ScrollView>
                 </Grid>
             </Grid>
         </Border>

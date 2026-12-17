@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using FlyScreen.Models;
+using FlyScreen.Services;
 using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Maui;
 
@@ -103,9 +104,20 @@ public sealed class TransferListRowView : ContentView
         root.Add(_progressHost);
         root.Add(_grid);
         Content = root;
-        Loaded += (_, _) => ApplySharedWidths();
+        // WinUI 里 CollectionView 按模板首帧测量行高：行自身必须给出最小高度，
+        // 否则内层 Grid 的 MinimumHeightRequest 可能不参与测量，整行塌成 0 高（列表看起来空但数据在）。
+        MinimumHeightRequest = 44;
+        HeightRequest = -1;
+        Loaded += (_, _) =>
+        {
+            ApplySharedWidths();
+            if (Interlocked.Increment(ref _loadedCount) <= 3)
+                AppLog.Info($"传输列表：行已加载 {(BindingContext as TransferItem)?.FileName} · {Width:0}x{Height:0}");
+        };
         BindingContextChanged += OnBindingContextChanged;
     }
+
+    private static int _loadedCount;
 
     private void OnBindingContextChanged(object? sender, EventArgs e)
     {
@@ -142,18 +154,22 @@ public sealed class TransferListRowView : ContentView
 
     public void ApplySharedWidths()
     {
-        if (SharedColWidths is not { Length: 6 }) return;
+        // 列宽还没被表头算出来时给一组兜底宽度，避免 0 列定义让内容全挤在第 0 列
+        var widths = SharedColWidths is { Length: 6 } w
+            ? w
+            : [40, 240, 72, 56, 52, 36];
+
         _grid.ColumnDefinitions = new ColumnDefinitionCollection
         {
-            new(new GridLength(SharedColWidths[0])),
-            new(new GridLength(SharedColWidths[1])),
-            new(new GridLength(SharedColWidths[2])),
-            new(new GridLength(SharedColWidths[3])),
-            new(new GridLength(SharedColWidths[4])),
-            new(new GridLength(SharedColWidths[5])),
+            new(new GridLength(widths[0])),
+            new(new GridLength(widths[1])),
+            new(new GridLength(widths[2])),
+            new(new GridLength(widths[3])),
+            new(new GridLength(widths[4])),
+            new(new GridLength(widths[5])),
         };
-        _peer.IsVisible = SharedColWidths[2] > 1;
-        _size.IsVisible = SharedColWidths[3] > 1;
+        _peer.IsVisible = widths[2] > 1;
+        _size.IsVisible = widths[3] > 1;
     }
 
     private MainPage? FindMainPage()

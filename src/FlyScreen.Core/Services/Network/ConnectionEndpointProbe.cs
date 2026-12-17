@@ -16,6 +16,9 @@ public static class ConnectionEndpointProbe
     /// <summary>Tailscale/跨网延迟常到数百 ms，SYN 重试需要更长窗口。</summary>
     private static readonly TimeSpan RemoteConnectTimeout = TimeSpan.FromSeconds(15);
 
+    /// <summary>信令中转边缘口；探到它只说明端口通，不代表设备已在下单注册。</summary>
+    private const int RelayEdgePort = Relay.RelayClient.DefaultEdgePort;
+
     public sealed record Result(
         bool Ok,
         int? RttMs,
@@ -32,13 +35,8 @@ public static class ConnectionEndpointProbe
         if (string.IsNullOrWhiteSpace(raw))
             return new Result(false, null, "地址为空");
 
-        if (raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)
-            || raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
-            endpoint.Kind = ConnectionEndpoint.KindRelay;
-        else if (endpoint.Kind == ConnectionEndpoint.KindRelay
-                 && !raw.Contains("://", StringComparison.Ordinal))
-            endpoint.Kind = ConnectionEndpoint.KindRemote;
-
+        // 不再按地址文本静默改写 Kind：用户选的「服务 / 远程」就是唯一事实。
+        // 以前点一次测试会把类型改掉，导致 UI 类型、注册行为与中继看板三者对不上。
         if (endpoint.Kind == ConnectionEndpoint.KindRelay)
             return await TestRelayAsync(endpoint, raw, defaultTcpPort, ct).ConfigureAwait(false);
 
@@ -56,7 +54,10 @@ public static class ConnectionEndpointProbe
             return new Result(false, null, $"{tcp.Message}（{target}）");
 
         var name = await ResolvePeerNameAsync(host, ct).ConfigureAwait(false);
-        return new Result(true, tcp.RttMs, $"TCP 可达 {target}", VerifiedPeerName: name);
+        var hint = port == RelayEdgePort
+            ? "（这是信令中转入口，本次只探测端口、未注册设备；要注册请把「类型」改为服务再点⚡）"
+            : "";
+        return new Result(true, tcp.RttMs, $"TCP 可达 {target}{hint}", VerifiedPeerName: name);
     }
 
     private static async Task<Result> TestRelayAsync(
@@ -76,7 +77,7 @@ public static class ConnectionEndpointProbe
             return new Result(
                 true,
                 tcp.RttMs,
-                "中转入口可达；设备注册发现尚未接入，暂不加入设备管理",
+                "中转入口端口可达（仅探测，未发 hello 注册；注册走 ⚡ 按钮）",
                 DiscoveredDevices: Array.Empty<RelayDiscoveredDevice>());
         }
 
@@ -85,7 +86,7 @@ public static class ConnectionEndpointProbe
         return new Result(
             true,
             null,
-            "中转地址有效；注册设备发现尚未接入，暂不加入设备管理",
+            "中转地址形态有效（仅探测，未发 hello 注册；注册走 ⚡ 按钮）",
             DiscoveredDevices: Array.Empty<RelayDiscoveredDevice>());
     }
 

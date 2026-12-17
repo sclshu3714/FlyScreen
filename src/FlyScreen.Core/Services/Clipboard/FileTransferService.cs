@@ -342,9 +342,15 @@ public sealed class FileTransferService
         var summary = FormatClipboardItemSummary(fileCount, dirCount);
 
         if (peers.Count == 0)
+        {
             NotifyStatus(Loc.T("Status.ClipCopiedNoPeer", summary));
+            RecordUnsent("", items.Select(i => i.FullPath).ToList(), Loc.T("Status.ClipCopiedNoPeer", summary));
+        }
         else if (sent == 0)
+        {
             NotifyStatus(Loc.T("Status.ClipCopiedPeerOffline", summary));
+            RecordUnsent("", items.Select(i => i.FullPath).ToList(), Loc.T("Status.ClipCopiedPeerOffline", summary));
+        }
         else
             NotifyStatus(Loc.T("Status.ClipCopiedSent", summary, sent));
 
@@ -1216,12 +1222,14 @@ public sealed class FileTransferService
         if (!_settings.TransferFile)
         {
             NotifyStatus("未启用文件传输");
+            RecordUnsent(peer, paths, "未启用文件传输");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(peer))
         {
             NotifyStatus("目标电脑未连接");
+            RecordUnsent(peer, paths, "目标电脑未连接");
             return;
         }
 
@@ -1229,6 +1237,7 @@ public sealed class FileTransferService
         if (string.IsNullOrWhiteSpace(targetDirectory))
         {
             NotifyStatus("请指定对端保存位置");
+            RecordUnsent(peer, paths, "未指定对端保存位置");
             return;
         }
 
@@ -1236,6 +1245,7 @@ public sealed class FileTransferService
         if (entries.Count == 0)
         {
             NotifyStatus("没有可传输的文件");
+            RecordUnsent(peer, paths, "没有可传输的文件");
             return;
         }
 
@@ -1243,6 +1253,7 @@ public sealed class FileTransferService
         if (!await _connections.EnsurePeerReachableAsync(peer, timeoutMs: 20000, ct).ConfigureAwait(false))
         {
             NotifyStatus($"目标电脑未连通：{peer}");
+            RecordUnsent(peer, paths, $"目标电脑未连通：{peer}");
             return;
         }
 
@@ -1250,6 +1261,33 @@ public sealed class FileTransferService
         NotifyStatus($"直接传输 {entries.Count} 个文件 → {peer}:{targetDirectory}");
         await SendExpandedGroupsAsync(peer, seq, entries, targetDirectory, directToPath: true, ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 发起即留痕：没发出去也落一行失败记录（含原因），
+    /// 否则传输列表一片空白，用户无法判断"是没发送还是已发完"。
+    /// </summary>
+    private void RecordUnsent(string? peer, IReadOnlyList<string>? paths, string reason)
+    {
+        IReadOnlyList<string> list = paths ?? Array.Empty<string>();
+        var label = list.Count switch
+        {
+            0 => "未选择文件",
+            1 => Path.GetFileName(list[0].TrimEnd('\\', '/')),
+            _ => $"{list.Count} 个文件"
+        };
+        var item = new TransferItem
+        {
+            Id = Guid.NewGuid(),
+            Direction = TransferDirection.Send,
+            FileName = label,
+            FullPath = list.Count > 0 ? list[0] : "",
+            PeerName = (peer ?? "").Trim(),
+            State = TransferState.Failed
+        };
+        // State 会先把状态写成「失败」，这里再盖成具体原因
+        item.Status = reason;
+        AddItem(item);
     }
 
     private static List<DirectEntry> ExpandTransferEntries(IReadOnlyList<string> paths)
@@ -3146,10 +3184,12 @@ public sealed class FileTransferService
 
                 Items.Add(item);
             }
+
+            AppLog.Info($"传输历史：已恢复 {Items.Count} 条 ← {_historyPath}");
         }
-        catch
+        catch (Exception ex)
         {
-            // ignore corrupt history
+            AppLog.Warn($"传输历史读取失败（{_historyPath}）：{ex.Message}");
         }
     }
 

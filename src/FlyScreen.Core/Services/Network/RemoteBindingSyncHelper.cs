@@ -108,6 +108,16 @@ public sealed class RemoteBindingSyncHelper
             return;
         if (sync.Revision > 0 && sync.Revision <= _settings.RemoteBindingRevision)
             return;
+
+        // 对端的空关联不是「本机配置的权威版本」：仅用于新增/切换，不能反过来清空本机已有的绑定
+        var incomingBindings = sync.Bindings?.Count ?? 0;
+        var localBindings = _settings.RemoteBindings?.Count ?? 0;
+        if (incomingBindings == 0 && localBindings > 0)
+        {
+            AppLog.Warn($"忽略空的远程投影关联同步 ← {sync.SourceMachine}（本机仍有 {localBindings} 条绑定）");
+            return;
+        }
+
         if (Interlocked.CompareExchange(ref _applyingRemote, 1, 0) != 0)
             return;
 

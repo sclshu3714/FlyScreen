@@ -67,17 +67,15 @@
                     <ui:TextBlock x:Name="ColOption" x:FieldModifier="public" Grid.Column="5" Text="操作" FontAttributes="Bold" FontSize="12"
                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
                 </Grid>
-                <CollectionView x:Name="TransferList" x:FieldModifier="public" Grid.Row="1" BackgroundColor="{DynamicResource ListBg}">
-                    <CollectionView.EmptyView>
+                <!-- 行由代码按集合手工重建：WinUI 的 CollectionView 在本页（Border + 星号行 + 自定义 ContentView 模板）
+                     实测不渲染任何行，改用 ScrollView + VerticalStackLayout 保证可见。 -->
+                <ScrollView x:Name="TransferListScroll" x:FieldModifier="public" Grid.Row="1"
+                            BackgroundColor="{DynamicResource ListBg}" VerticalScrollBarVisibility="Always">
+                    <VerticalStackLayout x:Name="TransferListRows" x:FieldModifier="public" Spacing="0">
                         <ui:TextBlock x:Name="XferEmptyText" x:FieldModifier="public" Text="暂无传输任务。" TextColor="{DynamicResource Muted}"
-           HorizontalOptions="Center" VerticalOptions="Center" Margin="0,40" />
-                    </CollectionView.EmptyView>
-                    <CollectionView.ItemTemplate>
-                        <DataTemplate x:DataType="models:TransferItem">
-                            <local:TransferListRowView />
-                        </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
+                                      HorizontalOptions="Center" Margin="0,40" />
+                    </VerticalStackLayout>
+                </ScrollView>
             </Grid>
         </Border>
 

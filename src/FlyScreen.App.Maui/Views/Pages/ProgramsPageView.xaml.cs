@@ -41,6 +41,74 @@ public partial class ProgramsPageView : Grid
     internal void ProgListHost_SizeChanged(object? sender, EventArgs e)
         => ApplyProgListColumns();
 
+    /// <summary>当前绑定的程序集合；为空表示还没绑定。</summary>
+    private ObservableCollection<UserProgram>? _programItems;
+
+    /// <summary>
+    /// 程序列表绑定：集合变化即按行重建。
+    /// 同传输列表——WinUI 下 CollectionView 一行都不渲染（连空态也不显示），改手工建行。
+    /// </summary>
+    internal void BindProgramItems(ObservableCollection<UserProgram> items)
+    {
+        if (ReferenceEquals(_programItems, items))
+        {
+            RebuildProgramRows();
+            return;
+        }
+
+        if (_programItems != null)
+            _programItems.CollectionChanged -= OnProgramItemsChanged;
+
+        _programItems = items;
+        _programItems.CollectionChanged += OnProgramItemsChanged;
+        RebuildProgramRows();
+    }
+
+    private void OnProgramItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        => RunOnUi(RebuildProgramRows);
+
+    /// <summary>按集合重建全部行（首个子元素是空态文案，始终保留）。</summary>
+    private void RebuildProgramRows()
+    {
+        if (ProgListRows == null) return;
+
+        while (ProgListRows.Children.Count > 1)
+            ProgListRows.Children.RemoveAt(ProgListRows.Children.Count - 1);
+
+        var items = _programItems;
+        var count = items?.Count ?? 0;
+        ProgEmptyText.IsVisible = count == 0;
+
+        if (items != null)
+        {
+            foreach (var item in items)
+                ProgListRows.Children.Add(new ProgListRowView { BindingContext = item });
+        }
+
+        foreach (var row in ProgListRows.Children.OfType<ProgListRowView>())
+            row.ApplySharedWidths();
+
+        AppLog.Info($"程序列表：已重建 {count} 行");
+    }
+
+    /// <summary>关闭窗体后平台主线程可能不可用；吞掉关闭期异常。</summary>
+    private void RunOnUi(Action action)
+    {
+        try
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                try { action(); }
+                catch (ObjectDisposedException) { /* ignore */ }
+                catch (InvalidOperationException) { /* ignore */ }
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"程序列表刷新失败：{ex.Message}");
+        }
+    }
+
     /// <summary>列宽之和严格等于容器宽；语言不隐藏，不够宽时只藏大小。</summary>
     internal void ApplyProgListColumns()
     {
@@ -107,24 +175,8 @@ public partial class ProgramsPageView : Grid
         Host!.PagePrograms.ProgColStatus.IsVisible = true;
         Host!.PagePrograms.ProgColActions.IsVisible = true;
 
-        foreach (var row in FindProgRows(Host!.PagePrograms.ProgList))
+        foreach (var row in Host!.PagePrograms.ProgListRows.Children.OfType<ProgListRowView>())
             row.ApplySharedWidths();
-    }
-
-    internal static IEnumerable<ProgListRowView> FindProgRows(IView? root)
-    {
-        if (root is ProgListRowView row)
-        {
-            yield return row;
-            yield break;
-        }
-        if (root is not IVisualTreeElement vte) yield break;
-        foreach (var child in vte.GetVisualChildren())
-        {
-            if (child is not IView childView) continue;
-            foreach (var r in FindProgRows(childView))
-                yield return r;
-        }
     }
 
     internal async Task ProgRowStartAsync(UserProgram prog)

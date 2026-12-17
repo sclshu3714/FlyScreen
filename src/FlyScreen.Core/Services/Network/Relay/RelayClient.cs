@@ -184,7 +184,7 @@ public sealed class RelayClient : IAsyncDisposable
         try
         {
             if (_registered)
-                return SnapshotResult(true, "已连接");
+                return SnapshotResult(true, RegisteredSummary());
 
             // 用户点 ⚡ / 改地址后必须清掉上次失败，并重启会话；否则 WaitForReady 会立刻返回陈旧错误。
             _lastError = "";
@@ -288,7 +288,7 @@ public sealed class RelayClient : IAsyncDisposable
         {
             ct.ThrowIfCancellationRequested();
             if (_registered)
-                return SnapshotResult(true, "已注册");
+                return SnapshotResult(true, RegisteredSummary());
             // 仅在 Runner 已跑过一轮并留下错误时返回；启动瞬间的空窗继续等
             if (!string.IsNullOrWhiteSpace(_lastError) && _runTask != null)
                 return SnapshotResult(false, _lastError);
@@ -296,9 +296,16 @@ public sealed class RelayClient : IAsyncDisposable
         }
 
         if (_registered)
-            return SnapshotResult(true, "已注册");
+            return SnapshotResult(true, RegisteredSummary());
 
         return SnapshotResult(false, string.IsNullOrWhiteSpace(_lastError) ? "注册超时" : _lastError);
+    }
+
+    /// <summary>注册成功文案带房间号/设备号，便于对照中继看板确认这次注册真的落地了。</summary>
+    private string RegisteredSummary()
+    {
+        lock (_stateGate)
+            return $"已注册 · 房间 {_roomKey} · 设备 {_deviceId}";
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
@@ -317,6 +324,8 @@ public sealed class RelayClient : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                if (_registered)
+                    AppLog.Warn($"中继会话断开 · {ex.Message}");
                 _registered = false;
                 _lastError = ex.Message;
             }
@@ -383,6 +392,8 @@ public sealed class RelayClient : IAsyncDisposable
             await WaitRegisteredAsync(socket, ct).ConfigureAwait(false);
             _registered = true;
             _lastError = "";
+            AppLog.Info(
+                $"中继注册成功 · 房间 {roomKey} · 设备 {deviceId} · {LocalPeerIdentity.MachineName}");
             // 候选仅在本次连接注册时上报（hello + 注册后一次），网卡变化由拓扑循环增量补发
             if (candidates.Count > 0)
             {

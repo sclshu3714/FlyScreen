@@ -142,6 +142,7 @@ public sealed class ConnectionConfigViewModel : ObservableObject
 
         RefreshNics();
         RefreshLocalized();
+        AppLog.Info($"连接配置：载入 {settings.ConnectionEndpoints.Count} 个端点 → {Rows.Count} 行");
     }
 
     /// <summary>语言切换后刷新页内文案（控件库文本不参与 XAML 静态文案）。</summary>
@@ -318,8 +319,16 @@ public sealed class ConnectionConfigViewModel : ObservableObject
 
     private void WriteRowsToSettings(AppSettings settings)
     {
+        // 防误清：界面行还没装载（Rows 为空）而设置里已有端点时，不能把已保存的配置写没
+        if (Rows.Count == 0 && settings.ConnectionEndpoints.Count > 0)
+        {
+            AppLog.Warn($"连接配置：界面行未装载，跳过落盘（保留设置内 {settings.ConnectionEndpoints.Count} 个端点）");
+            return;
+        }
+
         settings.ConnectionEndpoints = Rows.Select(r => r.Ep).ToList();
         RemoteBindingSyncHelper.DeduplicateEndpoints(settings);
+        AppLog.Info($"连接配置：落盘 {settings.ConnectionEndpoints.Count} 个端点（界面 {Rows.Count} 行）");
         _host.Save(settings);
     }
 

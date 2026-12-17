@@ -191,7 +191,12 @@ public partial class OptionsPageView : ScrollView
             Host!._host.Settings.PreferredLocalIp = nic.IPv4;
         }
 
-        Host!._host.Settings.ConnectionEndpoints = Host!.Endpoints.ToList();
+        // 防误清：界面行尚未装载时不要把已保存的连接配置写没
+        var uiEndpoints = Host!.Endpoints.ToList();
+        if (uiEndpoints.Count > 0 || Host!._host.Settings.ConnectionEndpoints.Count == 0)
+            Host!._host.Settings.ConnectionEndpoints = uiEndpoints;
+        else
+            AppLog.Warn($"连接配置：界面无行但设置内有 {Host!._host.Settings.ConnectionEndpoints.Count} 个端点，本次不覆盖");
 
         var switchMode = HotF.IsChecked == true ? 0 : HotNum.IsChecked == true ? 1 : 2;
         var prevTheme = Host!._host.Settings.UiTheme;
