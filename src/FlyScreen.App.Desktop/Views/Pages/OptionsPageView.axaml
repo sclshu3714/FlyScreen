@@ -1,4 +1,4 @@
-﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.OptionsPageView"
+<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.OptionsPageView"
         xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="using:FlyScreen.Models"
@@ -29,7 +29,7 @@
       <ui:TextBlock x:Name="BehTitleText" x:FieldModifier="public" Text="行为" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <ui:CheckBox x:Name="AutoStartCheck" x:FieldModifier="public" Content="开机自动启动并连接"/>
       <ui:CheckBox x:Name="BlockSaverCheck" x:FieldModifier="public" Content="阻止其他机器屏保"/>
-      <ui:CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" Content="全组空闲时允许睡眠" Margin="20,3,0,3"/>
+      <ui:CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" Content="无人使用时允许息屏" Margin="20,3,0,3"/>
       <StackPanel Orientation="Horizontal" Margin="20,0,0,3" Spacing="4">
         <ui:TextBlock x:Name="IdleActiveLabel" x:FieldModifier="public" Text="空闲判定" VerticalAlignment="Center"
                    Foreground="{DynamicResource Muted}"/>

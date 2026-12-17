@@ -666,6 +666,37 @@ internal async void TestEndpoint_Click(object sender, RoutedEventArgs e)
         await TestEndpointAsync(ep).ConfigureAwait(true);
     }
 
+    /// <summary>唤醒该行电脑：本机广播 / 信令服务代发 / 经中继节点转发。</summary>
+    internal async void WakeEndpoint_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: ConnectionEndpoint ep }) return;
+        await WakeEndpointAsync(ep).ConfigureAwait(true);
+    }
+
+    private async Task WakeEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
+    {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
+        if (updateStatusBar)
+            StatusText.Text = Loc.T("Net.WakeSending");
+
+        try
+        {
+            var result = await _host.Connections.WakeEndpointAsync(ep.Id).ConfigureAwait(true);
+            ep.LastError = result.Ok ? "" : result.Message;
+            if (updateStatusBar)
+                StatusText.Text = result.Message;
+            AppLog.Info($"唤醒：{ep.Address} → {result.Message}（{result.Sent} 包）");
+        }
+        catch (Exception ex)
+        {
+            ep.LastError = ex.Message;
+            if (updateStatusBar)
+                StatusText.Text = "唤醒失败：" + ex.Message;
+            AppLog.Warn($"唤醒异常：{ep.Address} · {ex}");
+        }
+    }
+
     private async Task RevalidateEndpointsAsync()
     {
         foreach (var ep in _endpoints.ToList())

@@ -147,7 +147,13 @@ public enum MessageType : byte
     /// </summary>
     RelayForwardHostRequest = 104,
     /// <summary>中继节点代发投影请求的结果回执。</summary>
-    RelayForwardHostRequestResult = 105
+    RelayForwardHostRequestResult = 105,
+    /// <summary>
+    /// 经中继节点代发 WOL 唤醒：本机未直连信令服务（代注册）时，由节点替本机向服务发 wol.request。旧端忽略。
+    /// </summary>
+    RelayNodeWakeRequest = 106,
+    /// <summary>中继节点代发唤醒的结果回执。</summary>
+    RelayNodeWakeReply = 107
 }
 
 public readonly struct NetMessage
@@ -241,6 +247,11 @@ public sealed class HandshakePayload
 
     /// <summary>本机物理/无线广播域世代 Id；旧端忽略。</summary>
     public List<string>? LanEpochIds { get; set; }
+
+    /// <summary>
+    /// 本机物理/无线网卡 MAC（AA-BB-CC-DD-EE-FF）。供同布局对端做 WOL 唤醒；旧端忽略。
+    /// </summary>
+    public string? Mac { get; set; }
 }
 
 /// <summary>经中继节点代注册信令：请求方 → 中继节点。</summary>
@@ -290,6 +301,32 @@ public sealed class RelayForwardHostRequestResultPayload
     public string RequestId { get; set; } = "";
     public bool Ok { get; set; }
     public string? Error { get; set; }
+}
+
+/// <summary>
+/// 请中继节点代发 WOL 唤醒（本机只经节点代注册、没有直连信令的 WS 时使用）。
+/// </summary>
+public sealed class RelayNodeWakeRequestPayload
+{
+    public string RequestId { get; set; } = "";
+    /// <summary>连接配置行 Id：节点据此找对应的信令服务注册。</summary>
+    public string EndpointId { get; set; } = "";
+    public string ServiceAddress { get; set; } = "";
+    /// <summary>信令侧目标设备 Id（可空：只按 MAC 唤醒时留空）。</summary>
+    public string DeviceId { get; set; } = "";
+    /// <summary>目标设备机名（仅用于回执文案）。</summary>
+    public string DeviceName { get; set; } = "";
+    /// <summary>目标 MAC（任意写法）；节点优先用这里，为空再由中继按设备快照兜底。</summary>
+    public List<string>? Macs { get; set; }
+}
+
+/// <summary>中继节点代发唤醒的结果。</summary>
+public sealed class RelayNodeWakeReplyPayload
+{
+    public string RequestId { get; set; } = "";
+    public bool Ok { get; set; }
+    public int Sent { get; set; }
+    public string Message { get; set; } = "";
 }
 
 /// <summary>能力位常量，见 docs/device-matrix.md。</summary>

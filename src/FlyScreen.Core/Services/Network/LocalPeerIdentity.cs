@@ -206,7 +206,32 @@ public static class LocalPeerIdentity
         payload.DeviceClass = DeviceClass;
         payload.Caps = Caps;
         payload.AppVersion = AppVersion;
+        payload.Mac = string.IsNullOrWhiteSpace(payload.Mac) ? Mac : payload.Mac;
         return payload;
+    }
+
+    private static string? _localMac;
+
+    /// <summary>
+    /// 本机物理/无线网卡 MAC（AA-BB-CC-DD-EE-FF）：随握手/发现宣告给对端，供其本机广播唤醒。
+    /// 网卡切换后由 <see cref="RefreshMac"/> 清缓存。
+    /// </summary>
+    public static string? Mac => _localMac ??= ResolveLocalMac();
+
+    public static void RefreshMac() => _localMac = null;
+
+    private static string? ResolveLocalMac()
+    {
+        try
+        {
+            return Topology.NetworkTopologyCollector.CollectNics()
+                .FirstOrDefault(n => n.Mac is { Length: > 0 } && n.Kind is "physical" or "wifi")
+                ?.Mac;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static string[] IntersectCaps(string[]? remote)

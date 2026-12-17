@@ -210,6 +210,9 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     Task IConnectionConfigHost.TestEndpointAsync(ConnectionEndpoint endpoint, bool updateStatusBar)
         => PageNetwork.TestEndpointAsync(endpoint, updateStatusBar);
 
+    Task IConnectionConfigHost.WakeEndpointAsync(ConnectionEndpoint endpoint, bool updateStatusBar)
+        => PageNetwork.WakeEndpointAsync(endpoint, updateStatusBar);
+
     void IConnectionConfigHost.RefreshDiscovery() => PageNetwork.RefreshDiscovery();
 
     void IConnectionConfigHost.RefreshDiscoveryProbeHosts()

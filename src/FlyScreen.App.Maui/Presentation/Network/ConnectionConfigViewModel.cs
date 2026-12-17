@@ -177,7 +177,7 @@ public sealed class ConnectionConfigViewModel : ObservableObject
     private EndpointRowViewModel CreateRow(ConnectionEndpoint ep)
     {
         var row = RowFactory?.Invoke(ep) ?? new EndpointRowViewModel(ep);
-        row.Wire(OnRowKindChanged, _ => SchedulePersist(), OnRowTest, OnRowDelete);
+        row.Wire(OnRowKindChanged, _ => SchedulePersist(), OnRowTest, OnRowDelete, OnRowWake);
         return row;
     }
 
@@ -246,6 +246,9 @@ public sealed class ConnectionConfigViewModel : ObservableObject
 
     private async Task OnRowTest(EndpointRowViewModel row)
         => await _host.TestEndpointAsync(row.Ep, updateStatusBar: true).ConfigureAwait(true);
+
+    private async Task OnRowWake(EndpointRowViewModel row)
+        => await _host.WakeEndpointAsync(row.Ep, updateStatusBar: true).ConfigureAwait(true);
 
     private void OnRowDelete(EndpointRowViewModel row)
     {

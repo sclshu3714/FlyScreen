@@ -112,6 +112,8 @@
                                                             <ColumnDefinition Width="*"/>
                                                             <ColumnDefinition Width="6"/>
                                                             <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="6"/>
+                                                            <ColumnDefinition Width="*"/>
                                                         </Grid.ColumnDefinitions>
                         <ui:Button Grid.Column="0" Style="{DynamicResource NetIconOpBtn}"
                                 ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}"
@@ -119,6 +121,14 @@
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   Data="{DynamicResource GeoBolt}"/>
+                        </ui:Button>
+                        <ui:Button Style="{DynamicResource NetIconOpBtn}"
+                                ToolTip="{Binding WakeTip}" Click="WakeEndpoint_Click" Tag="{Binding}"
+                                Grid.Column="2" Grid.ColumnSpan="1"
+                                Visibility="{Binding ShowWakeAction, Converter={DynamicResource BoolToVis}}">
+                            <Path Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="{DynamicResource GeoPlay}"/>
                         </ui:Button>
                         <ui:Button Style="{DynamicResource NetIconOpBtnWarn}"
                                 ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}"

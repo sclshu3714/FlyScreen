@@ -14,10 +14,14 @@ public sealed class MauiEndpointRowViewModel : EndpointRowViewModel
     public MauiEndpointRowViewModel(ConnectionEndpoint ep) : base(ep)
     {
         TestIconSource = MauiAppIcons.CreateThemedIcon(IconCodes.Bolt, "Blue");
+        WakeIconSource = MauiAppIcons.CreateThemedIcon(IconCodes.Power, "Success");
         DeleteIconSource = MauiAppIcons.CreateThemedIcon(IconCodes.Minus, "Warn");
     }
 
     public ImageSource? TestIconSource { get; }
+
+    /// <summary>WOL 唤醒钮。</summary>
+    public ImageSource? WakeIconSource { get; }
 
     public ImageSource? DeleteIconSource { get; }
 }

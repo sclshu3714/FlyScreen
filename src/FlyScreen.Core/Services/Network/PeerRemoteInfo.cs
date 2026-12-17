@@ -20,6 +20,9 @@ public sealed class PeerRemoteInfo
     /// <summary>对端宣告的广播域世代。</summary>
     public string[] LanEpochIds { get; init; } = [];
 
+    /// <summary>对端物理网卡 MAC（AA-BB-CC-DD-EE-FF）；旧端/未知为空，用于本机对它发 WOL。</summary>
+    public string? Mac { get; init; }
+
     /// <summary>旧端无 Caps 字段时为空数组，协商时视为「不限制本机能力」（兼容 v1）。</summary>
     public bool IsLegacy => Caps.Length == 0 && ProtocolVersion <= 1;
 
@@ -44,7 +47,8 @@ public sealed class PeerRemoteInfo
                 .Where(e => !string.IsNullOrWhiteSpace(e))
                 .Select(e => e.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray() ?? []
+                .ToArray() ?? [],
+            Mac = FlyScreen.Services.Network.Wol.MagicPacket.Normalize(hs.Mac)
         };
     }
 

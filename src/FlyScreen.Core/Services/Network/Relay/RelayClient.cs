@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using FlyScreen.Models;
 using FlyScreen.Services.Network.Topology;
+using FlyScreen.Services.Network.Wol;
 
 namespace FlyScreen.Services.Network.Relay;
 
@@ -48,6 +49,8 @@ public sealed class RelayClient : IAsyncDisposable
     private ClientWebSocket? _socket;
     private readonly ConcurrentDictionary<string, List<RelayAddressCandidate>> _candidates = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, RelayPipe> _pipes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<WolWakeResult>> _wakeWaits =
+        new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _readyWaits = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _accepting = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>对端 StartPipe 前已到达的中继帧（局域网中继 RTT 常短于本机 Accept）。</summary>
@@ -61,6 +64,15 @@ public sealed class RelayClient : IAsyncDisposable
     public RelayClient(string endpointId) => _endpointId = endpointId;
 
     public bool IsConnected => _registered;
+
+    /// <summary>信令服务是否支持代发 WOL（welcome 宣告 wol.v1）。</summary>
+    public bool SupportsWake
+    {
+        get
+        {
+            lock (_stateGate) return _serverCapabilities.Contains(RelayCapabilities.WolV1);
+        }
+    }
 
     public void SetLocalAcceptDial(Func<CancellationToken, Task<TcpClient?>>? dial) => _localAcceptDial = dial;
 
@@ -154,6 +166,61 @@ public sealed class RelayClient : IAsyncDisposable
         {
             _readyWaits.TryRemove(sid, out _);
             return null;
+        }
+    }
+
+    /// <summary>
+    /// 请信令服务在其所在广播域代发 WOL：本机与目标跨网段、或目标已睡眠无法点对点时都走这条。
+    /// 服务端缺 <c>wol.v1</c> 能力或未连上时直接返回失败文案，由调用方回退到本机广播。
+    /// </summary>
+    public async Task<WolWakeResult> SendWakeAsync(
+        string deviceId,
+        IReadOnlyList<string>? macs,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+    {
+        var socket = _socket;
+        if (!_registered || socket is null || socket.State != WebSocketState.Open)
+            return WolWakeResult.Fail("中继未连接");
+        if (!SupportsWake)
+            return WolWakeResult.Fail("中继服务不支持远程唤醒（请升级中继到 wol.v1）");
+
+        var requestId = Guid.NewGuid().ToString("N");
+        var wait = new TaskCompletionSource<WolWakeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _wakeWaits[requestId] = wait;
+        try
+        {
+            await SendAsync(socket, new RelayWireMessage
+            {
+                Type = RelayMessageTypes.WolRequest,
+                RequestId = requestId,
+                DeviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim(),
+                Macs = macs is { Count: > 0 } ? macs.ToList() : null
+            }, ct).ConfigureAwait(false);
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(10) : timeout);
+            await using var reg = linked.Token.Register(() => wait.TrySetCanceled(linked.Token)).ConfigureAwait(false);
+            try
+            {
+                return await wait.Task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return WolWakeResult.Fail("中继唤醒回执超时");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return WolWakeResult.Fail(ex.Message);
+        }
+        finally
+        {
+            _wakeWaits.TryRemove(requestId, out _);
         }
     }
 
@@ -618,6 +685,20 @@ public sealed class RelayClient : IAsyncDisposable
                         && _pipes.TryGetValue(msg.SessionId, out var left))
                         ClosePipe(left, notify: false);
                     break;
+                case RelayMessageTypes.WolResult:
+                    if (!string.IsNullOrWhiteSpace(msg.RequestId)
+                        && _wakeWaits.TryRemove(msg.RequestId, out var wake))
+                    {
+                        var wolSent = msg.Sent ?? 0;
+                        wake.TrySetResult(msg.Ok == true && wolSent > 0
+                            ? WolWakeResult.Success(
+                                string.IsNullOrWhiteSpace(msg.Message) ? $"已由中继代发 {wolSent} 个魔术包" : msg.Message, wolSent)
+                            : WolWakeResult.Fail(string.IsNullOrWhiteSpace(msg.Message)
+                                ? "中继未能发出唤醒包"
+                                : msg.Message));
+                    }
+
+                    break;
                 case RelayMessageTypes.Pong:
                     if (msg.Ts is long sent)
                     {
@@ -730,7 +811,8 @@ public sealed class RelayClient : IAsyncDisposable
             Online = d.Online,
             TcpPort = d.TcpPort,
             RemoteAddress = d.RemoteAddress,
-            CandidateAddresses = ExtractDisplayCandidateAddresses(d.Candidates, d.TcpPort)
+            CandidateAddresses = ExtractDisplayCandidateAddresses(d.Candidates, d.TcpPort),
+            Macs = d.Macs is { Count: > 0 } ? [.. d.Macs] : []
         };
     }
 
@@ -744,7 +826,8 @@ public sealed class RelayClient : IAsyncDisposable
         RemoteAddress = d.RemoteAddress,
         CandidateAddresses = d.CandidateAddresses is { Count: > 0 }
             ? d.CandidateAddresses.ToList()
-            : []
+            : [],
+        Macs = d.Macs is { Count: > 0 } ? d.Macs.ToList() : []
     };
 
     /// <summary>DTO → 设备管理缓存项（不含本机侧候选字典副作用）。</summary>
@@ -755,7 +838,8 @@ public sealed class RelayClient : IAsyncDisposable
         Online = d.Online,
         TcpPort = d.TcpPort,
         RemoteAddress = d.RemoteAddress,
-        CandidateAddresses = ExtractDisplayCandidateAddresses(d.Candidates, d.TcpPort)
+        CandidateAddresses = ExtractDisplayCandidateAddresses(d.Candidates, d.TcpPort),
+        Macs = d.Macs is { Count: > 0 } ? [.. d.Macs] : []
     };
 
     /// <summary>供设备管理展示：只要 host 类 IPv4 候选，去掉 relay / 环回 / Docker 网桥。</summary>

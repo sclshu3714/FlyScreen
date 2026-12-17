@@ -13,12 +13,14 @@ public class EndpointRowViewModel : ObservableObject
     private Action<EndpointRowViewModel, int>? _kindChanged;
     private Action<EndpointRowViewModel>? _addressChanged;
     private Func<EndpointRowViewModel, Task>? _test;
+    private Func<EndpointRowViewModel, Task>? _wake;
     private Action<EndpointRowViewModel>? _delete;
 
     public EndpointRowViewModel(ConnectionEndpoint ep)
     {
         Ep = ep ?? throw new ArgumentNullException(nameof(ep));
         TestCommand = new AsyncCommand(_ => _test is null ? Task.CompletedTask : _test(this));
+        WakeCommand = new AsyncCommand(_ => _wake is null ? Task.CompletedTask : _wake(this));
         DeleteCommand = new RelayCommand(() => _delete?.Invoke(this));
         Ep.PropertyChanged += OnEndpointPropertyChanged;
     }
@@ -33,7 +35,17 @@ public class EndpointRowViewModel : ObservableObject
 
     public bool ShowTestAction => Ep.ShowTestAction;
 
+    /// <summary>唤醒按钮可见性（禁用行不显示）。</summary>
+    public bool ShowWakeAction => Ep.ShowWakeAction;
+
+    /// <summary>是否已有可唤醒的 MAC；false 时按钮仍可点，由端点给出补录提示。</summary>
+    public bool CanWake => Ep.CanWake;
+
+    public string WakeTip => Ep.WakeTip;
+
     public ICommand TestCommand { get; }
+
+    public ICommand WakeCommand { get; }
 
     public ICommand DeleteCommand { get; }
 
@@ -65,12 +77,14 @@ public class EndpointRowViewModel : ObservableObject
         Action<EndpointRowViewModel, int>? kindChanged,
         Action<EndpointRowViewModel>? addressChanged,
         Func<EndpointRowViewModel, Task>? test,
-        Action<EndpointRowViewModel>? delete)
+        Action<EndpointRowViewModel>? delete,
+        Func<EndpointRowViewModel, Task>? wake = null)
     {
         _kindChanged = kindChanged;
         _addressChanged = addressChanged;
         _test = test;
         _delete = delete;
+        _wake = wake;
     }
 
     /// <summary>模型侧变化（例如连接状态刷新）转成绑定通知。</summary>
@@ -84,8 +98,17 @@ public class EndpointRowViewModel : ObservableObject
             case nameof(ConnectionEndpoint.ShowTestAction):
                 OnPropertyChanged(nameof(ShowTestAction));
                 break;
+            case nameof(ConnectionEndpoint.ShowWakeAction):
+                OnPropertyChanged(nameof(ShowWakeAction));
+                break;
+            case nameof(ConnectionEndpoint.CanWake):
+                OnPropertyChanged(nameof(CanWake));
+                break;
             case nameof(ConnectionEndpoint.Kind):
                 OnPropertyChanged(nameof(KindIndex));
+                break;
+            case nameof(ConnectionEndpoint.WakeTip):
+                OnPropertyChanged(nameof(WakeTip));
                 break;
             case nameof(ConnectionEndpoint.Address):
                 OnPropertyChanged(nameof(Address));

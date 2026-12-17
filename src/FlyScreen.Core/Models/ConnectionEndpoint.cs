@@ -23,6 +23,8 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     private bool _actAsRelayNode;
     private bool _registeredViaRelayNode;
     private List<RelayDiscoveredDevice> _discoveredDevices = [];
+    private string _mac = "";
+    private List<RelayDiscoveredDevice> _knownDevices = [];
 
     /// <summary>稳定 Id（本机生成，不参与跨机协议）。</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -48,6 +50,8 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
             OnPropertyChanged(nameof(IsDisabled));
             OnPropertyChanged(nameof(KindChoice));
             OnPropertyChanged(nameof(KindIndex));
+            OnPropertyChanged(nameof(ShowWakeAction));
+            OnPropertyChanged(nameof(CanWake));
         }
     }
 
@@ -93,7 +97,149 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(HasInventoryDevices));
+            OnPropertyChanged(nameof(CanWake));
+            RememberDevices(_discoveredDevices);
         }
+    }
+
+    /// <summary>
+    /// 本行历史设备（含已离线的）：唤醒按钮按这里的 MAC 发魔术包。
+    /// 设备睡眠后不会出现在 <see cref="DiscoveredDevices"/>，离线信息只能靠这份缓存。
+    /// </summary>
+    public List<RelayDiscoveredDevice> KnownDevices
+    {
+        get => _knownDevices;
+        set
+        {
+            _knownDevices = value ?? [];
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CanWake));
+        }
+    }
+
+    /// <summary>
+    /// 远程行的目标机 MAC（AA-BB-CC-DD-EE-FF）。发现/心跳上报到 MAC 时自动学习，也可手填。
+    /// 为空时远程行唤醒会先尝试同网段 ARP 反查。
+    /// </summary>
+    public string Mac
+    {
+        get => _mac;
+        set
+        {
+            // 只保留规范化 MAC：乱填的文本留在模型里会让唤醒按钮亮起却必然发不出去
+            var normalized = FlyScreen.Services.Network.Wol.MagicPacket.Normalize(value) ?? "";
+            if (_mac == normalized) return;
+            _mac = normalized;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CanWake));
+            OnPropertyChanged(nameof(MacTip));
+        }
+    }
+
+    /// <summary>行上是否显示唤醒按钮（禁用行不显示）。</summary>
+    [JsonIgnore]
+    public bool ShowWakeAction => Kind != KindDisabled;
+
+    /// <summary>
+    /// 现在能不能直接唤醒：远程行有 MAC，或服务行缓存过带 MAC 的设备。
+    /// 不满足时按钮仍可点，由端点逻辑提示补 MAC 或先让对端在线一次。
+    /// </summary>
+    [JsonIgnore]
+    public bool CanWake => Kind switch
+    {
+        KindRemote => !string.IsNullOrWhiteSpace(Mac),
+        KindRelay => KnownDevices.Any(d => d.Macs.Count > 0 || d.CandidateAddresses.Count > 0),
+        _ => false
+    };
+
+    /// <summary>唤醒按钮提示文案。</summary>
+    [JsonIgnore]
+    public string WakeTip => Loc.T("Net.WakeTip");
+
+    /// <summary>MAC 说明文案（远程行状态区/输入提示）。</summary>
+    [JsonIgnore]
+    public string MacTip => Loc.T("Net.MacTip");
+
+    /// <summary>把一次发现的设备并入历史缓存：同名/同 Id 更新地址与 MAC，从不删除。</summary>
+    public void RememberDevices(IEnumerable<RelayDiscoveredDevice>? devices)
+    {
+        if (devices is null) return;
+        var changed = false;
+        var list = _knownDevices ?? [];
+
+        foreach (var device in devices)
+        {
+            if (device is null) continue;
+            if (string.IsNullOrWhiteSpace(device.Name) && string.IsNullOrWhiteSpace(device.Id)) continue;
+
+            var existing = list.FirstOrDefault(d =>
+                (device.Id.Length > 0 && string.Equals(d.Id, device.Id, StringComparison.OrdinalIgnoreCase))
+                || (device.Name.Length > 0 && string.Equals(d.Name, device.Name, StringComparison.OrdinalIgnoreCase)));
+            if (existing is null)
+            {
+                list.Add(new RelayDiscoveredDevice
+                {
+                    Id = device.Id,
+                    Name = device.Name,
+                    Online = device.Online,
+                    RttMs = device.RttMs,
+                    TcpPort = device.TcpPort,
+                    RemoteAddress = device.RemoteAddress,
+                    CandidateAddresses = [.. device.CandidateAddresses],
+                    Macs = [.. device.Macs]
+                });
+                changed = true;
+                continue;
+            }
+
+            if (!string.Equals(existing.Name, device.Name, StringComparison.Ordinal) && device.Name.Length > 0)
+            {
+                existing.Name = device.Name;
+                changed = true;
+            }
+
+            if (existing.Online != device.Online)
+            {
+                existing.Online = device.Online;
+                changed = true;
+            }
+
+            if (existing.TcpPort != device.TcpPort)
+            {
+                existing.TcpPort = device.TcpPort;
+                changed = true;
+            }
+
+            if (device.Macs.Count > 0 && !existing.Macs.SequenceEqual(device.Macs, StringComparer.OrdinalIgnoreCase))
+            {
+                existing.Macs = [.. device.Macs];
+                changed = true;
+            }
+
+            if (device.CandidateAddresses.Count > 0
+                && !existing.CandidateAddresses.SequenceEqual(device.CandidateAddresses, StringComparer.OrdinalIgnoreCase))
+            {
+                existing.CandidateAddresses = [.. device.CandidateAddresses];
+                changed = true;
+            }
+        }
+
+        if (!changed) return;
+        _knownDevices = list;
+        OnPropertyChanged(nameof(KnownDevices));
+        OnPropertyChanged(nameof(CanWake));
+    }
+
+    /// <summary>按机名从历史缓存里选一台设备作唤醒目标；不指定则取最近一次看到的那台。</summary>
+    public RelayDiscoveredDevice? ResolveWakeTarget(string? deviceName)
+    {
+        var key = (deviceName ?? "").Trim();
+        var list = _knownDevices ?? [];
+        if (list.Count == 0) return null;
+        if (key.Length == 0)
+            return list.LastOrDefault(d => d.Online) ?? list[^1];
+        return list.FirstOrDefault(d => string.Equals(d.Name, key, StringComparison.OrdinalIgnoreCase))
+               ?? list.FirstOrDefault(d => string.Equals(d.Id, key, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>最近一次测试延迟（毫秒）；null 表示未测。</summary>
@@ -154,12 +300,12 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     [JsonIgnore]
     public bool IsDisabled => Kind == KindDisabled;
 
-    /// <summary>操作列删除钮：有测试钮时占右格，禁用时占满。</summary>
+    /// <summary>操作列删除钮：有测试钮时占最右格（前两格为测试/唤醒），禁用时占满。</summary>
     [JsonIgnore]
-    public int DeleteOpColumn => ShowTestAction ? 2 : 0;
+    public int DeleteOpColumn => ShowTestAction ? 4 : 0;
 
     [JsonIgnore]
-    public int DeleteOpColumnSpan => ShowTestAction ? 1 : 3;
+    public int DeleteOpColumnSpan => ShowTestAction ? 1 : 5;
 
     [JsonIgnore]
     public string RelayNodeLabel => Loc.T("Net.RelayNode");
@@ -283,6 +429,8 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
         OnPropertyChanged(nameof(AddressTip));
         OnPropertyChanged(nameof(RelayNodeLabel));
         OnPropertyChanged(nameof(RelayNodeTip));
+        OnPropertyChanged(nameof(WakeTip));
+        OnPropertyChanged(nameof(MacTip));
     }
 
     /// <summary>进入禁用：清验证态并断开服务注册。</summary>

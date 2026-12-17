@@ -2,7 +2,8 @@ namespace FlyScreen.Services.Idle;
 
 /// <summary>
 /// 「阻止其他机器屏保」的纯判定：组内只要有一台机器**确实在被使用**，全组阻止屏保 / 息屏；
-/// 全组都离开后按设置放行系统电源策略（锁屏、息屏、睡眠）。
+/// 全组都离开（或已锁屏）时只放行息屏与屏保，**始终不放行睡眠**——连接必须一直活着，
+/// 否则对端睡着后就再也连不上、也叫不醒。
 /// 旧端只报锁屏状态、不上报空闲时长，按「未锁屏即视为在用途」回落，保持历史行为。
 /// </summary>
 public static class IdleBlockPolicy
@@ -35,14 +36,22 @@ public static class IdleBlockPolicy
     };
 
     /// <summary>聚合决策。</summary>
+    /// <param name="hasLivePeer">当前是否有存活对端链路。</param>
+    /// <param name="blockScreenSaver">「阻止其他机器屏保」总开关。</param>
+    /// <param name="releaseWhenAllIdle">全组空闲/锁屏时是否允许息屏（关＝继续保亮）。任何情况下都不放行睡眠。</param>
+    /// <param name="activeIdleSeconds">「在用途」空闲阈值。</param>
+    /// <param name="participants">本机 + 各对端的锁屏/空闲快照。</param>
+    /// <param name="keepAliveWithoutPeer">无存活对端是否仍需保活（本机作中继节点 / 已注册到信令服务）。</param>
     public static IdleInhibitMode Evaluate(
         bool hasLivePeer,
         bool blockScreenSaver,
         bool releaseWhenAllIdle,
         int activeIdleSeconds,
-        IReadOnlyList<IdleParticipant> participants)
+        IReadOnlyList<IdleParticipant> participants,
+        bool keepAliveWithoutPeer = false)
     {
-        if (!hasLivePeer)
+        // 既没有对端链路、也没有中继注册需要维持：本机可以正常睡眠
+        if (!hasLivePeer && !keepAliveWithoutPeer)
             return IdleInhibitMode.Off;
 
         // 关闭「阻止其他机器屏保」时仍需保活连接，否则对端睡着后无法远程唤醒
@@ -56,6 +65,8 @@ public static class IdleBlockPolicy
                 return IdleInhibitMode.SystemAndDisplay;
         }
 
-        return releaseWhenAllIdle ? IdleInhibitMode.Off : IdleInhibitMode.SystemOnly;
+        // 全组空闲/锁屏：允许息屏与屏保，但绝不放行睡眠——
+        // 一旦睡下去 WebSocket 与监听全断，对端既连不上也唤不醒。
+        return releaseWhenAllIdle ? IdleInhibitMode.SystemOnly : IdleInhibitMode.SystemAndDisplay;
     }
 }

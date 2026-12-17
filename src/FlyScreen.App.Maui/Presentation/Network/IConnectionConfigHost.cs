@@ -26,6 +26,9 @@ public interface IConnectionConfigHost
 
     Task TestEndpointAsync(ConnectionEndpoint endpoint, bool updateStatusBar);
 
+    /// <summary>唤醒该行对应的电脑（本机广播 / 信令服务代发 / 中继节点转发）。</summary>
+    Task WakeEndpointAsync(ConnectionEndpoint endpoint, bool updateStatusBar);
+
     void RefreshDiscovery();
 
     void RefreshDiscoveryProbeHosts();

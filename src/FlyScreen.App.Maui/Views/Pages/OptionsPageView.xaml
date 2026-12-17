@@ -68,7 +68,7 @@
                         </HorizontalStackLayout>
                         <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
                             <CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" VerticalOptions="Center" />
-                            <ui:TextBlock x:Name="ReleaseAllIdleLabel" x:FieldModifier="public" Text="全组空闲时允许睡眠" VerticalOptions="Center" FontSize="13" />
+                            <ui:TextBlock x:Name="ReleaseAllIdleLabel" x:FieldModifier="public" Text="无人使用时允许息屏" VerticalOptions="Center" FontSize="13" />
                         </HorizontalStackLayout>
                         <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
                             <ui:TextBlock x:Name="IdleActiveLabel" x:FieldModifier="public" Text="空闲判定" VerticalOptions="Center" FontSize="13" />

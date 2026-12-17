@@ -20,6 +20,7 @@ public partial class NetworkPageView : Grid
     private void RefreshNics_Click(object? sender, RoutedEventArgs e) => Host?.RefreshNics_Click(sender, e);
     private void EndpointKind_SelectionChanged(object? sender, SelectionChangedEventArgs e) => Host?.EndpointKind_SelectionChanged(sender, e);
     private void TestEndpoint_Click(object? sender, RoutedEventArgs e) => Host?.TestEndpoint_Click(sender, e);
+    private void WakeEndpoint_Click(object? sender, RoutedEventArgs e) => Host?.WakeEndpoint_Click(sender, e);
     private void DeleteEndpoint_Click(object? sender, RoutedEventArgs e) => Host?.DeleteEndpoint_Click(sender, e);
     private void RelayNode_Changed(object? sender, RoutedEventArgs e) => Host?.RelayNode_Changed(sender, e);
     private void RefreshDiscovery_Click(object? sender, RoutedEventArgs e) => Host?.RefreshDiscovery_Click(sender, e);

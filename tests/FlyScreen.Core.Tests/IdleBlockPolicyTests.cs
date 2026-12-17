@@ -17,12 +17,19 @@ public class IdleBlockPolicyTests
         bool block = true,
         bool release = true,
         int threshold = 120,
-        bool hasPeer = true)
-        => IdleBlockPolicy.Evaluate(hasPeer, block, release, threshold, participants);
+        bool hasPeer = true,
+        bool keepAliveWithoutPeer = false)
+        => IdleBlockPolicy.Evaluate(hasPeer, block, release, threshold, participants, keepAliveWithoutPeer);
 
     [Fact]
     public void No_live_peer_never_inhibits()
         => Assert.Equal(IdleInhibitMode.Off, Evaluate([Self(TimeSpan.Zero)], hasPeer: false));
+
+    [Fact]
+    public void Relay_registration_keeps_system_awake_without_peer()
+        => Assert.Equal(
+            IdleInhibitMode.SystemOnly,
+            Evaluate([Self(TimeSpan.FromMinutes(30))], hasPeer: false, keepAliveWithoutPeer: true));
 
     [Fact]
     public void Disabled_option_keeps_system_awake_but_allows_display_off()
@@ -42,25 +49,25 @@ public class IdleBlockPolicyTests
             IdleInhibitMode.SystemAndDisplay,
             Evaluate([Self(TimeSpan.FromMinutes(30)), Peer(TimeSpan.FromSeconds(5))]));
 
+    // —— 关键回归：全组空闲/锁屏只放开息屏，睡眠必须始终被拦住（否则对端再也连不上）——
+
     [Fact]
-    public void All_idle_releases_when_release_enabled()
+    public void All_idle_allows_display_off_but_never_sleep()
         => Assert.Equal(
-            IdleInhibitMode.Off,
+            IdleInhibitMode.SystemOnly,
             Evaluate([Self(TimeSpan.FromMinutes(30)), Peer(TimeSpan.FromMinutes(40))]));
 
     [Fact]
-    public void All_idle_falls_back_to_system_only_when_release_disabled()
+    public void All_idle_keeps_display_on_when_release_disabled()
         => Assert.Equal(
-            IdleInhibitMode.SystemOnly,
+            IdleInhibitMode.SystemAndDisplay,
             Evaluate([Self(TimeSpan.FromMinutes(30)), Peer(TimeSpan.FromMinutes(40))], release: false));
 
     [Fact]
     public void Locked_machine_is_never_in_use()
-    {
-        Assert.Equal(
-            IdleInhibitMode.Off,
+        => Assert.Equal(
+            IdleInhibitMode.SystemOnly,
             Evaluate([Self(TimeSpan.Zero, locked: true), Peer(TimeSpan.FromMinutes(30))]));
-    }
 
     [Fact]
     public void Unlocked_idle_machine_still_counts_as_in_use_when_only_peers_are_locked()
@@ -71,23 +78,23 @@ public class IdleBlockPolicyTests
     [Fact]
     public void Stale_peer_heartbeat_counts_as_left()
         => Assert.Equal(
-            IdleInhibitMode.Off,
+            IdleInhibitMode.SystemOnly,
             Evaluate([Peer(TimeSpan.Zero, stale: true)]));
 
     [Fact]
     public void Legacy_peer_without_idle_report_falls_back_to_unlocked_means_busy()
     {
         Assert.Equal(IdleInhibitMode.SystemAndDisplay, Evaluate([Peer(null)]));
-        Assert.Equal(IdleInhibitMode.Off, Evaluate([Peer(null, locked: true)]));
+        Assert.Equal(IdleInhibitMode.SystemOnly, Evaluate([Peer(null, locked: true)]));
     }
 
     [Fact]
     public void Peer_with_unknown_lock_state_never_holds_the_group_awake()
     {
         // 手机端 / 旧链路不报锁屏：既不上报空闲、锁屏也未知时不得把整组钉在长亮
-        Assert.Equal(IdleInhibitMode.Off, Evaluate([Peer(null, locked: null)]));
+        Assert.Equal(IdleInhibitMode.SystemOnly, Evaluate([Peer(null, locked: null)]));
         Assert.Equal(
-            IdleInhibitMode.Off,
+            IdleInhibitMode.SystemOnly,
             Evaluate([Self(TimeSpan.FromMinutes(30)), Peer(null, locked: null)]));
     }
 

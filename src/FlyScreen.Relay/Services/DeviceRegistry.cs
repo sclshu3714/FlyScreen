@@ -86,8 +86,24 @@ public sealed class DeviceConnection
         TcpPort = TcpPort,
         Candidates = Candidates.Count == 0 ? null : [.. Candidates],
         LastSeen = LastSeen,
-        RemoteAddress = RemoteAddress
+        RemoteAddress = RemoteAddress,
+        Macs = WakeMacs()
     };
+
+    /// <summary>物理/无线网卡 MAC（去重、规范化）；没有则 null。</summary>
+    public List<string>? WakeMacs()
+    {
+        var list = new List<string>();
+        foreach (var nic in Nics)
+        {
+            if (nic.Kind is not ("physical" or "wifi")) continue;
+            var mac = WolService.NormalizeMac(nic.Mac);
+            if (mac is null) continue;
+            if (!list.Contains(mac, StringComparer.OrdinalIgnoreCase)) list.Add(mac);
+        }
+
+        return list.Count == 0 ? null : list;
+    }
 }
 
 public sealed class DeviceRegistry

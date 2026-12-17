@@ -88,7 +88,7 @@
                                             <Entry Grid.Column="1" Text="{Binding Address, Mode=TwoWay}"
                                                    HeightRequest="34" ClassId="ConnAddrEntry"
                                                    Placeholder="{Binding AddressPlaceholder}" />
-                                            <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid">
+                                            <Grid Grid.Column="2" ColumnDefinitions="*,6,*,6,*" ClassId="ConnOpGrid">
                                                 <!-- 控件库按钮：主题软底+边框+悬停，整格可命中 -->
                                                 <ui:Button ClassId="ConnOpBtn" Appearance="SoftPrimary"
                                                            Padding="0" MinimumWidthRequest="28"
@@ -96,7 +96,14 @@
                                                            IsVisible="{Binding ShowTestAction}"
                                                            Icon="{Binding TestIconSource}" ShowContent="False"
                                                            Command="{Binding TestCommand}" />
-                                                <ui:Button ClassId="ConnOpBtn" Grid.Column="2" Appearance="SoftCaution"
+                                                <ui:Button ClassId="ConnOpBtn" Grid.Column="2" Appearance="SoftPrimary"
+                                                           Padding="0" MinimumWidthRequest="28"
+                                                           HorizontalOptions="Fill" VerticalOptions="Center"
+                                                           IsVisible="{Binding ShowWakeAction}"
+                                                           Icon="{Binding WakeIconSource}" ShowContent="False"
+                                                           ToolTipProperties.Text="{Binding WakeTip}"
+                                                           Command="{Binding WakeCommand}" />
+                                                <ui:Button ClassId="ConnOpBtn" Grid.Column="4" Appearance="SoftCaution"
                                                            Padding="0" MinimumWidthRequest="28"
                                                            HorizontalOptions="Fill" VerticalOptions="Center"
                                                            Icon="{Binding DeleteIconSource}" ShowContent="False"

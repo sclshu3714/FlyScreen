@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using FlyScreen.Models;
 using FlyScreen.Services.Network.Relay;
 using FlyScreen.Services.Network.Topology;
+using FlyScreen.Services.Network.Wol;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.Services.Network;
@@ -65,6 +66,8 @@ public sealed class ConnectionManager : IAsyncDisposable
 
     private readonly ConcurrentDictionary<string, TaskCompletionSource<RelayNodeRegisterReplyPayload>>
         _relayNodeRegisterWaits = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<RelayNodeWakeReplyPayload>>
+        _relayNodeWakeWaits = new(StringComparer.Ordinal);
     private int _viaNodeRetryBusy;
 
     public ConnectionManager(AppSettings settings)
@@ -2436,6 +2439,18 @@ public sealed class ConnectionManager : IAsyncDisposable
                 return;
             }
 
+            if (msg.Type == MessageType.RelayNodeWakeRequest)
+            {
+                await HandleRelayNodeWakeRequestAsync(session.PeerName, msg).ConfigureAwait(false);
+                return;
+            }
+
+            if (msg.Type == MessageType.RelayNodeWakeReply)
+            {
+                HandleRelayNodeWakeReply(msg);
+                return;
+            }
+
             if (msg.Type == MessageType.ScreenLockState)
             {
                 ApplyScreenLockState(session.PeerName, msg);
@@ -2505,6 +2520,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         var lostRelayNode = prev.IsRelayNode && !next.IsRelayNode;
         link.UpdateRemoteInfo(next);
         AbsorbPeerLanEpochs(peerName, next.LanEpochIds);
+        LearnPeerMac(peerName, next.Mac);
         try { PeerInfoUpdated?.Invoke(peerName); } catch { /* ignore */ }
         // 对端中途勾选「作为中继节点」：本机直连已超时的服务行自动改走代注册
         if (becameRelayNode || (next.IsRelayNode && HasFailedRelayEndpointFor(next.RelayServiceAddress)))
@@ -2512,6 +2528,32 @@ public sealed class ConnectionManager : IAsyncDisposable
         // 对端取消中继节点：清掉经该节点代注册的服务行（文案 + 设备管理）
         if (lostRelayNode)
             ClearViaRelayRegistrationsFor(prev.RelayServiceAddress);
+    }
+
+    /// <summary>把对端宣告的 MAC 学到对应的远程行：唤醒时无需再 ARP 或手填。</summary>
+    private void LearnPeerMac(string peerName, string? mac)
+    {
+        var normalized = MagicPacket.Normalize(mac);
+        if (normalized is null) return;
+        var name = (peerName ?? "").Trim();
+        if (name.Length == 0) return;
+
+        _settings.EnsureCollections();
+        var changed = false;
+        foreach (var ep in _settings.ConnectionEndpoints ?? [])
+        {
+            if (ep.Kind != ConnectionEndpoint.KindRemote) continue;
+            var matches = string.Equals((ep.VerifiedPeerName ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)
+                          || string.Equals((ep.DisplayName ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase);
+            if (!matches) continue;
+            if (string.Equals(ep.Mac, normalized, StringComparison.OrdinalIgnoreCase)) continue;
+            ep.Mac = normalized;
+            changed = true;
+        }
+
+        if (!changed) return;
+        try { _settings.Save(); } catch { /* ignore */ }
+        AppLog.Info($"唤醒：已学习对端 {name} 的 MAC {normalized}");
     }
 
     private void AbsorbPeerLanEpochs(string peerName, IEnumerable<string>? epochs)
@@ -2556,7 +2598,8 @@ public sealed class ConnectionManager : IAsyncDisposable
                 : next.ReachablePeers,
             IsRelayNode = isNode,
             RelayServiceAddress = relayAddr,
-            LanEpochIds = next.LanEpochIds is { Length: > 0 } ? next.LanEpochIds : prev.LanEpochIds
+            LanEpochIds = next.LanEpochIds is { Length: > 0 } ? next.LanEpochIds : prev.LanEpochIds,
+            Mac = string.IsNullOrWhiteSpace(next.Mac) ? prev.Mac : next.Mac
         };
     }
 
@@ -2911,6 +2954,336 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         // 代注册长连接后续推送：刷新本机服务行设备列表（按本机网段过滤）
         ApplyViaRelayNodeDeviceList(reply);
+    }
+
+    /// <summary>
+    /// 唤醒连接配置行对应的电脑：
+    /// 远程行=本机在自己广播域直发；服务行=优先让直连信令代发，代注册行由中继节点转给信令服务代发，
+    /// 两者都不可用时回退本机广播（同网段仍可成功）。
+    /// </summary>
+    public async Task<WolWakeResult> WakeEndpointAsync(
+        string endpointId,
+        string? deviceName = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(endpointId))
+            return WolWakeResult.Fail("缺少连接配置 Id");
+
+        _settings.EnsureCollections();
+        var ep = (_settings.ConnectionEndpoints ?? [])
+            .FirstOrDefault(e => string.Equals(e.Id, endpointId, StringComparison.Ordinal));
+        if (ep is null)
+            return WolWakeResult.Fail("连接配置已不存在");
+        if (ep.Kind == ConnectionEndpoint.KindDisabled)
+            return WolWakeResult.Fail(Helpers.Localization.Loc.T("Net.Status.Disabled"));
+
+        using var linked = _cts != null
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token)
+            : null;
+        var token = linked?.Token ?? ct;
+
+        return ep.Kind == ConnectionEndpoint.KindRelay
+            ? await WakeRelayEndpointAsync(ep, deviceName, token).ConfigureAwait(false)
+            : await WakeRemoteEndpointAsync(ep, deviceName, token).ConfigureAwait(false);
+    }
+
+    private async Task<WolWakeResult> WakeRemoteEndpointAsync(
+        ConnectionEndpoint ep,
+        string? deviceName,
+        CancellationToken ct)
+    {
+        var label = DescribeWakeTarget(ep, deviceName);
+        var macs = new List<string>();
+        if (MagicPacket.Normalize(ep.Mac) is string known) macs.Add(known);
+
+        if (macs.Count == 0)
+        {
+            // 同网段兜底：睡眠网卡多数仍应答 ARP，能反查就不必让用户手填
+            var arp = await WolArp.ResolveMacAsync(ep.Address, ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(arp))
+            {
+                macs.Add(arp);
+                ep.Mac = arp;
+                try { _settings.Save(); } catch { /* ignore */ }
+                StatusMessage?.Invoke($"已从 ARP 学到 {label} 的 MAC：{arp}");
+            }
+        }
+
+        if (macs.Count == 0)
+            return WolWakeResult.Fail($"没有 {label} 的 MAC：请先让对端在线一次，或在 MAC 里手填");
+
+        StatusMessage?.Invoke($"正在唤醒 {label}…");
+        var send = await WolSender.SendAsync(macs, ep.Address, ct: ct).ConfigureAwait(false);
+        if (!send.Ok)
+        {
+            StatusMessage?.Invoke($"唤醒 {label} 失败：{send.Error}");
+            return WolWakeResult.Fail(send.Error ?? "魔术包发送失败");
+        }
+
+        AppLog.Info($"唤醒：本机广播 → {label} · {string.Join(",", macs)} · {send.Sent} 包");
+        StatusMessage?.Invoke($"已发送 {send.Sent} 个魔术包 → {label}，等待上线…");
+
+        var peerName = string.IsNullOrWhiteSpace(deviceName) ? ep.VerifiedPeerName : deviceName;
+        var online = await WaitWakeOnlineAsync(ep, peerName, ct).ConfigureAwait(false);
+        return online
+            ? WolWakeResult.Success($"已唤醒 {label}，对端已重新上线", send.Sent)
+            : WolWakeResult.Success($"已发送 {send.Sent} 个魔术包 → {label}，90 秒内未上线（请检查 BIOS/网卡 WOL 与快速启动）", send.Sent);
+    }
+
+    private async Task<WolWakeResult> WakeRelayEndpointAsync(
+        ConnectionEndpoint ep,
+        string? deviceName,
+        CancellationToken ct)
+    {
+        var target = ep.ResolveWakeTarget(deviceName);
+        var macs = new List<string>();
+        if (target is not null)
+        {
+            foreach (var mac in target.Macs)
+            {
+                var normalized = MagicPacket.Normalize(mac);
+                if (normalized is not null && !macs.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                    macs.Add(normalized);
+            }
+        }
+
+        if (macs.Count == 0 && MagicPacket.Normalize(ep.Mac) is string own) macs.Add(own);
+
+        if (target is null && macs.Count == 0)
+            return WolWakeResult.Fail("该服务还没有缓存到设备 MAC：请让目标机上线一次后重试");
+
+        var label = DescribeWakeTarget(ep, target?.Name ?? deviceName);
+        var deviceId = target?.Id ?? "";
+
+        // 1) 直连信令：本机 WS 直接请服务端在其广播域代发（跨网段主路径）
+        if (RelayHub.TryGetClient(ep.Id, out var client) && client is { IsConnected: true })
+        {
+            StatusMessage?.Invoke($"正在经信令服务唤醒 {label}…");
+            var viaRelay = await client!.SendWakeAsync(deviceId, macs, TimeSpan.FromSeconds(12), ct)
+                .ConfigureAwait(false);
+            if (viaRelay.Ok)
+                return await FinishRelayWakeAsync(ep, label, viaRelay, ct).ConfigureAwait(false);
+            if (!ep.RegisteredViaRelayNode && macs.Count == 0)
+                return viaRelay;
+        }
+
+        // 2) 经中继节点代注册：本机没有直连 WS，只能请节点用它持有的代注册会话代发
+        if (ep.RegisteredViaRelayNode)
+        {
+            var node = FindRelayNodeForEndpoint(ep);
+            if (string.IsNullOrWhiteSpace(node))
+                return WolWakeResult.Fail("没有在线中继节点可代发唤醒（请确认节点机在线）");
+
+            StatusMessage?.Invoke($"正在经中继节点「{node}」转发唤醒 {label}…");
+            var requestId = Guid.NewGuid().ToString("N");
+            var wait = new TaskCompletionSource<RelayNodeWakeReplyPayload>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            _relayNodeWakeWaits[requestId] = wait;
+            try
+            {
+                var req = new RelayNodeWakeRequestPayload
+                {
+                    RequestId = requestId,
+                    EndpointId = ep.Id,
+                    ServiceAddress = (ep.Address ?? "").Trim(),
+                    DeviceId = deviceId,
+                    DeviceName = target?.Name ?? (deviceName ?? ""),
+                    Macs = macs.Count > 0 ? macs : null
+                };
+                if (!await SendToAsync(node, MessageType.RelayNodeWakeRequest, MessageCodec.JsonBytes(req))
+                        .ConfigureAwait(false))
+                    return WolWakeResult.Fail($"无法经中继节点「{node}」发送唤醒请求");
+
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                await using var reg = timeout.Token.Register(() => wait.TrySetCanceled(timeout.Token))
+                    .ConfigureAwait(false);
+                RelayNodeWakeReplyPayload reply;
+                try
+                {
+                    reply = await wait.Task.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return WolWakeResult.Fail("经中继节点唤醒超时");
+                }
+
+                if (!reply.Ok)
+                    return WolWakeResult.Fail(string.IsNullOrWhiteSpace(reply.Message) ? "中继节点未能发出唤醒包" : reply.Message);
+
+                var relayed = WolWakeResult.Success(
+                    string.IsNullOrWhiteSpace(reply.Message) ? $"已由中继节点代发 {reply.Sent} 个魔术包" : reply.Message,
+                    reply.Sent);
+                return await FinishRelayWakeAsync(ep, label, relayed, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _relayNodeWakeWaits.TryRemove(requestId, out _);
+            }
+        }
+
+        // 3) 兜底：本机与目标同网段时直接广播（服务行也允许）
+        var unicast = target?.CandidateAddresses.FirstOrDefault() ?? ep.Address;
+        StatusMessage?.Invoke($"信令不可用，改由本机广播唤醒 {label}…");
+        var local = await WolSender.SendAsync(macs, unicast, ct: ct).ConfigureAwait(false);
+        if (!local.Ok) return WolWakeResult.Fail(local.Error ?? "魔术包发送失败");
+        return await FinishRelayWakeAsync(
+            ep, label, WolWakeResult.Success($"已由本机发出 {local.Sent} 个魔术包", local.Sent), ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<WolWakeResult> FinishRelayWakeAsync(
+        ConnectionEndpoint ep,
+        string label,
+        WolWakeResult sent,
+        CancellationToken ct)
+    {
+        AppLog.Info($"唤醒：{label} · {sent.Message} · {sent.Sent} 包");
+        StatusMessage?.Invoke($"{sent.Message} → {label}，等待上线…");
+        var online = await WaitWakeOnlineAsync(ep, null, ct).ConfigureAwait(false);
+        return online
+            ? WolWakeResult.Success($"已唤醒 {label}，设备已重新注册", sent.Sent)
+            : WolWakeResult.Success($"{sent.Message} → {label}，90 秒内未上线（请检查目标机 WOL 设置与网络）", sent.Sent);
+    }
+
+    /// <summary>唤醒后轮询：远程行看对端是否可达，服务行看是否重新出现在设备列表。</summary>
+    private async Task<bool> WaitWakeOnlineAsync(ConnectionEndpoint ep, string? peerName, CancellationToken ct)
+    {
+        var timeout = TimeSpan.FromSeconds(90);
+        var deadline = DateTime.UtcNow + timeout;
+        var name = (peerName ?? "").Trim();
+        while (DateTime.UtcNow < deadline)
+        {
+            try { await Task.Delay(2000, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return false; }
+
+            if (ep.Kind == ConnectionEndpoint.KindRelay)
+            {
+                var devices = ep.DiscoveredDevices;
+                if (devices is { Count: > 0 }
+                    && devices.Any(d => d.Online
+                        && (name.Length == 0 || string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase))))
+                    return true;
+                continue;
+            }
+
+            if (name.Length > 0)
+            {
+                try
+                {
+                    if (IsPeerReachable(name)) return true;
+                    await EnsureAdHocPeerAsync(name, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { return false; }
+                catch { /* 单次失败继续等 */ }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>找可为该服务行代发唤醒的在线中继节点（优先本机走过的那台）。</summary>
+    private string? FindRelayNodeForEndpoint(ConnectionEndpoint ep)
+    {
+        var serviceAddress = (ep.Address ?? "").Trim();
+        if (serviceAddress.Length == 0) return null;
+        foreach (var name in LayoutPeers())
+        {
+            if (!IsPeerReachable(name)) continue;
+            var info = GetPeerRemoteInfo(name);
+            if (info is not { IsRelayNode: true }) continue;
+            if (RelayNodeProxyHub.SameServiceAddress(info.RelayServiceAddress, serviceAddress))
+                return name;
+        }
+
+        return null;
+    }
+
+    private static string DescribeWakeTarget(ConnectionEndpoint ep, string? deviceName)
+    {
+        var name = (deviceName ?? "").Trim();
+        if (name.Length > 0) return name;
+        if (!string.IsNullOrWhiteSpace(ep.VerifiedPeerName)) return ep.VerifiedPeerName.Trim();
+        if (!string.IsNullOrWhiteSpace(ep.DisplayName)) return ep.DisplayName.Trim();
+        return string.IsNullOrWhiteSpace(ep.Address) ? "目标电脑" : ep.Address.Trim();
+    }
+
+    /// <summary>中继节点侧：收到请求方（代注册对端）的唤醒请求，用自己的代注册会话请信令服务代发。</summary>
+    private async Task HandleRelayNodeWakeRequestAsync(string peerName, NetMessage msg)
+    {
+        var req = MessageCodec.DecodeJson<RelayNodeWakeRequestPayload>(msg.Payload);
+        if (req == null || string.IsNullOrWhiteSpace(req.RequestId)) return;
+
+        async Task ReplyAsync(WolWakeResult result)
+        {
+            var reply = new RelayNodeWakeReplyPayload
+            {
+                RequestId = req.RequestId,
+                Ok = result.Ok,
+                Sent = result.Sent,
+                Message = result.Message
+            };
+            try
+            {
+                await SendToAsync(peerName, MessageType.RelayNodeWakeReply, MessageCodec.JsonBytes(reply))
+                    .ConfigureAwait(false);
+            }
+            catch { /* ignore */ }
+        }
+
+        if (!IsLayoutPeer(peerName) || !IsPeerReachable(peerName))
+        {
+            await ReplyAsync(WolWakeResult.Fail("仅接受布局内已连通对端")).ConfigureAwait(false);
+            return;
+        }
+
+        _settings.EnsureCollections();
+        var serviceAddress = (req.ServiceAddress ?? "").Trim();
+        var localEp = (_settings.ConnectionEndpoints ?? [])
+            .FirstOrDefault(e => e.Kind == ConnectionEndpoint.KindRelay
+                                 && e.State == ConnectionEndpoint.StateConnected
+                                 && RelayNodeProxyHub.SameServiceAddress(e.Address, serviceAddress));
+        if (localEp is null)
+        {
+            await ReplyAsync(WolWakeResult.Fail("本机未注册该信令服务，无法代发唤醒")).ConfigureAwait(false);
+            return;
+        }
+
+        var macs = (req.Macs ?? [])
+            .Select(MagicPacket.Normalize)
+            .Where(m => m is not null)
+            .Select(m => m!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        // 本机缓存里可能没有 MAC（别人先看到过该设备）：带 deviceId 时让服务端按网卡快照兜底
+        if (macs.Count == 0 && string.IsNullOrWhiteSpace(req.DeviceId))
+        {
+            await ReplyAsync(WolWakeResult.Fail("请求里没有目标 MAC")).ConfigureAwait(false);
+            return;
+        }
+
+        WolWakeResult result;
+        if (RelayHub.TryGetClient(localEp.Id, out var client) && client is { IsConnected: true })
+        {
+            result = await client!.SendWakeAsync(req.DeviceId ?? "", macs, TimeSpan.FromSeconds(12),
+                _cts?.Token ?? CancellationToken.None).ConfigureAwait(false);
+        }
+        else
+        {
+            result = await RelayNodeProxy.WakeForPeerAsync(
+                peerName, serviceAddress, req.DeviceId ?? "", macs, TimeSpan.FromSeconds(12),
+                _cts?.Token ?? CancellationToken.None).ConfigureAwait(false);
+        }
+
+        await ReplyAsync(result).ConfigureAwait(false);
+    }
+
+    private void HandleRelayNodeWakeReply(NetMessage msg)
+    {
+        var reply = MessageCodec.DecodeJson<RelayNodeWakeReplyPayload>(msg.Payload);
+        if (reply == null || string.IsNullOrWhiteSpace(reply.RequestId)) return;
+        if (_relayNodeWakeWaits.TryRemove(reply.RequestId, out var wait))
+            wait.TrySetResult(reply);
     }
 
     private void ApplyViaRelayNodeDeviceList(RelayNodeRegisterReplyPayload reply)

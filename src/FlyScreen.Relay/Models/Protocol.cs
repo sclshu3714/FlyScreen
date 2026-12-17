@@ -70,6 +70,15 @@ public sealed class WireMessage
     public string? Message { get; set; }
     public bool? Ok { get; set; }
     public ConnectAdvice? ConnectAdvice { get; set; }
+
+    // wol.request / wol.result
+    public string? RequestId { get; set; }
+    /// <summary>目标 MAC（任意写法）；空则按设备网卡快照兜底。</summary>
+    public List<string>? Macs { get; set; }
+    /// <summary>WOL 端口；缺省 9 / 7。</summary>
+    public List<int>? Ports { get; set; }
+    /// <summary>wol.result：实际发出的魔术包个数。</summary>
+    public int? Sent { get; set; }
 }
 
 public sealed class StunHint
@@ -113,6 +122,9 @@ public sealed class DeviceDto
     public List<AddressCandidate>? Candidates { get; set; }
     public DateTimeOffset LastSeen { get; set; }
     public string? RemoteAddress { get; set; }
+
+    /// <summary>物理/无线网卡 MAC：客户端据此在目标睡眠后仍能发 WOL。</summary>
+    public List<string>? Macs { get; set; }
 }
 
 /// <summary>客户端上报的一张网卡（只取对拓扑有用的字段）。</summary>
@@ -187,6 +199,9 @@ public static class WireCapabilities
 {
     /// <summary>服务端下发 manage 页拓扑所需的上报能力。</summary>
     public const string TopologyV1 = "topology.v1";
+
+    /// <summary>服务端可在自身广播域代发 WOL 魔术包。</summary>
+    public const string WolV1 = "wol.v1";
 }
 
 public static class MessageTypes
@@ -201,6 +216,8 @@ public static class MessageTypes
     public const string DevicesQuery = "devices.query";
     /// <summary>客户端上报动态可达性（仅 welcome 宣告 topology.v1 后发送）。</summary>
     public const string TopologyReport = "topology.report";
+    /// <summary>请服务端在本机广播域代发 WOL 魔术包。</summary>
+    public const string WolRequest = "wol.request";
 
     // server → client
     public const string Welcome = "welcome";

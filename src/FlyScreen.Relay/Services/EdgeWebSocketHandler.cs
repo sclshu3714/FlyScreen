@@ -59,8 +59,8 @@ public sealed class EdgeWebSocketHandler
                     ? new StunHint { Host = ctx.Request.Host.Host, Port = opts.StunUdpPort }
                     : null,
                 ConnectAdvice = new ConnectAdvice(),
-                // 拓扑上报能力：客户端据此决定是否发送 topology.report（老客户端忽略）
-                Capabilities = [WireCapabilities.TopologyV1]
+                // 拓扑上报 + 代发 WOL 能力（老客户端忽略）
+                Capabilities = [WireCapabilities.TopologyV1, WireCapabilities.WolV1]
             }).ConfigureAwait(false);
 
             var buffer = new byte[Math.Max(64 * 1024, opts.MaxRelayFrameBytes + 64)];
@@ -212,6 +212,10 @@ public sealed class EdgeWebSocketHandler
                 ApplyTopologyReport(device, msg);
                 break;
 
+            case MessageTypes.WolRequest:
+                await HandleWolAsync(device, msg, ct).ConfigureAwait(false);
+                break;
+
             case MessageTypes.Signal:
                 await ForwardSignalAsync(device, msg, ct).ConfigureAwait(false);
                 break;
@@ -258,6 +262,68 @@ public sealed class EdgeWebSocketHandler
                 }), ct).ConfigureAwait(false);
                 break;
         }
+    }
+
+    /// <summary>
+    /// 代发 WOL：优先用请求里带的 MAC（客户端缓存的历史设备），否则按同房间设备上报的网卡快照兜底。
+    /// 只允许唤醒本房间的设备，避免跨房间探测。
+    /// </summary>
+    private async Task HandleWolAsync(DeviceConnection device, WireMessage msg, CancellationToken ct)
+    {
+        var requestId = msg.RequestId ?? "";
+        var macs = new List<string>();
+        var note = "";
+
+        foreach (var mac in msg.Macs ?? [])
+        {
+            var normalized = WolService.NormalizeMac(mac);
+            if (normalized is null) continue;
+            if (!macs.Contains(normalized, StringComparer.OrdinalIgnoreCase)) macs.Add(normalized);
+        }
+
+        if (macs.Count == 0 && !string.IsNullOrWhiteSpace(msg.DeviceId))
+        {
+            if (_devices.TryGetByDeviceId(msg.DeviceId!, out var target) && target is not null
+                && string.Equals(target.RoomId, device.RoomId, StringComparison.Ordinal))
+            {
+                foreach (var mac in target.WakeMacs() ?? [])
+                {
+                    if (!macs.Contains(mac, StringComparer.OrdinalIgnoreCase)) macs.Add(mac);
+                }
+
+                if (macs.Count == 0) note = "目标设备未上报物理网卡 MAC";
+            }
+            else
+            {
+                note = "目标设备不在本房间";
+            }
+        }
+
+        bool ok;
+        int sent;
+        string message;
+        if (macs.Count == 0)
+        {
+            ok = false;
+            sent = 0;
+            message = note.Length > 0 ? note : "请求里没有可用 MAC";
+        }
+        else
+        {
+            (ok, sent, message) = await WolService.SendAsync(macs, msg.Ports, ct: ct).ConfigureAwait(false);
+        }
+
+        _log.LogInformation("WOL 请求 {Request} ← {Device} MAC=[{Macs}] → {Ok} {Sent} 包 {Msg}",
+            requestId, device.Name, string.Join(",", macs), ok, sent, message);
+
+        await device.SendTextAsync(DeviceRegistry.JsonSerialize(new WireMessage
+        {
+            Type = "wol.result",
+            RequestId = requestId,
+            Ok = ok,
+            Sent = sent,
+            Message = message
+        }), ct).ConfigureAwait(false);
     }
 
     /// <summary>

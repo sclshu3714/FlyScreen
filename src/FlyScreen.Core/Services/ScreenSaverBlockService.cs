@@ -7,7 +7,7 @@ namespace FlyScreen.Services;
 /// <summary>
 /// 「阻止其他机器屏保」聚合策略：
 /// 有存活对端且组内**至少一台机器正在被使用**时，全组阻止屏保 / 息屏；
-/// 全组都离开后按设置放行系统电源策略（锁屏、息屏、睡眠）。
+/// 全组都离开（或已锁屏）时只放行息屏与屏保，**始终阻止睡眠**，保证连接一直在。
 /// 关闭本项时仍阻止空闲睡眠，保证对端可随时远程唤醒解锁。
 /// 判定本身是纯函数（<see cref="IdleBlockPolicy"/>），本类只负责采样、定时与落地。
 /// </summary>
@@ -104,7 +104,28 @@ public sealed class ScreenSaverBlockService : IDisposable
             _settings.BlockScreenSaver,
             _settings.ReleaseWhenAllIdle,
             _settings.IdleActiveSeconds,
-            participants);
+            participants,
+            NeedsKeepAliveWithoutPeer());
+    }
+
+    /// <summary>
+    /// 没有在线对端时是否仍要保活：本机作中继节点、或已注册到信令服务（服务行已连上）。
+    /// 这两种情况睡下去就等于掉线，对端再也找不回来。
+    /// </summary>
+    private bool NeedsKeepAliveWithoutPeer()
+    {
+        try
+        {
+            if (_settings.ActAsRelayNode) return true;
+            return (_settings.ConnectionEndpoints ?? [])
+                .Any(e => e.Kind == ConnectionEndpoint.KindRelay
+                          && e.State == ConnectionEndpoint.StateConnected
+                          && !string.IsNullOrWhiteSpace(e.Address));
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private IdleParticipant BuildPeerParticipant(string peer)

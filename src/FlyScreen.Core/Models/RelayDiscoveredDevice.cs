@@ -21,4 +21,10 @@ public sealed class RelayDiscoveredDevice
     /// 设备管理展示优先用此列表，勿用 <see cref="RemoteAddress"/>。
     /// </summary>
     public List<string> CandidateAddresses { get; set; } = [];
+
+    /// <summary>
+    /// 设备的物理/无线网卡 MAC（信令服务从 hello 的 topology.v1 网卡快照里带出）。
+    /// 有了它，设备睡眠/关机后本机仍能对它发 WOL；旧服务不下发时为空。
+    /// </summary>
+    public List<string> Macs { get; set; } = [];
 }

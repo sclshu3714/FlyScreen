@@ -473,9 +473,33 @@ public partial class NetworkPageView : Grid
         }
     }
 
-    internal async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
+    /// <summary>唤醒该行对应电脑：本机广播、信令服务代发或经中继节点转发，由 ConnectionManager 分流。</summary>
+    internal async Task WakeEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
     {
         if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
+        if (updateStatusBar)
+            Host!.StatusLabel.Text = Loc.T("Net.WakeSending");
+
+        try
+        {
+            var result = await Host!._host.Connections.WakeEndpointAsync(ep.Id).ConfigureAwait(true);
+            ep.LastError = result.Ok ? "" : result.Message;
+            if (updateStatusBar)
+                Host!.StatusLabel.Text = result.Message;
+            AppLog.Info($"唤醒：{ep.Address} → {result.Message}（{result.Sent} 包）");
+        }
+        catch (Exception ex)
+        {
+            ep.LastError = ex.Message;
+            if (updateStatusBar)
+                Host!.StatusLabel.Text = "唤醒失败：" + ex.Message;
+            AppLog.Warn($"唤醒异常：{ep.Address} · {ex}");
+        }
+    }
+
+    internal async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
+    {        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
 
         if (updateStatusBar)
             Host!.StatusLabel.Text = Loc.T("Net.TestingEndpoint");

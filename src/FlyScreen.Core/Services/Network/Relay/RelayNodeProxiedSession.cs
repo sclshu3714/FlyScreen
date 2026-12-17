@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using FlyScreen.Models;
+using FlyScreen.Services.Network.Wol;
 
 namespace FlyScreen.Services.Network.Relay;
 
@@ -26,6 +27,9 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     private readonly ConcurrentDictionary<string, ProxyPipe> _pipes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ConcurrentQueue<byte[]>> _earlyBinary =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<WolWakeResult>> _wakeWaits =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _serverCapabilities = new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _runCts;
     private Task? _runTask;
@@ -54,6 +58,69 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
 
     /// <summary>入站中继时拨被代注册对端的 TCP（局域网），勿拨本机监听。</summary>
     public void SetPeerDial(Func<CancellationToken, Task<TcpClient?>>? dial) => _peerDial = dial;
+
+    /// <summary>该会话所在信令服务是否支持代发 WOL（welcome 宣告 wol.v1）。</summary>
+    public bool SupportsWake
+    {
+        get
+        {
+            lock (_gate) return _serverCapabilities.Contains(RelayCapabilities.WolV1);
+        }
+    }
+
+    /// <summary>
+    /// 用被代注册身份请信令服务代发 WOL：请求方没有直连 WS，只能由节点转这一手。
+    /// </summary>
+    public async Task<WolWakeResult> SendWakeAsync(
+        string deviceId,
+        IReadOnlyList<string>? macs,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+    {
+        var socket = _socket;
+        if (!_registered || socket is null || socket.State != WebSocketState.Open)
+            return WolWakeResult.Fail("代注册会话未连接");
+        if (!SupportsWake)
+            return WolWakeResult.Fail("中继服务不支持远程唤醒（请升级中继到 wol.v1）");
+
+        var requestId = Guid.NewGuid().ToString("N");
+        var wait = new TaskCompletionSource<WolWakeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _wakeWaits[requestId] = wait;
+        try
+        {
+            await SendAsync(socket, new RelayWireMessage
+            {
+                Type = RelayMessageTypes.WolRequest,
+                RequestId = requestId,
+                DeviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim(),
+                Macs = macs is { Count: > 0 } ? macs.ToList() : null
+            }, ct).ConfigureAwait(false);
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(10) : timeout);
+            await using var reg = linked.Token.Register(() => wait.TrySetCanceled(linked.Token)).ConfigureAwait(false);
+            try
+            {
+                return await wait.Task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return WolWakeResult.Fail("中继唤醒回执超时");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return WolWakeResult.Fail(ex.Message);
+        }
+        finally
+        {
+            _wakeWaits.TryRemove(requestId, out _);
+        }
+    }
 
     public async Task<RelayConnectResult> EnsureRegisteredAsync(
         string wsUrl,
@@ -110,7 +177,8 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
                 RemoteAddress = d.RemoteAddress,
                 CandidateAddresses = d.CandidateAddresses is { Count: > 0 }
                     ? d.CandidateAddresses.ToList()
-                    : []
+                    : [],
+                Macs = d.Macs is { Count: > 0 } ? d.Macs.ToList() : []
             }).ToList();
             rtt = _lastRttMs;
         }
@@ -303,6 +371,20 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
                     if (!string.IsNullOrWhiteSpace(msg.SessionId)
                         && _pipes.TryGetValue(msg.SessionId, out var left))
                         ClosePipe(left, notify: false);
+                    break;
+                case RelayMessageTypes.WolResult:
+                    if (!string.IsNullOrWhiteSpace(msg.RequestId)
+                        && _wakeWaits.TryRemove(msg.RequestId, out var wake))
+                    {
+                        var wolSent = msg.Sent ?? 0;
+                        wake.TrySetResult(msg.Ok == true && wolSent > 0
+                            ? WolWakeResult.Success(
+                                string.IsNullOrWhiteSpace(msg.Message) ? $"已由中继代发 {wolSent} 个魔术包" : msg.Message, wolSent)
+                            : WolWakeResult.Fail(string.IsNullOrWhiteSpace(msg.Message)
+                                ? "中继未能发出唤醒包"
+                                : msg.Message));
+                    }
+
                     break;
                 case RelayMessageTypes.Pong:
                     if (msg.Ts is long sent)
@@ -659,7 +741,7 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         catch { /* ignore */ }
     }
 
-    private static async Task ReceiveWelcomeAsync(ClientWebSocket socket, CancellationToken ct)
+    private async Task ReceiveWelcomeAsync(ClientWebSocket socket, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(HandshakeTimeout);
@@ -667,6 +749,15 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         var msg = raw is { Type: WebSocketMessageType.Text } ? DecodeJson(raw.Value.Data) : null;
         if (!string.Equals(msg?.Type, RelayMessageTypes.Welcome, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("未收到 welcome");
+
+        lock (_gate)
+        {
+            _serverCapabilities.Clear();
+            foreach (var cap in msg!.Capabilities ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(cap)) _serverCapabilities.Add(cap.Trim());
+            }
+        }
     }
 
     private async Task SendAsync(ClientWebSocket socket, RelayWireMessage msg, CancellationToken ct)

@@ -65,6 +65,18 @@ public sealed class RelayWireMessage
 
     /// <summary>topology.report 载荷。</summary>
     public RelayTopologyReport? Topology { get; set; }
+
+    /// <summary>wol.request / wol.result 的关联 Id。</summary>
+    public string? RequestId { get; set; }
+
+    /// <summary>wol.request 目标 MAC（任意写法）；空则由服务端按设备网卡快照兜底。</summary>
+    public List<string>? Macs { get; set; }
+
+    /// <summary>WOL 端口（缺省 9 / 7）。</summary>
+    public List<int>? Ports { get; set; }
+
+    /// <summary>wol.result：实际发出的魔术包个数。</summary>
+    public int? Sent { get; set; }
 }
 
 /// <summary>一张网卡（只上报拓扑需要的字段）。</summary>
@@ -134,6 +146,9 @@ public sealed class RelayPeerReachability
 public static class RelayCapabilities
 {
     public const string TopologyV1 = "topology.v1";
+
+    /// <summary>服务端可在自己所在广播域代发 WOL 魔术包（wol.request / wol.result）。</summary>
+    public const string WolV1 = "wol.v1";
 }
 
 public sealed class RelayAddressCandidate
@@ -154,6 +169,9 @@ public sealed class RelayDeviceDto
     public List<RelayAddressCandidate>? Candidates { get; set; }
     public DateTimeOffset LastSeen { get; set; }
     public string? RemoteAddress { get; set; }
+
+    /// <summary>物理/无线网卡 MAC（hello 的 topology.v1 网卡快照派生）；旧服务不下发。</summary>
+    public List<string>? Macs { get; set; }
 }
 
 public static class RelayMessageTypes
@@ -173,4 +191,10 @@ public static class RelayMessageTypes
     public const string Error = "error";
     /// <summary>拓扑上报（仅服务端 welcome 宣告 topology.v1 后发送）。</summary>
     public const string TopologyReport = "topology.report";
+
+    /// <summary>请信令服务在本机广播域代发 WOL 魔术包。</summary>
+    public const string WolRequest = "wol.request";
+
+    /// <summary>服务端唤醒结果（按 requestId 关联）。</summary>
+    public const string WolResult = "wol.result";
 }

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using FlyScreen.Models;
+using FlyScreen.Services.Network.Wol;
 
 namespace FlyScreen.Services.Network.Relay;
 
@@ -185,6 +186,31 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
             RemoteAddress = d.RemoteAddress,
             Candidates = d.CandidateAddresses
                 .Select(a => new RelayAddressCandidate { Kind = "host", Address = a })
-                .ToList()
+                .ToList(),
+            // MAC 必须一起回传：请求方没有直连 WS，唤醒包的目标地址只能从这里拿
+            Macs = d.Macs is { Count: > 0 } ? d.Macs.ToList() : null
         }).ToList();
+
+    /// <summary>
+    /// 节点代发 WOL：请求方经此会话（被代注册身份）请信令服务在本机广播域发魔术包。
+    /// </summary>
+    public async Task<WolWakeResult> WakeForPeerAsync(
+        string peerName,
+        string serviceAddress,
+        string deviceId,
+        IReadOnlyList<string>? macs,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+    {
+        peerName = (peerName ?? "").Trim();
+        serviceAddress = (serviceAddress ?? "").Trim();
+        if (peerName.Length == 0 || serviceAddress.Length == 0)
+            return WolWakeResult.Fail("缺少代注册对端或服务地址");
+
+        var key = SessionKey(peerName, serviceAddress);
+        if (!_sessions.TryGetValue(key, out var session) || !session.IsRegistered)
+            return WolWakeResult.Fail($"中继节点上没有「{peerName}」的代注册会话");
+
+        return await session.SendWakeAsync(deviceId, macs, timeout, ct).ConfigureAwait(false);
+    }
 }

@@ -1,4 +1,4 @@
-﻿<Grid x:Class="FlyScreen.Views.Pages.OptionsPageView"
+<Grid x:Class="FlyScreen.Views.Pages.OptionsPageView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -47,7 +47,7 @@
               ToolTip="登录后约 15 秒以管理员权限启动（任务计划程序）。因需提权，不能用普通启动项。"/>
                     <ui:CheckBox x:Name="BlockSaverCheck" x:FieldModifier="public" Content="阻止其他机器屏保"
               ToolTip="有已连接电脑时阻止空闲睡眠和休眠；组内有一台电脑正在被使用时全组阻止屏保和息屏；全组都离开后按下一项放行系统电源策略。"/>
-                    <ui:CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" Content="全组空闲时允许睡眠" Margin="20,0,0,2"
+                    <ui:CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" Content="无人使用时允许息屏" Margin="20,0,0,2"
               ToolTip="所有已连接电脑都超过空闲判定时间没人使用时，放行系统电源策略（锁屏、息屏、睡眠）。关闭时只放行息屏，仍阻止睡眠以保住连接。"/>
                     <StackPanel Orientation="Horizontal" Margin="20,0,0,4">
                         <ui:TextBlock x:Name="IdleActiveLabel" x:FieldModifier="public" Text="空闲判定" VerticalAlignment="Center"
