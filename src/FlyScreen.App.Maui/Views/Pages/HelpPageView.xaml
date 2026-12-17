@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.HelpPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
+
+    <Grid.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </Grid.Resources>
+
+        <Border Style="{StaticResource Card}" Padding="12,10">
+            <VerticalStackLayout Spacing="10">
+                <HorizontalStackLayout Spacing="8">
+                    <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Text="帮助文本" Appearance="Secondary"
+                           Clicked="HelpDoc_Clicked" />
+                    <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Text="检查更新" Appearance="SoftPrimary"
+                           Clicked="HelpUpdate_Clicked" />
+                    <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Text="问题检查" Appearance="SoftCaution"
+                           Clicked="HelpDiag_Clicked" />
+                    <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Text="重置服务" Appearance="SoftCaution"
+                           Clicked="HelpResetService_Clicked" IsVisible="False" />
+                </HorizontalStackLayout>
+                <ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" HeightRequest="10" Progress="0" IsVisible="False" />
+            </VerticalStackLayout>
+        </Border>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
+            <ScrollView>
+                <VerticalStackLayout x:Name="HelpContent" x:FieldModifier="public" Padding="12,10" Spacing="8" />
+            </ScrollView>
+        </Border>
+
+</Grid>

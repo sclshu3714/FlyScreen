@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.TransferPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             RowDefinitions="Auto,Auto,*" RowSpacing="10" IsVisible="False">
+
+    <Grid.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </Grid.Resources>
+
+        <VerticalStackLayout Spacing="4">
+            <ui:TextBlock x:Name="XferTitleText" x:FieldModifier="public" Text="传输列表" FontSize="15" FontAttributes="Bold" />
+            <ui:TextBlock x:Name="XferHintText" x:FieldModifier="public" Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
+     TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+        </VerticalStackLayout>
+        <!-- 传输操作：库工具条，无底色无边框 -->
+        <ui:ToolBar Grid.Row="1" x:Name="XferToolBarHost" x:FieldModifier="public" HorizontalOptions="Fill" Padding="0"
+                MinimumHeightRequest="0" BackgroundColor="Transparent"
+                DisplayMode="Auto" SizeChanged="XferToolBarHost_SizeChanged">
+            <ui:ToolBarItem x:Name="DirectTransferBtn" x:FieldModifier="public" Header="直接传输…" Clicked="DirectTransfer_Clicked">
+                <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Upload" IconSize="16" />
+                </ui:ToolBarItem.Icon>
+            </ui:ToolBarItem>
+            <ui:ToolBarItem x:Name="OpenInboxBtn" x:FieldModifier="public" Header="打开收件箱" Clicked="OpenInbox_Clicked">
+                <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Message" IconSize="16" />
+                </ui:ToolBarItem.Icon>
+            </ui:ToolBarItem>
+            <ui:ToolBarItem x:Name="ReceiveClipboardBtn" x:FieldModifier="public" Header="接收剪贴板文件" Clicked="ReceiveClipboardFiles_Clicked">
+                <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Receive" IconSize="16" />
+                </ui:ToolBarItem.Icon>
+            </ui:ToolBarItem>
+            <ui:ToolBarItem x:Name="ClearTransfersBtn" x:FieldModifier="public" Header="清除已完成" Clicked="ClearTransfers_Clicked">
+                <ui:ToolBarItem.Icon>
+                    <ui:SymbolIcon Symbol="Delete" IconSize="16" />
+                </ui:ToolBarItem.Icon>
+            </ui:ToolBarItem>
+        </ui:ToolBar>
+        <Border Grid.Row="2" Style="{StaticResource CardList}">
+            <Grid x:Name="TransferListHost" x:FieldModifier="public" RowDefinitions="Auto,*"
+              SizeChanged="TransferListHost_SizeChanged">
+                <Grid x:Name="TransferListHeader" x:FieldModifier="public" Padding="10,8" ColumnSpacing="4"
+                  BackgroundColor="{DynamicResource SubtleBg}">
+                    <ui:TextBlock x:Name="ColDir" x:FieldModifier="public" Text="方向" FontAttributes="Bold" FontSize="12"
+                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                    <ui:TextBlock x:Name="ColName" x:FieldModifier="public" Grid.Column="1" Text="文件名" FontAttributes="Bold" FontSize="12"
+                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                    <ui:TextBlock x:Name="ColPeer" x:FieldModifier="public" Grid.Column="2" Text="对端" FontAttributes="Bold" FontSize="12"
+                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                    <ui:TextBlock x:Name="ColSize" x:FieldModifier="public" Grid.Column="3" Text="大小" FontAttributes="Bold" FontSize="12"
+                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                    <ui:TextBlock x:Name="ColStatus" x:FieldModifier="public" Grid.Column="4" Text="状态" FontAttributes="Bold" FontSize="12"
+                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                    <ui:TextBlock x:Name="ColOption" x:FieldModifier="public" Grid.Column="5" Text="操作" FontAttributes="Bold" FontSize="12"
+                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                </Grid>
+                <CollectionView x:Name="TransferList" x:FieldModifier="public" Grid.Row="1" BackgroundColor="{DynamicResource ListBg}">
+                    <CollectionView.EmptyView>
+                        <ui:TextBlock x:Name="XferEmptyText" x:FieldModifier="public" Text="暂无传输任务。" TextColor="{DynamicResource Muted}"
+           HorizontalOptions="Center" VerticalOptions="Center" Margin="0,40" />
+                    </CollectionView.EmptyView>
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate x:DataType="models:TransferItem">
+                            <local:TransferListRowView />
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Grid>
+        </Border>
+
+</Grid>

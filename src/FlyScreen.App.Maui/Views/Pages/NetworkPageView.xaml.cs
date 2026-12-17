@@ -1,0 +1,764 @@
+using BreadcrumbSegment = FlyScreen.Ui.Navigation.CapsuleBreadcrumbSegment;
+using FlyScreen.AppMaui;
+using FlyScreen.AppMaui.Helpers;
+using FlyScreen.AppMaui.Services;
+using FlyScreen.AppMaui.ViewModels;
+using FlyScreen.AppMaui.Views.Controls;
+using FlyScreen.AppMaui.Views.Dialogs;
+using FlyScreen.AppMaui.Views.Pages;
+using FlyScreen.Helpers;
+using FlyScreen.Helpers.Localization;
+using FlyScreen.Models;
+using FlyScreen.Services;
+using FlyScreen.Services.Idle;
+using FlyScreen.Services.Messaging;
+using FlyScreen.Services.Network;
+using FlyScreen.Services.Programs;
+using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Services.Tools;
+using FlyScreen.Services.Tools.Hosting;
+using FlyScreen.Services.Update;
+using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Icons;
+using FlyScreen.Ui.Maui;
+using FlyScreen.Ui.Theme;
+using MauiUiProfile = FlyScreen.AppMaui.Helpers.MauiUiProfile;
+using Microsoft.Maui.Controls.Shapes;
+using ShapePath = Microsoft.Maui.Controls.Shapes.Path;
+using System.Collections.ObjectModel;
+using System.Text;
+
+namespace FlyScreen.AppMaui.Views.Pages;
+
+public partial class NetworkPageView : Grid
+{
+    public NetworkPageView()
+    {
+        InitializeComponent();
+    }
+    private MainPage? Host => this.FindMainPage();
+    internal readonly HashSet<string> _deviceMgmtProjectRemotes = new(StringComparer.OrdinalIgnoreCase);
+    internal readonly Dictionary<string, string> _deviceMgmtMediaToRemote =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    internal IReadOnlyCollection<string> CollectDeviceProjectingPeers()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in _deviceMgmtProjectRemotes)
+        {
+            var t = (n ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        foreach (var p in Host!._host.ScreenExtend.GetSinkProjectingPeers())
+        {
+            var t = (p ?? "").Trim();
+            if (t.Length > 0) set.Add(t);
+        }
+
+        if (Host!._host.ScreenExtend.TryGetRelayPeers(out var upstream, out _)
+            && !string.IsNullOrWhiteSpace(upstream))
+            set.Add(upstream.Trim());
+
+        return set;
+    }
+
+    internal bool IsDeviceProjectingPeer(string remote)
+        => CollectDeviceProjectingPeers().Contains(remote);
+
+    internal void RememberDeviceProjectMediaPeer(string? mediaPeer)
+    {
+        var media = (mediaPeer ?? "").Trim();
+        if (media.Length == 0 || _deviceMgmtMediaToRemote.ContainsKey(media)) return;
+        foreach (var remote in _deviceMgmtProjectRemotes)
+        {
+            if (_deviceMgmtMediaToRemote.Values.Any(v =>
+                    string.Equals(v, remote, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _deviceMgmtMediaToRemote[media] = remote;
+            return;
+        }
+    }
+
+    internal void ClearDeviceProjectRemoteAlias(string? peer)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        _deviceMgmtProjectRemotes.Remove(peer);
+        if (_deviceMgmtMediaToRemote.TryGetValue(peer, out var logical))
+        {
+            _deviceMgmtMediaToRemote.Remove(peer);
+            _deviceMgmtProjectRemotes.Remove(logical);
+            _ = Host!._host.Connections.ReleaseAdHocPeerAsync(logical);
+        }
+
+        foreach (var key in _deviceMgmtMediaToRemote
+                     .Where(kv => string.Equals(kv.Value, peer, StringComparison.OrdinalIgnoreCase))
+                     .Select(kv => kv.Key)
+                     .ToList())
+            _deviceMgmtMediaToRemote.Remove(key);
+    }
+
+    internal void OnDeviceProjectSessionEndedIfNeeded(string? peer = null)
+    {
+        if (Host!._host.ScreenExtend.IsRelaying) return;
+
+        if (!string.IsNullOrWhiteSpace(peer))
+        {
+            ClearDeviceProjectRemoteAlias(peer);
+            _ = Host!._host.Connections.ReleaseAdHocPeerAsync(peer);
+            return;
+        }
+
+        // Host!.Host/Sink 仍有会话时不要整表清
+        if (Host!._host.ScreenExtend.IsActive || Host!._host.ScreenExtend.GetSinkPeers().Count > 0) return;
+
+        foreach (var item in Host!._deviceInventory.Where(i => i.IsProjecting).ToList())
+            _ = Host!._host.Connections.ReleaseAdHocPeerAsync(item.Name);
+        foreach (var n in _deviceMgmtProjectRemotes.ToList())
+            _ = Host!._host.Connections.ReleaseAdHocPeerAsync(n);
+        _deviceMgmtProjectRemotes.Clear();
+        _deviceMgmtMediaToRemote.Clear();
+    }
+
+    internal async Task ToggleDeviceProjectAsync(DeviceInventoryItem item)
+    {
+        var remote = (item.Name ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(remote)) return;
+
+        if (item.IsProjecting || IsDeviceProjectingPeer(remote))
+        {
+            try
+            {
+                await Host!._host.ScreenExtend.RequestPeerEndHostAsync(remote).ConfigureAwait(true);
+                await Host!._host.ScreenExtend.StopSessionAsync(remote, "device-mgmt-stop").ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+            await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+            ClearDeviceProjectRemoteAlias(remote);
+            Host!.PageNetwork.RefreshDiscovery();
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
+            return;
+        }
+
+        if (Host!._host.ScreenExtend.IsRelaying)
+        {
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
+            Host!.PageNetwork.RefreshDiscovery();
+            return;
+        }
+
+        IReadOnlyList<RemoteBindingHelper.LayoutTarget> BuildTargets(bool relayOn)
+        {
+            var cands = ProjectionRoutePolicy.ListSinkCandidatesForHost(
+                Host!._host.Connections, remote, relayOn);
+            return cands.Select(c => new RemoteBindingHelper.LayoutTarget(
+                c.PeerName,
+                c.Label,
+                c.ViaOperatorRelay ? "relay" : "")).ToList();
+        }
+
+        var relayOn = Host!._host.Settings.ProjectionOperatorRelay;
+        var targets = BuildTargets(relayOn);
+        if (targets.Count == 0 && !relayOn)
+            targets = BuildTargets(true);
+        if (targets.Count == 0)
+        {
+            Host!.StatusLabel.Text = "无可达接收端";
+            return;
+        }
+
+        var page = new RemoteProjectDialogPage(
+            remote, targets, LocalPeerIdentity.MachineName, Host!._host.Settings, BuildTargets);
+        await Navigation.PushModalAsync(page).ConfigureAwait(true);
+        var choice = await page.WaitAsync().ConfigureAwait(true);
+        if (choice == null || string.IsNullOrWhiteSpace(choice.DeviceId)) return;
+
+        choice.WriteRemembered(Host!._host.Settings);
+        Host!._host.Settings.Save();
+
+        var sink = choice.DeviceId.Trim();
+        if (string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase)
+            || Host!.PageBasic.Slots.FirstOrDefault(s =>
+                   string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase))?.IsLocal == true)
+            sink = LocalPeerIdentity.MachineName;
+
+        var route = ProjectionRoutePolicy.ResolveRoute(
+            Host!._host.Connections, remote, sink, choice.OperatorRelay);
+        if (route.Kind == ProjectionRouteKind.None)
+        {
+            Host!.StatusLabel.Text = "所选接收端当前不可达";
+            return;
+        }
+        var relayPeer = route.Kind == ProjectionRouteKind.ViaOperatorRelay
+            ? (route.RelayPeer ?? LocalPeerIdentity.MachineName)
+            : null;
+
+        try
+        {
+            Host!.StatusLabel.Text = Loc.T("Remote.Projecting") + " · " + remote;
+            await Host!._host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
+            var st = Host!._host.Connections.GetPeerStatus(remote);
+            if (!st.AnyAlive && !st.Bidirectional
+                && string.IsNullOrWhiteSpace(Host!._host.Connections.FindRelayNodeForServicePeer(remote)))
+            {
+                await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+                Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
+                return;
+            }
+
+            var (ok, err) = await Host!._host.ScreenExtend.RequestPeerBecomeHostAsync(
+                remote,
+                sink,
+                preferredWidth: choice.Width,
+                preferredHeight: choice.Height,
+                fps: choice.Fps,
+                remoteControl: true,
+                jpegQuality: choice.JpegQuality,
+                relayPeer: relayPeer,
+                privacyHostShield: choice.PrivacyHostShield,
+                privacyHostShieldStyle: choice.PrivacyHostShieldStyle).ConfigureAwait(true);
+            if (!ok)
+            {
+                await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+                ClearDeviceProjectRemoteAlias(remote);
+                Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
+                Host!.PageNetwork.RefreshDiscovery();
+                return;
+            }
+
+            _deviceMgmtProjectRemotes.Add(remote);
+            Host!.PageNetwork.RefreshDiscovery();
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
+        {
+            await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+            ClearDeviceProjectRemoteAlias(remote);
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
+            Host!.PageNetwork.RefreshDiscovery();
+        }
+        catch (Exception ex)
+        {
+            await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
+            ClearDeviceProjectRemoteAlias(remote);
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
+            Host!.PageNetwork.RefreshDiscovery();
+        }
+    }
+
+    internal async Task PromptUnbindDeviceAsync(DeviceInventoryItem item)
+    {
+        var page = new ConfirmPage(
+            Loc.T("Net.BindTitle"),
+            string.Format(Loc.T("Net.UnbindConfirm"), item.Name),
+            Loc.T("Dlg.Ok"));
+        var choice = await Host!.PageLog.ShowConfirmAsync(page).ConfigureAwait(true);
+        if (choice != UiConfirmChoice.Primary) return;
+
+        RemoteBindingHelper.Unbind(Host!._host.Settings, item);
+        Host!._host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        Host!.PageBasic.RebuildMatrix();
+        Host!.PageNetwork.RefreshDiscovery();
+        _ = Host!._host.Connections.RefreshConfiguredPeersAsync();
+        _ = Host!._host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
+        Host!.StatusLabel.Text = string.Format(Loc.T("Net.UnbindDone"), item.Name);
+    }
+
+    internal void RefreshSlotBoundRemotes()
+        => RemoteBindingHelper.ApplyToSlots(Host!.PageBasic.Slots, Host!._host.Settings);
+
+    internal async Task OpenRemoteShadowMenuAsync(MachineSlot slot)
+    {
+        if (!slot.HasActiveRemote) return;
+        var options = new List<string>();
+        if (slot.CanSwitchRemote)
+            options.Add(Loc.T("Remote.Switch"));
+        options.Add(Loc.T("Remote.Rebind"));
+        options.Add(slot.ActiveRemoteIsProjecting ? Loc.T("Remote.StopProject") : Loc.T("Remote.Project"));
+
+        var choice = await Host!.ShowActionSheetAsync(
+            slot.ActiveRemoteName,
+            Loc.T("Dlg.Cancel"),
+            null,
+            options.ToArray()).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(choice) || choice == Loc.T("Dlg.Cancel"))
+            return;
+
+        if (choice == Loc.T("Remote.Switch"))
+            await PromptSwitchRemoteAsync(slot).ConfigureAwait(true);
+        else if (choice == Loc.T("Remote.Rebind"))
+            await PromptRebindRemoteAsync(slot).ConfigureAwait(true);
+        else if (choice == Loc.T("Remote.Project"))
+            await StartRemoteProjectAsync(slot).ConfigureAwait(true);
+        else if (choice == Loc.T("Remote.StopProject"))
+            await StopRemoteProjectAsync(slot).ConfigureAwait(true);
+    }
+
+    internal async Task PromptSwitchRemoteAsync(MachineSlot slot)
+    {
+        if (slot.ActiveRemoteIsProjecting)
+        {
+            Host!.StatusLabel.Text = Loc.T("Remote.SwitchNeedStop");
+            return;
+        }
+
+        var pool = RemoteBindingHelper.ListPool(Host!._host.Settings, slot.Name);
+        if (pool.Count <= 1) return;
+
+        var labels = pool.Select(b =>
+        {
+            var mode = b.Mode == RemoteBinding.ModeP2P ? "P2P" : "中转";
+            var mark = string.Equals(b.RemoteId, slot.ActiveRemoteId, StringComparison.OrdinalIgnoreCase) ? "● " : "○ ";
+            var rtt = b.RttMs is int ms ? $" {ms}ms" : "";
+            return $"{mark}{b.RemoteName}  [{mode}]{rtt}";
+        }).ToArray();
+
+        var choice = await Host!.ShowActionSheetAsync(
+            Loc.T("Remote.SwitchTitle"),
+            Loc.T("Dlg.Cancel"),
+            null,
+            labels).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(choice) || choice == Loc.T("Dlg.Cancel"))
+            return;
+
+        var idx = Array.IndexOf(labels, choice);
+        if (idx < 0 || idx >= pool.Count) return;
+        var pick = pool[idx];
+        if (!RemoteBindingHelper.SetActive(Host!._host.Settings, slot.Name, pick.RemoteId))
+        {
+            Host!.StatusLabel.Text = Loc.T("Remote.SwitchNeedStop");
+            return;
+        }
+
+        Host!._host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        Host!.PageBasic.RebuildMatrix();
+        _ = Host!._host.BroadcastRemoteBindingSyncAsync();
+        Host!.StatusLabel.Text = string.Format(Loc.T("Remote.Switched"), pick.RemoteName);
+    }
+
+    internal async Task PromptRebindRemoteAsync(MachineSlot slot)
+    {
+        var binding = RemoteBindingHelper.FindById(Host!._host.Settings, slot.ActiveRemoteId)
+                      ?? RemoteBindingHelper.GetActive(Host!._host.Settings, slot.Name);
+        if (binding == null) return;
+
+        if (binding.State == RemoteBinding.StateProjecting)
+            await StopRemoteProjectAsync(slot).ConfigureAwait(true);
+
+        var targets = RemoteBindingHelper.ListLayoutTargets(Host!.PageBasic.Slots);
+        if (targets.Count == 0)
+        {
+            Host!.StatusLabel.Text = Loc.T("Net.BindNoLayout");
+            return;
+        }
+
+        var labels = targets.Select(t => t.Label).ToArray();
+        var choice = await Host!.ShowActionSheetAsync(
+            Loc.T("Net.BindTitle"),
+            Loc.T("Dlg.Cancel"),
+            null,
+            labels).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(choice) || choice == Loc.T("Dlg.Cancel"))
+            return;
+
+        var selected = targets.FirstOrDefault(t => t.Label == choice);
+        if (string.IsNullOrWhiteSpace(selected.DeviceId)) return;
+        if (string.Equals(selected.DeviceId, binding.BoundLocalDeviceId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        RemoteBindingHelper.Rebind(Host!._host.Settings, binding, selected.DeviceId);
+        Host!._host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        Host!.PageBasic.RebuildMatrix();
+        Host!.PageNetwork.RefreshDiscovery();
+        _ = Host!._host.Connections.RefreshConfiguredPeersAsync();
+        _ = Host!._host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
+        Host!.StatusLabel.Text = string.Format(Loc.T("Remote.Rebound"), binding.RemoteName, selected.Label);
+    }
+
+    internal async Task StartRemoteProjectAsync(MachineSlot slot)
+    {
+        var binding = RemoteBindingHelper.FindById(Host!._host.Settings, slot.ActiveRemoteId)
+                      ?? RemoteBindingHelper.GetActive(Host!._host.Settings, slot.Name);
+        if (binding == null) return;
+
+        await Host!._host.Connections.RefreshConfiguredPeersAsync().ConfigureAwait(true);
+        var remote = binding.RemoteName.Trim();
+        var st = Host!._host.Connections.GetPeerStatus(remote);
+        if (!st.AnyAlive && !st.Bidirectional)
+        {
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
+            return;
+        }
+
+        var sink = binding.BoundLocalDeviceId.Trim();
+        var localSlot = Host!.PageBasic.Slots.FirstOrDefault(s =>
+            string.Equals(s.Name, sink, StringComparison.OrdinalIgnoreCase));
+        if (localSlot?.IsLocal == true
+            || string.Equals(sink, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
+            sink = LocalPeerIdentity.MachineName;
+        try
+        {
+            var remembered = RemoteProjectChoice.FromSettings(Host!._host.Settings, sink);
+            var (ok, err) = await Host!._host.ScreenExtend.RequestPeerBecomeHostAsync(
+                remote,
+                sink,
+                preferredWidth: remembered.Width,
+                preferredHeight: remembered.Height,
+                fps: remembered.Fps,
+                remoteControl: true,
+                jpegQuality: remembered.JpegQuality,
+                privacyHostShield: remembered.PrivacyHostShield,
+                privacyHostShieldStyle: remembered.PrivacyHostShieldStyle).ConfigureAwait(true);
+            if (!ok)
+            {
+                Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
+                return;
+            }
+
+            RemoteBindingHelper.SetProjecting(Host!._host.Settings, binding, true);
+            Host!._host.Settings.Save();
+            RefreshSlotBoundRemotes();
+            Host!.PageBasic.RebuildMatrix();
+            _ = Host!._host.BroadcastRemoteBindingSyncAsync();
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
+        }
+        catch (Exception ex)
+        {
+            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"),
+                ex is OperationCanceledException or TaskCanceledException ? "操作超时或已取消" : ex.Message);
+        }
+    }
+
+    internal async Task StopRemoteProjectAsync(MachineSlot slot)
+    {
+        var binding = RemoteBindingHelper.FindById(Host!._host.Settings, slot.ActiveRemoteId)
+                      ?? RemoteBindingHelper.GetActive(Host!._host.Settings, slot.Name);
+        if (binding == null) return;
+
+        var remote = binding.RemoteName.Trim();
+        var sink = binding.BoundLocalDeviceId.Trim();
+        try
+        {
+            if (Host!._host.ScreenExtend.IsActive)
+                await Host!._host.StopProjectionAsync().ConfigureAwait(true);
+            else
+                await Host!._host.ScreenExtend.RequestPeerEndHostAsync(remote, sink).ConfigureAwait(true);
+        }
+        catch
+        {
+            // ignore
+        }
+
+        RemoteBindingHelper.SetProjecting(Host!._host.Settings, binding, false);
+        Host!._host.Settings.Save();
+        RefreshSlotBoundRemotes();
+        Host!.PageBasic.RebuildMatrix();
+        _ = Host!._host.BroadcastRemoteBindingSyncAsync();
+        Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStopped"), binding.RemoteName);
+    }
+
+    internal int ReadUiTcpPort()
+        => Host!._host.Settings.TcpPort > 0 ? Host!._host.Settings.TcpPort : 15155;
+
+    internal async Task RevalidateEndpointsAsync()
+    {
+        foreach (var ep in Host!.Endpoints.ToList())
+        {
+            if (ep.Kind == ConnectionEndpoint.KindDisabled) continue;
+            if (string.IsNullOrWhiteSpace(ep.Address)) continue;
+            await Host!.PageNetwork.TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
+        }
+    }
+
+    internal async Task TestEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
+    {
+        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
+
+        if (updateStatusBar)
+            Host!.StatusLabel.Text = Loc.T("Net.TestingEndpoint");
+
+        bool ok;
+        string message;
+        if (ep.Kind == ConnectionEndpoint.KindRelay)
+        {
+            var relay = await Host!._host.Connections.ConnectRelayEndpointAsync(ep).ConfigureAwait(true);
+            ok = relay.Ok;
+            message = relay.Message;
+        }
+        else
+        {
+            var result = await ConnectionEndpointProbe.TestAsync(ep, ReadUiTcpPort()).ConfigureAwait(true);
+            ok = result.Ok;
+            message = result.Message;
+            if (result.Ok)
+            {
+                ep.LastError = "";
+                ep.LastRttMs = result.RttMs;
+                ep.DiscoveredDevices = [];
+                ep.VerifiedPeerName = result.VerifiedPeerName?.Trim() ?? "";
+                ep.State = ConnectionEndpoint.StateConnected;
+            }
+            else
+            {
+                ep.ClearVerification();
+                ep.LastError = result.Message;
+                ep.State = ConnectionEndpoint.StateError;
+            }
+        }
+
+        Host!._connConfigVm.PersistNow();
+        if (updateStatusBar)
+            Host!.StatusLabel.Text = ok ? $"{Loc.T("Net.TestOk")}: {message}" : $"{Loc.T("Net.TestFail")}: {message}";
+        Host!.PageNetwork.RefreshDiscovery();
+    }
+
+    internal void DevicePrimaryAction_Clicked(object? sender, EventArgs e)
+        => RunDevicePrimaryAction(ResolveDeviceInventoryItem(sender));
+
+    internal void DevicePrimaryAction_Tapped(object? sender, TappedEventArgs e)
+        => RunDevicePrimaryAction(ResolveDeviceInventoryItem(sender));
+
+    internal void DeviceSecondaryAction_Clicked(object? sender, EventArgs e)
+        => RunDeviceSecondaryAction(ResolveDeviceInventoryItem(sender));
+
+    internal void DeviceSecondaryAction_Tapped(object? sender, TappedEventArgs e)
+        => RunDeviceSecondaryAction(ResolveDeviceInventoryItem(sender));
+
+    internal static DeviceInventoryItem? ResolveDeviceInventoryItem(object? sender)
+    {
+        if (sender is TapGestureRecognizer tap)
+        {
+            if (tap.CommandParameter is DeviceInventoryItem fromParam)
+                return fromParam;
+            if (tap.Parent is BindableObject { BindingContext: DeviceInventoryItem fromParent })
+                return fromParent;
+        }
+
+        if (sender is Button btn)
+        {
+            if (btn.CommandParameter is DeviceInventoryItem fromCmd)
+                return fromCmd;
+            if (btn.BindingContext is DeviceInventoryItem fromBtn)
+                return fromBtn;
+        }
+
+        if (sender is BindableObject { BindingContext: DeviceInventoryItem fromBo })
+            return fromBo;
+
+        if (sender is Element el)
+        {
+            for (var n = el; n != null; n = n.Parent)
+            {
+                if (n.BindingContext is DeviceInventoryItem item)
+                    return item;
+            }
+        }
+
+        return null;
+    }
+
+    internal void RunDevicePrimaryAction(DeviceInventoryItem? item)
+    {
+        if (item == null) return;
+        switch (item.Kind)
+        {
+            case DeviceInventoryItem.KindLocal:
+                // 布局中的其它电脑：与远程/服务一样，请对端作 Host!._host 推到所选 Sink
+                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
+                {
+                    _ = Host!.PageNetwork.ToggleDeviceProjectAsync(item);
+                    break;
+                }
+
+                if (item.LayoutSlotIndex >= 0)
+                {
+                    Host!.Nav.ShowPage(0);
+                    if (item.LayoutSlotIndex < Host!.PageBasic.Slots.Count)
+                    {
+                        foreach (var s in Host!.PageBasic.Slots) s.IsSelected = false;
+                        Host!.PageBasic.Slots[item.LayoutSlotIndex].IsSelected = true;
+                        Host!.PageBasic.Selected = Host!.PageBasic.Slots[item.LayoutSlotIndex];
+                    }
+                    Host!.StatusLabel.Text = string.Format(Loc.T("Net.LocatedSlot"), item.LayoutPositionLabel);
+                }
+                else if (item.Peer != null)
+                    Host!.PageTransfer.TryAddPeer(item.Peer.MachineName);
+                break;
+            case DeviceInventoryItem.KindRemote:
+            case DeviceInventoryItem.KindService:
+                _ = Host!.PageNetwork.ToggleDeviceProjectAsync(item);
+                break;
+        }
+    }
+
+    internal void RunDeviceSecondaryAction(DeviceInventoryItem? item)
+    {
+        if (item == null) return;
+        if (item.Kind == DeviceInventoryItem.KindLocal && item.LayoutSlotIndex >= 0 && !item.IsLocalMachine)
+        {
+            var slot = Host!.PageBasic.Slots.ElementAtOrDefault(item.LayoutSlotIndex);
+            if (slot != null) Host!.PageTransfer.RemoveSlot(slot);
+        }
+        else if (item.Kind is DeviceInventoryItem.KindRemote or DeviceInventoryItem.KindService)
+            _ = Host!.PageNetwork.PromptUnbindDeviceAsync(item);
+    }
+
+
+    internal void RefreshListeningStatusLabel()
+    {
+        var endpoint = $"{Host!._host.Connections.BindIp}:{Host!._host.Settings.TcpPort}";
+        var text = Host!.StatusLabel.Text ?? "";
+        if (text.Contains(endpoint, StringComparison.Ordinal)
+            || text.Contains(Host!._host.Connections.BindIp, StringComparison.Ordinal))
+            Host!.StatusLabel.Text = Loc.T("Status.Listening", endpoint);
+    }
+
+    internal async void RefreshDiscovery_Clicked(object? sender, EventArgs e)
+    {
+        Host!.StatusLabel.Text = Loc.T("Net.RefreshDiscovery");
+        try
+        {
+            await RevalidateEndpointsAsync().ConfigureAwait(true);
+            await Host!._host.Connections.RefreshDiscoveryProbeAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            // 探测失败仍刷新清单
+        }
+
+        Host!.PageNetwork.RefreshDiscovery();
+        Host!.StatusLabel.Text = Loc.T("Net.DeviceMgmtTitle") + " · " + Loc.T("Net.RefreshDiscovery");
+    }
+
+    internal void RefreshDiscovery()
+    {
+        foreach (var slot in Host!.PageBasic.Slots.Where(s => s.Enabled && !s.IsLocal))
+        {
+            var ip = Host!._host.Connections.Discovery.FindIp(slot.Name);
+            if (ip != null) slot.ResolvedIp = ip;
+        }
+
+        var items = DeviceInventoryBuilder.Build(
+            Host!._host.Connections.Discovery.GetPeers(),
+            Host!.PageBasic.Slots.ToList(),
+            Host!.Endpoints.ToList(),
+            Host!._host.Settings.RemoteBindings,
+            LocalPeerIdentity.MachineName,
+            Host!.PageNetwork.CollectDeviceProjectingPeers(),
+            Host!._host.Connections.LocalAnnounceIp,
+            Host!._host.Connections.BuildPeerPathContext());
+
+        var filter = Host!._devFilterIndex switch
+        {
+            2 => DeviceInventoryItem.KindRemote,
+            3 => DeviceInventoryItem.KindService,
+            1 => DeviceInventoryItem.KindLocal,
+            _ => (int?)null
+        };
+
+        // 内容未变则跳过 Clear/Add，避免闪烁与点击落空；WinUI 勿反复替换 ItemsSource
+        var filtered = filter is int kind
+            ? items.Where(i => i.Kind == kind).ToList()
+            : items;
+        DeviceInventoryItem.ReplaceIfChanged(Host!._deviceInventory, filtered);
+        if (!ReferenceEquals(BindableLayout.GetItemsSource(Host!.PageNetwork.DeviceInventoryList), Host!._deviceInventory))
+            BindableLayout.SetItemsSource(Host!.PageNetwork.DeviceInventoryList, Host!._deviceInventory);
+        // BindableLayout 重建行后按当前档位收窄列
+        Dispatcher.Dispatch(Host!.PageBasic.ApplyDeviceListColumns);
+
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            LocalPeerIdentity.MachineName,
+            Environment.MachineName
+        };
+        foreach (var s in Host!.PageBasic.Slots)
+            if (!string.IsNullOrWhiteSpace(s.Name)) used.Add(s.Name);
+
+        var peers = Host!._host.Connections.Discovery.GetPeers()
+            .Where(p => !string.IsNullOrWhiteSpace(p.MachineName) && !used.Contains(p.MachineName))
+            .ToList();
+        Host!._discovery = new ObservableCollection<DiscoveredPeer>(peers);
+    }
+
+    internal void EnsureNetworkBreadcrumb()
+    {
+        if (Host!._networkBreadcrumbWired || Host!.PageNetwork.NetworkBreadcrumbHost == null) return;
+        Host!.PageNetwork.NetworkBreadcrumbHost.Children.Clear();
+        Host!.PageNetwork.NetworkBreadcrumbHost.Children.Add(Host!._networkBreadcrumb);
+        Host!._networkBreadcrumb.SegmentClicked += (_, e) =>
+        {
+            var seg = e.Segment;
+            if (seg.Id is "network" or "conn")
+                Host!.PageNetwork.ShowNetworkSubPage("conn");
+            else if (seg.Id == "devices")
+                Host!.PageNetwork.ShowNetworkSubPage("devices");
+        };
+        Host!._networkBreadcrumbWired = true;
+    }
+
+    internal void RefreshNetworkBreadcrumb()
+    {
+        Host!.PageNetwork.EnsureNetworkBreadcrumb();
+        var onDevices = Host!._networkSubPage == "devices";
+        Host!._networkBreadcrumb.SetItems(
+        [
+            new BreadcrumbSegment { Id = "network", Title = Loc.T("Nav.Network"), IsActive = false, IsClickable = true },
+            new BreadcrumbSegment { Id = "conn", Title = Loc.T("Net.ConnConfigTitle"), IsActive = !onDevices, IsClickable = true },
+            new BreadcrumbSegment { Id = "devices", Title = Loc.T("Net.DeviceMgmtTitle"), IsActive = onDevices, IsClickable = true }
+        ]);
+    }
+
+    internal void ShowNetworkSubPage(string page)
+    {
+        Host!._networkSubPage = page == "devices" ? "devices" : "conn";
+        if (Host!.PageNetwork.PanelConnConfig != null)
+            Host!.PageNetwork.PanelConnConfig.IsVisible = Host!._networkSubPage == "conn";
+        if (Host!.PageNetwork.PanelDeviceMgmt != null)
+            Host!.PageNetwork.PanelDeviceMgmt.IsVisible = Host!._networkSubPage == "devices";
+        Host!.PageNetwork.RefreshNetworkBreadcrumb();
+        // 先切面板再排队刷清单，避免网卡枚举堵在点击同步路径上
+        if (Host!._networkSubPage == "devices")
+            Host!.PageNetwork.QueueDiscoveryRefresh();
+    }
+
+    internal void DevFilter_Clicked(object? sender, EventArgs e)
+    {
+        var index = sender switch
+        {
+            _ when ReferenceEquals(sender, Host!.PageNetwork.DevFilterLocal) => 1,
+            _ when ReferenceEquals(sender, Host!.PageNetwork.DevFilterRemote) => 2,
+            _ when ReferenceEquals(sender, Host!.PageNetwork.DevFilterService) => 3,
+            _ => 0
+        };
+        SetDeviceFilter(index);
+    }
+
+    /// <summary>设备筛选当前项（0 全部 / 1 本地 / 2 远程 / 3 服务）。</summary>
+    internal void SetDeviceFilter(int index)
+    {
+        Host!._devFilterIndex = index;
+        var map = new[] { Host!.PageNetwork.DevFilterAll, Host!.PageNetwork.DevFilterLocal, Host!.PageNetwork.DevFilterRemote, Host!.PageNetwork.DevFilterService };
+        for (var i = 0; i < map.Length; i++)
+        {
+            if (map[i] is { } btn)
+                btn.Appearance = i == index ? ControlAppearance.SoftPrimary : ControlAppearance.Secondary;
+        }
+        if (IsLoaded) Host!.PageNetwork.QueueDiscoveryRefresh();
+    }
+
+    internal void QueueDiscoveryRefresh()
+    {
+        if (Interlocked.Exchange(ref Host!._discoveryRefreshQueued, 1) != 0)
+            return;
+        // 让出当前点击帧，面板先可见再刷
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), () =>
+        {
+            Interlocked.Exchange(ref Host!._discoveryRefreshQueued, 0);
+            Host!.PageNetwork.RefreshDiscovery();
+        });
+    }
+}
+

@@ -1,0 +1,403 @@
+using FlyScreen.AppMaui.Helpers;
+using FlyScreen.AppMaui.Services;
+using FlyScreen.Helpers;
+using FlyScreen.Helpers.Localization;
+using FlyScreen.Services;
+using FlyScreen.Services.Update;
+using FlyScreen.Ui.Appearance;
+using Microsoft.Maui.Controls.Shapes;
+using System.Text;
+
+namespace FlyScreen.AppMaui.Views.Pages;
+
+public partial class HelpPageView : Grid
+{
+    public HelpPageView()
+    {
+        InitializeComponent();
+    }
+    private MainPage? Host => this.FindMainPage();
+    internal void ShowHelpDocument()
+    {
+        HelpUpdateProgressBar.IsVisible = false;
+        HelpContent.Children.Clear();
+        HelpContent.Children.Add(HelpDocTitle(Loc.T("Help.Doc.Title")));
+        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.Intro")));
+        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Quick")));
+        AddHelpNumbered(Loc.T("Help.Doc.Q1"), Loc.T("Help.Doc.Q2"), Loc.T("Help.Doc.Q3"),
+            Loc.T("Help.Doc.Q4"), Loc.T("Help.Doc.Q5"));
+        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Clip")));
+        AddHelpBullets(Loc.T("Help.Doc.C1"), Loc.T("Help.Doc.C2"), Loc.T("Help.Doc.C3"),
+            Loc.T("Help.Doc.C4"), Loc.T("Help.Doc.C5"));
+        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Opts")));
+        AddHelpBullets(Loc.T("Help.Doc.O1"), Loc.T("Help.Doc.O2"), Loc.T("Help.Doc.O3"),
+            Loc.T("Help.Doc.O4"), Loc.T("Help.Doc.O5"), Loc.T("Help.Doc.O6"), Loc.T("Help.Doc.O7"));
+        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Hot")));
+        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.H1")));
+        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.H2")));
+        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Net")));
+        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.N1")));
+        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.N2")));
+        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Update")));
+        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.U1")));
+        HelpContent.Children.Add(HelpPara(MauiUpdateChecker.ReleasesUrl));
+        HelpContent.Children.Add(HelpPara(MauiUpdateChecker.GiteeReleasesUrl));
+        HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Diag")));
+        HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.D1")));
+    }
+
+    internal void ShowHelpLog(string text)
+    {
+        HelpContent.Children.Clear();
+        foreach (var line in (text ?? "").Replace("\r\n", "\n").Split('\n'))
+            HelpContent.Children.Add(HelpLogLine(line));
+    }
+
+    private static Label HelpDocTitle(string t) => new()
+    {
+        Text = t,
+        FontSize = 18,
+        FontAttributes = FontAttributes.Bold,
+        Margin = new Thickness(0, 0, 0, 6)
+    };
+
+    private static Label HelpHeading(string t) => new()
+    {
+        Text = t,
+        FontSize = 15,
+        FontAttributes = FontAttributes.Bold,
+        Margin = new Thickness(0, 12, 0, 4)
+    };
+
+    private static Label HelpPara(string t) => new()
+    {
+        Text = t,
+        FontSize = 13,
+        TextColor = (Color)Application.Current!.Resources["Muted"],
+        LineBreakMode = LineBreakMode.WordWrap
+    };
+
+    private static Label HelpLogLine(string t) => new()
+    {
+        Text = t,
+        FontSize = 13,
+        // 勿设 FontFamily=Consolas：Maui-Win 未打包会探测 Assets/Fonts/*.ttf 并刷 relative URI 错
+        StyleClass = new List<string> { "Mono" },
+        LineBreakMode = LineBreakMode.WordWrap
+    };
+
+    internal void AddHelpNumbered(params string[] lines)
+    {
+        for (var i = 0; i < lines.Length; i++)
+            HelpContent.Children.Add(HelpPara($"{i + 1}. {lines[i]}"));
+    }
+
+    internal void AddHelpBullets(params string[] lines)
+    {
+        foreach (var line in lines)
+            HelpContent.Children.Add(HelpPara("· " + line));
+    }
+
+    // ---- 宿主调用入口 ----
+    private readonly MauiUpdateChecker _updater = new();
+    private UpdateCheckResult? _lastCheck;
+    private bool _updateReady;
+    private bool _fixReady;
+
+    private MauiAppHost? Services => Host?.Services;
+
+    private Task SetStatusText(string text)
+    {
+        Host?.SetStatusText(text);
+        return Task.CompletedTask;
+    }
+
+    private Task<bool> AskAsync(string title, string message, string accept, string cancel) =>
+        Host!.ConfirmAsync(title, message, accept, cancel);
+
+    private Task AskAsync(string title, string message, string ok) => Host!.NotifyAsync(title, message);
+
+    internal void RefreshHelpToolbarLabels()
+    {
+        HelpUpdateBtn.Text = _updateReady ? Loc.T("Help.ApplyUpdate") : Loc.T("Help.CheckUpdate");
+        HelpDiagBtn.Text = _fixReady ? Loc.T("Help.DiagFix") : Loc.T("Help.DiagCheck");
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.Text = Loc.T("Help.ResetService");
+        HelpUpdateBtn.Appearance = _updateReady ? FlyScreen.Ui.Appearance.ControlAppearance.Primary : FlyScreen.Ui.Appearance.ControlAppearance.SoftPrimary;
+        HelpDiagBtn.Appearance = _fixReady ? FlyScreen.Ui.Appearance.ControlAppearance.Primary : FlyScreen.Ui.Appearance.ControlAppearance.SoftCaution;
+    }
+
+    internal void HelpDoc_Clicked(object? sender, EventArgs e) => ShowHelpDocument();
+
+    internal async void HelpUpdate_Clicked(object? sender, EventArgs e)
+    {
+        if (_updateReady)
+            await ApplyHelpUpdateAsync();
+        else
+            await CheckHelpUpdateAsync();
+    }
+
+    internal async void HelpDiag_Clicked(object? sender, EventArgs e)
+    {
+        if (_fixReady)
+            await FixHelpDiagAsync();
+        else
+            await CheckHelpDiagAsync();
+    }
+
+    internal async void HelpResetService_Clicked(object? sender, EventArgs e)
+    {
+#if WINDOWS
+        await RunHelpResetServiceAsync(promptElevate: true).ConfigureAwait(true);
+#else
+        await AskAsync(Loc.T("Help.Title"), Loc.T("Help.ResetService.Fail"), "OK");
+#endif
+    }
+
+#if WINDOWS
+    internal async Task RunHelpResetServiceAsync(bool promptElevate)
+    {
+        if (!FlyScreen.LockInput.LockScreenInputServiceControl.IsProcessElevated())
+        {
+            if (!promptElevate) return;
+            var go = await AskAsync(
+                Loc.T("Help.ResetService.NeedAdminTitle"),
+                Loc.T("Help.ResetService.NeedAdmin"),
+                "确定",
+                "取消").ConfigureAwait(true);
+            if (!go) return;
+
+            try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+            FlyScreen.AppMaui.WinUI.App.ReleaseSingleInstanceForRelaunch();
+            if (!WindowsElevation.TryStartElevatedSelf(WindowsElevation.ResetGuardArg))
+            {
+                FlyScreen.AppMaui.WinUI.App.TryReacquireSingleInstance();
+                var msg = Loc.T("Help.ResetService.ElevateCancelled");
+                SetStatusText(msg);
+                ShowHelpLog(msg);
+                return;
+            }
+
+            Host?.RequestExit();
+            return;
+        }
+
+        SetHelpBusy(true);
+        try
+        {
+            SetStatusText(Loc.T("Help.ResetService.Working"));
+            ShowHelpLog(Loc.T("Help.ResetService.Working"));
+            var ok = await Task.Run(FlyScreen.LockInput.LockScreenInputHost.ResetGuardService)
+                .ConfigureAwait(true);
+            var s = Services!.Settings;
+            var actual = ok && FlyScreen.LockInput.LockScreenInputBridge.HelperEnabled;
+            if (s.LockScreenInputHelper != actual)
+            {
+                s.LockScreenInputHelper = actual;
+                s.Save();
+            }
+
+            try { _ = Services!.Connections.BroadcastLocalPeerInfoAsync(); } catch { /* ignore */ }
+            await Services!.BroadcastBehaviorSyncAsync().ConfigureAwait(true);
+
+            if (actual)
+            {
+                var msg = Loc.T("Help.ResetService.Ok");
+                SetStatusText(msg);
+                ShowHelpLog(msg);
+                AppLog.Info(msg);
+            }
+            else
+            {
+                var detail = FlyScreen.LockInput.LockScreenInputServiceControl.LastError;
+                var msg = string.IsNullOrWhiteSpace(detail)
+                    ? Loc.T("Help.ResetService.Fail")
+                    : $"{Loc.T("Help.ResetService.Fail")}：{detail}";
+                SetStatusText(msg);
+                ShowHelpLog(msg);
+                AppLog.Warn(msg);
+            }
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+#endif
+
+    internal async Task CheckHelpUpdateAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            ShowHelpLog(Loc.T("Help.CheckingUpdate"));
+            var result = await _updater.CheckAsync().ConfigureAwait(true);
+            _lastCheck = result;
+            _updateReady = result is { Success: true, UpdateAvailable: true };
+            RefreshHelpToolbarLabels();
+            if (result.Success && result.UpdateAvailable)
+            {
+                var notes = string.IsNullOrWhiteSpace(result.ReleaseNotes)
+                    ? result.Message
+                    : $"版本 {result.RemoteVersion}\n\n{result.ReleaseNotes}";
+                ShowHelpLog(notes);
+            }
+            else if (result.Success)
+                ShowHelpLog(string.IsNullOrWhiteSpace(result.Message) ? Loc.T("Help.NoUpdate") : result.Message);
+            else
+                ShowHelpLog(result.Message);
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    internal async Task ApplyHelpUpdateAsync()
+    {
+        if (_lastCheck is not { Success: true, UpdateAvailable: true })
+        {
+            _updateReady = false;
+            RefreshHelpToolbarLabels();
+            ShowHelpLog(Loc.T("Help.NeedCheckFirst"));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_lastCheck.AssetDownloadUrl))
+        {
+            var url = string.IsNullOrWhiteSpace(_lastCheck.ReleaseUrl)
+                ? MauiUpdateChecker.ReleasesUrl
+                : _lastCheck.ReleaseUrl;
+            ShowHelpLog(_lastCheck.Message + "\n\n" + url + "\n" + MauiUpdateChecker.GiteeReleasesUrl);
+            try { await Launcher.Default.OpenAsync(url); } catch { /* ignore */ }
+            return;
+        }
+
+        var ok = await AskAsync(
+            Loc.T("Help.ConfirmUpdateTitle"),
+            string.Format(Loc.T("Help.ConfirmUpdate"),
+                _lastCheck.RemoteVersion,
+                _lastCheck.AssetName ?? Loc.T("Help.AssetUnnamed")),
+            "是", "否");
+        if (!ok) return;
+
+        SetHelpBusy(true);
+        HelpUpdateProgressBar.IsVisible = true;
+        HelpUpdateProgressBar.Progress = 0;
+        try
+        {
+            var progress = new Progress<UpdateDownloadProgress>(p =>
+            {
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    if (p.Percent >= 0)
+                        HelpUpdateProgressBar.Progress = Math.Clamp(p.Percent / 100.0, 0, 1);
+                    if (!string.IsNullOrWhiteSpace(p.Message))
+                        ShowHelpLog(p.Message);
+                });
+            });
+            var apply = await MauiUpdateInstaller.DownloadAndApplyAsync(_lastCheck, progress)
+                .ConfigureAwait(true);
+            ShowHelpLog(apply.Message);
+            if (apply.ShouldExit)
+            {
+                ShowHelpLog(Loc.T("Help.Restarting"));
+                await Task.Delay(400).ConfigureAwait(true);
+                Host?.RequestExit();
+                Environment.Exit(0);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowHelpLog(ex.Message);
+        }
+        finally
+        {
+            HelpUpdateProgressBar.IsVisible = false;
+            HelpUpdateProgressBar.Progress = 0;
+            SetHelpBusy(false);
+        }
+    }
+
+    internal async Task CheckHelpDiagAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            ShowHelpLog(Loc.T("Help.CheckingConn"));
+            var diag = new MauiConnectionDiagnostics(Services!);
+            var report = await diag.CheckAsync().ConfigureAwait(true);
+            _fixReady = report.Items.Any(i =>
+                i.Level is MauiDiagnosticLevel.Error or MauiDiagnosticLevel.Warn);
+            RefreshHelpToolbarLabels();
+            var text = report.FormatText();
+            if (!_fixReady)
+                text += "\n\n" + Loc.T("Help.NoProblems");
+            ShowHelpLog(text);
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    internal async Task FixHelpDiagAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            var diag = new MauiConnectionDiagnostics(Services!);
+            var progress = new Progress<string>(s =>
+                MainThread.BeginInvokeOnMainThread(() => ShowHelpLog(s)));
+            var report = await diag.FixAsync(progress).ConfigureAwait(true);
+            _fixReady = report.Items.Any(i =>
+                i.Level is MauiDiagnosticLevel.Error or MauiDiagnosticLevel.Warn);
+            RefreshHelpToolbarLabels();
+            ShowHelpLog(report.FormatText());
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    internal void SetHelpBusy(bool busy)
+    {
+        HelpDocBtn.IsEnabled = !busy;
+        HelpUpdateBtn.IsEnabled = !busy;
+        HelpDiagBtn.IsEnabled = !busy;
+        if (HelpResetServiceBtn != null)
+            HelpResetServiceBtn.IsEnabled = !busy;
+    }
+
+
+    internal Task RunResetServiceAsync(bool promptElevate)
+    {
+#if WINDOWS
+        return RunHelpResetServiceAsync(promptElevate);
+#else
+        return Task.CompletedTask;
+#endif
+    }
+
+    internal async Task CheckUpdateOnStartupAsync()
+    {
+        try
+        {
+            var result = await _updater.CheckAsync().ConfigureAwait(true);
+            if (result is { Success: true, UpdateAvailable: true })
+            {
+                Host?.SetStatusText($"发现新版本 {result.RemoteVersion}，可在「帮助」中自动更新");
+                _lastCheck = result;
+                _updateReady = true;
+                RefreshHelpToolbarLabels();
+            }
+        }
+        catch
+        {
+            // 静默忽略
+        }
+    }
+}
+

@@ -1,0 +1,100 @@
+﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.ProgramsPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="False" MinHeight="420">
+
+<Border Classes="card" Padding="16">
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
+      <ui:TextBlock x:Name="ProgTitleText" x:FieldModifier="public" Text="程序" FontSize="15" FontWeight="SemiBold"/>
+      <ui:TextBlock x:Name="ProgHintText" x:FieldModifier="public" Text="管理可单文件运行的脚本与程序。"
+                 Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+      <ui:ToolBar x:Name="ProgToolBar" x:FieldModifier="public" DisplayMode="Auto" HorizontalAlignment="Stretch"
+                  Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
+                  Margin="0,0,0,6"/>
+    </StackPanel>
+    <Grid RowDefinitions="Auto,*">
+      <!-- 名称 *；语言略加宽适配「C# (.NET)」 -->
+      <Grid ColumnDefinitions="40,*,110,70,70,176" Margin="0,0,0,4" MinHeight="32"
+            Background="{DynamicResource SubtleBg}">
+        <ui:CheckBox x:Name="ProgSelectAll" x:FieldModifier="public" Classes="progCheck"
+                  IsCheckedChanged="ProgSelectAll_Changed"/>
+        <ui:TextBlock x:Name="ProgColName" x:FieldModifier="public" Grid.Column="1" Text="程序名称" FontWeight="SemiBold"
+                   FontSize="12" VerticalAlignment="Center" Margin="6,0"
+                   TextTrimming="CharacterEllipsis"/>
+        <ui:TextBlock x:Name="ProgColLang" x:FieldModifier="public" Grid.Column="2" Text="语言" FontWeight="SemiBold"
+                   FontSize="12" VerticalAlignment="Center"/>
+        <ui:TextBlock x:Name="ProgColSize" x:FieldModifier="public" Grid.Column="3" Text="大小" FontWeight="SemiBold"
+                   FontSize="12" VerticalAlignment="Center"/>
+        <ui:TextBlock x:Name="ProgColStatus" x:FieldModifier="public" Grid.Column="4" Text="状态" FontWeight="SemiBold"
+                   FontSize="12" VerticalAlignment="Center"/>
+        <ui:TextBlock x:Name="ProgColActions" x:FieldModifier="public" Grid.Column="5" Text="操作" FontWeight="SemiBold"
+                   FontSize="12" VerticalAlignment="Center"/>
+      </Grid>
+      <ui:ListBox x:Name="ProgList" x:FieldModifier="public" Grid.Row="1" Classes="progList"
+               Background="{DynamicResource ListBg}">
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="prog:UserProgram">
+            <Grid ColumnDefinitions="40,*,110,70,70,176" MinHeight="36">
+              <ui:CheckBox Classes="progCheck" IsChecked="{Binding IsSelected}"/>
+              <ui:TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="6,0"
+                         TextTrimming="CharacterEllipsis"/>
+              <ui:TextBlock Grid.Column="2" Text="{Binding LanguageText}" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis"/>
+              <ui:TextBlock Grid.Column="3" Text="{Binding SizeText}" VerticalAlignment="Center"/>
+              <ui:TextBlock Grid.Column="4" Text="{Binding StatusText}" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowStart_Click"
+                        ToolTip.Tip="{Binding ActionToggleTip}">
+                  <Panel Width="14" Height="14">
+                    <Viewbox IsVisible="{Binding IsIdleForAction}">
+                      <Path Fill="#059669" Data="{DynamicResource GeoPlay}"/>
+                    </Viewbox>
+                    <Viewbox IsVisible="{Binding IsActivelyRunning}">
+                      <Path Fill="#DC2626" Data="{DynamicResource GeoStop}"/>
+                    </Viewbox>
+                  </Panel>
+                </ui:Button>
+                <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowEdit_Click" ToolTip.Tip="编辑">
+                  <Viewbox Width="14" Height="14">
+                    <Path Fill="#2563EB" Data="{DynamicResource GeoEdit}"/>
+                  </Viewbox>
+                </ui:Button>
+                <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowLog_Click" ToolTip.Tip="日志">
+                  <Viewbox Width="14" Height="14">
+                    <Path Fill="#F97316" Data="{DynamicResource GeoLog}"/>
+                  </Viewbox>
+                </ui:Button>
+                <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowShare_Click" ToolTip.Tip="共享">
+                  <Viewbox Width="14" Height="14">
+                    <Path Fill="#10B981" Data="{DynamicResource GeoShare}"/>
+                  </Viewbox>
+                </ui:Button>
+                <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowSettings_Click" ToolTip.Tip="设置">
+                  <Viewbox Width="14" Height="14">
+                    <Path Fill="#6366F1" Data="{DynamicResource GeoAdvanced}"/>
+                  </Viewbox>
+                </ui:Button>
+                <ui:Button Classes="progIcon" Tag="{Binding}" Click="ProgRowDelete_Click" Margin="0" ToolTip.Tip="删除">
+                  <Viewbox Width="14" Height="14">
+                    <Path Fill="#EF4444" Data="{DynamicResource GeoDelete}"/>
+                  </Viewbox>
+                </ui:Button>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ui:ListBox>
+    </Grid>
+  </DockPanel>
+</Border>
+
+</Grid>

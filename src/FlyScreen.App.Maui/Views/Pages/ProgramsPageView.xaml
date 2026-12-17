@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.ProgramsPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             IsVisible="False">
+
+    <Grid.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </Grid.Resources>
+
+        <Border Style="{StaticResource Card}" Padding="16">
+            <Grid RowDefinitions="Auto,Auto,Auto,*">
+                <ui:TextBlock x:Name="ProgTitleText" x:FieldModifier="public" Text="程序" FontSize="15" FontAttributes="Bold" />
+                <ui:TextBlock x:Name="ProgHintText" x:FieldModifier="public" Grid.Row="1" Text="管理可单文件运行的脚本与程序。"
+                   TextColor="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,8" />
+                <ui:ToolBar x:Name="ProgToolBar" x:FieldModifier="public" Grid.Row="2" DisplayMode="Auto"
+                        HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
+                        BackgroundColor="Transparent" Margin="0,0,0,8" />
+                <!-- 列宽严格等于容器宽；语言/状态/操作必显，窄屏可隐藏大小 -->
+                <Grid x:Name="ProgListHost" x:FieldModifier="public" Grid.Row="3" RowDefinitions="Auto,*"
+                  VerticalOptions="Fill"
+                  SizeChanged="ProgListHost_SizeChanged">
+                    <Grid x:Name="ProgListHeader" x:FieldModifier="public" Padding="4,8" ColumnSpacing="4"
+                    BackgroundColor="{DynamicResource SubtleBg}">
+                        <CheckBox x:Name="ProgSelectAll" x:FieldModifier="public" VerticalOptions="Center"
+                          HorizontalOptions="Center"
+                          CheckedChanged="ProgSelectAll_Changed" />
+                        <ui:TextBlock x:Name="ProgColName" x:FieldModifier="public" Grid.Column="1" Text="程序名称"
+                       FontAttributes="Bold" FontSize="12" VerticalOptions="Center"
+                       LineBreakMode="TailTruncation" />
+                        <ui:TextBlock x:Name="ProgColLang" x:FieldModifier="public" Grid.Column="2" Text="语言"
+                       FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
+                        <ui:TextBlock x:Name="ProgColSize" x:FieldModifier="public" Grid.Column="3" Text="大小"
+                       FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
+                        <ui:TextBlock x:Name="ProgColStatus" x:FieldModifier="public" Grid.Column="4" Text="状态"
+                       FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
+                        <ui:TextBlock x:Name="ProgColActions" x:FieldModifier="public" Grid.Column="5" Text="操作"
+                       FontAttributes="Bold" FontSize="12" VerticalOptions="Center" />
+                    </Grid>
+                    <CollectionView x:Name="ProgList" x:FieldModifier="public" Grid.Row="1" SelectionMode="None"
+                              BackgroundColor="{DynamicResource ListBg}">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <local:ProgListRowView />
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </Grid>
+            </Grid>
+        </Border>
+
+</Grid>

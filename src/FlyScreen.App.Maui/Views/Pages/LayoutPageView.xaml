@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.LayoutPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             IsVisible="True">
+
+    <Grid.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </Grid.Resources>
+
+        <Border Style="{StaticResource Card}">
+            <!-- 标题 / 提示 / 工具栏 / 卡片矩阵（工具栏在卡片上方，横屏不挤压） -->
+            <Grid x:Name="LayoutRootGrid" x:FieldModifier="public" RowDefinitions="Auto,Auto,Auto,*">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                    <ui:TextBlock x:Name="LayoutTitleText" x:FieldModifier="public" Text="电脑布局" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
+                    <!-- 布局模式：库按钮组（1×4 / 2×2 二选一） -->
+                    <ui:ButtonGroup x:Name="LayoutSeg" x:FieldModifier="public" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                VerticalOptions="Center">
+                        <ui:ButtonGroup.Items>
+                            <ui:Button x:Name="LayoutSegOneBtn" x:FieldModifier="public" Text="1×4" Appearance="SoftPrimary"
+                                   Padding="14,0" HeightRequest="34" Clicked="LayoutSegOne_Clicked" />
+                            <ui:Button x:Name="LayoutSegTwoBtn" x:FieldModifier="public" Text="2×2" Appearance="Secondary"
+                                   Padding="14,0" HeightRequest="34" Clicked="LayoutSegTwo_Clicked" />
+                        </ui:ButtonGroup.Items>
+                    </ui:ButtonGroup>
+                </Grid>
+                <ui:TextBlock x:Name="LayoutHintText" x:FieldModifier="public" Grid.Row="1" Margin="0,0,0,8"
+                   Text="格子代表真实摆放位置。按住卡片拖到另一格可互换；添加/移除后点「应用」同步。双击对端卡片可移除。"
+                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+
+                <!-- 布局操作：库工具条，置于矩阵上方左侧 -->
+                <Grid x:Name="LayoutActions" x:FieldModifier="public" Grid.Row="2" Margin="0,0,0,10">
+                    <ui:ToolBar Grid.Row="2" x:Name="LayoutActionsBar" x:FieldModifier="public" HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
+                            DisplayMode="Auto" BackgroundColor="Transparent">
+                        <ui:ToolBarItem x:Name="AddMachineBtn" x:FieldModifier="public" Header="添加" Clicked="AddPeer_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Add" IconSize="16" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="RemoveMachineBtn" x:FieldModifier="public" Header="移除" Clicked="RemovePeer_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Delete" IconSize="16" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="ReconnectBtn" x:FieldModifier="public" Header="刷新" Clicked="Reconnect_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Refresh" IconSize="16" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <!-- 手机：按需打开触控板，控制布局中选中的对端电脑 -->
+                        <ui:ToolBarItem x:Name="TouchpadBtn" x:FieldModifier="public" Header="触控板" IsVisible="False"
+                                    Clicked="OpenTouchpad_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Keyboard" IconSize="16" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                    </ui:ToolBar>
+                </Grid>
+
+                <Border x:Name="MatrixBorder" x:FieldModifier="public" Grid.Row="3" BackgroundColor="{DynamicResource MatrixBg}" Stroke="{DynamicResource Line}"
+                    StrokeThickness="1" StrokeShape="RoundRectangle 10" Padding="4">
+                    <Grid x:Name="MachineMatrix" x:FieldModifier="public" />
+                </Border>
+            </Grid>
+        </Border>
+
+</Grid>

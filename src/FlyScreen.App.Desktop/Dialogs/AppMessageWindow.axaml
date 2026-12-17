@@ -1,0 +1,45 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:msg="using:FlyScreen.Services.Messaging"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        x:Class="FlyScreen.DesktopUi.Dialogs.AppMessageWindow"
+        Title="消息"
+        Width="460" Height="520"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource WinBg}"
+        Foreground="{DynamicResource Text}">
+  <Grid Margin="16" RowDefinitions="*,Auto">
+    <ui:ListBox x:Name="MessageList"
+             BorderThickness="1" BorderBrush="{DynamicResource Line}"
+             Background="{DynamicResource PaneBg}"
+             Foreground="{DynamicResource Text}">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="msg:AppMessageItem">
+          <Border Padding="12,10" Background="{DynamicResource SubtleBg}" CornerRadius="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel>
+                <ui:TextBlock Text="{Binding Title}" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Text}" FontSize="13"/>
+                <ui:TextBlock Text="{Binding Body}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4"/>
+                <ui:TextBlock Text="{Binding CreatedAt}" Foreground="{DynamicResource Muted}" FontSize="11"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                          VerticalAlignment="Center" Margin="12,0,0,0">
+                <ui:Button Content="拒绝" Classes="dlgNormal" Width="56" Height="28" Tag="{Binding}" Click="Reject_Click"/>
+                <ui:Button Content="同意" Classes="dlgPrimary" Width="56" Height="28" Tag="{Binding}" Click="Accept_Click"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ui:ListBox>
+    <ui:TextBlock x:Name="EmptyHint" Text="暂无消息"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
+               Foreground="{DynamicResource Muted}" IsVisible="False"/>
+    <ui:Button Grid.Row="1" Content="关闭" Classes="dlgNormal" Width="88" Height="32" Margin="0,12,0,0"
+            HorizontalAlignment="Right" Click="Close_Click"/>
+  </Grid>
+</Window>
+

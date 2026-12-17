@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:presentation="clr-namespace:FlyScreen.AppMaui.Presentation.Network;assembly=FlyScreen.App.Maui"
+             x:Class="FlyScreen.AppMaui.Views.ConnectionConfigView"
+             x:DataType="presentation:ConnectionConfigViewModel">
+
+    <!-- 只做布局与绑定：文案、命令、集合全部来自 ConnectionConfigViewModel -->
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+
+        <VerticalStackLayout Spacing="4">
+            <ui:TextBlock Text="{Binding Title}" FontSize="15" FontAttributes="Bold" />
+            <ui:TextBlock Text="{Binding Hint}" TextColor="{DynamicResource Muted}" FontSize="12"
+                          LineBreakMode="WordWrap" />
+        </VerticalStackLayout>
+
+        <!-- 列表上方工具条：「添加」与「作为中继节点」（本机级开关，与是否配了服务/远程无关） -->
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <!-- 控件库按钮：自带主题底色/边框/悬停，整块可命中，不再用裸 Grid 做热区 -->
+            <ui:Button x:Name="AddEndpointBtn" Text="添加" Appearance="SoftPrimary"
+                       Padding="10,0" VerticalOptions="Center"
+                       Command="{Binding AddCommand}" />
+
+            <Grid x:Name="RelayHit" Grid.Column="1" HeightRequest="30" Padding="2,0"
+                  HorizontalOptions="Start" BackgroundColor="{DynamicResource CardBg}">
+                <HorizontalStackLayout Spacing="6" VerticalOptions="Center" Padding="8,0">
+                    <!-- 勾选框只做显示，命中交给整块热区，避免热区 + CheckBox 双触发 -->
+                    <CheckBox IsChecked="{Binding RelayNodeEnabled, Mode=TwoWay}"
+                              InputTransparent="True" VerticalOptions="Center" />
+                    <ui:TextBlock Text="{Binding RelayText}" FontSize="13"
+                                  VerticalOptions="Center" InputTransparent="True" />
+                </HorizontalStackLayout>
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding ToggleRelayCommand}" />
+                </Grid.GestureRecognizers>
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="2" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
+                StrokeThickness="1" StrokeShape="RoundRectangle 8">
+            <Grid RowDefinitions="Auto,Auto,*">
+                <Grid x:Name="ListHeaderGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8" Padding="12,8">
+                    <ui:TextBlock Text="{Binding ColumnType}" FontSize="12" TextColor="{DynamicResource Muted}"
+                                  FontAttributes="Bold" HorizontalTextAlignment="Center" HorizontalOptions="Fill" />
+                    <ui:TextBlock Grid.Column="1" Text="{Binding ColumnAddress}" FontSize="12"
+                                  TextColor="{DynamicResource Muted}" FontAttributes="Bold" />
+                    <ui:TextBlock Grid.Column="2" Text="{Binding ColumnAction}" FontSize="12"
+                                  TextColor="{DynamicResource Muted}" FontAttributes="Bold"
+                                  HorizontalTextAlignment="End" />
+                </Grid>
+                <BoxView Grid.Row="1" HeightRequest="1" Color="{DynamicResource Line}" />
+                <ScrollView Grid.Row="2">
+                    <VerticalStackLayout Spacing="0">
+                        <Border x:Name="NicRowBorder" BackgroundColor="{DynamicResource CardBg}"
+                                Stroke="{DynamicResource Line}" StrokeThickness="1" Padding="12,10">
+                            <Grid x:Name="NicRowGrid" ColumnDefinitions="100,*,96" ColumnSpacing="8">
+                                <ui:TextBlock x:Name="NicTitleText" Text="{Binding NicTitle}" FontAttributes="Bold"
+                                              VerticalOptions="Center" HorizontalTextAlignment="Center"
+                                              HorizontalOptions="Center" />
+                                <Picker Grid.Column="1" x:Name="NicPicker" HeightRequest="36"
+                                        ItemsSource="{Binding Nics}"
+                                        SelectedItem="{Binding SelectedNic, Mode=TwoWay}"
+                                        ItemDisplayBinding="{Binding ShortDisplay}" />
+                                <ui:Button x:Name="RefreshNicsBtn" Grid.Column="2" ClassId="ConnOpBtn"
+                                           Appearance="SoftPrimary" Padding="0"
+                                           MinimumWidthRequest="28" HeightRequest="28"
+                                           HorizontalOptions="Fill" VerticalOptions="Center"
+                                           Command="{Binding RefreshNicsCommand}" />
+                            </Grid>
+                        </Border>
+
+                        <VerticalStackLayout x:Name="EndpointList" Spacing="6"
+                                             BindableLayout.ItemsSource="{Binding Rows}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:MauiEndpointRowViewModel">
+                                    <Border BackgroundColor="{DynamicResource CardBg}" Stroke="{DynamicResource Line}"
+                                            StrokeThickness="1" Padding="12,10" ClassId="ConnEndpointRow">
+                                        <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="100,*,96"
+                                              ColumnSpacing="8" RowSpacing="4" ClassId="ConnEndpointGrid">
+                                            <Picker ItemsSource="{Binding KindChoices}"
+                                                    ItemDisplayBinding="{Binding Label}"
+                                                    SelectedIndex="{Binding KindIndex, Mode=TwoWay}"
+                                                    StyleClass="ConnKind" ClassId="ConnKindPicker" />
+                                            <Entry Grid.Column="1" Text="{Binding Address, Mode=TwoWay}"
+                                                   HeightRequest="34" ClassId="ConnAddrEntry"
+                                                   Placeholder="{Binding AddressPlaceholder}" />
+                                            <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid">
+                                                <!-- 控件库按钮：主题软底+边框+悬停，整格可命中 -->
+                                                <ui:Button ClassId="ConnOpBtn" Appearance="SoftPrimary"
+                                                           Padding="0" MinimumWidthRequest="28"
+                                                           HorizontalOptions="Fill" VerticalOptions="Center"
+                                                           IsVisible="{Binding ShowTestAction}"
+                                                           Icon="{Binding TestIconSource}" ShowContent="False"
+                                                           Command="{Binding TestCommand}" />
+                                                <ui:Button ClassId="ConnOpBtn" Grid.Column="2" Appearance="SoftCaution"
+                                                           Padding="0" MinimumWidthRequest="28"
+                                                           HorizontalOptions="Fill" VerticalOptions="Center"
+                                                           Icon="{Binding DeleteIconSource}" ShowContent="False"
+                                                           Command="{Binding DeleteCommand}" />
+                                            </Grid>
+                                            <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*"
+                                                  ColumnSpacing="8" ClassId="ConnStatusRow">
+                                                <ui:TextBlock Text="{Binding StatusText}" FontSize="11"
+                                                              TextColor="{DynamicResource Muted}" VerticalOptions="Center"
+                                                              HorizontalOptions="Start" LineBreakMode="WordWrap" />
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </ScrollView>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,100,Auto,100" ColumnSpacing="8">
+            <ui:TextBlock Text="{Binding TcpLabel}" VerticalOptions="Center" TextColor="{DynamicResource Muted}" />
+            <Entry Grid.Column="1" Keyboard="Numeric" Text="{Binding TcpPortText, Mode=TwoWay}"
+                   HeightRequest="34" />
+            <ui:TextBlock Grid.Column="2" Text="{Binding DiscoveryLabel}" VerticalOptions="Center"
+                          TextColor="{DynamicResource Muted}" />
+            <Entry Grid.Column="3" Keyboard="Numeric" Text="{Binding UdpPortText, Mode=TwoWay}"
+                   HeightRequest="34" />
+        </Grid>
+    </Grid>
+</ContentView>

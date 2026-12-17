@@ -1,0 +1,149 @@
+﻿<Grid x:Class="FlyScreen.Views.Pages.LayoutPageView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:local="clr-namespace:FlyScreen"
+        xmlns:helpers="clr-namespace:FlyScreen.Helpers"
+        xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
+        xmlns:system="clr-namespace:System;assembly=System.Runtime"
+        Visibility="Visible">
+
+        <ui:Card Padding="16">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Dock=Right 须先于填充子项声明，否则 LastChildFill 会把按钮组拉满 -->
+                <DockPanel Margin="0,0,0,8" LastChildFill="True">
+                    <!-- 布局模式：库按钮组（1×4 / 2×2 二选一） -->
+                    <ui:ButtonGroup x:Name="LayoutSeg" x:FieldModifier="public" DockPanel.Dock="Right" Orientation="Horizontal"
+                                    Spacing="8" VerticalAlignment="Center">
+                        <ui:Button x:Name="LayoutSegOneBtn" x:FieldModifier="public" Content="1×4" Appearance="SoftPrimary"
+                                   Padding="14,0" Click="LayoutSegOne_Click"/>
+                        <ui:Button x:Name="LayoutSegTwoBtn" x:FieldModifier="public" Content="2×2" Appearance="Secondary"
+                                   Padding="14,0" Click="LayoutSegTwo_Click"/>
+                    </ui:ButtonGroup>
+                    <ui:TextBlock x:Name="LayoutTitleText" x:FieldModifier="public" Text="电脑布局" FontSize="15" FontWeight="SemiBold"
+               VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                </DockPanel>
+
+                <ui:TextBlock x:Name="LayoutHintText" x:FieldModifier="public" Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"
+             Margin="0,0,0,10"
+             Text="格子代表真实摆放位置。拖拽互换；添加/移除后点「应用」会同步到已连接电脑。双击对端卡片可移除，之后可从发现再添加。"/>
+
+                <Grid Grid.Row="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 布局操作：库工具条，置于矩阵上方左侧，无底色无边框 -->
+                    <DockPanel Margin="0,0,0,8">
+                        <ui:ToolBar x:Name="LayoutActionsBar" x:FieldModifier="public" DisplayMode="Auto" HorizontalAlignment="Stretch"
+                                    Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
+                            <ui:ToolBarItem x:Name="AddMachineBtn" x:FieldModifier="public" Header="添加电脑" Click="AddMachine_Click">
+                                <ui:ToolBarItem.Icon>
+                                    <ui:SymbolIcon Symbol="Add" FontSize="16"/>
+                                </ui:ToolBarItem.Icon>
+                            </ui:ToolBarItem>
+                            <ui:ToolBarItem x:Name="RemoveMachineBtn" x:FieldModifier="public" Header="移除电脑" Click="RemoveSelectedMachine_Click">
+                                <ui:ToolBarItem.Icon>
+                                    <ui:SymbolIcon Symbol="Delete" FontSize="16"/>
+                                </ui:ToolBarItem.Icon>
+                            </ui:ToolBarItem>
+                            <ui:ToolBarItem x:Name="ReconnectBtn" x:FieldModifier="public" Header="刷新连接" Click="Reconnect_Click">
+                                <ui:ToolBarItem.Icon>
+                                    <ui:SymbolIcon Symbol="Refresh" FontSize="16"/>
+                                </ui:ToolBarItem.Icon>
+                            </ui:ToolBarItem>
+                        </ui:ToolBar>
+                    </DockPanel>
+
+                    <Border Grid.Row="1" Background="{DynamicResource MatrixBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+            CornerRadius="10" Padding="4">
+                        <Grid>
+                            <ItemsControl x:Name="MachineMatrix" x:FieldModifier="public"
+                      PreviewMouseLeftButtonDown="Matrix_PreviewMouseLeftButtonDown"
+                      PreviewMouseMove="Matrix_PreviewMouseMove"
+                      PreviewMouseLeftButtonUp="Matrix_PreviewMouseLeftButtonUp"
+                      LostMouseCapture="Matrix_LostMouseCapture">
+                                <ItemsControl.ItemContainerStyle>
+                                    <Style TargetType="ContentPresenter">
+                                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                                        <Setter Property="VerticalAlignment" Value="Stretch"/>
+                                    </Style>
+                                </ItemsControl.ItemContainerStyle>
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Rows="1" Columns="4"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <!-- 小间隔；2×2 更紧凑，给状态文字留空间 -->
+                                        <Border Tag="{Binding}"
+                      CornerRadius="8" Background="{DynamicResource CardBg}"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      SnapsToDevicePixels="True" UseLayoutRounding="True"
+                      MouseLeftButtonDown="SlotCard_MouseLeftButtonDown">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="BorderBrush" Value="#D1D5DB"/>
+                                                    <Setter Property="BorderThickness" Value="1"/>
+                                                    <Setter Property="Margin" Value="4"/>
+                                                    <Style.Triggers>
+                                                        <!-- 悬停：仅提亮底色，不改变语义色 -->
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource ControlFillHoverBrush}"/>
+                                                        </Trigger>
+                                                        <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                                            <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                                            <Setter Property="Opacity" Value="0.9"/>
+                                                            <Setter Property="Background" Value="{DynamicResource MatrixBg}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Blue}"/>
+                                                            <Setter Property="BorderThickness" Value="2"/>
+                                                            <Setter Property="Background" Value="{DynamicResource BlueHover}"/>
+                                                            <Setter Property="Opacity" Value="1"/>
+                                                        </DataTrigger>
+                                                        <!-- 拖拽悬停：准备交换 -->
+                                                        <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Blue}"/>
+                                                            <Setter Property="BorderThickness" Value="3"/>
+                                                            <Setter Property="Background" Value="{DynamicResource BlueSoft}"/>
+                                                            <Setter Property="Opacity" Value="1"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsTwoRow}" Value="True">
+                                                            <Setter Property="Margin" Value="3"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <ContentControl Content="{Binding}" HorizontalAlignment="Stretch"
+                                VerticalAlignment="Stretch">
+                                                <ContentControl.Style>
+                                                    <Style TargetType="ContentControl">
+                                                        <Setter Property="ContentTemplate" Value="{DynamicResource MachineCard1x4}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsTwoRow}" Value="True">
+                                                                <Setter Property="ContentTemplate" Value="{DynamicResource MachineCard2x2}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ContentControl.Style>
+                                            </ContentControl>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+        </ui:Card>
+
+</Grid>

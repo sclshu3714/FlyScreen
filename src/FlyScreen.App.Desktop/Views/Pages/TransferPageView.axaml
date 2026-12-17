@@ -1,0 +1,121 @@
+﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.TransferPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="False" RowDefinitions="Auto,Auto,*" MinHeight="420">
+
+<StackPanel Margin="0,0,0,10">
+  <ui:TextBlock x:Name="XferTitleText" x:FieldModifier="public" Text="传输列表" FontWeight="SemiBold" FontSize="15"/>
+  <ui:TextBlock x:Name="XferHintText" x:FieldModifier="public"
+             Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
+             Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+</StackPanel>
+<!-- 传输操作：库工具条，无底色无边框 -->
+<ui:ToolBar Grid.Row="1" x:Name="XferToolBar" x:FieldModifier="public" Margin="0,0,0,8" HorizontalAlignment="Stretch"
+            Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
+            DisplayMode="Auto">
+  <ui:ToolBar.Items>
+    <ui:ToolBarItem x:Name="DirectTransferBtn" x:FieldModifier="public" Header="直接传输…" Click="DirectTransfer_Click">
+      <ui:ToolBarItem.Icon>
+        <ui:SymbolIcon Symbol="Upload" IconSize="16"/>
+      </ui:ToolBarItem.Icon>
+    </ui:ToolBarItem>
+    <ui:ToolBarItem x:Name="OpenInboxBtn" x:FieldModifier="public" Header="打开收件箱" Click="OpenInbox_Click">
+      <ui:ToolBarItem.Icon>
+        <ui:SymbolIcon Symbol="Message" IconSize="16"/>
+      </ui:ToolBarItem.Icon>
+    </ui:ToolBarItem>
+    <ui:ToolBarItem x:Name="ReceiveClipboardBtn" x:FieldModifier="public" Header="接收剪贴板文件" Click="ReceiveClipboardFiles_Click">
+      <ui:ToolBarItem.Icon>
+        <ui:SymbolIcon Symbol="Receive" IconSize="16"/>
+      </ui:ToolBarItem.Icon>
+    </ui:ToolBarItem>
+    <ui:ToolBarItem x:Name="ClearTransfersBtn" x:FieldModifier="public" Header="清除已完成" Click="ClearTransfers_Click">
+      <ui:ToolBarItem.Icon>
+        <ui:SymbolIcon Symbol="Delete" IconSize="16"/>
+      </ui:ToolBarItem.Icon>
+    </ui:ToolBarItem>
+  </ui:ToolBar.Items>
+</ui:ToolBar>
+<Border Grid.Row="2" Classes="cardList" MinHeight="200">
+  <DockPanel>
+    <!-- 表头与 Win/MAUI 对齐：方向/文件名/对端/大小/进度/状态/操作 -->
+    <Grid DockPanel.Dock="Top" Margin="10,8" Background="{DynamicResource SubtleBg}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="56"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="100"/>
+        <ColumnDefinition Width="90"/>
+        <ColumnDefinition Width="88"/>
+        <ColumnDefinition Width="40"/>
+      </Grid.ColumnDefinitions>
+      <ui:TextBlock x:Name="XferColDir" x:FieldModifier="public" Text="方向" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+      <ui:TextBlock x:Name="XferColName" x:FieldModifier="public" Grid.Column="1" Text="文件名" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+      <ui:TextBlock x:Name="XferColPeer" x:FieldModifier="public" Grid.Column="2" Text="对端" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+      <ui:TextBlock x:Name="XferColSize" x:FieldModifier="public" Grid.Column="3" Text="大小" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+      <ui:TextBlock x:Name="XferColStatus" x:FieldModifier="public" Grid.Column="4" Text="状态" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+      <ui:TextBlock x:Name="XferColAction" x:FieldModifier="public" Grid.Column="5" Text="操作" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+    </Grid>
+    <Panel>
+      <ui:ListBox x:Name="TransferList" x:FieldModifier="public" Classes="xferList" BorderThickness="0"
+               Background="{DynamicResource ListBg}">
+        <ListBox.ItemTemplate>
+          <!-- 关闭编译绑定，避免 VS 设计器把 Progress/Tag 误解析成 MC3104 -->
+          <DataTemplate x:DataType="models:TransferItem" x:CompileBindings="False">
+            <Grid>
+              <Border Classes="xferRowProgress"
+                      IsVisible="{Binding ShowProgressBackground}">
+                <Border.RenderTransform>
+                  <ScaleTransform ScaleX="{Binding ProgressFraction}"/>
+                </Border.RenderTransform>
+              </Border>
+              <Grid Margin="10,6">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="56"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="100"/>
+                  <ColumnDefinition Width="90"/>
+                  <ColumnDefinition Width="88"/>
+                  <ColumnDefinition Width="40"/>
+                </Grid.ColumnDefinitions>
+                <ui:TextBlock Text="{Binding DirectionText}" FontSize="12" VerticalAlignment="Center"/>
+                <ui:TextBlock Grid.Column="1" Text="{Binding FileName}" FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"
+                           Cursor="Hand" TextDecorations="Underline"
+                           PointerPressed="TransferFileName_PointerPressed"
+                           DoubleTapped="TransferFileName_DoubleTapped"
+                           ToolTip.Tip="打开所在文件夹"/>
+                <ui:TextBlock Grid.Column="2" Text="{Binding PeerName}" FontSize="12"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <ui:TextBlock Grid.Column="3" Text="{Binding SizeText}" FontSize="12" VerticalAlignment="Center"/>
+                <ui:TextBlock Grid.Column="4" Text="{Binding Status}" FontSize="12" VerticalAlignment="Center"/>
+                <ui:Button Grid.Column="5" Classes="icon-action" Tag="{Binding}"
+                        Click="DeleteTransfer_Click" ToolTip.Tip="删除"
+                        VerticalAlignment="Center" HorizontalAlignment="Center">
+                  <Viewbox Width="14" Height="14">
+                    <Path Fill="#EF4444" Data="{DynamicResource GeoDelete}"/>
+                  </Viewbox>
+                </ui:Button>
+              </Grid>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ui:ListBox>
+      <ui:TextBlock x:Name="TransferPlaceholder" x:FieldModifier="public"
+                 Text="暂无传输任务"
+                 Foreground="{DynamicResource Muted}"
+                 VerticalAlignment="Center"
+                 HorizontalAlignment="Center"
+                 IsHitTestVisible="False"/>
+    </Panel>
+  </DockPanel>
+</Border>
+
+</Grid>

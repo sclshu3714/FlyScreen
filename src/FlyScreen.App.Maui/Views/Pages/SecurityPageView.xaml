@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.SecurityPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             IsVisible="False">
+
+    <Grid.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </Grid.Resources>
+
+        <Border Style="{StaticResource Card}">
+            <VerticalStackLayout Spacing="12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <ui:TextBlock x:Name="SecurityTitleText" x:FieldModifier="public" Text="安全密钥" FontSize="15" FontAttributes="Bold"
+                       VerticalOptions="Center" LineBreakMode="TailTruncation" />
+                    <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                        <ui:Button x:Name="NewKeyBtn" x:FieldModifier="public" Text="生成新密钥" Appearance="Primary"
+                               Clicked="NewKey_Clicked" />
+                        <ui:Button x:Name="SyncKeyBtn" x:FieldModifier="public" Text="同步密钥" Appearance="Primary"
+                               Clicked="SyncKey_Clicked" />
+                    </HorizontalStackLayout>
+                </Grid>
+                <ui:SecurePasswordBox x:Name="KeyEntry" x:FieldModifier="public" HorizontalOptions="Fill" />
+                <ui:TextBlock x:Name="SecurityHintText" x:FieldModifier="public" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
+                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+                <ui:TextBlock x:Name="SecuritySyncHintText" x:FieldModifier="public"
+                   Text="生成或修改密钥后点「同步密钥」，布局内已连接与因密钥不同未连上的电脑都会收到并应用。"
+                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+            </VerticalStackLayout>
+        </Border>
+
+</Grid>

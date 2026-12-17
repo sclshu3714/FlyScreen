@@ -1,0 +1,119 @@
+﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.OptionsPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="False" RowDefinitions="*,Auto">
+
+<Border Classes="card" Margin="0,0,0,12">
+  <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*"
+        VerticalAlignment="Top"
+        SizeChanged="OptionsFeatGrid_SizeChanged">
+    <StackPanel x:Name="FeatColumn" x:FieldModifier="public" Margin="0,0,8,0" Spacing="2">
+      <ui:TextBlock x:Name="FeatTitleText" x:FieldModifier="public" Text="功能" FontWeight="SemiBold" Margin="0,0,0,6"/>
+      <ui:CheckBox x:Name="WrapMouseCheck" x:FieldModifier="public" Content="环形鼠标（首尾相连）"/>
+      <ui:CheckBox x:Name="ShareClipboardCheck" x:FieldModifier="public" Content="共享剪贴板"/>
+      <ui:CheckBox x:Name="TransferFileCheck" x:FieldModifier="public" Content="启用文件传输" Margin="20,3,0,3"/>
+      <ui:CheckBox x:Name="HideMouseCheck" x:FieldModifier="public" Content="隐藏光标"/>
+      <ui:CheckBox x:Name="DrawCursorCheck" x:FieldModifier="public" Content="绘制鼠标光标（预留）"/>
+      <ui:CheckBox x:Name="SameSubnetCheck" x:FieldModifier="public" Content="仅同网段连接"/>
+      <ui:CheckBox x:Name="ShowStatusCheck" x:FieldModifier="public" Content="显示状态消息"/>
+    </StackPanel>
+    <StackPanel x:Name="BehColumn" x:FieldModifier="public" Grid.Column="1" Margin="4,0" Spacing="2">
+      <ui:TextBlock x:Name="BehTitleText" x:FieldModifier="public" Text="行为" FontWeight="SemiBold" Margin="0,0,0,6"/>
+      <ui:CheckBox x:Name="AutoStartCheck" x:FieldModifier="public" Content="开机自动启动并连接"/>
+      <ui:CheckBox x:Name="BlockSaverCheck" x:FieldModifier="public" Content="阻止其他机器屏保"/>
+      <ui:CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" Content="全组空闲时允许睡眠" Margin="20,3,0,3"/>
+      <StackPanel Orientation="Horizontal" Margin="20,0,0,3" Spacing="4">
+        <ui:TextBlock x:Name="IdleActiveLabel" x:FieldModifier="public" Text="空闲判定" VerticalAlignment="Center"
+                   Foreground="{DynamicResource Muted}"/>
+        <ui:ComboBox x:Name="IdleActiveCombo" x:FieldModifier="public" Width="86" MinHeight="26" VerticalAlignment="Center"/>
+        <ui:TextBlock x:Name="IdleActiveUnitLabel" x:FieldModifier="public" Text="秒无输入视为离开" VerticalAlignment="Center"
+                   Foreground="{DynamicResource Muted}"/>
+      </StackPanel>
+      <ui:CheckBox x:Name="MoveRelCheck" x:FieldModifier="public" Content="相对移动鼠标"/>
+      <ui:CheckBox x:Name="BlockCornerCheck" x:FieldModifier="public" Content="屏幕四角阻挡切换"/>
+      <ui:CheckBox x:Name="EasyMouseCheck" x:FieldModifier="public" Content="轻松鼠标（移出边缘切换）"/>
+    </StackPanel>
+    <StackPanel x:Name="EdgeCrossColumn" x:FieldModifier="public" Grid.Column="2" Margin="8,0,0,0" Spacing="2">
+      <ui:TextBlock x:Name="EdgeCrossTitleText" x:FieldModifier="public" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,6"/>
+      <RadioButton x:Name="EdgeCrossBarrierRadio" x:FieldModifier="public" Content="无障碍" GroupName="EdgeCross"
+                   IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
+      <RadioButton x:Name="EdgeCrossDoubleRadio" x:FieldModifier="public" Content="双击" GroupName="EdgeCross"
+                   IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
+      <RadioButton x:Name="EdgeCrossSpeedRadio" x:FieldModifier="public" Content="极速" GroupName="EdgeCross"
+                   IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
+      <RadioButton x:Name="EdgeCrossHotkeyRadio" x:FieldModifier="public" Content="快捷键" GroupName="EdgeCross" Margin="0,0,0,6"
+                   IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
+      <ui:TextBlock x:Name="EdgeCrossTipText" x:FieldModifier="public" Text="" TextWrapping="Wrap"
+                 Foreground="{DynamicResource Muted}" FontSize="12"/>
+    </StackPanel>
+  </Grid>
+</Border>
+<Grid Grid.Row="1" ColumnDefinitions="*,12,260">
+  <Border Classes="card">
+    <StackPanel>
+      <ui:TextBlock Text="键盘快捷键" FontWeight="SemiBold" Margin="0,0,0,10"/>
+      <ui:TextBlock Text="切换机器（Ctrl+Alt+）" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,14" Spacing="4">
+        <RadioButton x:Name="HotF" x:FieldModifier="public" Content="F1–F4" GroupName="Sw" IsChecked="True"/>
+        <RadioButton x:Name="HotNum" x:FieldModifier="public" Content="1–4" GroupName="Sw"/>
+        <RadioButton x:Name="HotOff" x:FieldModifier="public" Content="禁用" GroupName="Sw"/>
+      </StackPanel>
+      <!-- 标签 Auto 完整显示；输入框 * 填满剩余，避免固定宽度被挤裁 -->
+      <Grid ColumnDefinitions="Auto,*,12,Auto,*" RowDefinitions="Auto,Auto">
+        <ui:TextBlock Text="显示设置 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,8"/>
+        <ui:TextBox x:Name="HkSettings" x:FieldModifier="public" Grid.Column="1" MaxLength="1" MinWidth="36" Height="32"
+                 Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,0,8"/>
+        <ui:TextBlock Grid.Column="3" Text="重新连接 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,8"/>
+        <ui:TextBox x:Name="HkReconnect" x:FieldModifier="public" Grid.Column="4" MaxLength="1" MinWidth="36" Height="32"
+                 Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,0,8"/>
+        <ui:TextBlock Grid.Row="1" Text="退出程序 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,0"/>
+        <ui:TextBox x:Name="HkExit" x:FieldModifier="public" Grid.Row="1" Grid.Column="1" MaxLength="1" MinWidth="36" Height="32"
+                 Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center"/>
+        <ui:TextBlock Grid.Row="1" Grid.Column="3" Text="锁定机器 (Ctrl+Alt+)" VerticalAlignment="Center" Margin="0,0,4,0"/>
+        <ui:TextBox x:Name="HkLock" x:FieldModifier="public" Grid.Row="1" Grid.Column="4" MaxLength="1" MinWidth="36" Height="32"
+                 Padding="4,0" TextAlignment="Center" VerticalContentAlignment="Center"/>
+      </Grid>
+    </StackPanel>
+  </Border>
+  <Border Grid.Column="2" Classes="card" Padding="16,16,16,20">
+    <StackPanel Spacing="10">
+      <ui:TextBlock x:Name="SysTitleText" x:FieldModifier="public" Text="系统设置" FontWeight="SemiBold"/>
+      <!-- 标签固定宽 + 控件同行垂直居中，三行标签左缘对齐 -->
+      <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+        <ui:TextBlock x:Name="SysStyleLabel" x:FieldModifier="public" Text="样式" VerticalAlignment="Center"/>
+        <ui:ComboBox x:Name="ThemeCombo" x:FieldModifier="public" Grid.Column="1" HorizontalAlignment="Stretch"
+                  MinHeight="36" VerticalAlignment="Center"
+                  SelectionChanged="ThemeCombo_SelectionChanged"/>
+      </Grid>
+      <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+        <ui:TextBlock x:Name="SysLangLabel" x:FieldModifier="public" Text="语言" VerticalAlignment="Center"/>
+        <ui:ComboBox x:Name="LanguageCombo" x:FieldModifier="public" Grid.Column="1" HorizontalAlignment="Stretch"
+                  MinHeight="36" VerticalAlignment="Center"/>
+      </Grid>
+      <StackPanel x:Name="WallpaperPanel" x:FieldModifier="public" IsVisible="False" Spacing="6">
+        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+          <ui:TextBlock x:Name="SysWallpaperLabel" x:FieldModifier="public" Text="背景图" VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                      VerticalAlignment="Center">
+              <ui:Button x:Name="WallpaperPickBtn" x:FieldModifier="public" Classes="normal" Content="选择…"
+                         Click="WallpaperPick_Click"/>
+              <ui:Button x:Name="WallpaperClearBtn" x:FieldModifier="public" Classes="normal" Content="清除"
+                         Click="WallpaperClear_Click"/>
+          </StackPanel>
+        </Grid>
+        <ui:TextBlock x:Name="WallpaperPathText" x:FieldModifier="public" Text="未选择" Margin="64,0,0,0"
+                   TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Grid>
+
+</Grid>

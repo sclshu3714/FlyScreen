@@ -1,0 +1,107 @@
+﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.ToolsPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="False">
+
+<Border Classes="card" Padding="16">
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
+      <DockPanel LastChildFill="False">
+        <StackPanel Orientation="Horizontal" Spacing="0" DockPanel.Dock="Left">
+          <ui:TextBlock x:Name="ToolsTitleText" x:FieldModifier="public" Text="工具" FontSize="15" FontWeight="SemiBold"
+                     VerticalAlignment="Center"/>
+          <StackPanel x:Name="ToolsWorkspaceNavPanel" x:FieldModifier="public" Orientation="Horizontal" Spacing="0"
+                      VerticalAlignment="Center"/>
+        </StackPanel>
+        <ui:Button x:Name="ToolsImportBtn" x:FieldModifier="public" Content="导入" DockPanel.Dock="Right"
+                Padding="12,4" Click="ToolsImport_Click"/>
+      </DockPanel>
+      <ui:TextBlock x:Name="ToolsHintText" x:FieldModifier="public" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+      <ScrollViewer x:Name="ToolsShortcutHost" x:FieldModifier="public" HorizontalScrollBarVisibility="Auto"
+                    VerticalScrollBarVisibility="Disabled"
+                    MinHeight="72" HorizontalAlignment="Stretch">
+        <StackPanel x:Name="ToolsShortcutBar" x:FieldModifier="public" Orientation="Horizontal" Spacing="10"
+                    HorizontalAlignment="Left"/>
+      </ScrollViewer>
+    </StackPanel>
+    <Panel>
+    <ScrollViewer x:Name="ToolsCatalogHost" x:FieldModifier="public" HorizontalScrollBarVisibility="Disabled"
+                  SizeChanged="ToolsCatalogHost_SizeChanged">
+      <!-- VerticalAlignment=Top：避免 ScrollViewer 拉伸后 UniformGrid 把卡片沉底 -->
+      <ItemsControl x:Name="ToolsList" x:FieldModifier="public" VerticalAlignment="Top" HorizontalAlignment="Stretch">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <UniformGrid Columns="2" VerticalAlignment="Top"/>
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="tools:ToolCardRow" x:CompileBindings="False">
+            <Border Height="104" Margin="6" Cursor="Hand" CornerRadius="10"
+                    HorizontalAlignment="Stretch"
+                    BorderBrush="{DynamicResource Line}" BorderThickness="1" ClipToBounds="True"
+                    Background="{Binding VisualState, Converter={x:Static local:ToolCardBgConverter.Instance}}"
+                    PointerPressed="ToolCard_PointerPressed"
+                    PointerEntered="ToolCard_PointerEntered"
+                    PointerExited="ToolCard_PointerExited"
+                    Tag="{Binding}">
+              <Panel>
+                <Border Background="#93C5FD" Opacity="0.55"
+                        IsVisible="{Binding IsInstalling}" RenderTransformOrigin="0,0.5">
+                  <Border.RenderTransform>
+                    <ScaleTransform ScaleX="{Binding InstallProgressRatio}"/>
+                  </Border.RenderTransform>
+                </Border>
+                <Border Classes="toolCardHoverWash" Background="{DynamicResource BlueHover}"
+                        Opacity="0.32" IsVisible="False" IsHitTestVisible="False" CornerRadius="10"/>
+                <Grid Margin="12,10,8,10" ColumnDefinitions="48,*,28">
+                  <Border Width="48" Height="48" CornerRadius="10" VerticalAlignment="Center"
+                          BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                          Background="{DynamicResource SubtleBg}">
+                    <Image Width="36" Height="36" Stretch="Uniform"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Source="{Binding IconKey, Converter={x:Static helpers:ToolIconKeyToBitmapConverter.Instance}}"/>
+                  </Border>
+                  <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center" Spacing="4">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <ui:TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"
+                                 TextTrimming="CharacterEllipsis"/>
+                      <ui:TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{DynamicResource Muted}"
+                                 VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ui:TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource Muted}"
+                               TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                  <ui:Button Grid.Column="2" Width="28" Height="28"
+                          VerticalAlignment="Top" HorizontalAlignment="Right"
+                          Padding="0"
+                          Background="Transparent" BorderThickness="0"
+                          Foreground="{DynamicResource Muted}"
+                          ToolTip.Tip="更多操作"
+                          Click="ToolCardMore_Click">
+                    <Viewbox Width="16" Height="16">
+                      <Path Data="{DynamicResource GeoEllipsis}" Fill="{DynamicResource Muted}"/>
+                    </Viewbox>
+                  </ui:Button>
+                </Grid>
+              </Panel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <ContentControl x:Name="ToolsWorkspaceHost" x:FieldModifier="public" IsVisible="False"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    </Panel>
+  </DockPanel>
+</Border>
+
+</Grid>

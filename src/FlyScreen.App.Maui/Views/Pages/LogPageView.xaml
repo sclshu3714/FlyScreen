@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.LogPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             IsVisible="False">
+
+    <Grid.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </Grid.Resources>
+
+        <Border Style="{StaticResource Card}" Padding="12">
+            <Grid RowDefinitions="Auto,Auto,Auto,*">
+                <ui:TextBlock x:Name="LogTitleText" x:FieldModifier="public" Text="日志" FontSize="15" FontAttributes="Bold"
+                   VerticalOptions="Center" Margin="0,0,0,4" />
+                <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="3" Margin="0,0,0,6">
+                    <Picker x:Name="LogLevelFilter" x:FieldModifier="public" WidthRequest="96" HeightRequest="34"
+                        MinimumHeightRequest="34" FontSize="13" VerticalOptions="Center"
+                        SelectedIndexChanged="LogFilter_Changed" />
+                    <ui:ToolBar x:Name="LogToolBar" x:FieldModifier="public" Grid.Column="1" DisplayMode="Auto"
+                            ButtonAppearance="Transparent" />
+                </Grid>
+                <VerticalStackLayout Grid.Row="2" Spacing="2" Margin="0,0,0,8">
+                    <ui:TextBlock x:Name="LogPageText" x:FieldModifier="public" TextColor="{DynamicResource Muted}" FontSize="12"
+                       LineBreakMode="WordWrap" />
+                    <ui:TextBlock x:Name="LogHintText" x:FieldModifier="public" Text="收录运行中的状态与错误。新记录在底部。"
+                       TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+                <!-- SelectionMode=None：Win 平台 Multiple 会自带复选框；自绘高亮点选多选 -->
+                <CollectionView x:Name="LogList" x:FieldModifier="public" Grid.Row="3" SelectionMode="None"
+                            Scrolled="LogList_Scrolled">
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="6,4" Margin="0,1"
+                                MinimumHeightRequest="28"
+                                BackgroundColor="{Binding RowBg}"
+                                StrokeThickness="0">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="LogRow_Tapped" NumberOfTapsRequired="1" />
+                                </Border.GestureRecognizers>
+                                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                                    <ui:TextBlock Text="{Binding TimeText}"
+                                       FontSize="12"
+                                       TextColor="{DynamicResource Muted}"
+                                       VerticalOptions="Center"
+                                       VerticalTextAlignment="Center" />
+                                    <ui:TextBlock Grid.Column="1"
+                                       Text="{Binding LevelText}"
+                                       FontSize="12"
+                                       FontAttributes="Bold"
+                                       MinimumWidthRequest="40"
+                                       TextColor="{Binding Level, Converter={StaticResource LogLevelColorConverter}}"
+                                       VerticalOptions="Center"
+                                       VerticalTextAlignment="Center" />
+                                    <ui:TextBlock Grid.Column="2"
+                                       Text="{Binding Message}"
+                                       FontSize="12"
+                                       TextColor="{DynamicResource Text}"
+                                       LineBreakMode="WordWrap"
+                                       VerticalOptions="Center"
+                                       VerticalTextAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Grid>
+        </Border>
+
+</Grid>

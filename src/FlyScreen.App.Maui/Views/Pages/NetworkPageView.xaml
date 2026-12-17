@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.NetworkPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
+
+    <Grid.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </Grid.Resources>
+
+        <HorizontalStackLayout x:Name="NetworkBreadcrumbHost" x:FieldModifier="public" />
+        <Grid Grid.Row="1">
+            <Border x:Name="PanelConnConfig" x:FieldModifier="public" Style="{StaticResource Card}">
+                <views:ConnectionConfigView x:Name="ConnConfigView" x:FieldModifier="public" />
+            </Border>
+            <Border x:Name="PanelDeviceMgmt" x:FieldModifier="public" Style="{StaticResource Card}" IsVisible="False">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                    <VerticalStackLayout Spacing="4">
+                        <ui:TextBlock x:Name="DiscoveryTitleText" x:FieldModifier="public" Text="设备管理" FontSize="15" FontAttributes="Bold" />
+                        <ui:TextBlock x:Name="DiscoveryHintText" x:FieldModifier="public"
+                           Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
+                           TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                    <!-- Auto：图文 → 仅图标 → 更多（窄屏不再裁切「服务」等） -->
+                    <ui:ToolBar Grid.Row="1" x:Name="DeviceMgmtToolBar" x:FieldModifier="public" HorizontalOptions="Fill" Padding="0"
+                            DisplayMode="Auto" BackgroundColor="Transparent" ButtonAppearance="Secondary">
+                        <ui:ToolBarItem x:Name="RefreshDiscoveryBtn" x:FieldModifier="public" Header="刷新发现" HeightRequest="34"
+                                    Clicked="RefreshDiscovery_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Refresh" IconSize="14" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="DevFilterAll" x:FieldModifier="public" Header="全部" Appearance="SoftPrimary"
+                                    HeightRequest="34" Clicked="DevFilter_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="List" IconSize="14" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="DevFilterLocal" x:FieldModifier="public" Header="本地" HeightRequest="34"
+                                    Clicked="DevFilter_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Computer" IconSize="14" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="DevFilterRemote" x:FieldModifier="public" Header="远程" HeightRequest="34"
+                                    Clicked="DevFilter_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Connect" IconSize="14" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                        <ui:ToolBarItem x:Name="DevFilterService" x:FieldModifier="public" Header="服务" HeightRequest="34"
+                                    Clicked="DevFilter_Clicked">
+                            <ui:ToolBarItem.Icon>
+                                <ui:SymbolIcon Symbol="Network" IconSize="14" />
+                            </ui:ToolBarItem.Icon>
+                        </ui:ToolBarItem>
+                    </ui:ToolBar>
+                    <Border Grid.Row="2" Stroke="{DynamicResource Line}" StrokeThickness="1"
+                        BackgroundColor="{DynamicResource ListBg}"
+                        StrokeShape="RoundRectangle 8" Padding="0">
+                        <Grid RowDefinitions="Auto,Auto,*">
+                            <Grid x:Name="DevListHeaderGrid" x:FieldModifier="public" Padding="12,8" ColumnDefinitions="1.4*,70,1.2*,1.6*,96"
+                              BackgroundColor="{DynamicResource ListBg}">
+                                <ui:TextBlock x:Name="DevColName" x:FieldModifier="public" Text="设备名称" FontSize="12" FontAttributes="Bold"
+                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                <ui:TextBlock x:Name="DevColKind" x:FieldModifier="public" Grid.Column="1" Text="类型" FontSize="12" FontAttributes="Bold"
+                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                <ui:TextBlock x:Name="DevColAddr" x:FieldModifier="public" Grid.Column="2" Text="地址" FontSize="12" FontAttributes="Bold"
+                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                <ui:TextBlock x:Name="DevColStatus" x:FieldModifier="public" Grid.Column="3" Text="状态" FontSize="12" FontAttributes="Bold"
+                                   TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
+                                <ui:TextBlock x:Name="DevColOp" x:FieldModifier="public" Grid.Column="4" Text="操作" FontSize="12" FontAttributes="Bold"
+                                   TextColor="{DynamicResource Muted}" HorizontalTextAlignment="End" VerticalOptions="Center" />
+                            </Grid>
+                            <Border Grid.Row="1" HeightRequest="1" StrokeThickness="0"
+                                BackgroundColor="{DynamicResource Line}" HorizontalOptions="Fill" />
+                            <ScrollView Grid.Row="2">
+                                <VerticalStackLayout x:Name="DeviceInventoryList" x:FieldModifier="public" Spacing="0">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate>
+                                            <VerticalStackLayout Spacing="0">
+                                                <Grid Padding="12,10" ColumnDefinitions="1.4*,70,1.2*,1.6*,96">
+                                                    <Grid.Behaviors>
+                                                        <helpers:RowHoverBehavior />
+                                                    </Grid.Behaviors>
+                                                    <ui:TextBlock Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                    <ui:TextBlock Grid.Column="1" Text="{Binding KindLabel}" FontAttributes="Bold"
+                                                       TextColor="{DynamicResource Success}" VerticalOptions="Center">
+                                                        <Label.Triggers>
+                                                            <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                     Value="{x:Static models:DeviceInventoryItem.KindRemote}">
+                                                                <Setter Property="TextColor" Value="{DynamicResource Blue}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                     Value="{x:Static models:DeviceInventoryItem.KindService}">
+                                                                <Setter Property="TextColor" Value="{DynamicResource Warn}" />
+                                                            </DataTrigger>
+                                                        </Label.Triggers>
+                                                    </ui:TextBlock>
+                                                    <ui:TextBlock Grid.Column="2" Text="{Binding Address}" TextColor="{DynamicResource Muted}"
+                                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                    <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
+                                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                    <Grid Grid.Column="4" ColumnDefinitions="*,6,*"
+                                                      VerticalOptions="Center" MinimumHeightRequest="36">
+                                                        <Border IsVisible="{Binding PrimaryActionVisible}"
+                                                            BackgroundColor="{DynamicResource BlueSoft}"
+                                                            Stroke="{DynamicResource Blue}" StrokeThickness="1"
+                                                            StrokeShape="RoundRectangle 6"
+                                                            HeightRequest="32" MinimumWidthRequest="32"
+                                                            Padding="0" HorizontalOptions="Fill">
+                                                            <Border.Triggers>
+                                                                <DataTrigger TargetType="Border" Binding="{Binding PrimaryActionStretch}" Value="True">
+                                                                    <Setter Property="Grid.ColumnSpan" Value="3" />
+                                                                </DataTrigger>
+                                                            </Border.Triggers>
+                                                            <Border.GestureRecognizers>
+                                                                <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                                  Tapped="DevicePrimaryAction_Tapped" />
+                                                            </Border.GestureRecognizers>
+                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                              InputTransparent="True"
+                                                              Fill="{DynamicResource Blue}"
+                                                              HorizontalOptions="Center" VerticalOptions="Center"
+                                                              Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
+                                                        </Border>
+                                                        <Border Grid.Column="2"
+                                                            IsVisible="{Binding SecondaryActionVisible}"
+                                                            BackgroundColor="{DynamicResource WarnSoft}"
+                                                            Stroke="{DynamicResource Warn}" StrokeThickness="1"
+                                                            StrokeShape="RoundRectangle 6"
+                                                            HeightRequest="32" MinimumWidthRequest="32"
+                                                            Padding="0" HorizontalOptions="Fill">
+                                                            <Border.GestureRecognizers>
+                                                                <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                                  Tapped="DeviceSecondaryAction_Tapped" />
+                                                            </Border.GestureRecognizers>
+                                                            <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
+                                                              InputTransparent="True"
+                                                              Fill="{DynamicResource Warn}"
+                                                              HorizontalOptions="Center" VerticalOptions="Center"
+                                                              Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
+                                                        </Border>
+                                                    </Grid>
+                                                </Grid>
+                                                <Border HeightRequest="1" StrokeThickness="0"
+                                                    BackgroundColor="{DynamicResource Line}" HorizontalOptions="Fill" />
+                                            </VerticalStackLayout>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </ScrollView>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+        <ui:TextBlock x:Name="NicHintText" x:FieldModifier="public" IsVisible="False" />
+
+</Grid>

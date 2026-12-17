@@ -1,0 +1,34 @@
+﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.HelpPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="False" RowDefinitions="Auto,*" MinHeight="420">
+
+<Border Classes="card" Padding="12,10" Margin="0,0,0,10">
+  <StackPanel Spacing="10">
+    <StackPanel Orientation="Horizontal" Spacing="8">
+        <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Classes="normal" Content="帮助文本" Click="HelpDoc_Click"/>
+        <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click"/>
+        <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click"/>
+        <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Classes="softWarn" Content="重置服务"
+                   Click="HelpResetService_Click"/>
+    </StackPanel>
+    <ui:ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" Height="10" Minimum="0" Maximum="100"
+                 IsVisible="False" Foreground="{DynamicResource Blue}"/>
+  </StackPanel>
+</Border>
+<Border Grid.Row="1" Classes="card" Padding="4">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                Padding="12,10">
+    <StackPanel x:Name="HelpContent" x:FieldModifier="public" Spacing="0"/>
+  </ScrollViewer>
+</Border>
+
+</Grid>

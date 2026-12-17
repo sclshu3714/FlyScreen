@@ -1,0 +1,158 @@
+<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.LayoutPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:conv="using:FlyScreen.DesktopUi.Converters"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="True" MinHeight="420">
+
+<Border Classes="card" MinHeight="260">
+  <Grid RowDefinitions="Auto,Auto,*">
+    <!-- Dock=Right 须先于填充子项声明，否则 LastChildFill 会把分段控件拉满 -->
+    <DockPanel Margin="0,0,0,8" LastChildFill="True">
+      <!-- 布局模式：库按钮组（1×4 / 2×2 二选一） -->
+      <ui:ButtonGroup x:Name="LayoutSeg" x:FieldModifier="public" DockPanel.Dock="Right" Orientation="Horizontal"
+                      Spacing="8" VerticalAlignment="Center">
+        <ui:ButtonGroup.Items>
+          <ui:Button x:Name="LayoutSegOneBtn" x:FieldModifier="public" Content="1×4" Appearance="SoftPrimary"
+                     Padding="14,0" Click="LayoutSegOne_Click"/>
+          <ui:Button x:Name="LayoutSegTwoBtn" x:FieldModifier="public" Content="2×2" Appearance="Secondary"
+                     Padding="14,0" Click="LayoutSegTwo_Click"/>
+        </ui:ButtonGroup.Items>
+      </ui:ButtonGroup>
+      <ui:TextBlock Text="电脑布局" FontSize="15" FontWeight="SemiBold"
+                 VerticalAlignment="Center" HorizontalAlignment="Left"/>
+    </DockPanel>
+    <ui:TextBlock Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,10"
+               Text="格子代表真实摆放位置。单击选中，按住拖拽互换，双击移除对端。添加/移除后点「应用」会同步到已连接电脑。"/>
+    <Grid Grid.Row="2" RowDefinitions="Auto,*" MinHeight="180">
+      <!-- 布局操作：库工具条，置于矩阵上方左侧，透明底无边框 -->
+      <DockPanel Margin="0,0,0,8">
+        <ui:ToolBar x:Name="LayoutActionsBar" x:FieldModifier="public" DisplayMode="Auto" HorizontalAlignment="Stretch"
+                    Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0">
+          <ui:ToolBar.Items>
+            <ui:ToolBarItem x:Name="AddMachineBtn" x:FieldModifier="public" Header="添加电脑" Click="AddMachine_Click">
+              <ui:ToolBarItem.Icon>
+                <ui:SymbolIcon Symbol="Add" IconSize="16"/>
+              </ui:ToolBarItem.Icon>
+            </ui:ToolBarItem>
+            <ui:ToolBarItem x:Name="RemoveMachineBtn" x:FieldModifier="public" Header="移除电脑" Click="RemoveSelectedMachine_Click">
+              <ui:ToolBarItem.Icon>
+                <ui:SymbolIcon Symbol="Delete" IconSize="16"/>
+              </ui:ToolBarItem.Icon>
+            </ui:ToolBarItem>
+            <ui:ToolBarItem x:Name="ReconnectBtn" x:FieldModifier="public" Header="刷新连接" Click="Reconnect_Click">
+              <ui:ToolBarItem.Icon>
+                <ui:SymbolIcon Symbol="Refresh" IconSize="16"/>
+              </ui:ToolBarItem.Icon>
+            </ui:ToolBarItem>
+          </ui:ToolBar.Items>
+        </ui:ToolBar>
+      </DockPanel>
+      <Border Grid.Row="1" Background="{DynamicResource MatrixBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+              CornerRadius="10" Padding="4">
+        <ItemsControl x:Name="MachineMatrix" x:FieldModifier="public">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Rows="2" Columns="2"/>
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="models:MachineSlot">
+              <Border Classes="slot"
+                      Classes.selected="{Binding IsSelected}"
+                      Classes.local="{Binding IsLocal}"
+                      Classes.empty="{Binding IsEmpty}"
+                      Cursor="Hand"
+                      PointerPressed="SlotCard_PointerPressed"
+                      PointerMoved="SlotCard_PointerMoved"
+                      PointerReleased="SlotCard_PointerReleased"
+                      PointerCaptureLost="SlotCard_PointerCaptureLost"
+                      DragDrop.AllowDrop="True">
+                <Grid Margin="4">
+                  <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid>
+                      <ui:TextBlock Text="{Binding PositionLabel}" FontSize="11" Foreground="{DynamicResource Muted}"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 IsHitTestVisible="False"/>
+                      <ui:Button Width="28" Height="28" Padding="0"
+                              Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top"
+                              IsVisible="{Binding ShowAsRemotePrimary}"
+                              Click="RemoteShadowMenu_Click">
+                        <Viewbox Width="16" Height="16">
+                          <Path Data="{DynamicResource GeoEllipsis}" Fill="{DynamicResource Muted}"/>
+                        </Viewbox>
+                      </ui:Button>
+                    </Grid>
+                    <Border Width="36" Height="24" Background="#1F2937" CornerRadius="3" HorizontalAlignment="Center"
+                            BorderBrush="#111827" BorderThickness="2" IsHitTestVisible="False">
+                      <Border Background="#60A5FA" Margin="3" CornerRadius="2" Opacity="0.4"/>
+                    </Border>
+                    <ui:TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
+                               TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                               IsHitTestVisible="False"/>
+                    <Panel HorizontalAlignment="Center">
+                      <TextBlock Text="{Binding CardStatus}"
+                                 FontFamily="Segoe UI Variable, Segoe UI, Microsoft YaHei UI"
+                                 FontWeight="SemiBold" FontSize="11" TextAlignment="Center"
+                                 IsHitTestVisible="False"
+                                 Foreground="{Binding Converter={x:Static conv:SlotStatusBrushConverter.Instance}}"
+                                 IsVisible="{Binding ShowStatusPlain}"/>
+                      <ui:Button Classes="slotRetry"
+                              Content="{Binding CardStatus}"
+                              IsVisible="{Binding ShowRetryConnect}"
+                              Click="SlotRetryConnect_Click"/>
+                    </Panel>
+                    <ui:TextBlock Text="{Binding CardEdgeHint}" Foreground="{DynamicResource Blue}"
+                               FontSize="10" TextAlignment="Center"
+                               IsVisible="{Binding ShowHostHint}" IsHitTestVisible="False"/>
+                    <ui:TextBlock Text="{Binding CardHostHint}" Foreground="{DynamicResource Muted}"
+                               FontSize="10" TextAlignment="Center"
+                               IsVisible="{Binding ShowHostHint}" IsHitTestVisible="False"/>
+                  </StackPanel>
+                  <Border VerticalAlignment="Bottom" MinHeight="78" Padding="8,10" CornerRadius="6"
+                          Background="{DynamicResource BlueSoft}"
+                          BorderBrush="{DynamicResource Blue}" BorderThickness="1"
+                          IsVisible="{Binding ShowRemoteSubCard}">
+                    <Grid RowDefinitions="Auto,*,Auto">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <ui:TextBlock Text="{Binding ActiveRemoteStatusText}" FontSize="10"
+                                   Foreground="{DynamicResource Success}" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Margin="0,0,4,0" IsHitTestVisible="False"/>
+                        <ui:Button Grid.Column="1" Width="28" Height="28" Padding="0"
+                                Background="Transparent"
+                                HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Click="RemoteShadowMenu_Click">
+                          <Viewbox Width="16" Height="16">
+                            <Path Data="{DynamicResource GeoEllipsis}" Fill="{DynamicResource Blue}"/>
+                          </Viewbox>
+                        </ui:Button>
+                      </Grid>
+                      <ui:TextBlock Grid.Row="1" Text="{Binding ActiveRemoteName}" FontSize="12"
+                                 FontWeight="SemiBold" Foreground="{DynamicResource Blue}"
+                                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                 Margin="0,4,0,0" IsHitTestVisible="False"/>
+                      <ui:TextBlock Grid.Row="2" Text="{Binding ActiveRemoteBindHint}" FontSize="9"
+                                 Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                 IsHitTestVisible="False"/>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+    </Grid>
+  </Grid>
+</Border>
+
+</Grid>
+

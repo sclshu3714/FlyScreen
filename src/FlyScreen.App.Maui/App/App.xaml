@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:conv="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             x:Class="FlyScreen.AppMaui.App">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ui:FlyTheme />
+      </ResourceDictionary.MergedDictionaries>
+      <conv:PercentToProgressConverter x:Key="PercentToProgress" />
+      <conv:LogLevelColorConverter x:Key="LogLevelColorConverter" />
+      <x:String x:Key="Str.Add">添加</x:String>
+      <x:String x:Key="Str.Delete">删除</x:String>
+      <x:String x:Key="Str.DeleteTip">删除此记录</x:String>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>
+

@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui.Views.Controls"
+             x:Class="FlyScreen.AppMaui.Views.Pages.PhoneTouchpadPage"
+             Title="触控板"
+             NavigationPage.HasNavigationBar="False"
+             BackgroundColor="{DynamicResource WinBg}">
+  <!-- 顶栏 + 按键区 + 触控板（键盘为系统输入法，内容直发对端不在本地累加） -->
+  <Grid RowDefinitions="Auto,*,2*" Padding="12" RowSpacing="10">
+
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+      <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+        <ui:TextBlock Text="玄鸟 · 触控板" FontSize="18" FontAttributes="Bold" />
+        <ui:TextBlock x:Name="StatusLabel" Text="连接桌面后即可控制"
+               TextColor="{DynamicResource Muted}" FontSize="11" LineBreakMode="TailTruncation" />
+      </VerticalStackLayout>
+
+      <ui:Button x:Name="KeyboardToggleBtn" Grid.Column="1" Text="键盘"
+              Appearance="Secondary"
+              MinimumWidthRequest="0" HeightRequest="34" Padding="12,0"
+              VerticalOptions="Center" Clicked="KeyboardToggle_Clicked" />
+
+      <!-- 对齐电脑端标题栏「投影」：手机无自定义标题栏，放在触控板顶栏 -->
+      <ui:Button x:Name="ProjectBtn" Grid.Column="2" Text="投影"
+              Appearance="Secondary"
+              MinimumWidthRequest="0" HeightRequest="34" Padding="12,0"
+              VerticalOptions="Center" Clicked="OpenProjection_Clicked" />
+
+      <ui:Button x:Name="BackBtn" Grid.Column="3" Text="返回"
+              Appearance="Secondary"
+              MinimumWidthRequest="0" HeightRequest="34" Padding="10,0"
+              VerticalOptions="Center" Clicked="Back_Clicked" />
+    </Grid>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+      <Border x:Name="LeftZone" BackgroundColor="{DynamicResource CardBg}"
+              Stroke="{DynamicResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 12">
+        <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="4"
+                             InputTransparent="True">
+          <ui:TextBlock Text="⬤" FontSize="10" TextColor="{DynamicResource Blue}"
+                 HorizontalTextAlignment="Center" />
+          <ui:TextBlock Text="左键" FontSize="15" FontAttributes="Bold"
+                 HorizontalTextAlignment="Center" />
+          <ui:TextBlock Text="点击" FontSize="11" TextColor="{DynamicResource Muted}"
+                 HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+      </Border>
+
+      <Border x:Name="WheelZone" Grid.Column="1" BackgroundColor="{DynamicResource CardBg}"
+              Stroke="{DynamicResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 12">
+        <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="2"
+                             InputTransparent="True">
+          <ui:TextBlock Text="↑" FontSize="14" TextColor="{DynamicResource Muted}"
+                 HorizontalTextAlignment="Center" />
+          <ui:TextBlock Text="滚轮" FontSize="15" FontAttributes="Bold"
+                 HorizontalTextAlignment="Center" />
+          <ui:TextBlock Text="轻点中键 · 上下滑滚轮" FontSize="11" TextColor="{DynamicResource Muted}"
+                 HorizontalTextAlignment="Center" />
+          <ui:TextBlock Text="↓" FontSize="14" TextColor="{DynamicResource Muted}"
+                 HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+      </Border>
+
+      <Border x:Name="RightZone" Grid.Column="2" BackgroundColor="{DynamicResource CardBg}"
+              Stroke="{DynamicResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 12">
+        <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="4"
+                             InputTransparent="True">
+          <ui:TextBlock Text="⬤" FontSize="10" TextColor="{DynamicResource Muted}"
+                 HorizontalTextAlignment="Center" />
+          <ui:TextBlock Text="右键" FontSize="15" FontAttributes="Bold"
+                 HorizontalTextAlignment="Center" />
+          <ui:TextBlock Text="点击" FontSize="11" TextColor="{DynamicResource Muted}"
+                 HorizontalTextAlignment="Center" />
+        </VerticalStackLayout>
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="2" BackgroundColor="{DynamicResource CardBg}"
+            Stroke="{DynamicResource Line}" StrokeThickness="1" StrokeShape="RoundRectangle 12"
+            Padding="0">
+      <Grid RowDefinitions="*,Auto">
+        <Grid x:Name="PadArea" BackgroundColor="Transparent">
+          <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center"
+                               Spacing="6" InputTransparent="True">
+            <ui:TextBlock Text="触控板" FontSize="16" FontAttributes="Bold"
+                   TextColor="{DynamicResource Muted}" HorizontalTextAlignment="Center" />
+            <ui:TextBlock Text="滑动移动 · 轻点=左键 · 「键盘」直发电脑"
+                   FontSize="12" TextColor="{DynamicResource Muted}"
+                   HorizontalTextAlignment="Center" />
+          </VerticalStackLayout>
+          <AbsoluteLayout x:Name="CursorLayer" InputTransparent="True">
+            <BoxView x:Name="CursorDot" Color="{DynamicResource Blue}"
+                     WidthRequest="14" HeightRequest="14" CornerRadius="7"
+                     AbsoluteLayout.LayoutBounds="0.5,0.5,14,14"
+                     AbsoluteLayout.LayoutFlags="PositionProportional" />
+          </AbsoluteLayout>
+        </Grid>
+
+        <!-- 仅作 IME 载体：输入后立刻发到对端并清空，不在本地保留文稿 -->
+        <Grid x:Name="KeyboardStrip" Grid.Row="1" IsVisible="False"
+              Padding="10,8" ColumnDefinitions="*,Auto" ColumnSpacing="8"
+              BackgroundColor="{DynamicResource SubtleBg}">
+          <!-- StyleClass=PhoneIme：Android 固定 ClassText，避免 Entry 默认 NoSuggestions 掐掉拼音候选 -->
+          <local:PhoneImeEntry x:Name="KeyboardEntry"
+                 StyleClass="PhoneIme"
+                 Placeholder="输入法/手写 → 直接发到电脑（本地不保留）"
+                 FontSize="15"
+                 HeightRequest="40"
+                 ReturnType="Default"
+                 IsTextPredictionEnabled="True"
+                 IsSpellCheckEnabled="True"
+                 BackgroundColor="Transparent"
+                 Completed="KeyboardEntry_Completed" />
+          <ui:Button Grid.Column="1" Text="收起" Appearance="Secondary"
+                  MinimumWidthRequest="56" Padding="10,0" Clicked="DismissKeyboard_Clicked" />
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
+</ContentPage>
+
+

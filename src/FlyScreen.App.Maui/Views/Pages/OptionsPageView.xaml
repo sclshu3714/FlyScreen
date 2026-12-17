@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<ScrollView x:Class="FlyScreen.AppMaui.Views.Pages.OptionsPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:FlyScreen.AppMaui"
+             xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
+             xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
+             xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:converters="clr-namespace:FlyScreen.AppMaui.Converters"
+             xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
+             xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
+             IsVisible="False" VerticalScrollBarVisibility="Never">
+
+    <ScrollView.Resources>
+        <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
+    </ScrollView.Resources>
+
+        <Grid x:Name="OptionsContentRoot" x:FieldModifier="public" RowDefinitions="*,Auto" RowSpacing="8" Padding="0,0,0,4">
+            <Border Style="{StaticResource Card}" Padding="12,8">
+                <!-- 宽屏三列；窄屏由 ApplyOptionsPlacement 改为单列堆叠 -->
+                <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto"
+                  ColumnSpacing="12" RowSpacing="8" VerticalOptions="Start">
+                    <VerticalStackLayout x:Name="FeatColumn" x:FieldModifier="public" Spacing="0">
+                        <ui:TextBlock x:Name="FeatTitleText" x:FieldModifier="public" Text="功能" FontAttributes="Bold" Margin="0,0,0,4" />
+                        <!-- Spacing=8；列勿锁死 20px（会裁掉勾选图标） -->
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="WrapMouseCheck" x:FieldModifier="public" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="WrapMouseLabel" x:FieldModifier="public" Text="环形鼠标（首尾相连）" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="ShareClipboardCheck" x:FieldModifier="public" IsChecked="True" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="ShareClipboardLabel" x:FieldModifier="public" Text="共享剪贴板" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
+                            <CheckBox x:Name="TransferFileCheck" x:FieldModifier="public" IsChecked="True" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="TransferFileLabel" x:FieldModifier="public" Text="启用文件传输" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="HideMouseCheck" x:FieldModifier="public" IsChecked="True" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="HideMouseLabel" x:FieldModifier="public" Text="隐藏光标" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="DrawCursorCheck" x:FieldModifier="public" IsChecked="True" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="DrawCursorLabel" x:FieldModifier="public" Text="绘制鼠标光标（预留）" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="SameSubnetCheck" x:FieldModifier="public" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="SameSubnetLabel" x:FieldModifier="public" Text="仅同网段连接" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="ShowStatusCheck" x:FieldModifier="public" IsChecked="True" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="ShowStatusLabel" x:FieldModifier="public" Text="显示状态消息" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout x:Name="BehColumn" x:FieldModifier="public" Grid.Column="1" Spacing="0">
+                        <ui:TextBlock x:Name="BehTitleText" x:FieldModifier="public" Text="行为" FontAttributes="Bold" Margin="0,0,0,4" />
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="AutoStartCheck" x:FieldModifier="public" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="AutoStartLabel" x:FieldModifier="public" Text="开机自动启动并连接" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="BlockSaverCheck" x:FieldModifier="public" IsChecked="True" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="BlockSaverLabel" x:FieldModifier="public" Text="阻止其他机器屏保" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
+                            <CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="ReleaseAllIdleLabel" x:FieldModifier="public" Text="全组空闲时允许睡眠" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="20,1,0,1">
+                            <ui:TextBlock x:Name="IdleActiveLabel" x:FieldModifier="public" Text="空闲判定" VerticalOptions="Center" FontSize="13" />
+                            <Picker x:Name="IdleActivePicker" x:FieldModifier="public" WidthRequest="92" HeightRequest="32" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="IdleActiveUnitLabel" x:FieldModifier="public" Text="秒" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="RelativeMouseCheck" x:FieldModifier="public" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="RelativeMouseLabel" x:FieldModifier="public" Text="相对移动鼠标" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="BlockCornersCheck" x:FieldModifier="public" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="BlockCornersLabel" x:FieldModifier="public" Text="屏幕四角阻挡切换" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="EasyMouseCheck" x:FieldModifier="public" IsChecked="True" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="EasyMouseLabel" x:FieldModifier="public" Text="轻松鼠标（移出边缘切换）" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <!-- Android / iOS：通知注入。Grid 约束文本列宽，HorizontalStack 无限宽导致 WordWrap 失效 -->
+                        <Grid x:Name="NotifyInjectRow" x:FieldModifier="public" IsVisible="False"
+                          ColumnDefinitions="Auto,*" ColumnSpacing="4"
+                          MinimumHeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="NotifyInjectCheck" x:FieldModifier="public" VerticalOptions="Start" Margin="0,2,0,0"
+                                  CheckedChanged="NotifyInject_Changed" />
+                            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0">
+                                <ui:TextBlock x:Name="NotifyInjectLabel" x:FieldModifier="public" Text="通知注入（子程序后台保活）"
+                                   FontSize="13" LineBreakMode="WordWrap" />
+                                <ui:TextBlock x:Name="NotifyInjectTipLabel" x:FieldModifier="public"
+                                   Text="仅当有用户子程序运行时显示前台通知；无子程序时不占用通知栏。"
+                                   TextColor="{DynamicResource Muted}" FontSize="11"
+                                   LineBreakMode="WordWrap" />
+                            </VerticalStackLayout>
+                        </Grid>
+                        <!-- Android / iOS：无障碍注入（iOS 受系统限制，见 tip） -->
+                        <Grid x:Name="A11yInjectRow" x:FieldModifier="public" IsVisible="False"
+                          ColumnDefinitions="Auto,*" ColumnSpacing="4"
+                          MinimumHeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="A11yInjectCheck" x:FieldModifier="public" VerticalOptions="Start" Margin="0,2,0,0"
+                                  CheckedChanged="A11yInject_Changed" />
+                            <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0">
+                                <ui:TextBlock x:Name="A11yInjectLabel" x:FieldModifier="public" Text="无障碍注入（键鼠/程序控机）"
+                                   FontSize="13" LineBreakMode="WordWrap" />
+                                <ui:TextBlock x:Name="A11yInjectTipLabel" x:FieldModifier="public"
+                                   Text="与「玄鸟键鼠注入」是否正在运行一致。开=跳转系统设置；关=直接停用。"
+                                   TextColor="{DynamicResource Muted}" FontSize="11"
+                                   LineBreakMode="WordWrap" />
+                            </VerticalStackLayout>
+                        </Grid>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout x:Name="EdgeCrossColumn" x:FieldModifier="public" Grid.Column="2" Spacing="0"
+                                     HorizontalOptions="Fill">
+                        <ui:TextBlock x:Name="EdgeCrossTitleText" x:FieldModifier="public" Text="穿边模式" FontAttributes="Bold" Margin="0,0,0,4" />
+                        <!-- 独立列内纵向排列，避免窄列横排挤换行 -->
+                        <RadioButton x:Name="EdgeCrossBarrierRadio" x:FieldModifier="public" GroupName="EdgeCross"
+                                 IsChecked="True" FontSize="13" Margin="0,1"
+                                 CheckedChanged="EdgeCrossMode_Changed">
+                            <RadioButton.Content>
+                                <ui:TextBlock Text="无障碍" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                            </RadioButton.Content>
+                        </RadioButton>
+                        <RadioButton x:Name="EdgeCrossDoubleRadio" x:FieldModifier="public" GroupName="EdgeCross"
+                                 FontSize="13" Margin="0,1"
+                                 CheckedChanged="EdgeCrossMode_Changed">
+                            <RadioButton.Content>
+                                <ui:TextBlock Text="双击" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                            </RadioButton.Content>
+                        </RadioButton>
+                        <RadioButton x:Name="EdgeCrossSpeedRadio" x:FieldModifier="public" GroupName="EdgeCross"
+                                 FontSize="13" Margin="0,1"
+                                 CheckedChanged="EdgeCrossMode_Changed">
+                            <RadioButton.Content>
+                                <ui:TextBlock Text="极速" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                            </RadioButton.Content>
+                        </RadioButton>
+                        <RadioButton x:Name="EdgeCrossHotkeyRadio" x:FieldModifier="public" GroupName="EdgeCross"
+                                 FontSize="13" Margin="0,1,0,6"
+                                 CheckedChanged="EdgeCrossMode_Changed">
+                            <RadioButton.Content>
+                                <ui:TextBlock Text="快捷键" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                            </RadioButton.Content>
+                        </RadioButton>
+                        <!-- 宽度由 ConstrainEdgeCrossTipWidth 按列宽写入 WidthRequest，否则 WinUI 不换行 -->
+                        <ui:TextBlock x:Name="EdgeCrossTipText" x:FieldModifier="public" Text="" TextColor="{DynamicResource Muted}"
+                           FontSize="11" LineBreakMode="WordWrap" MaxLines="8"
+                           HorizontalOptions="Start" VerticalOptions="Start" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+
+            <Grid x:Name="OptionsBottomGrid" x:FieldModifier="public" Grid.Row="1" ColumnDefinitions="*,12,240" RowDefinitions="Auto,Auto" RowSpacing="8">
+                <Border x:Name="HotCard" x:FieldModifier="public" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout Spacing="4">
+                        <ui:TextBlock x:Name="HotTitleText" x:FieldModifier="public" Text="键盘快捷键" FontAttributes="Bold" />
+                        <ui:TextBlock x:Name="HotSwitchText" x:FieldModifier="public" Text="切换机器（Ctrl+Alt+）" TextColor="{DynamicResource Muted}" FontSize="12" />
+                        <!-- 勿用 FlexLayout：Maui-Win 显隐后 Wrap 高度常算错（留大块空白） -->
+                        <HorizontalStackLayout x:Name="HotSwitchRow" x:FieldModifier="public" Spacing="0" Margin="0,2,0,6">
+                            <RadioButton x:Name="HotF" x:FieldModifier="public" GroupName="SwHot" IsChecked="True" Margin="0,0,14,0"
+                                     VerticalOptions="Center">
+                                <RadioButton.Content>
+                                    <ui:TextBlock Text="F1–F4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                            <RadioButton x:Name="HotNum" x:FieldModifier="public" GroupName="SwHot" Margin="0,0,14,0"
+                                     VerticalOptions="Center">
+                                <RadioButton.Content>
+                                    <ui:TextBlock Text="1–4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                            <RadioButton x:Name="HotOff" x:FieldModifier="public" GroupName="SwHot" Margin="0"
+                                     VerticalOptions="Center">
+                                <RadioButton.Content>
+                                    <ui:TextBlock Text="禁用" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                        </HorizontalStackLayout>
+                        <!-- 标签 Auto；输入 * 填满。宽屏两列，窄屏由代码改单列 -->
+                        <Grid x:Name="HotKeysGrid" x:FieldModifier="public" ColumnDefinitions="Auto,*,12,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                          ColumnSpacing="4" RowSpacing="8" VerticalOptions="Center">
+                            <ui:TextBlock x:Name="HotSettingsLabel" x:FieldModifier="public" Text="显示设置 (Ctrl+Alt+)" VerticalOptions="Center" FontSize="12"
+                               LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeySettingsEntry" x:FieldModifier="public" Grid.Column="1" MaxLength="1" Text="M"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                            <ui:TextBlock x:Name="HotReconnectLabel" x:FieldModifier="public" Grid.Column="3" Text="重新连接 (Ctrl+Alt+)" VerticalOptions="Center"
+                               FontSize="12" LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeyReconnectEntry" x:FieldModifier="public" Grid.Column="4" MaxLength="1" Text="R"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                            <ui:TextBlock x:Name="HotExitLabel" x:FieldModifier="public" Grid.Row="1" Text="退出程序 (Ctrl+Alt+)" VerticalOptions="Center"
+                               FontSize="12" LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeyExitEntry" x:FieldModifier="public" Grid.Row="1" Grid.Column="1" MaxLength="1" Text="Q"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                            <ui:TextBlock x:Name="HotLockLabel" x:FieldModifier="public" Grid.Row="1" Grid.Column="3" Text="锁定机器 (Ctrl+Alt+)" VerticalOptions="Center"
+                               FontSize="12" LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeyLockEntry" x:FieldModifier="public" Grid.Row="1" Grid.Column="4" MaxLength="1" Text="L"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border x:Name="SysCard" x:FieldModifier="public" Grid.Column="2" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout Spacing="8">
+                        <ui:TextBlock x:Name="SysTitleText" x:FieldModifier="public" Text="系统设置" FontAttributes="Bold" />
+                        <!-- 标签固定宽，与选择框垂直居中同一行 -->
+                        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                            <ui:TextBlock x:Name="SysStyleLabel" x:FieldModifier="public" Text="样式" VerticalOptions="Center"
+                               VerticalTextAlignment="Center" />
+                            <Picker x:Name="ThemePicker" x:FieldModifier="public" Grid.Column="1"
+                                HeightRequest="36" MinimumHeightRequest="34"
+                                VerticalOptions="Center"
+                                ItemDisplayBinding="{Binding Display}"
+                                SelectedIndexChanged="ThemePicker_SelectedIndexChanged" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                            <ui:TextBlock x:Name="SysLangLabel" x:FieldModifier="public" Text="语言" VerticalOptions="Center"
+                               VerticalTextAlignment="Center" />
+                            <Picker x:Name="LanguagePicker" x:FieldModifier="public" Grid.Column="1"
+                                HeightRequest="36" MinimumHeightRequest="34"
+                                VerticalOptions="Center"
+                                ItemDisplayBinding="{Binding NativeName}" />
+                        </Grid>
+                        <VerticalStackLayout x:Name="WallpaperPanel" x:FieldModifier="public" IsVisible="False" Spacing="6">
+                            <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                                <ui:TextBlock x:Name="SysWallpaperLabel" x:FieldModifier="public" Text="背景图" VerticalOptions="Center"
+                                   VerticalTextAlignment="Center" />
+                                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                    <ui:Button x:Name="WallpaperPickBtn" x:FieldModifier="public" Text="选择…"
+                                           Appearance="SoftPrimary" HeightRequest="34"
+                                           Clicked="WallpaperPick_Clicked" />
+                                    <ui:Button x:Name="WallpaperClearBtn" x:FieldModifier="public" Text="清除"
+                                           Appearance="Secondary" HeightRequest="34"
+                                           Clicked="WallpaperClear_Clicked" />
+                                </HorizontalStackLayout>
+                            </Grid>
+                            <ui:TextBlock x:Name="WallpaperPathText" x:FieldModifier="public" Text="未选择" Margin="64,0,0,0"
+                               LineBreakMode="TailTruncation"
+                               TextColor="{DynamicResource Muted}"
+                               InputTransparent="True" />
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+            </Grid>
+        </Grid>
+
+</ScrollView>

@@ -1,0 +1,23 @@
+﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.AboutPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="False" MinHeight="420">
+
+<Border Classes="card" Padding="16">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+      <ui:TextBlock x:Name="AboutTitleText" x:FieldModifier="public" Text="关于" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12"/>
+      <StackPanel x:Name="AboutBodyHost" x:FieldModifier="public" Spacing="2"/>
+    </StackPanel>
+  </ScrollViewer>
+</Border>
+
+</Grid>

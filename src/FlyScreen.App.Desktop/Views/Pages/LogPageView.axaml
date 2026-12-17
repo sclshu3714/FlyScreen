@@ -1,0 +1,54 @@
+<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.LogPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:FlyScreen.Models"
+        xmlns:net="using:FlyScreen.Services.Network"
+        xmlns:diag="using:FlyScreen.Services"
+        xmlns:prog="using:FlyScreen.Services.Programs"
+        xmlns:tools="using:FlyScreen.Services.Tools"
+        xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
+        xmlns:local="using:FlyScreen.DesktopUi"
+        xmlns:conv="using:FlyScreen.DesktopUi.Converters"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        IsVisible="False" MinHeight="420">
+
+<Border Classes="card" Padding="16">
+  <DockPanel>
+    <ui:TextBlock x:Name="LogTitleText" x:FieldModifier="public" DockPanel.Dock="Top" Text="日志" FontSize="15" FontWeight="SemiBold"
+               VerticalAlignment="Center" Margin="0,0,0,6"/>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+      <ui:ComboBox x:Name="LogLevelFilter" x:FieldModifier="public" MinWidth="72" Width="96" DockPanel.Dock="Left"
+                VerticalAlignment="Center" SelectionChanged="LogFilter_Changed"/>
+      <ui:ToolBar x:Name="LogToolBar" x:FieldModifier="public" DisplayMode="Auto" HorizontalAlignment="Left"
+                  Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
+                  ButtonAppearance="Transparent"/>
+    </DockPanel>
+    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8" Spacing="2">
+      <ui:TextBlock x:Name="LogPageText" x:FieldModifier="public" FontSize="12" Foreground="{DynamicResource Muted}"
+                 TextWrapping="Wrap"/>
+      <ui:TextBlock x:Name="LogHintText" x:FieldModifier="public" Text="收录运行中的状态与错误。新记录在底部。"
+                 FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+    </StackPanel>
+    <ui:ListBox x:Name="LogList" x:FieldModifier="public" Classes="logList" Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
+             SelectionMode="Multiple" KeyDown="LogList_KeyDown">
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="diag:AppLogEntry">
+          <Grid Margin="0,2" ColumnDefinitions="Auto,Auto,*">
+            <ui:TextBlock Text="{Binding TimeText}" Margin="0,0,8,0"
+                       Foreground="{DynamicResource Muted}"
+                       FontFamily="Menlo, Monaco, Consolas, monospace"/>
+            <ui:TextBlock Grid.Column="1" Text="{Binding LevelText}" MinWidth="40"
+                       Margin="0,0,8,0" FontWeight="SemiBold"
+                       Foreground="{Binding Level, Converter={x:Static conv:LogLevelBrushConverter.Instance}}"/>
+            <ui:TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Text}"/>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ui:ListBox>
+  </DockPanel>
+</Border>
+
+</Grid>
+
+
