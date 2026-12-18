@@ -17,6 +17,7 @@
   var KINDS = ["lan", "overlay", "relay-node", "relay-node-via-service", "service", "signaling", "unreachable"];
   var REACHABLE = { "lan": 1, "overlay": 1, "relay-node": 1, "relay-node-via-service": 1, "service": 1 };
   var EDGE_BUDGET = 600;
+  var EDGE_INSET = 9;
 
   var S = null;
 
@@ -134,7 +135,7 @@
     var canvas = h("div", "topo-canvas");
     body.appendChild(canvas);
     var side = h("aside", "topo-side");
-    side.hidden = true;
+    side.hidden = false;
     body.appendChild(side);
     host.appendChild(body);
 
@@ -162,7 +163,7 @@
     return "~";
   }
 
-  function computeLayout(snap, width, minInner) {
+  function computeLayout(snap, width, minInner, availH) {
     var nodes = (snap.nodes || []).slice();
     var innerW = Math.max(minInner || 520, width - PAD * 2);
     var cols = Math.max(1, Math.floor((innerW + GAP_X) / (CARD_W + GAP_X)));
@@ -181,32 +182,53 @@
       return String(a.name).localeCompare(String(b.name), "zh-Hans-CN");
     });
 
-    var base = {};
-    nodes.forEach(function (n, i) {
-      var r = Math.floor(i / cols);
-      var c = i % cols;
-      var rowCount = Math.min(cols, nodes.length - r * cols);
-      var rowW = rowCount * CARD_W + (rowCount - 1) * GAP_X;
-      var x0 = PAD + Math.max(0, (innerW - rowW) / 2);
-      base[n.id] = { x: x0 + c * (CARD_W + GAP_X), y: GRID_TOP + r * (CARD_H + GAP_Y) };
-    });
-
     var rows = Math.max(1, Math.ceil(nodes.length / cols));
+    // 行距在高度富余时适度撑开（上限 +90 单位），避免少节点时整张图挤成一条细带
+    var rowStep = CARD_H + GAP_Y;
+    if (availH && rows > 1) {
+      var room = (availH - GRID_TOP - CARD_H - PAD - 6) / (rows - 1);
+      if (room > rowStep) rowStep = Math.min(room, rowStep + 90);
+    }
+    var base = {};
+    // 每行按**本行实际节点数**均匀铺满可用宽度：
+    // 节点少时整体摊开（连线有足够长度，不会被卡片压住），节点多时自然退化为等距栅格。
+    for (var r = 0; r < rows; r++) {
+      var rowNodes = nodes.slice(r * cols, r * cols + cols);
+      var n = rowNodes.length;
+      var step = n > 1 ? (innerW - CARD_W) / (n - 1) : 0;
+      var x0 = PAD + (n > 1 ? 0 : Math.max(0, (innerW - CARD_W) / 2));
+      for (var c = 0; c < n; c++) {
+        base[rowNodes[c].id] = { x: Math.round(x0 + c * step), y: Math.round(GRID_TOP + r * rowStep) };
+      }
+    }
+
     var widthOut = Math.max(innerW + PAD * 2, SERVICE_W + PAD * 2);
-    var heightOut = GRID_TOP + rows * CARD_H + (rows - 1) * GAP_Y + PAD + 6;
-    return { nodes: nodes, base: base, cols: cols, width: widthOut, height: heightOut };
+    // 底部额外留白：卡片之间的连线会向下绕行，留够空间否则弧线会被 viewBox 裁掉（看起来像断线）
+    var heightOut = GRID_TOP + (rows - 1) * rowStep + CARD_H + PAD + 46;
+    return { nodes: nodes, base: base, cols: cols, rows: rows, width: widthOut, height: heightOut };
   }
 
-  /** 全屏：在框内挑排版宽度，使 min(boxW/lw, boxH/lh) 最大，等价于「铺满且居中」。 */
+  /**
+   * 布局输入指纹：只有「节点集合 / 所属网络 / 全屏状态」变化才重排。
+   * 关键点：**不含画布实时宽度**。右侧信息栏展开会让画布变窄，若把宽度算进指纹，
+   * 点一下卡片就会换列数、整体重排（用户看到的"乱跳"）。宽度只在实际计算时取一次，
+   * 之后画布变窄就由 SVG 等比缩放吸收，卡片相对位置保持不变。
+   * 需要按新宽度重排时：重置布局 / 适应窗口 / 窗口 resize，显式清空指纹。
+   */
+  function layoutSig(snap) {
+    var parts = (snap.nodes || []).map(function (n) { return n.id + "~" + primaryNet(n); });
+    parts.sort();
+    return (S.full ? "fs|" : "nm|") + parts.join(",");
+  }
+
+  /** 布局宽度按 64px 分桶：滚动条出现/消失导致的几像素变化不该触发重排。 */
+  function layoutWidth(cw) {
+    return Math.max(520, Math.round((cw || 900) / 64) * 64);
+  }
+
+  /** 全屏：按画布宽高铺排，纵向不够就等比缩小；不做超过 1 倍的无脑放大（3 台设备被吹到 3 倍大很丑）。 */
   function pickLayout(snap, boxW, boxH) {
-    var best = null;
-    var max = Math.max(300, boxW);
-    for (var lw = 300; lw <= max; lw += 40) {
-      var L = computeLayout(snap, lw, 300);
-      var s = Math.min(boxW / L.width, boxH / L.height);
-      if (!best || s > best.s + 1e-6) best = { L: L, s: s };
-    }
-    return best ? best.L : computeLayout(snap, max, 300);
+    return computeLayout(snap, Math.max(520, boxW), 520, boxH);
   }
 
   function nodeBadge(node) {
@@ -241,15 +263,23 @@
     }
     var cw = S.refs.canvas.clientWidth || 900;
     var ch = S.refs.canvas.clientHeight || 0;
-    // 全屏时在可用宽度里挑一个「放大倍数最大」的排版宽度，再由 SVG 等比铺满并居中
-    var layout = S.full && ch > 80 ? pickLayout(snap, cw, ch) : computeLayout(snap, Math.max(520, cw));
+    var lw = layoutWidth(cw);
+    var sig = layoutSig(snap);
+    // 只有几何输入变了才重排：点选/取消点选、右侧栏开合、SSE 刷新都不动坐标
+    var layout;
+    if (S.layout && S.layoutSig === sig) {
+      layout = S.layout;
+    } else {
+      layout = S.full && ch > 80 ? pickLayout(snap, lw, ch) : computeLayout(snap, lw, 520, ch);
+      S.layoutSig = sig;
+    }
 
     S.layout = layout;
     S.pos = {};
     layout.nodes.forEach(function (n) {
       var o = (S.offsets[n.id] || { dx: 0, dy: 0 });
       var b = layout.base[n.id];
-      S.pos[n.id] = { x: b.x + (o.dx || 0), y: b.y + (o.dy || 0) };
+      S.pos[n.id] = { x: b.x + (o.dx || 0), y: b.y + (o.dy || 0), id: n.id };
     });
     S.byId = {};
     layout.nodes.forEach(function (n) { S.byId[n.id] = n; });
@@ -269,7 +299,9 @@
         id: "topo-arrow-" + id,
         viewBox: "0 0 10 10",
         refX: 9, refY: 5,
-        markerWidth: 6, markerHeight: 6,
+        markerWidth: 9, markerHeight: 9,
+        // 用 userSpaceOnUse：箭头大小只跟坐标系有关，不随 stroke-width 和整体缩放放大
+        markerUnits: "userSpaceOnUse",
         orient: "auto-start-reverse"
       }, defs);
       mk("path", { d: "M0,0 L10,5 L0,10 z", fill: "context-stroke" }, m);
@@ -370,17 +402,76 @@
     return { x: cx + dx * s, y: cy + dy * s };
   }
 
+  /** 二次贝塞尔上的点。 */
+  function curvePoint(a, mx, my, b, t) {
+    var mt = 1 - t;
+    return {
+      x: mt * mt * a.x + 2 * mt * t * mx + t * t * b.x,
+      y: mt * mt * a.y + 2 * mt * t * my + t * t * b.y
+    };
+  }
+
+  /** 这段曲线碰到几张卡片（两端卡片本身不算）：A↔C 的直连会被中间的 B 挡住，需要加大弯曲绕开。 */
+  function curveHitCount(a, mx, my, b, skipA, skipB, layout) {
+    var ids = Object.keys(S.pos || {});
+    var hits = 0;
+    var svc = serviceRect(layout);
+    if (svc && samplesInRect(a, mx, my, b, svc)) hits++;
+    for (var k = 0; k < ids.length; k++) {
+      var id = ids[k];
+      if (id === skipA || id === skipB) continue;
+      var p = S.pos[id];
+      if (samplesInRect(a, mx, my, b, { x: p.x - 12, y: p.y - 12, w: CARD_W + 24, h: CARD_H + 24 })) hits++;
+    }
+    return hits;
+  }
+
+  function samplesInRect(a, mx, my, b, r) {
+    for (var i = 1; i < 24; i++) {
+      var q = curvePoint(a, mx, my, b, i / 24);
+      if (q.x > r.x && q.x < r.x + r.w && q.y > r.y && q.y < r.y + r.h) return true;
+    }
+    return false;
+  }
+
+  /** 服务卡片也是视觉障碍：连线不要从它身上/边上穿过。 */
+  function serviceRect(layout) {
+    if (!layout) return null;
+    return { x: layout.width / 2 - SERVICE_W / 2 - 10, y: SERVICE_TOP - 8, w: SERVICE_W + 20, h: SERVICE_H + 16 };
+  }
+
   function edgePath(from, to, idx) {
     var c1 = { x: from.x + CARD_W / 2, y: from.y + CARD_H / 2 };
     var c2 = { x: to.x + CARD_W / 2, y: to.y + CARD_H / 2 };
     var a = rectExit(from, c2.x, c2.y);
     var b = rectExit(to, c1.x, c1.y);
+    // 端点内缩：箭头和线尾都留在卡片外面，否则会被后画的卡片盖住（看起来"连线被遮挡"）
+    var rawDx = b.x - a.x, rawDy = b.y - a.y;
+    var rawLen = Math.sqrt(rawDx * rawDx + rawDy * rawDy);
+    if (rawLen > EDGE_INSET * 2 + 2) {
+      var ux = rawDx / rawLen, uy = rawDy / rawLen;
+      a = { x: a.x + ux * EDGE_INSET, y: a.y + uy * EDGE_INSET };
+      b = { x: b.x - ux * EDGE_INSET, y: b.y - uy * EDGE_INSET };
+    }
     var dx = b.x - a.x, dy = b.y - a.y;
     var len = Math.sqrt(dx * dx + dy * dy) || 1;
-    var bend = Math.min(26, 5 + len / 40) * (idx % 2 === 0 ? 1 : -1);
-    var mx = (a.x + b.x) / 2 - (dy / len) * bend;
-    var my = (a.y + b.y) / 2 + (dx / len) * bend;
-    return "M" + a.x + "," + a.y + " Q" + mx + "," + my + " " + b.x + "," + b.y;
+    var baseBend = Math.min(26, 5 + len / 40);
+    // 首选向「下方」弯（卡片区下方通常是空的，往上是服务卡片和主干），
+    // 逐级加大弧度，取第一个不穿其它卡片的；都不行就用最大弧度兜底。
+    var primary = dx >= 0 ? 1 : -1;
+    var mags = [baseBend, baseBend * 2, baseBend * 3, baseBend * 4.4, baseBend * 6];
+    var bestMx = 0, bestMy = 0, bestHits = Infinity;
+    for (var i = 0; i < mags.length; i++) {
+      for (var s = 0; s < 2; s++) {
+        var bend = mags[i] * (s === 0 ? primary : -primary);
+        var cx = (a.x + b.x) / 2 - (dy / len) * bend;
+        var cy = (a.y + b.y) / 2 + (dx / len) * bend;
+        var hits = curveHitCount(a, cx, cy, b, from.id, to.id, S.layout);
+        if (hits === 0) { bestMx = cx; bestMy = cy; bestHits = 0; i = mags.length; break; }
+        if (hits < bestHits) { bestHits = hits; bestMx = cx; bestMy = cy; }
+      }
+    }
+    return "M" + a.x + "," + a.y + " Q" + bestMx + "," + bestMy + " " + b.x + "," + b.y;
   }
 
   function drawEdges() {
@@ -528,8 +619,10 @@
   function drawSide() {
     var side = S.refs.side;
     if (!S.selectedId || !S.byId || !S.byId[S.selectedId]) {
-      side.hidden = true;
-      side.innerHTML = "";
+      // 侧栏常驻（只换内容，不隐显）：它一收起来画布就变宽，SVG 跟着缩放，看起来就是"点一下整张图在动"。
+      side.hidden = false;
+      side.innerHTML = "<div class=\"topo-side-h\"><strong>" + esc(tt("topo.side.title")) + "</strong></div>"
+        + "<div class=\"topo-side-empty\">" + esc(tt("topo.side.empty")) + "</div>";
       return;
     }
     var node = S.byId[S.selectedId];
@@ -678,11 +771,13 @@
     if (!btn || !S) return;
     var act = btn.dataset.topoAct;
     if (act === "refresh") load(true);
-    else if (act === "fit") render();
+    // 「适应窗口」「重置布局」是用户显式要求重排的入口：清掉指纹强制按当前画布重算
+    else if (act === "fit") { S.layoutSig = ""; render(); }
     else if (act === "full") setFull(!S.full);
     else if (act === "reset") {
       S.offsets = {};
       saveOffsets(S.roomId, S.offsets);
+      S.layoutSig = "";
       render();
     }
   }
@@ -778,7 +873,8 @@
   function onResize() {
     if (!S) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { render(); }, 180);
+    // 窗口尺寸变化是显式的几何变化，允许重排一次
+    resizeTimer = setTimeout(function () { if (!S) return; S.layoutSig = ""; render(); }, 180);
   }
 
   /* ---------- 生命周期 ---------- */
@@ -828,6 +924,7 @@
       byId: {},
       pos: {},
       layout: null,
+      layoutSig: "",
       full: false,
       drag: null
     };

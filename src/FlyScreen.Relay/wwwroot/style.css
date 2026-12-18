@@ -955,6 +955,7 @@ html[data-theme="light"] .icon-card-menu {
   flex: 1 1 auto; min-width: 0; max-height: min(760px, max(320px, 72vh)); overflow: auto; position: relative;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
   overscroll-behavior: contain;
+  display: flex; flex-direction: column;
 }
 .topo-canvas.dragging { cursor: grabbing; }
 .topo-svg { display: block; width: 100%; height: auto; margin: 0 auto; user-select: none; touch-action: none; }
@@ -1035,6 +1036,7 @@ body.topo-fs-lock { overflow: hidden; }
   font-size: 1.05rem; line-height: 1; cursor: pointer; padding: 0 0.2rem;
 }
 .topo-side-sub { color: var(--muted); font-size: 0.72rem; margin-top: 0.15rem; }
+.topo-side-empty { color: var(--muted); font-size: 0.72rem; line-height: 1.6; margin-top: 0.5rem; }
 .topo-side-k {
   margin-top: 0.55rem; color: var(--muted); font-size: 0.68rem;
   text-transform: uppercase; letter-spacing: 0.03em;
