@@ -216,16 +216,32 @@ public partial class ProgramsPageView : Grid
         Host!.ProgMoreFlyout.TranslationX = 0;
         Host!.ProgMoreFlyout.TranslationY = 0;
         Host!.ProgMoreOverlay.IsVisible = true;
-        Dispatcher.Dispatch(() =>
+        _ = ShowProgMoreFlyoutAsync(anchor);
+    }
+
+    /// <summary>
+    /// 分帧定位：遮罩/菜单的 Handler 与布局要先就位，
+    /// 否则锚点坐标只能退化成累加估算（CollectionView 里会偏）。
+    /// </summary>
+    private async Task ShowProgMoreFlyoutAsync(View anchor)
+    {
+        try
         {
-            PositionProgMoreFlyout(anchor);
-            // 再排一帧确保 Width/坐标就绪后再显示
-            Dispatcher.Dispatch(() =>
+            for (var i = 0; i < 3; i++)
             {
+                await Task.Delay(i == 0 ? 1 : 16).ConfigureAwait(true);
+                if (!Host!.ProgMoreOverlay.IsVisible) return;
                 PositionProgMoreFlyout(anchor);
-                Host!.ProgMoreFlyout.Opacity = 1;
-            });
-        });
+                if (i >= 1 && Host!.ProgMoreFlyout.Width > 1 && Host!.ProgMoreFlyout.Height > 1)
+                    break;
+            }
+        }
+        catch
+        {
+            /* 定位失败时保持默认偏移 */
+        }
+        if (Host!.ProgMoreOverlay.IsVisible)
+            Host!.ProgMoreFlyout.Opacity = 1;
     }
 
     internal void PositionProgMoreFlyout(View anchor)
@@ -234,8 +250,12 @@ public partial class ProgramsPageView : Grid
         {
             var menuW = Host!.ProgMoreFlyout.Width > 1 ? Host!.ProgMoreFlyout.Width : 112;
             var menuH = Host!.ProgMoreFlyout.Height > 1 ? Host!.ProgMoreFlyout.Height : 160;
-            var pageW = Width > 1 ? Width : 800;
-            var pageH = Height > 1 ? Height : 600;
+            // 坐标是「相对 ProgMoreOverlay」的，边界也必须用遮罩自身尺寸（= 整个窗口可视区），
+            // 否则会拿本页 ContentView 的宽度去夹取，把菜单往左挤。
+            var pageW = Host!.ProgMoreOverlay.Width > 1 ? Host!.ProgMoreOverlay.Width : Width;
+            var pageH = Host!.ProgMoreOverlay.Height > 1 ? Host!.ProgMoreOverlay.Height : Height;
+            if (pageW <= 1) pageW = 800;
+            if (pageH <= 1) pageH = 600;
 
             var pagePos = GetAnchorInOverlay(anchor);
             // 菜单右对齐 ⋮ 按钮右缘，出现在按钮正下方
@@ -256,22 +276,30 @@ public partial class ProgramsPageView : Grid
         }
     }
 
-    /// <summary>锚点相对 Host!.ProgMoreOverlay 的 MAUI 坐标（DIP）。Android 用屏幕像素换算，避免 CollectionView 累加偏移错误。</summary>
+    /// <summary>
+    /// 锚点相对 ProgMoreOverlay（= 整个页面可视区）的 MAUI 坐标（DIP）。
+    /// Windows 走 WinUI 视觉树变换到窗口根、再减去遮罩原点；Android 用屏幕像素换算；
+    /// 两者都不成立时才退化为逐级累加。
+    /// </summary>
     internal Point GetAnchorInOverlay(View anchor)
     {
 #if ANDROID
         try
         {
-            if (anchor.Handler?.PlatformView is global::Android.Views.View av
-                && Host!.ProgMoreOverlay.Handler?.PlatformView is global::Android.Views.View ov)
+            if (anchor.Handler?.PlatformView is global::Android.Views.View av)
             {
                 var aLoc = new int[2];
-                var oLoc = new int[2];
                 av.GetLocationOnScreen(aLoc);
-                ov.GetLocationOnScreen(oLoc);
-                var density = DeviceDisplay.MainDisplayInfo.Density;
-                if (density <= 0) density = 1;
-                return new Point((aLoc[0] - oLoc[0]) / density, (aLoc[1] - oLoc[1]) / density);
+                var ov = Host!.ProgMoreOverlay.Handler?.PlatformView as global::Android.Views.View
+                         ?? Host!.Handler?.PlatformView as global::Android.Views.View;
+                if (ov != null)
+                {
+                    var oLoc = new int[2];
+                    ov.GetLocationOnScreen(oLoc);
+                    var density = DeviceDisplay.MainDisplayInfo.Density;
+                    if (density <= 0) density = 1;
+                    return new Point((aLoc[0] - oLoc[0]) / density, (aLoc[1] - oLoc[1]) / density);
+                }
             }
         }
         catch { /* fall through */ }
@@ -279,12 +307,20 @@ public partial class ProgramsPageView : Grid
 #if WINDOWS
         try
         {
-            if (anchor.Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement fe
-                && Host!.ProgMoreOverlay.Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement overlay)
+            if (anchor.Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement fe)
             {
-                var t = fe.TransformToVisual(overlay);
-                var p = t.TransformPoint(new Windows.Foundation.Point(0, 0));
-                return new Point(p.X, p.Y);
+                var a = fe.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+                double ox = 0, oy = 0;
+                // 遮罩铺满整个页面可视区；遮罩自身尚无平台元素时，用页面根元素的根坐标代替。
+                var basis = Host!.ProgMoreOverlay.Handler?.PlatformView as Microsoft.UI.Xaml.FrameworkElement
+                            ?? Host!.Handler?.PlatformView as Microsoft.UI.Xaml.FrameworkElement;
+                if (basis != null)
+                {
+                    var o = basis.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, 0));
+                    ox = o.X;
+                    oy = o.Y;
+                }
+                return new Point(a.X - ox, a.Y - oy);
             }
         }
         catch { /* fall through */ }
