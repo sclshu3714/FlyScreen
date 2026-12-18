@@ -6,6 +6,7 @@
              xmlns:local="clr-namespace:FlyScreen.AppMaui"
              xmlns:helpers="clr-namespace:FlyScreen.AppMaui.Helpers"
              xmlns:models="clr-namespace:FlyScreen.Models;assembly=FlyScreen.Core"
+             xmlns:loc="clr-namespace:FlyScreen.Helpers.Localization;assembly=FlyScreen.Core"
              xmlns:vm="clr-namespace:FlyScreen.AppMaui.ViewModels"
              xmlns:views="clr-namespace:FlyScreen.AppMaui.Views"
              xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
@@ -227,7 +228,9 @@
                         <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
                             <ui:TextBlock x:Name="SysLangLabel" x:FieldModifier="public" Text="语言" VerticalOptions="Center"
                                VerticalTextAlignment="Center" />
+                            <!-- x:DataType 给 ItemDisplayBinding 提供编译期类型（条目是 LanguageOption） -->
                             <Picker x:Name="LanguagePicker" x:FieldModifier="public" Grid.Column="1"
+                                x:DataType="loc:LanguageOption"
                                 HeightRequest="36" MinimumHeightRequest="34"
                                 VerticalOptions="Center"
                                 ItemDisplayBinding="{Binding NativeName}" />

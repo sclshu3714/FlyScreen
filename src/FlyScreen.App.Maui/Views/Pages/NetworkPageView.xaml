@@ -128,7 +128,7 @@
                                                     <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
                                                     <!-- 两个正方形小按钮槽：0=投影/唤醒（互斥），2=移除 -->
-                                                    <Grid Grid.Column="4" ColumnDefinitions="32,6,32" HorizontalAlignment="End"
+                                                    <Grid Grid.Column="4" ColumnDefinitions="32,6,32" HorizontalOptions="End"
                                                       VerticalOptions="Center" MinimumHeightRequest="36">
                                                         <Border IsVisible="{Binding PrimaryActionVisible}"
                                                             Grid.Column="0" WidthRequest="32"

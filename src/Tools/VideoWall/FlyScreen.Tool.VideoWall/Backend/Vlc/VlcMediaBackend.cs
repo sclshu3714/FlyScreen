@@ -88,7 +88,23 @@ public sealed class VlcMediaBackend : IMediaBackend, IDisposable
             };
         }
 
-        return await Task.Run(() => ProbeCore(endpoint, timeout.Token), timeout.Token).ConfigureAwait(false);
+        return await Task.Run(() =>
+        {
+            try
+            {
+                return ProbeCore(endpoint, timeout.Token);
+            }
+            catch (Exception ex)
+            {
+                FlyScreen.Services.AppLog.Warn($"视频墙：探测 LibVLC 初始化失败：{ex.Message}");
+                return new MediaProbeResult
+                {
+                    Ok = false,
+                    Error = VideoErrorCode.SourceUnsupported,
+                    Message = "LibVLC 原生库不可用（缺少 libvlc/plugins）"
+                };
+            }
+        }, timeout.Token).ConfigureAwait(false);
     }
 
     public async Task<CoverCaptureResult> CaptureCoverAsync(VideoEndpoint endpoint, CancellationToken ct = default)
@@ -235,19 +251,45 @@ public sealed class VlcMediaBackend : IMediaBackend, IDisposable
         };
     }
 
+    /// <summary>
+    /// 独立 LibVLC + vout=dummy；切勿设 MediaPlayer.Hwnd，否则会强制 Direct3D11 并弹出独立窗。
+    /// 原生库残缺时 <c>libvlc_new</c> 返回 null 会抛 <see cref="VLCException"/>，此处吞掉并返回 null，
+    /// 交由调用方转成友好错误（不可让它冒到 WinUI 未处理异常）。
+    /// </summary>
+    private static LibVLC? TryCreateStandaloneLibVlc()
+    {
+        try
+        {
+            return new LibVLC(
+                "--intf=dummy",
+                "--extraintf=",
+                "--vout=dummy",
+                "--aout=dummy",
+                "--no-audio",
+                "--no-video-title-show",
+                "--no-stats",
+                "--quiet",
+                "--verbose=-1");
+        }
+        catch (Exception ex)
+        {
+            FlyScreen.Services.AppLog.Warn($"视频墙：抓帧 LibVLC 初始化失败：{ex.Message}");
+            return null;
+        }
+    }
+
     private CoverCaptureResult CaptureCore(VideoEndpoint endpoint, CancellationToken ct)
     {
-        // 独立 LibVLC + vout=dummy；切勿设 MediaPlayer.Hwnd，否则会强制 Direct3D11 并弹出独立窗。
-        using var libVlc = new LibVLC(
-            "--intf=dummy",
-            "--extraintf=",
-            "--vout=dummy",
-            "--aout=dummy",
-            "--no-audio",
-            "--no-video-title-show",
-            "--no-stats",
-            "--quiet",
-            "--verbose=-1");
+        using var libVlc = TryCreateStandaloneLibVlc();
+        if (libVlc is null)
+        {
+            return new CoverCaptureResult
+            {
+                Ok = false,
+                Error = VideoErrorCode.SourceUnsupported,
+                Message = "LibVLC 原生库不可用（缺少 libvlc/plugins）"
+            };
+        }
         using var player = new MediaPlayer(libVlc);
         using var media = VlcMrlHelper.CreateMedia(libVlc, endpoint, new MediaPlayerOptions
         {

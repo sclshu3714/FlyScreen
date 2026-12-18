@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Runtime.InteropServices;
 using FlyScreen.Services;
 using LibVLCSharp.Shared;
@@ -50,12 +51,17 @@ internal static partial class VlcNativeBootstrap
                 }
 
                 var dir = ResolveLibVlcDirectory();
-                if (!string.IsNullOrEmpty(dir))
-                    Core.Initialize(dir);
-                else
-                    Core.Initialize();
+                if (string.IsNullOrEmpty(dir))
+                {
+                    // 绝不退回参数化 Initialize()：那会按 DLL 搜索路径随机绑到一份无 plugins 的
+                    // libvlc.dll，Initialize 成功、new LibVLC 却必失败。
+                    _available = false;
+                    AppLog.Warn("视频墙：未找到可用的 LibVLC 原生库目录（需 libvlc.dll + plugins）");
+                    return _available;
+                }
 
-                _available = true;
+                Core.Initialize(dir);
+                _available = SmokeTest(dir);
             }
             catch (Exception ex)
             {
@@ -64,6 +70,21 @@ internal static partial class VlcNativeBootstrap
             }
 
             return _available;
+        }
+    }
+
+    /// <summary>初始化后真起一个实例验证（plugins 缺失只会在这一刻暴露），让 IsAvailable 反映真实可用性。</summary>
+    private static bool SmokeTest(string dir)
+    {
+        try
+        {
+            using var probe = new LibVLC("--intf=dummy", "--extraintf=", "--vout=dummy", "--aout=dummy", "--no-audio", "--quiet", "--verbose=-1");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"视频墙：LibVLC 初始化自检失败（{dir}）：{ex.Message}");
+            return false;
         }
     }
 
@@ -76,7 +97,7 @@ internal static partial class VlcNativeBootstrap
 
         // 1) 已有稳定缓存 → 直接用（不锁 Installed）
         var cached = NativeCacheLibVlcDir;
-        if (File.Exists(Path.Combine(cached, nativeFile)))
+        if (IsUsableNativeDir(cached))
         {
             LastResolvedDirectory = cached;
             return cached;
@@ -128,6 +149,20 @@ internal static partial class VlcNativeBootstrap
     private static string NativeLibFileName
         => OperatingSystem.IsWindows() ? "libvlc.dll" : "libvlc.so";
 
+    /// <summary>
+    /// 目录是否可真正用于 <see cref="Core.Initialize"/>：
+    /// 除了 <c>libvlc.dll</c>，Windows 上还必须有 <c>plugins</c>（缺 plugins 时 <c>libvlc_new</c> 返回 null，
+    /// 抛 “Failed to perform instanciation on the native side”）。
+    /// </summary>
+    private static bool IsUsableNativeDir(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+            return false;
+        if (!File.Exists(Path.Combine(dir, NativeLibFileName)))
+            return false;
+        return !OperatingSystem.IsWindows() || Directory.Exists(Path.Combine(dir, "plugins"));
+    }
+
     private static string NativeCacheLibVlcDir
         => Path.Combine(FlyScreenDataPaths.ToolsNativeDirectory, "libvlc", NativeRidFolder);
 
@@ -147,30 +182,34 @@ internal static partial class VlcNativeBootstrap
             var stampPath = Path.Combine(FlyScreenDataPaths.ToolsNativeDirectory, "libvlc", "source.stamp");
             var stamp = $"{Path.GetFullPath(sourceLibVlcDir)}|{File.GetLastWriteTimeUtc(srcDll).Ticks}|{new FileInfo(srcDll).Length}";
 
-            if (File.Exists(Path.Combine(dest, nativeFile))
+            if (IsUsableNativeDir(dest)
                 && File.Exists(stampPath)
                 && string.Equals(File.ReadAllText(stampPath).Trim(), stamp, StringComparison.Ordinal))
                 return dest;
 
             Directory.CreateDirectory(FlyScreenDataPaths.ToolsNativeDirectory);
+
+            // 先清掉残缺/过期缓存再拷贝：被占用（别的进程正加载 libvlc.dll）时立刻放弃，
+            // 不白拷 90MB staging，交给调用方直接用源目录。
+            if (Directory.Exists(dest))
+            {
+                if (IsUsableNativeDir(dest)
+                    && File.Exists(stampPath)
+                    && string.Equals(File.ReadAllText(stampPath).Trim(), stamp, StringComparison.Ordinal))
+                    return dest;
+
+                try { Directory.Delete(dest, recursive: true); }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"视频墙：旧原生库缓存不可删除，改用源目录：{ex.Message}");
+                    return null;
+                }
+            }
+
             var staging = dest + ".staging-" + DateTime.UtcNow.Ticks;
             try
             {
                 CopyDirectory(sourceLibVlcDir, staging);
-                if (Directory.Exists(dest))
-                {
-                    try { Directory.Delete(dest, recursive: true); }
-                    catch
-                    {
-                        // 旧缓存若正被本进程占用，直接沿用
-                        if (File.Exists(Path.Combine(dest, nativeFile)))
-                        {
-                            try { Directory.Delete(staging, recursive: true); } catch { /* ignore */ }
-                            return dest;
-                        }
-                    }
-                }
-
                 Directory.Move(staging, dest);
                 Directory.CreateDirectory(Path.GetDirectoryName(stampPath)!);
                 File.WriteAllText(stampPath, stamp);
@@ -256,7 +295,6 @@ internal static partial class VlcNativeBootstrap
             return null;
 
         var rid = NativeRidFolder;
-        var nativeFile = NativeLibFileName;
         var candidates = new[]
         {
             Path.Combine(root, "libvlc", rid),
@@ -264,12 +302,6 @@ internal static partial class VlcNativeBootstrap
             root
         };
 
-        foreach (var dir in candidates)
-        {
-            if (File.Exists(Path.Combine(dir, nativeFile)))
-                return dir;
-        }
-
-        return null;
+        return candidates.FirstOrDefault(IsUsableNativeDir);
     }
 }

@@ -171,7 +171,7 @@ public partial class HelpPageView : Grid
 
             if (report.AllOk)
             {
-                SetStatusText(await AdvertiseWakeAsync().ConfigureAwait(true)
+                await SetStatusText(await AdvertiseWakeAsync().ConfigureAwait(true)
                     ? Loc.T("Help.Wol.NoFixNeeded")
                     : Loc.T("Help.Wol.NotifyPeersFailed"));
                 return;
@@ -180,7 +180,7 @@ public partial class HelpPageView : Grid
             if (!report.HasFixable)
             {
                 // 只剩 BIOS 这类不可自动修复项，不再弹修复
-                SetStatusText(Loc.T("Help.Wol.StillProblem"));
+                await SetStatusText(Loc.T("Help.Wol.StillProblem"));
                 return;
             }
 
@@ -198,7 +198,7 @@ public partial class HelpPageView : Grid
             ShowHelpLog(repair.Message);
             if (!repair.Ran)
             {
-                SetStatusText(repair.Message);
+                await SetStatusText(repair.Message);
                 return;
             }
 
@@ -206,11 +206,11 @@ public partial class HelpPageView : Grid
             ShowHelpLog(after.FormatText());
             if (!after.AllOk)
             {
-                SetStatusText(Loc.T("Help.Wol.StillProblem"));
+                await SetStatusText(Loc.T("Help.Wol.StillProblem"));
                 return;
             }
 
-            SetStatusText(await AdvertiseWakeAsync().ConfigureAwait(true)
+            await SetStatusText(await AdvertiseWakeAsync().ConfigureAwait(true)
                 ? Loc.T("Help.Wol.FixedAndReady")
                 : Loc.T("Help.Wol.NotifyPeersFailed"));
         }
