@@ -237,12 +237,13 @@
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" FontSize="12"/>
-                <Grid Grid.Column="4" ColumnDefinitions="28,6,28" HorizontalAlignment="Right">
+                <Grid Grid.Column="4" ColumnDefinitions="*,6,*" HorizontalAlignment="Stretch">
                   <ui:Button Classes="netIconOp"
                           ToolTip.Tip="{Binding PrimaryActionText}"
                           Click="DevicePrimaryAction_Click" Tag="{Binding}"
                           IsVisible="{Binding PrimaryActionVisible}"
-                          Width="28" Height="28" Grid.Column="0">
+                          HorizontalAlignment="Stretch" Grid.Column="0"
+                          Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}">
                     <Viewbox Width="16" Height="16">
                       <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                             Data="{Binding PrimaryActionIcon, Converter={x:Static ui:IconCodeToGeometryConverter.Instance}}"/>
@@ -253,7 +254,8 @@
                           Click="DeviceWake_Click" Tag="{Binding}"
                           IsEnabled="{Binding CanWake}"
                           Opacity="{Binding WakeOpacity}"
-                          Width="28" Height="28" Grid.Column="0"
+                          HorizontalAlignment="Stretch" Grid.Column="0"
+                          Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}"
                           IsVisible="{Binding WakeVisible}">
                     <Viewbox Width="16" Height="16">
                       <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -263,7 +265,8 @@
                   <ui:Button Classes="netIconOpWarn"
                           ToolTip.Tip="{Binding SecondaryActionText}"
                           Click="DeviceSecondaryAction_Click" Tag="{Binding}"
-                          Width="28" Height="28" Grid.Column="2"
+                          HorizontalAlignment="Stretch" Grid.Column="2"
+                          Grid.ColumnSpan="{Binding SecondaryOpColumnSpan}"
                           IsVisible="{Binding SecondaryActionVisible}">
                     <Viewbox Width="16" Height="16">
                       <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"

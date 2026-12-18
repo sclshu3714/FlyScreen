@@ -318,17 +318,18 @@
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                     <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" FontSize="12"/>
-                                    <Grid Grid.Column="4" HorizontalAlignment="Right">
-                                        <!-- 两个正方形小按钮槽：0=投影/唤醒（互斥），2=移除 -->
+                                    <Grid Grid.Column="4" HorizontalAlignment="Stretch">
+                                        <!-- 两颗正方形小按钮槽：0=投影/唤醒（互斥），2=移除；只剩一颗时它独占整宽 -->
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="28"/>
+                                            <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="6"/>
-                                            <ColumnDefinition Width="28"/>
+                                            <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                         <ui:Button Style="{DynamicResource NetIconOpBtn}"
                                 ToolTip="{Binding PrimaryActionText}"
                                 Click="DevicePrimaryAction_Click" Tag="{Binding}"
-                                Width="28" Height="28" Grid.Column="0"
+                                HorizontalAlignment="Stretch" Grid.Column="0"
+                                Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}"
                                 Visibility="{Binding PrimaryActionVisible, Converter={StaticResource BoolToVis}}">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
@@ -337,7 +338,8 @@
                         <ui:Button Style="{DynamicResource NetIconOpBtn}"
                                 ToolTip="{Binding WakeTip}"
                                 Click="DeviceWake_Click" Tag="{Binding}"
-                                Width="28" Height="28" Grid.Column="0"
+                                HorizontalAlignment="Stretch" Grid.Column="0"
+                                Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}"
                                 IsEnabled="{Binding CanWake}"
                                 Opacity="{Binding WakeOpacity}"
                                 Visibility="{Binding WakeVisible, Converter={StaticResource BoolToVis}}">
@@ -349,7 +351,8 @@
                                 Style="{DynamicResource NetIconOpBtnWarn}"
                                 ToolTip="{Binding SecondaryActionText}"
                                 Click="DeviceSecondaryAction_Click" Tag="{Binding}"
-                                Width="28" Height="28"
+                                HorizontalAlignment="Stretch"
+                                Grid.ColumnSpan="{Binding SecondaryOpColumnSpan}"
                                 Visibility="{Binding SecondaryActionVisible, Converter={StaticResource BoolToVis}}">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"

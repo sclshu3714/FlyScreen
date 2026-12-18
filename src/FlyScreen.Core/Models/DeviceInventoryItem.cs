@@ -302,6 +302,15 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     public int SecondaryActionColumn => ActionPlacement(2).Column;
     public int SecondaryActionColumnSpan => ActionPlacement(2).Span;
 
+    /// <summary>
+    /// 三格固定槽（*,6,*）下的跨列：
+    /// 主操作/唤醒与移除并排时各占一格（正方形），只剩一颗时独占三格（宽度=两颗+间距）。
+    /// </summary>
+    public int PrimaryOpColumnSpan => SecondaryActionVisible ? 1 : 3;
+
+    /// <summary>移除/删除：主操作与唤醒都不显示时独占整宽。</summary>
+    public int SecondaryOpColumnSpan => PrimaryActionVisible || WakeVisible ? 1 : 3;
+
     /// <summary>同一 Id 的行只改字段，不换对象。</summary>
     public void CopyFrom(DeviceInventoryItem other)
     {
@@ -433,6 +442,8 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         Notify(nameof(WakeActionColumnSpan));
         Notify(nameof(SecondaryActionColumn));
         Notify(nameof(SecondaryActionColumnSpan));
+        Notify(nameof(PrimaryOpColumnSpan));
+        Notify(nameof(SecondaryOpColumnSpan));
         Notify(nameof(WakeVisible));
         Notify(nameof(CanWake));
         Notify(nameof(WakeEnabled));

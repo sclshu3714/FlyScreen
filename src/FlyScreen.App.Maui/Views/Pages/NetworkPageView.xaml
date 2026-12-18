@@ -85,7 +85,7 @@
                         BackgroundColor="{DynamicResource ListBg}"
                         StrokeShape="RoundRectangle 8" Padding="0">
                         <Grid RowDefinitions="Auto,Auto,*">
-                            <Grid x:Name="DevListHeaderGrid" x:FieldModifier="public" Padding="12,8" ColumnDefinitions="1.3*,66,1.1*,1.5*,78"
+                            <Grid x:Name="DevListHeaderGrid" x:FieldModifier="public" Padding="12,8" ColumnDefinitions="1.3*,66,1.1*,1.5*,70"
                               BackgroundColor="{DynamicResource ListBg}">
                                 <ui:TextBlock x:Name="DevColName" x:FieldModifier="public" Text="设备名称" FontSize="12" FontAttributes="Bold"
                                    TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
@@ -105,7 +105,7 @@
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate>
                                             <VerticalStackLayout Spacing="0">
-                                                <Grid Padding="12,10" ColumnDefinitions="1.3*,66,1.1*,1.5*,78">
+                                                <Grid Padding="12,10" ColumnDefinitions="1.3*,66,1.1*,1.5*,70">
                                                     <Grid.Behaviors>
                                                         <helpers:RowHoverBehavior />
                                                     </Grid.Behaviors>
@@ -127,11 +127,12 @@
                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
                                                     <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                                    <!-- 两个正方形小按钮槽：0=投影/唤醒（互斥），2=移除 -->
-                                                    <Grid Grid.Column="4" ColumnDefinitions="32,6,32" HorizontalOptions="End"
-                                                      VerticalOptions="Center" MinimumHeightRequest="36">
+                                                    <!-- 两颗正方形小按钮槽：0=投影/唤醒（互斥），2=移除；只剩一颗时它独占整宽 -->
+                                                    <Grid Grid.Column="4" ColumnDefinitions="*,6,*" HorizontalOptions="Fill"
+                                                      VerticalOptions="Center" HeightRequest="32">
                                                         <Border IsVisible="{Binding PrimaryActionVisible}"
-                                                            Grid.Column="0" WidthRequest="32"
+                                                            Grid.Column="0" Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}"
+                                                            HorizontalOptions="Fill"
                                                             BackgroundColor="{DynamicResource BlueSoft}"
                                                             Stroke="{DynamicResource Blue}" StrokeThickness="1"
                                                             StrokeShape="RoundRectangle 6"
@@ -148,7 +149,8 @@
                                                               Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
                                                         </Border>
                                                         <!-- 唤醒：仅离线显示；对端没告知可唤醒时置灰，点它给出提示 -->
-                                                        <Border Grid.Column="0" WidthRequest="32"
+                                                        <Border Grid.Column="0" Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}"
+                                                            HorizontalOptions="Fill"
                                                             IsVisible="{Binding WakeVisible}"
                                                             Opacity="{Binding WakeOpacity}"
                                                             BackgroundColor="{DynamicResource BlueSoft}"
@@ -166,7 +168,8 @@
                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                               Data="{Binding WakeIconCode, Converter={StaticResource IconCodeToGeometry}}" />
                                                         </Border>
-                                                        <Border Grid.Column="2" WidthRequest="32"
+                                                        <Border Grid.Column="2" Grid.ColumnSpan="{Binding SecondaryOpColumnSpan}"
+                                                            HorizontalOptions="Fill"
                                                             IsVisible="{Binding SecondaryActionVisible}"
                                                             BackgroundColor="{DynamicResource WarnSoft}"
                                                             Stroke="{DynamicResource Warn}" StrokeThickness="1"
