@@ -48,6 +48,14 @@ public class MainActivity : MauiAppCompatActivity
         _projLauncher = RegisterForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
             new MediaProjectionCallback());
+
+        // 首次运行：通知注入默认开启 + 通知/悬浮窗/无障碍一次性引导
+        AndroidPhoneSetup.EnsureNotificationInjectDefault();
+        new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!).PostDelayed(() =>
+        {
+            var page = Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page;
+            AndroidPhoneSetup.RunFirstLaunch(page);
+        }, 1500);
     }
 
     protected override void OnNewIntent(Intent? intent)
@@ -258,7 +266,10 @@ public class MainActivity : MauiAppCompatActivity
             Microsoft.Maui.Controls.Application.Current?.Dispatcher.Dispatch(() =>
             {
                 foreach (var w in Microsoft.Maui.Controls.Application.Current?.Windows ?? [])
+                {
                     FindMainPage(w.Page)?.PageTransfer.RefreshA11yInjectFromResume();
+                    AndroidPhoneSetup.OnResume(w.Page);
+                }
             });
         }
         catch

@@ -796,6 +796,16 @@ public partial class TransferPageView : Grid
             // 开启无障碍时自动勾选通知注入；之后可单独取消通知，不牵动无障碍
             EnsureNotificationInjectOnFromA11y();
             if (connected) return;
+            // 系统里没登记服务（清单缺声明 / 装的是旧包）时，跳过去也是一张空列表
+            if (!Platforms.Android.FlyScreenInputAccessibilityService.IsPresentInSystem())
+            {
+                await Host!.ShowAlertAsync(
+                    Loc.T("Opt.A11yInjectOpenTitle"),
+                    Loc.T("Opt.A11yInjectMissing"),
+                    "确定");
+                Host!.PageTransfer.SyncA11yInjectCheck();
+                return;
+            }
             // 设置里已开但未连上：仍引导去设置重新开关
             var go = await Host!.ShowAlertAsync(
                 Loc.T("Opt.A11yInjectOpenTitle"),

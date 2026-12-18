@@ -250,6 +250,7 @@ internal static partial class LocCatalogs
             ("Opt.A11yInject", "無障礙注入（鍵鼠/程序控機）"),
             ("Opt.A11yInjectGo", "去開啓"),
             ("Opt.A11yInjectLater", "稍後"),
+            ("Opt.A11yInjectMissing", "系統無障礙列表裏沒有登記到「玄鳥鍵鼠注入」，打開設置也找不到玄鳥。請先升級到最新安裝包（舊包未登記該服務）。"),
             ("Opt.A11yInjectOpenBody", "系統不允許應用直接打開無障礙。將跳轉到設置，請打開「已安裝的服務 / 已下載的應用」裏的「玄鳥鍵鼠注入」。開啓後返回玄鳥即可。"),
             ("Opt.A11yInjectOpenBody.iOS", "iOS 系統限制：第三方應用無法像 Android 無障礙服務那樣向其他 App 注入點擊/滑動，因此無法開啓無障礙注入。"),
             ("Opt.A11yInjectOpenTitle", "開啓無障礙注入"),

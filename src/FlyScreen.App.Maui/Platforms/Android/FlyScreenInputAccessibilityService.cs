@@ -30,6 +30,18 @@ using Xamarin.Google.MLKit.Vision.Text.Chinese;
 
 namespace FlyScreen.AppMaui.Platforms.Android;
 
+/// <summary>
+/// 玄鸟键鼠注入。必须在清单里登记（Service + BIND_ACCESSIBILITY_SERVICE +
+/// accessibilityservice 意图 + 配置元数据），否则系统「无障碍 → 已下载的应用」里
+/// 根本看不到玄鸟，也就无从开启。Name 固定，历史 enabled 列表里用它做匹配。
+/// </summary>
+[Service(
+    Name = "com.xuanniao.flyscreen.InputAccessibilityService",
+    Permission = "android.permission.BIND_ACCESSIBILITY_SERVICE",
+    Exported = true,
+    Label = "@string/flyscreen_accessibility_label")]
+[IntentFilter(new[] { "android.accessibilityservice.AccessibilityService" })]
+[MetaData("android.accessibilityservice", Resource = "@xml/flyscreen_accessibility_config")]
 public sealed partial class FlyScreenInputAccessibilityService : AccessibilityService
 {
     public static FlyScreenInputAccessibilityService? Instance { get; private set; }
@@ -192,6 +204,32 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 
             return Instance != null;
         }
+    }
+
+    /// <summary>系统无障碍列表里是否已登记本服务（没登记时系统设置里根本找不到玄鸟）。</summary>
+    public static bool IsPresentInSystem()
+    {
+        try
+        {
+            var ctx = global::Android.App.Application.Context;
+            if (ctx?.PackageManager == null) return false;
+            var intent = new Intent("android.accessibilityservice.AccessibilityService");
+            var list = ctx.PackageManager.QueryIntentServices(
+                intent, global::Android.Content.PM.PackageInfoFlags.MetaData);
+            if (list == null) return false;
+            foreach (var info in list)
+            {
+                if (info?.ServiceInfo?.PackageName != null
+                    && string.Equals(info.ServiceInfo.PackageName, ctx.PackageName, StringComparison.Ordinal))
+                    return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("FlyScreen", "a11y installed list: " + ex.Message);
+        }
+
+        return false;
     }
 
     /// <summary>读取 Settings.Secure 中是否包含本包无障碍服务。</summary>

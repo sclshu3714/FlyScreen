@@ -738,6 +738,7 @@ public static class Loc
         ["Opt.A11yInjectOpenBody.iOS"] = "iOS 系统限制：第三方应用无法像 Android 无障碍服务那样向其他 App 注入点击/滑动，因此无法开启无障碍注入。",
         ["Opt.A11yInjectGo"] = "去开启",
         ["Opt.A11yInjectLater"] = "稍后",
+        ["Opt.A11yInjectMissing"] = "系统无障碍列表里没有登记到「玄鸟键鼠注入」，打开设置也找不到玄鸟。请先升级到最新安装包（旧包未登记该服务）。",
         ["Opt.EdgeCrossMode"] = "穿边模式",
         ["Opt.EdgeCross.BarrierFree"] = "无障碍",
         ["Opt.EdgeCross.DoubleTap"] = "双击",
