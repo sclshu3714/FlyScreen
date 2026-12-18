@@ -270,8 +270,7 @@ public sealed class LayoutSyncHelper
                 var ordered = LayoutSlotMerge.ApplyAbsoluteOrder(
                     _settings.MachineSlots, remoteSlots, keepIfNotInRemote: _ => true);
 
-                if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots)
-                    && sync.TwoRow == _settings.TwoRow)
+                if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots))
                 {
                     return;
                 }
@@ -279,7 +278,7 @@ public sealed class LayoutSyncHelper
                 var expandedBeyondRemote = LayoutSlotMerge.CountUnique(ordered)
                                            > LayoutSlotMerge.CountUnique(remoteSlots);
                 _settings.MachineSlots = ordered;
-                _settings.TwoRow = sync.TwoRow;
+                // 行/列视图（1×4 还是 2×2）是本机显示偏好，不跟对端同步
                 _settings.LayoutRevision = NextRevision();
                 _settings.EnsureLocalMachineSlot();
                 _settings.Save();
@@ -306,12 +305,11 @@ public sealed class LayoutSyncHelper
                         remoteSlots,
                         keepIfNotInRemote: n => IsLocalName(n) || _connections.IsPeerReachable(n));
 
-                    if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots)
-                        && sync.TwoRow == _settings.TwoRow)
+                    if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots))
                         return;
 
                     _settings.MachineSlots = ordered;
-                    _settings.TwoRow = sync.TwoRow;
+                    // 行/列视图（1×4 还是 2×2）是本机显示偏好，不跟对端同步
                     _settings.LayoutRevision = NextRevision();
                     _settings.EnsureLocalMachineSlot();
                     _settings.Save();

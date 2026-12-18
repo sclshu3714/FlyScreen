@@ -103,6 +103,9 @@ public static class FlyScreenDataPaths
     public static string SettingsFile => Path.Combine(Root, "settings.json");
     public static string TransferHistoryFile => Path.Combine(Root, "transfer-history.json");
 
+    /// <summary>设备管理「全历史设备」台账：发现过的设备只增不删，只有用户显式删除才移除。</summary>
+    public static string DeviceLedgerFile => Path.Combine(Root, "device-ledger.json");
+
     /// <summary>
     /// 工具专属数据目录：仅 <c>{ToolsRoot}/ToolData/{toolId}/</c>
     /// （桌面=exe 旁 Tools；MUST NOT 写 %AppData%/FlyScreen）。

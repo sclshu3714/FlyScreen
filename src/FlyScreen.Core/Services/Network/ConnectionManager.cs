@@ -2957,6 +2957,43 @@ public sealed class ConnectionManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// 唤醒设备管理里的一行（历史台账行同样适用）：
+    /// 有连接配置 → 走 <see cref="WakeEndpointAsync"/>；否则本机直发（台账 MAC 优先，其次 ARP 反查）。
+    /// </summary>
+    public async Task<WolWakeResult> WakeInventoryDeviceAsync(
+        Models.DeviceInventoryItem item,
+        CancellationToken ct = default)
+    {
+        if (item is null) return WolWakeResult.Fail("缺少设备信息");
+        if (item.IsLocalMachine) return WolWakeResult.Fail("不能唤醒本机");
+
+        if (!string.IsNullOrWhiteSpace(item.EndpointId))
+        {
+            var result = await WakeEndpointAsync(item.EndpointId, item.Name, ct).ConfigureAwait(false);
+            if (result.Ok) return result;
+            // 服务行不可用时继续按本机广播兜底（同网段仍可能成功）
+        }
+
+        var host = item.WakeHost?.ToString();
+        var macs = Wol.WolSender.NormalizeMacs(item.Macs);
+        if (macs.Count == 0 && !string.IsNullOrWhiteSpace(host))
+        {
+            var arp = await Wol.WolArp.ResolveMacAsync(host, ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(arp))
+                macs.Add(arp);
+        }
+
+        if (macs.Count == 0)
+            return WolWakeResult.Fail("没有 MAC 地址：请先让该设备在线一次，或在其连接配置里填 MAC");
+
+        var send = await Wol.WolSender.SendAsync(macs, host, ct: ct).ConfigureAwait(false);
+        return send.Ok
+            ? WolWakeResult.Success(
+                string.Format(Helpers.Localization.Loc.T("Net.WakeSent"), item.Name, send.Sent), send.Sent)
+            : WolWakeResult.Fail(send.Error ?? "魔术包发送失败");
+    }
+
+    /// <summary>
     /// 唤醒连接配置行对应的电脑：
     /// 远程行=本机在自己广播域直发；服务行=优先让直连信令代发，代注册行由中继节点转给信令服务代发，
     /// 两者都不可用时回退本机广播（同网段仍可成功）。

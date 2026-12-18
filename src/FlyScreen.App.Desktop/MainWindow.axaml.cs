@@ -683,6 +683,16 @@ public partial class MainWindow : Window
     internal void DeviceSecondaryAction_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Control { Tag: DeviceInventoryItem item }) return;
+        if (item.IsHistorical)
+        {
+            if (DeviceLedger.Current.Forget(item.Id))
+            {
+                StatusText.Text = string.Format(Loc.T("Net.LedgerDeleted"), item.Name);
+                RefreshDiscovery();
+            }
+            return;
+        }
+
         switch (item.Kind)
         {
             case DeviceInventoryItem.KindLocal when item.LayoutSlotIndex >= 0 && !item.IsLocalMachine:
@@ -1096,7 +1106,8 @@ public partial class MainWindow : Window
             LocalPeerIdentity.MachineName,
             CollectDeviceProjectingPeers(),
             _host.Connections.LocalAnnounceIp,
-            _host.Connections.BuildPeerPathContext());
+            _host.Connections.BuildPeerPathContext(),
+            DeviceLedger.Current);
 
         var filter = _devFilterIndex switch
         {
@@ -1176,6 +1187,7 @@ public partial class MainWindow : Window
         if (PageNetwork.ConnColType != null) PageNetwork.ConnColType.Text = Loc.T("Net.Col.Type");
         if (PageNetwork.ConnColAddr != null) PageNetwork.ConnColAddr.Text = Loc.T("Net.Col.Address");
         if (PageNetwork.ConnColOp != null) PageNetwork.ConnColOp.Text = Loc.T("Net.Col.Action");
+        if (PageNetwork.ConnRelayNodeText != null) PageNetwork.ConnRelayNodeText.Text = Loc.T("Net.RelayNode");
         if (PageNetwork.AddEndpointBtn != null) ToolTip.SetTip(PageNetwork.AddEndpointBtn, Loc.T("Net.AddEndpoint"));
         if (PageNetwork.DiscoveryTitleText != null) PageNetwork.DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
         if (PageNetwork.DiscoveryHintText != null) PageNetwork.DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
@@ -1613,6 +1625,76 @@ public partial class MainWindow : Window
             await CheckHelpDiagAsync();
     }
 
+    /// <summary>
+    /// 帮助 → 唤醒检查与修复（一个按钮）：先检查；正常只通知其他设备，
+    /// 有问题才提权修复，修完复检，通过后再通知。
+    /// </summary>
+    internal async void HelpWolCheckFix_Click(object? sender, RoutedEventArgs e) => await CheckFixWolAsync();
+
+    private async Task CheckFixWolAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            ShowHelpLog(Loc.T("Help.Wol.Checking"));
+            var report = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
+            ShowHelpLog(report.FormatText());
+
+            if (report.AllOk)
+            {
+                StatusText.Text = await AdvertiseWakeAsync().ConfigureAwait(true)
+                    ? Loc.T("Help.Wol.NoFixNeeded")
+                    : Loc.T("Help.Wol.NotifyPeersFailed");
+                return;
+            }
+
+            if (!report.HasFixable)
+            {
+                StatusText.Text = Loc.T("Help.Wol.StillProblem");
+                return;
+            }
+
+            SetHelpBusy(false);
+            var confirm = await ConfirmDialog.ShowAsync(
+                this,
+                Loc.T("Help.Wol.FixTitle"),
+                Loc.T("Help.Wol.FixConfirm"),
+                primaryText: "确定",
+                cancelText: "取消").ConfigureAwait(true);
+            if (confirm != UiConfirmChoice.Primary) return;
+
+            SetHelpBusy(true);
+            ShowHelpLog(Loc.T("Help.Wol.Fixing"));
+            var repair = await FlyScreen.Services.Network.Wol.WolSelfCheck.RepairAsync().ConfigureAwait(true);
+            ShowHelpLog(repair.Message);
+            if (!repair.Ran)
+            {
+                StatusText.Text = repair.Message;
+                return;
+            }
+
+            var after = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
+            ShowHelpLog(after.FormatText());
+            StatusText.Text = after.AllOk
+                ? (await AdvertiseWakeAsync().ConfigureAwait(true)
+                    ? Loc.T("Help.Wol.FixedAndReady")
+                    : Loc.T("Help.Wol.NotifyPeersFailed"))
+                : Loc.T("Help.Wol.StillProblem");
+        }
+        catch (Exception ex)
+        {
+            ShowHelpLog(ex.Message);
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    /// <summary>把「本机可唤醒」告诉其他设备（置位 + 立即重播发现包）。</summary>
+    private Task<bool> AdvertiseWakeAsync()
+        => FlyScreen.Services.Network.Wol.WakeAdvertise.AdvertiseAsync(
+            _host.Settings, _host.Connections.Discovery);
     private async Task CheckHelpUpdateAsync()
     {
         SetHelpBusy(true);
@@ -1781,6 +1863,8 @@ public partial class MainWindow : Window
         PageHelp.HelpDocBtn.IsEnabled = !busy;
         PageHelp.HelpUpdateBtn.IsEnabled = !busy;
         PageHelp.HelpDiagBtn.IsEnabled = !busy;
+        if (PageHelp.HelpWolCheckFixBtn != null)
+            PageHelp.HelpWolCheckFixBtn.IsEnabled = !busy;
         if (PageHelp.HelpResetServiceBtn != null)
             PageHelp.HelpResetServiceBtn.IsEnabled = !busy;
         Cursor = busy
@@ -2156,22 +2240,72 @@ public partial class MainWindow : Window
         RemoteBindingSyncHelper.DeduplicateEndpoints(s);
         if (s.ConnectionEndpoints.Count != before)
             s.Save();
+        RebuildEndpointRows();
+        if (PageNetwork.RelayNodeCheck != null)
+        {
+            _relayNodeSyncing = true;
+            try { PageNetwork.RelayNodeCheck.IsChecked = s.ActAsRelayNode; }
+            finally { _relayNodeSyncing = false; }
+        }
+    }
+
+    private bool _relayNodeSyncing;
+
+    /// <summary>按设置重建端点行，并接管每行的类型监听（模型变即落盘，不依赖控件事件）。</summary>
+    private void RebuildEndpointRows()
+    {
+        var s = _host.Settings;
+        s.EnsureCollections();
+        foreach (var ep in _endpoints)
+            UntrackEndpoint(ep);
         _endpoints.Clear();
         foreach (var ep in s.ConnectionEndpoints)
+        {
             _endpoints.Add(ep);
+            TrackEndpoint(ep);
+        }
         if (PageNetwork.EndpointList != null)
             PageNetwork.EndpointList.ItemsSource = _endpoints;
     }
 
-    private void PersistEndpoints(bool saveFile = true)
+    private readonly Dictionary<ConnectionEndpoint, int> _endpointKindSeen = [];
+
+    private void TrackEndpoint(ConnectionEndpoint ep)
+    {
+        ep.PropertyChanged -= EndpointRow_PropertyChanged;
+        ep.PropertyChanged += EndpointRow_PropertyChanged;
+        _endpointKindSeen[ep] = ep.Kind;
+    }
+
+    private void UntrackEndpoint(ConnectionEndpoint ep)
+    {
+        ep.PropertyChanged -= EndpointRow_PropertyChanged;
+        _endpointKindSeen.Remove(ep);
+    }
+
+    private void EndpointRow_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is not ConnectionEndpoint ep || e.PropertyName != nameof(ConnectionEndpoint.Kind)) return;
+        var previous = _endpointKindSeen.TryGetValue(ep, out var seen) ? seen : ep.Kind;
+        if (previous == ep.Kind) return;
+        _endpointKindSeen[ep] = ep.Kind;
+        Dispatcher.UIThread.Post(() => ApplyEndpointKindChange(ep, previous));
+    }
+
+    private void PersistEndpoints(bool saveFile = true, bool rebuildList = true)
     {
         var s = _host.Settings;
         s.EnsureCollections();
         s.ConnectionEndpoints = _endpoints.ToList();
         RemoteBindingSyncHelper.DeduplicateEndpoints(s);
-        _endpoints.Clear();
-        foreach (var ep in s.ConnectionEndpoints)
-            _endpoints.Add(ep);
+        if (rebuildList)
+        {
+            RebuildEndpointRows();
+        }
+        else if (s.ConnectionEndpoints.Count != _endpoints.Count)
+        {
+            Dispatcher.UIThread.Post(RebuildEndpointRows);
+        }
         if (saveFile)
             s.Save();
         try { _host.Connections.RefreshDiscoveryProbeHosts(); } catch { /* ignore */ }
@@ -2179,59 +2313,56 @@ public partial class MainWindow : Window
 
     internal void AddEndpoint_Click(object? sender, RoutedEventArgs e)
     {
-        _endpoints.Add(new ConnectionEndpoint
+        var ep = new ConnectionEndpoint
         {
             Kind = ConnectionEndpoint.KindRemote,
             Address = "",
             State = ConnectionEndpoint.StateUnknown
-        });
+        };
+        _endpoints.Add(ep);
+        TrackEndpoint(ep);
         PersistEndpoints();
         PageNetwork.EndpointList.ItemsSource = null;
         PageNetwork.EndpointList.ItemsSource = _endpoints;
         StatusText.Text = Loc.T("Net.EndpointAdded");
     }
 
-    internal void EndpointKind_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    /// <summary>类型已由双向绑定写进模型：这里只按「上次生效值 → 当前值」拆注册并刷新发现。</summary>
+    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int previousKind)
     {
-        if (sender is not ComboBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box)
-            return;
-        var kind = box.SelectedValue switch
-        {
-            int i => i,
-            EndpointKindChoice choice => choice.Value,
-            _ => -1
-        };
-        if (kind < 0) return;
-        ApplyEndpointKindChange(ep, kind);
-    }
+        var kind = ep.Kind;
+        if (previousKind == kind) return;
 
-    private void ApplyEndpointKindChange(ConnectionEndpoint ep, int kind)
-    {
-        var prev = ep.Kind;
-        if (prev == kind) return;
-
-        ep.Kind = kind;
         if (kind == ConnectionEndpoint.KindDisabled)
         {
             ep.ApplyDisabledLocalState();
             _ = _host.Connections.ReleaseRelayEndpointAsync(ep.Id);
         }
-        else if (prev == ConnectionEndpoint.KindRelay)
+        else if (previousKind == ConnectionEndpoint.KindRelay)
         {
             DropRelayRegistration(ep);
         }
 
-        PersistEndpoints();
-        if (kind == ConnectionEndpoint.KindDisabled || prev == ConnectionEndpoint.KindRelay)
+        PersistEndpoints(saveFile: true, rebuildList: false);
+        if (kind == ConnectionEndpoint.KindDisabled || previousKind == ConnectionEndpoint.KindRelay)
             RefreshDiscovery();
     }
 
     internal void RelayNode_Changed(object? sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox { IsLoaded: true, DataContext: ConnectionEndpoint ep } box) return;
-        ep.ActAsRelayNode = box.IsChecked == true;
-        try { _host.Settings.Save(); } catch { /* ignore */ }
-        _host.Connections.NotifyRelayNodeOptionChanged(ep);
+        if (sender is not CheckBox box || _relayNodeSyncing) return;
+        var enabled = box.IsChecked == true;
+        var settings = _host.Settings;
+        if (settings.ActAsRelayNode != enabled)
+        {
+            settings.ActAsRelayNode = enabled;
+            foreach (var ep in _endpoints)
+                ep.ActAsRelayNode = false;
+            settings.Save();
+        }
+
+        _host.Connections.NotifyRelayNodeOptionChanged();
+        StatusText.Text = enabled ? "已启用本机中继节点" : "已关闭本机中继节点";
     }
 
     /// <summary>离开服务类型或删除配置：拆掉注册长连接，信令服务随即离线。</summary>
@@ -2254,6 +2385,33 @@ public partial class MainWindow : Window
     {
         if (sender is not Control { Tag: ConnectionEndpoint ep }) return;
         await WakeEndpointAsync(ep).ConfigureAwait(true);
+    }
+
+    /// <summary>唤醒设备管理里的一行（含历史台账离线行）。</summary>
+    internal async void DeviceWake_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: DeviceInventoryItem item }) return;
+        if (item.IsLocalMachine) return;
+        if (!item.CanWake)
+        {
+            StatusText.Text = item.Macs.Count > 0
+                ? Loc.T("Net.WakeNoMac")
+                : Loc.T("Net.WakeNotAnnounced");
+            return;
+        }
+
+        StatusText.Text = Loc.T("Net.WakeSending");
+        try
+        {
+            var result = await _host.Connections.WakeInventoryDeviceAsync(item).ConfigureAwait(true);
+            StatusText.Text = result.Message;
+            AppLog.Info($"唤醒设备：{item.Name} · {item.Address} → {result.Message}（{result.Sent} 包）");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "唤醒失败：" + ex.Message;
+            AppLog.Warn($"唤醒设备异常：{item.Name} · {ex}");
+        }
     }
 
     private async Task WakeEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
@@ -4960,4 +5118,3 @@ public partial class MainWindow : Window
         return null;
     }
 }
-

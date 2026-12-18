@@ -1,4 +1,4 @@
-﻿<Grid x:Class="FlyScreen.Views.Pages.TransferPageView"
+<Grid x:Class="FlyScreen.Views.Pages.TransferPageView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -69,7 +69,7 @@
                                 <DataTemplate>
                                     <ui:Button Style="{DynamicResource IconActionBtn}"
                                             Click="DeleteTransfer_Click" Tag="{Binding}"
-                                            ToolTip="{Binding Value, Source={DynamicResource Str.DeleteTip}}">
+                                            ToolTip="{Binding Value, Source={StaticResource Str.DeleteTip}}">
                                         <Viewbox Width="14" Height="14">
                                             <Path Fill="#EF4444" Data="{DynamicResource GeoDelete}"/>
                                         </Viewbox>

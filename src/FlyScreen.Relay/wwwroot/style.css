@@ -952,12 +952,24 @@ html[data-theme="light"] .icon-card-menu {
 
 .topo-body { flex: 1 1 auto; min-height: 0; display: flex; gap: 0.5rem; }
 .topo-canvas {
-  flex: 0 0 auto; min-width: 0; max-height: min(760px, max(320px, 72vh)); overflow: auto; position: relative;
+  flex: 1 1 auto; min-width: 0; max-height: min(760px, max(320px, 72vh)); overflow: auto; position: relative;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
   overscroll-behavior: contain;
 }
 .topo-canvas.dragging { cursor: grabbing; }
-.topo-svg { display: block; width: 100%; height: auto; user-select: none; touch-action: none; }
+.topo-svg { display: block; width: 100%; height: auto; margin: 0 auto; user-select: none; touch-action: none; }
+
+/* 全屏：区块铺满视口，SVG 等比放大并居中 */
+.topo-block.topo-fs {
+  position: fixed; inset: 0; z-index: 120; height: 100vh; margin: 0;
+  padding: 0.85rem 1.1rem 1rem; background: var(--bg); border: 0; border-radius: 0;
+  display: flex; flex-direction: column;
+}
+.topo-fs .topo-body { flex: 1 1 auto; min-height: 0; }
+.topo-fs .topo-canvas { max-height: none; overflow: hidden; min-height: 0; }
+.topo-fs .topo-svg { height: 100%; width: 100%; }
+.topo-fs .topo-side { max-height: 100%; overflow: auto; }
+body.topo-fs-lock { overflow: hidden; }
 .topo-msg { padding: 1rem; color: var(--muted); font-size: 0.8rem; }
 .topo-msg.error { color: var(--bad); }
 

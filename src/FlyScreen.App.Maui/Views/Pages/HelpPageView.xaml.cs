@@ -154,6 +154,81 @@ public partial class HelpPageView : Grid
 #endif
     }
 
+    internal async void HelpWolCheckFix_Clicked(object? sender, EventArgs e) => await CheckFixWolAsync();
+
+    /// <summary>
+    /// 帮助 → 唤醒检查与修复（一个按钮）：
+    /// 先检查；正常则只告知其他设备，不动系统；有问题才提权修复，修完复检，通过后再告知。
+    /// </summary>
+    internal async Task CheckFixWolAsync()
+    {
+        SetHelpBusy(true);
+        try
+        {
+            ShowHelpLog(Loc.T("Help.Wol.Checking"));
+            var report = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
+            ShowHelpLog(report.FormatText());
+
+            if (report.AllOk)
+            {
+                SetStatusText(await AdvertiseWakeAsync().ConfigureAwait(true)
+                    ? Loc.T("Help.Wol.NoFixNeeded")
+                    : Loc.T("Help.Wol.NotifyPeersFailed"));
+                return;
+            }
+
+            if (!report.HasFixable)
+            {
+                // 只剩 BIOS 这类不可自动修复项，不再弹修复
+                SetStatusText(Loc.T("Help.Wol.StillProblem"));
+                return;
+            }
+
+            SetHelpBusy(false);
+            var go = await AskAsync(
+                Loc.T("Help.Wol.FixTitle"),
+                Loc.T("Help.Wol.FixConfirm"),
+                "确定",
+                "取消").ConfigureAwait(true);
+            if (!go) return;
+
+            SetHelpBusy(true);
+            ShowHelpLog(Loc.T("Help.Wol.Fixing"));
+            var repair = await FlyScreen.Services.Network.Wol.WolSelfCheck.RepairAsync().ConfigureAwait(true);
+            ShowHelpLog(repair.Message);
+            if (!repair.Ran)
+            {
+                SetStatusText(repair.Message);
+                return;
+            }
+
+            var after = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
+            ShowHelpLog(after.FormatText());
+            if (!after.AllOk)
+            {
+                SetStatusText(Loc.T("Help.Wol.StillProblem"));
+                return;
+            }
+
+            SetStatusText(await AdvertiseWakeAsync().ConfigureAwait(true)
+                ? Loc.T("Help.Wol.FixedAndReady")
+                : Loc.T("Help.Wol.NotifyPeersFailed"));
+        }
+        catch (Exception ex)
+        {
+            ShowHelpLog(ex.Message);
+        }
+        finally
+        {
+            SetHelpBusy(false);
+        }
+    }
+
+    /// <summary>把「本机可唤醒」告诉其他设备（置位 + 立即重播发现包）。</summary>
+    private Task<bool> AdvertiseWakeAsync()
+        => FlyScreen.Services.Network.Wol.WakeAdvertise.AdvertiseAsync(
+            Services?.Settings, Services?.Connections.Discovery);
+
 #if WINDOWS
     internal async Task RunHelpResetServiceAsync(bool promptElevate)
     {
@@ -367,6 +442,8 @@ public partial class HelpPageView : Grid
         HelpDocBtn.IsEnabled = !busy;
         HelpUpdateBtn.IsEnabled = !busy;
         HelpDiagBtn.IsEnabled = !busy;
+        if (HelpWolCheckFixBtn != null)
+            HelpWolCheckFixBtn.IsEnabled = !busy;
         if (HelpResetServiceBtn != null)
             HelpResetServiceBtn.IsEnabled = !busy;
     }

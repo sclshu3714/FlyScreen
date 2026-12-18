@@ -35,6 +35,9 @@ public class EndpointRowViewModel : ObservableObject
 
     public bool ShowTestAction => Ep.ShowTestAction;
 
+    /// <summary>⚡ 注册按钮提示：注册成功后才进入设备管理。</summary>
+    public string TestTip => FlyScreen.Helpers.Localization.Loc.T("Net.RegisterTip");
+
     /// <summary>唤醒按钮可见性（禁用行不显示）。</summary>
     public bool ShowWakeAction => Ep.ShowWakeAction;
 

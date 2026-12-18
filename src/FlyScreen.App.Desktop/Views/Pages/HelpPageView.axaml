@@ -1,4 +1,4 @@
-﻿<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.HelpPageView"
+<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.HelpPageView"
         xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:models="using:FlyScreen.Models"
@@ -17,6 +17,7 @@
         <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Classes="normal" Content="帮助文本" Click="HelpDoc_Click"/>
         <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click"/>
         <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click"/>
+        <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Classes="softBlue" Content="唤醒检查与修复" Click="HelpWolCheckFix_Click" ToolTip.Tip="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"/>
         <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Classes="softWarn" Content="重置服务"
                    Click="HelpResetService_Click"/>
     </StackPanel>

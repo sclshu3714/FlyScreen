@@ -1,4 +1,4 @@
-﻿<Grid x:Class="FlyScreen.Views.Pages.NetworkPageView"
+<Grid x:Class="FlyScreen.Views.Pages.NetworkPageView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -7,6 +7,11 @@
         xmlns:ui="clr-namespace:FlyScreen.Ui.Controls;assembly=FlyScreen.Ui.Wpf"
         xmlns:system="clr-namespace:System;assembly=System.Runtime"
         Visibility="Collapsed">
+
+        <Grid.Resources>
+            <!-- 图标码 → Geometry：Converter 只能用 StaticResource（DynamicResource 不能设置到 Binding.Converter） -->
+            <ui:IconCodeToGeometryConverter x:Key="IconCodeToGeometry"/>
+        </Grid.Resources>
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -18,26 +23,36 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <DockPanel Margin="0,0,0,8" LastChildFill="True">
-                    <ui:Button x:Name="AddEndpointBtn" x:FieldModifier="public" DockPanel.Dock="Right" Width="96" Height="28" Padding="0"
-                            ToolTip="添加配置" Click="AddEndpoint_Click" Margin="8,0,0,0"
+                <StackPanel Margin="0,0,0,8">
+                    <ui:TextBlock x:Name="ConnConfigTitleText" x:FieldModifier="public" Text="连接配置" FontWeight="SemiBold" FontSize="15"/>
+                    <ui:TextBlock x:Name="ConnConfigHintText" x:FieldModifier="public"
+                               Text="本机网卡用于局域网；可添加远程设备或服务地址（旧端忽略未知配置，局域网互通不受影响）。"
+                               Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <!-- 列表上方工具条：「添加」与「作为中继节点」本机级开关，与是否配了服务/远程无关 -->
+                <Grid Grid.Row="1" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <ui:Button x:Name="AddEndpointBtn" x:FieldModifier="public" Content="添加" Height="28" Padding="14,0"
+                            ToolTip="添加配置" Click="AddEndpoint_Click" VerticalAlignment="Center"
                             Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource Blue}" BorderThickness="1"
-                            Foreground="{DynamicResource Blue}">
-                        <Path Data="{DynamicResource GeoAdd}" Width="14" Height="14" Stretch="Uniform"
-                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                    </ui:Button>
-                    <StackPanel>
-                        <ui:TextBlock x:Name="ConnConfigTitleText" x:FieldModifier="public" Text="连接配置" FontWeight="SemiBold" FontSize="15"/>
-                        <ui:TextBlock x:Name="ConnConfigHintText" x:FieldModifier="public"
-                                   Text="本机网卡用于局域网；可添加远程设备或服务地址（旧端忽略未知配置，局域网互通不受影响）。"
-                                   Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </DockPanel>
+                            Foreground="{DynamicResource Blue}"/>
+                    <ui:CheckBox x:Name="RelayNodeCheck" x:FieldModifier="public" Grid.Column="1" Margin="16,0,0,0"
+                            VerticalAlignment="Center" FontSize="12"
+                            Checked="RelayNode_Changed" Unchecked="RelayNode_Changed"
+                            ToolTip="本机作为中继节点：供无法直连信令的电脑经本机代注册">
+                        <ui:TextBlock x:Name="ConnRelayNodeText" x:FieldModifier="public" Text="作为中继节点"
+                                   FontSize="12" VerticalAlignment="Center"/>
+                    </ui:CheckBox>
+                </Grid>
                 <!-- 列表区 *：卡片剩余高度由列表边框占满 -->
-                <Border Grid.Row="1" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
+                <Border Grid.Row="2" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
                         BorderThickness="1" CornerRadius="8" Margin="0,0,0,8">
                     <DockPanel LastChildFill="True">
                         <Grid DockPanel.Dock="Top" Margin="12,8">
@@ -52,7 +67,7 @@
                             <ui:TextBlock x:Name="ConnColAddr" x:FieldModifier="public" Grid.Column="1" Text="地址" FontSize="12" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Muted}"/>
                             <ui:TextBlock x:Name="ConnColOp" x:FieldModifier="public" Grid.Column="2" Text="操作" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Muted}" Width="96" TextAlignment="Right"/>
+                                       Foreground="{DynamicResource Muted}" Width="62" TextAlignment="Right"/>
                         </Grid>
                         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"/>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -64,7 +79,7 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="140"/>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="96"/>
+                                            <ColumnDefinition Width="62"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock x:Name="NicTitleText" x:FieldModifier="public" Text="本机网卡" VerticalAlignment="Center"
                                                    FontWeight="SemiBold"
@@ -73,7 +88,7 @@
                                                   VerticalContentAlignment="Center" Margin="0,0,8,0"/>
                         <ui:Button x:Name="RefreshNicsBtn" x:FieldModifier="public" Grid.Column="2" Style="{DynamicResource NetIconOpBtn}"
                                 ToolTip="刷新网卡" Click="RefreshNics_Click"
-                                HorizontalAlignment="Stretch">
+                                Width="28" Height="28" HorizontalAlignment="Right">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   Data="{DynamicResource GeoRefresh}"/>
@@ -89,69 +104,51 @@
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="140"/>
                                                         <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="96"/>
+                                                        <ColumnDefinition Width="62"/>
                                                     </Grid.ColumnDefinitions>
                                                     <Grid.RowDefinitions>
                                                         <RowDefinition Height="Auto"/>
                                                         <RowDefinition Height="Auto"/>
                                                     </Grid.RowDefinitions>
-                                                    <!-- SelectedValue 绑 Kind：避免 ItemsControl 内 SelectedIndex=-1 写回导致空白 -->
+                                                    <!-- SelectedValue 双向绑 Kind：由绑定引擎写回模型，显示与落盘同源 -->
                                                     <ui:ComboBox VerticalAlignment="Center"
                                                               ItemsSource="{Binding KindChoices}"
                                                               DisplayMemberPath="Label"
                                                               SelectedValuePath="Value"
-                                                              SelectedValue="{Binding Kind, Mode=OneWay}"
-                                                              SelectionChanged="EndpointKind_SelectionChanged"
+                                                              SelectedValue="{Binding Kind, Mode=TwoWay}"
                                                               Tag="{Binding}"
                                                               ToolTip="{Binding KindToggleTip}"/>
                                                     <ui:TextBox Grid.Column="1" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"
                                                              Margin="0,0,8,0" VerticalContentAlignment="Center"
                                                              ToolTip="{Binding AddressTip}"/>
-                                                    <Grid Grid.Column="2">
+                                                    <Grid Grid.Column="2" HorizontalAlignment="Right">
+                                                        <!-- 两个正方形小按钮：0=注册，2=删除（注册隐藏时删除仍在最右） -->
                                                         <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="28"/>
                                                             <ColumnDefinition Width="6"/>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="6"/>
-                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="28"/>
                                                         </Grid.ColumnDefinitions>
                         <ui:Button Grid.Column="0" Style="{DynamicResource NetIconOpBtn}"
-                                ToolTip="测试（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}"
-                                Visibility="{Binding ShowTestAction, Converter={DynamicResource BoolToVis}}">
+                                ToolTip="注册（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}"
+                                Width="28" Height="28"
+                                Visibility="{Binding ShowTestAction, Converter={StaticResource BoolToVis}}">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   Data="{DynamicResource GeoBolt}"/>
                         </ui:Button>
-                        <ui:Button Style="{DynamicResource NetIconOpBtn}"
-                                ToolTip="{Binding WakeTip}" Click="WakeEndpoint_Click" Tag="{Binding}"
-                                Grid.Column="2" Grid.ColumnSpan="1"
-                                Visibility="{Binding ShowWakeAction, Converter={DynamicResource BoolToVis}}">
-                            <Path Width="14" Height="14" Stretch="Uniform"
-                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  Data="{DynamicResource GeoPlay}"/>
-                        </ui:Button>
                         <ui:Button Style="{DynamicResource NetIconOpBtnWarn}"
                                 ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}"
-                                Grid.Column="{Binding DeleteOpColumn}"
-                                Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
+                                Width="28" Height="28"
+                                Grid.Column="2">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   Data="{DynamicResource GeoMinus}"/>
                         </ui:Button>
                                                     </Grid>
-                                                    <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" LastChildFill="True">
-                                                        <ui:CheckBox DockPanel.Dock="Right"
-                                                                  Content="{Binding RelayNodeLabel}"
-                                                                  ToolTip="{Binding RelayNodeTip}"
-                                                                  IsChecked="{Binding ActAsRelayNode, Mode=OneWay}"
-                                                                  Checked="RelayNode_Changed" Unchecked="RelayNode_Changed"
-                                                                  Visibility="{Binding ShowRelayNodeOption, Converter={DynamicResource BoolToVis}}"
-                                                                  VerticalAlignment="Center" FontSize="12"
-                                                                  Foreground="{DynamicResource Text}"/>
-                                                        <ui:TextBlock FontSize="11" VerticalAlignment="Center"
-                                                                   Foreground="{DynamicResource Muted}"
-                                                                   Text="{Binding StatusText}"/>
-                                                    </DockPanel>
+                                                    <ui:TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,8,0" FontSize="11"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource Muted}"
+                                                               Text="{Binding StatusText}"/>
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
@@ -163,7 +160,7 @@
                         </ScrollViewer>
                     </DockPanel>
                 </Border>
-                <Grid Grid.Row="2" Margin="0,4,0,0">
+                <Grid Grid.Row="3" Margin="0,4,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="100"/>
@@ -192,7 +189,7 @@
                 <StackPanel Margin="0,0,0,4">
                     <ui:TextBlock x:Name="DiscoveryTitleText" x:FieldModifier="public" Text="设备管理" FontWeight="SemiBold" FontSize="15"/>
                     <ui:TextBlock x:Name="DiscoveryHintText" x:FieldModifier="public"
-                               Text="刷新：全网卡（含 Tailscale）广播并探测连接配置中的远程地址；发现到的以「本地」列出。设备管理无上限，布局最多 4 台。"
+                               Text="设备管理 = 实时发现 + 历史台账：发现过的设备一直保留，实时发现只刷新在线/连通状态；离线才显示唤醒（需对端自检通过并告知 MAC，未告知时置灰）；删除后再次发现会重新入库。布局最多 4 台。"
                                Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
@@ -204,28 +201,31 @@
                             <ui:SymbolIcon Symbol="Refresh" FontSize="14"/>
                         </ui:Button.Icon>
                     </ui:Button>
+                    <!-- 分隔线：刷新发现 与 过滤 分区 -->
+                    <Border Width="1" Height="18" Margin="8,0" VerticalAlignment="Center"
+                            Background="{DynamicResource Line}"/>
                     <ui:ButtonGroup x:Name="DevFilterSeg" x:FieldModifier="public" Orientation="Horizontal" Spacing="8"
                                     VerticalAlignment="Center">
                         <ui:Button x:Name="DevFilterAll" x:FieldModifier="public" Content="全部" Appearance="SoftPrimary"
-                                   Padding="14,0" Tag="0" Click="DevFilter_Click">
+                                   Padding="14,0" Height="28" Tag="0" Click="DevFilter_Click">
                             <ui:Button.Icon>
                                 <ui:SymbolIcon Symbol="List" FontSize="14"/>
                             </ui:Button.Icon>
                         </ui:Button>
                         <ui:Button x:Name="DevFilterLocal" x:FieldModifier="public" Content="本地" Appearance="Secondary"
-                                   Padding="14,0" Tag="1" Click="DevFilter_Click">
+                                   Padding="14,0" Height="28" Tag="1" Click="DevFilter_Click">
                             <ui:Button.Icon>
                                 <ui:SymbolIcon Symbol="Computer" FontSize="14"/>
                             </ui:Button.Icon>
                         </ui:Button>
                         <ui:Button x:Name="DevFilterRemote" x:FieldModifier="public" Content="远程" Appearance="Secondary"
-                                   Padding="14,0" Tag="2" Click="DevFilter_Click">
+                                   Padding="14,0" Height="28" Tag="2" Click="DevFilter_Click">
                             <ui:Button.Icon>
                                 <ui:SymbolIcon Symbol="Connect" FontSize="14"/>
                             </ui:Button.Icon>
                         </ui:Button>
                         <ui:Button x:Name="DevFilterService" x:FieldModifier="public" Content="服务" Appearance="Secondary"
-                                   Padding="14,0" Tag="3" Click="DevFilter_Click">
+                                   Padding="14,0" Height="28" Tag="3" Click="DevFilter_Click">
                             <ui:Button.Icon>
                                 <ui:SymbolIcon Symbol="Network" FontSize="14"/>
                             </ui:Button.Icon>
@@ -236,11 +236,11 @@
                         BorderThickness="1" CornerRadius="8,8,0,0" Padding="12,8">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.4*"/>
-                            <ColumnDefinition Width="70"/>
-                            <ColumnDefinition Width="1.2*"/>
-                            <ColumnDefinition Width="1.6*"/>
-                            <ColumnDefinition Width="96"/>
+                            <ColumnDefinition Width="1.3*"/>
+                            <ColumnDefinition Width="66"/>
+                            <ColumnDefinition Width="1.1*"/>
+                            <ColumnDefinition Width="1.5*"/>
+                            <ColumnDefinition Width="62"/>
                         </Grid.ColumnDefinitions>
                         <ui:TextBlock x:Name="DevColName" x:FieldModifier="public" Text="设备名称" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
                         <ui:TextBlock x:Name="DevColKind" x:FieldModifier="public" Grid.Column="1" Text="类型" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
@@ -259,7 +259,8 @@
                         </ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
                     <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem" BasedOn="{DynamicResource {x:Type ListBoxItem}}">
+                        <!-- BasedOn 必须用 StaticResource：DynamicResource 不能设置到 Style.BasedOn（启动即 XamlParseException） -->
+                        <Style TargetType="{x:Type ui:ListBoxItem}" BasedOn="{StaticResource {x:Type ui:ListBoxItem}}">
                             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                             <Setter Property="Padding" Value="0"/>
                             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -280,11 +281,11 @@
                                 </Border.Style>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="1.4*"/>
-                                        <ColumnDefinition Width="70"/>
-                                        <ColumnDefinition Width="1.2*"/>
-                                        <ColumnDefinition Width="1.6*"/>
-                                        <ColumnDefinition Width="96"/>
+                                        <ColumnDefinition Width="1.3*"/>
+                                        <ColumnDefinition Width="66"/>
+                                        <ColumnDefinition Width="1.1*"/>
+                                        <ColumnDefinition Width="1.5*"/>
+                                        <ColumnDefinition Width="62"/>
                                     </Grid.ColumnDefinitions>
                                     <ui:TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"/>
@@ -307,28 +308,42 @@
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                     <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" FontSize="12"/>
-                                    <Grid Grid.Column="4">
+                                    <Grid Grid.Column="4" HorizontalAlignment="Right">
+                                        <!-- 两个正方形小按钮槽：0=投影/唤醒（互斥），2=移除 -->
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="28"/>
                                             <ColumnDefinition Width="6"/>
-                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="28"/>
                                         </Grid.ColumnDefinitions>
                         <ui:Button Style="{DynamicResource NetIconOpBtn}"
                                 ToolTip="{Binding PrimaryActionText}"
                                 Click="DevicePrimaryAction_Click" Tag="{Binding}"
-                                Grid.ColumnSpan="{Binding PrimaryActionColumnSpan}"
-                                Visibility="{Binding PrimaryActionVisible, Converter={DynamicResource BoolToVis}}">
+                                Width="28" Height="28" Grid.Column="0"
+                                Visibility="{Binding PrimaryActionVisible, Converter={StaticResource BoolToVis}}">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  Data="{Binding PrimaryActionIcon, Converter={DynamicResource IconCodeToGeometry}}"/>
+                                  Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}"/>
                         </ui:Button>
-                        <ui:Button Grid.Column="2" Style="{DynamicResource NetIconOpBtnWarn}"
+                        <ui:Button Style="{DynamicResource NetIconOpBtn}"
+                                ToolTip="{Binding WakeTip}"
+                                Click="DeviceWake_Click" Tag="{Binding}"
+                                Width="28" Height="28" Grid.Column="0"
+                                IsEnabled="{Binding CanWake}"
+                                Opacity="{Binding WakeOpacity}"
+                                Visibility="{Binding WakeVisible, Converter={StaticResource BoolToVis}}">
+                            <Path Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="{DynamicResource GeoPower}"/>
+                        </ui:Button>
+                        <ui:Button Grid.Column="2"
+                                Style="{DynamicResource NetIconOpBtnWarn}"
                                 ToolTip="{Binding SecondaryActionText}"
                                 Click="DeviceSecondaryAction_Click" Tag="{Binding}"
-                                Visibility="{Binding SecondaryActionVisible, Converter={DynamicResource BoolToVis}}">
+                                Width="28" Height="28"
+                                Visibility="{Binding SecondaryActionVisible, Converter={StaticResource BoolToVis}}">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  Data="{Binding SecondaryActionIcon, Converter={DynamicResource IconCodeToGeometry}}"/>
+                                  Data="{Binding SecondaryActionIcon, Converter={StaticResource IconCodeToGeometry}}"/>
                         </ui:Button>
                                     </Grid>
                                 </Grid>

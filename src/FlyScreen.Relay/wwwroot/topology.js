@@ -114,7 +114,7 @@
     head.appendChild(main);
 
     var actions = h("div", "topo-actions");
-    [["refresh", "topo.act.refresh"], ["fit", "topo.act.fit"], ["reset", "topo.act.reset"]].forEach(function (it) {
+    [["refresh", "topo.act.refresh"], ["fit", "topo.act.fit"], ["reset", "topo.act.reset"], ["full", "topo.act.full"]].forEach(function (it) {
       var b = h("button", "ghost", esc(tt(it[1])));
       b.type = "button";
       b.dataset.topoAct = it[0];
@@ -162,9 +162,9 @@
     return "~";
   }
 
-  function computeLayout(snap, width) {
+  function computeLayout(snap, width, minInner) {
     var nodes = (snap.nodes || []).slice();
-    var innerW = Math.max(520, width - PAD * 2);
+    var innerW = Math.max(minInner || 520, width - PAD * 2);
     var cols = Math.max(1, Math.floor((innerW + GAP_X) / (CARD_W + GAP_X)));
     var order = {};
     (snap.networks || []).forEach(function (n, i) { order[n.id] = i; });
@@ -197,6 +197,18 @@
     return { nodes: nodes, base: base, cols: cols, width: widthOut, height: heightOut };
   }
 
+  /** 全屏：在框内挑排版宽度，使 min(boxW/lw, boxH/lh) 最大，等价于「铺满且居中」。 */
+  function pickLayout(snap, boxW, boxH) {
+    var best = null;
+    var max = Math.max(300, boxW);
+    for (var lw = 300; lw <= max; lw += 40) {
+      var L = computeLayout(snap, lw, 300);
+      var s = Math.min(boxW / L.width, boxH / L.height);
+      if (!best || s > best.s + 1e-6) best = { L: L, s: s };
+    }
+    return best ? best.L : computeLayout(snap, max, 300);
+  }
+
   function nodeBadge(node) {
     if (!node.online) return { key: "topo.node.offlineShort", cls: "off" };
     if (node.isProxied) return { key: "topo.node.proxiedShort", cls: "proxied" };
@@ -227,8 +239,10 @@
       drawWarnings(snap);
       return;
     }
-    var width = Math.max(520, S.refs.canvas.clientWidth || 900);
-    var layout = computeLayout(snap, width);
+    var cw = S.refs.canvas.clientWidth || 900;
+    var ch = S.refs.canvas.clientHeight || 0;
+    // 全屏时在可用宽度里挑一个「放大倍数最大」的排版宽度，再由 SVG 等比铺满并居中
+    var layout = S.full && ch > 80 ? pickLayout(snap, cw, ch) : computeLayout(snap, Math.max(520, cw));
 
     S.layout = layout;
     S.pos = {};
@@ -246,7 +260,7 @@
       "class": "topo-svg",
       viewBox: "0 0 " + layout.width + " " + layout.height,
       width: "100%",
-      "preserveAspectRatio": "xMidYMin meet"
+      "preserveAspectRatio": "xMidYMid meet"
     }, canvas);
 
     var defs = mk("defs", null, svg);
@@ -665,10 +679,30 @@
     var act = btn.dataset.topoAct;
     if (act === "refresh") load(true);
     else if (act === "fit") render();
+    else if (act === "full") setFull(!S.full);
     else if (act === "reset") {
       S.offsets = {};
       saveOffsets(S.roomId, S.offsets);
       render();
+    }
+  }
+
+  function setFull(on) {
+    if (!S) return;
+    S.full = !!on;
+    S.host.classList.toggle("topo-fs", S.full);
+    document.body.classList.toggle("topo-fs-lock", S.full);
+    var btn = S.host.querySelector('[data-topo-act="full"]');
+    if (btn) btn.textContent = tt(S.full ? "topo.act.exitFull" : "topo.act.full");
+    // 等浏览器应用 topo-fs 的尺寸后再排一次版，否则读到的还是旧画布宽高
+    requestAnimationFrame(function () { if (S) render(); });
+  }
+
+  function onKeydown(ev) {
+    if (!S || !S.full) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      setFull(false);
     }
   }
 
@@ -754,6 +788,9 @@
     closeStream();
     window.removeEventListener("resize", onResize);
     document.removeEventListener("visibilitychange", onVisibility);
+    document.removeEventListener("keydown", onKeydown);
+    S.host.classList.remove("topo-fs");
+    document.body.classList.remove("topo-fs-lock");
     if (S.edgeRaf) { try { cancelAnimationFrame(S.edgeRaf); } catch (e) { /* ignore */ } }
     S = null;
   }
@@ -791,6 +828,7 @@
       byId: {},
       pos: {},
       layout: null,
+      full: false,
       drag: null
     };
     refs.canvas.addEventListener("click", onCanvasClick);
@@ -803,6 +841,7 @@
     refs.canvas.addEventListener("pointercancel", endDrag);
     window.addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("keydown", onKeydown);
     setMessage("", tt("topo.loading"));
     load(false);
     openStream();

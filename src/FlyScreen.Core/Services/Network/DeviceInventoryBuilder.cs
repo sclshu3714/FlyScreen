@@ -18,13 +18,15 @@ public static class DeviceInventoryBuilder
         string localMachineName,
         string? projectingPeerName = null,
         string? localDisplayIp = null,
-        PeerPathContext? pathContext = null)
+        PeerPathContext? pathContext = null,
+        DeviceLedger? ledger = null)
         => Build(peers, slots, endpoints, bindings, localMachineName,
             string.IsNullOrWhiteSpace(projectingPeerName)
                 ? null
                 : new[] { projectingPeerName.Trim() },
             localDisplayIp,
-            pathContext);
+            pathContext,
+            ledger);
 
     public static List<DeviceInventoryItem> Build(
         IEnumerable<DiscoveredPeer> peers,
@@ -34,7 +36,8 @@ public static class DeviceInventoryBuilder
         string localMachineName,
         IEnumerable<string>? projectingPeerNames,
         string? localDisplayIp = null,
-        PeerPathContext? pathContext = null)
+        PeerPathContext? pathContext = null,
+        DeviceLedger? ledger = null)
     {
         var paths = pathContext ?? PeerPathContext.Empty;
         var projecting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -181,6 +184,9 @@ public static class DeviceInventoryBuilder
                 LayoutSlotIndex = inLayout ? slotInfo.Index : -1,
                 LayoutPositionLabel = inLayout ? slot!.PositionLabel : "",
                 IsProjecting = isProjecting,
+                Macs = peer?.Macs is { Count: > 0 } peerMacs
+                    ? [.. peerMacs]
+                    : [],
                 Peer = peer
             });
             listedNames.Add(name);
@@ -299,6 +305,7 @@ public static class DeviceInventoryBuilder
                     Address = address,
                     StatusText = statusNew,
                     IsOnline = d.Online,
+                    Macs = Wol.WolSender.NormalizeMacs(d.Macs),
                     IsBound = isBound,
                     IsProjecting = isProjecting,
                     BoundLocalDeviceId = bound?.BoundLocalDeviceId ?? "",
@@ -352,7 +359,7 @@ public static class DeviceInventoryBuilder
             });
         }
 
-        return list;
+        return ledger is null ? list : ledger.MergeInto(list);
     }
 
     private static string FormatProjectStatus(
@@ -409,6 +416,10 @@ public static class DeviceInventoryBuilder
         status += $" · {sourceHint}";
         status += FormatProjectStatus(isProjecting, isBound, bound, slots);
 
+        var macs = TryFindRelayDevice(name, endpoints, out var relayDevice) && relayDevice != null
+            ? Wol.WolSender.NormalizeMacs(relayDevice.Macs)
+            : [];
+
         return new DeviceInventoryItem
         {
             Id = (kind == DeviceInventoryItem.KindService ? "svc-peer:" : "remote-peer:")
@@ -418,6 +429,7 @@ public static class DeviceInventoryBuilder
             Address = address,
             StatusText = status,
             IsOnline = true,
+            Macs = macs,
             IsBound = isBound,
             IsProjecting = isProjecting,
             BoundLocalDeviceId = bound?.BoundLocalDeviceId ?? "",

@@ -1,0 +1,235 @@
+using FlyScreen.Models;
+using FlyScreen.Services.Network;
+using Xunit;
+
+namespace FlyScreen.Core.Tests;
+
+/// <summary>
+/// 设备管理「全历史台账」：发现即入库、离线仍保留、可删除、删除后再发现重新入列。
+/// </summary>
+public sealed class DeviceLedgerTests : IDisposable
+{
+    private readonly string _path = Path.Combine(
+        Path.GetTempPath(), "flyscreen-ledger-test-" + Guid.NewGuid().ToString("N") + ".json");
+
+    private static DeviceInventoryItem Live(string id, string name, int kind = DeviceInventoryItem.KindService, string? mac = null)
+        => new()
+        {
+            Id = id,
+            Name = name,
+            Kind = kind,
+            Address = "192.168.31.50:15155",
+            StatusText = "在线",
+            IsOnline = true,
+            Macs = mac is null ? [] : [mac]
+        };
+
+    [Fact]
+    public void Merge_AddsNewDevicesAndKeepsLiveRows()
+    {
+        var ledger = new DeviceLedger(_path);
+        var merged = ledger.MergeInto([Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+
+        var row = Assert.Single(merged);
+        Assert.False(row.IsHistorical);
+        Assert.Equal("PC-A", row.Name);
+        // 在线设备不需要唤醒：即便有 MAC 也不给可用入口
+        Assert.False(row.CanWake);
+        Assert.False(row.WakeVisible);
+        Assert.Equal(1, ledger.Count);
+    }
+
+    [Fact]
+    public void Merge_EmitsHistoryRowWhenDeviceDisappears()
+    {
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+
+        var merged = ledger.MergeInto([]);
+        var row = Assert.Single(merged);
+        Assert.True(row.IsHistorical);
+        Assert.False(row.IsOnline);
+        Assert.Equal("PC-A", row.Name);
+        Assert.Equal(["AA-BB-CC-DD-EE-FF"], row.Macs);
+        Assert.True(row.CanWake);
+        Assert.Equal("删除", row.SecondaryActionText);
+        Assert.False(row.PrimaryActionVisible);
+    }
+
+    [Fact]
+    public void Merge_LearnsMacBackOntoLiveRow()
+    {
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+
+        // 再发现时中继没下发 MAC：台账里的 MAC 要补回实时行，保证唤醒按钮可用
+        var merged = ledger.MergeInto([Live("svc-dev:ep1:dev1", "PC-A")]);
+        var row = Assert.Single(merged);
+        Assert.False(row.IsHistorical);
+        Assert.Equal(["AA-BB-CC-DD-EE-FF"], row.Macs);
+        // 实时行在线 → 不显示唤醒；MAC 已补回，等它离线就能用
+        Assert.False(row.CanWake);
+    }
+
+    [Fact]
+    public void Forget_RemovesRow_ThenRediscoveryReAddsIt()
+    {
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+
+        Assert.True(ledger.Forget("svc-dev:ep1:dev1"));
+        Assert.Empty(ledger.MergeInto([]));
+        Assert.Equal(0, ledger.Count);
+
+        var again = ledger.MergeInto([Live("svc-dev:ep1:dev1", "PC-A")]);
+        Assert.Single(again);
+        Assert.Equal(1, ledger.Count);
+    }
+
+    [Fact]
+    public void Merge_SkipsLocalMachineRow()
+    {
+        var ledger = new DeviceLedger(_path);
+        var local = Live("local:THIS-PC", "THIS-PC", DeviceInventoryItem.KindLocal);
+        local.IsLocalMachine = true;
+
+        var merged = ledger.MergeInto([local]);
+        Assert.Single(merged);
+        Assert.Equal(0, ledger.Count);
+    }
+
+    [Fact]
+    public void Ledger_PersistsAcrossInstances()
+    {
+        new DeviceLedger(_path).MergeInto([Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+
+        var reopened = new DeviceLedger(_path);
+        var merged = reopened.MergeInto([]);
+        var row = Assert.Single(merged);
+        Assert.True(row.IsHistorical);
+        Assert.Equal("PC-A", row.Name);
+    }
+
+    [Fact]
+    public void CanWake_OnlyForOfflineDevicesWithAnnouncedMac()
+    {
+        // 在线：不给唤醒入口（不需要）
+        var online = new DeviceInventoryItem
+        {
+            Id = "remote-peer:PC-B:",
+            Name = "PC-B",
+            Kind = DeviceInventoryItem.KindRemote,
+            Address = "192.168.31.60:15155",
+            IsOnline = true,
+            Macs = ["AA-BB-CC-DD-EE-FF"]
+        };
+        Assert.False(online.WakeVisible);
+        Assert.False(online.CanWake);
+
+        // 离线但没告知 MAC：显示但置灰（不能点）
+        var offlineNoMac = new DeviceInventoryItem
+        {
+            Id = "remote-peer:PC-C:192.168.31.60",
+            Name = "PC-C",
+            Kind = DeviceInventoryItem.KindRemote,
+            Address = "192.168.31.60:15155",
+            IsOnline = false
+        };
+        Assert.True(offlineNoMac.WakeVisible);
+        Assert.False(offlineNoMac.CanWake);
+
+        // 离线且已宣告 MAC：可唤醒
+        var offlineWithMac = new DeviceInventoryItem
+        {
+            Id = "remote-peer:PC-D:192.168.31.61",
+            Name = "PC-D",
+            Kind = DeviceInventoryItem.KindRemote,
+            Address = "192.168.31.61:15155",
+            IsOnline = false,
+            Macs = ["AA-BB-CC-DD-EE-FF"]
+        };
+        Assert.True(offlineWithMac.WakeVisible);
+        Assert.True(offlineWithMac.CanWake);
+
+        // 本机自己永远不给唤醒
+        var local = new DeviceInventoryItem
+        {
+            Id = "local:THIS-PC",
+            Name = "THIS-PC",
+            Kind = DeviceInventoryItem.KindLocal,
+            IsLocalMachine = true,
+            IsOnline = false,
+            Macs = ["AA-BB-CC-DD-EE-FF"]
+        };
+        Assert.False(local.WakeVisible);
+        Assert.False(local.CanWake);
+    }
+
+    [Fact]
+    public void ActionPlacement_FillsFullWidthForOneTwoThreeButtons()
+    {
+        // 只有主操作（本机）：占满 6 列
+        var one = new DeviceInventoryItem
+        {
+            Id = "local:THIS-PC",
+            Name = "THIS-PC",
+            Kind = DeviceInventoryItem.KindLocal,
+            IsLocalMachine = true,
+            IsOnline = true
+        };
+        Assert.Equal(0, one.PrimaryActionColumn);
+        Assert.Equal(6, one.PrimaryActionColumnSpan);
+
+        // 在线远程（已绑定未投影）：投影 + 解除 → 各占一半
+        var two = new DeviceInventoryItem
+        {
+            Id = "remote-peer:PC-B:",
+            Name = "PC-B",
+            Kind = DeviceInventoryItem.KindRemote,
+            IsOnline = true,
+            IsBound = true,
+            IsProjecting = false
+        };
+        Assert.Equal(0, two.PrimaryActionColumn);
+        Assert.Equal(3, two.PrimaryActionColumnSpan);
+        Assert.Equal(3, two.SecondaryActionColumn);
+        Assert.Equal(3, two.SecondaryActionColumnSpan);
+
+        // 历史（离线）行：唤醒 + 删除 → 各占一半，主操作隐藏
+        var history = new DeviceInventoryItem
+        {
+            Id = "remote-peer:PC-C:",
+            Name = "PC-C",
+            Kind = DeviceInventoryItem.KindRemote,
+            IsHistorical = true,
+            Macs = ["AA-BB-CC-DD-EE-FF"]
+        };
+        Assert.Equal(0, history.WakeActionColumn);
+        Assert.Equal(3, history.WakeActionColumnSpan);
+        Assert.Equal(3, history.SecondaryActionColumn);
+        Assert.Equal(3, history.SecondaryActionColumnSpan);
+
+        // 离线且仍在布局：投影 + 唤醒 + 移除 → 各占三分之一
+        var three = new DeviceInventoryItem
+        {
+            Id = "local:PC-D",
+            Name = "PC-D",
+            Kind = DeviceInventoryItem.KindLocal,
+            LayoutSlotIndex = 1,
+            IsOnline = false,
+            Macs = ["AA-BB-CC-DD-EE-FF"]
+        };
+        Assert.Equal(0, three.PrimaryActionColumn);
+        Assert.Equal(2, three.PrimaryActionColumnSpan);
+        Assert.Equal(2, three.WakeActionColumn);
+        Assert.Equal(2, three.WakeActionColumnSpan);
+        Assert.Equal(4, three.SecondaryActionColumn);
+        Assert.Equal(2, three.SecondaryActionColumnSpan);
+    }
+
+    public void Dispose()
+    {
+        try { if (File.Exists(_path)) File.Delete(_path); }
+        catch { /* ignore */ }
+    }
+}

@@ -302,10 +302,10 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
 
     /// <summary>操作列删除钮：有测试钮时占最右格（前两格为测试/唤醒），禁用时占满。</summary>
     [JsonIgnore]
-    public int DeleteOpColumn => ShowTestAction ? 4 : 0;
+    public int DeleteOpColumn => ShowTestAction ? 2 : 0;
 
     [JsonIgnore]
-    public int DeleteOpColumnSpan => ShowTestAction ? 1 : 5;
+    public int DeleteOpColumnSpan => ShowTestAction ? 1 : 3;
 
     [JsonIgnore]
     public string RelayNodeLabel => Loc.T("Net.RelayNode");

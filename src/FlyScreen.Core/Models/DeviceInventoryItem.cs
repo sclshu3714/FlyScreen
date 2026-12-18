@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.Services.Network;
 
 namespace FlyScreen.Models;
@@ -41,7 +42,15 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
 
     private bool _isOnline;
-    public bool IsOnline { get => _isOnline; set => Set(ref _isOnline, value); }
+    public bool IsOnline
+    {
+        get => _isOnline;
+        set
+        {
+            if (!Set(ref _isOnline, value)) return;
+            NotifyActions();
+        }
+    }
 
     private bool _isLocalMachine;
     public bool IsLocalMachine
@@ -108,6 +117,31 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
 
     public DiscoveredPeer? Peer { get; set; }
 
+    /// <summary>已知 MAC（信令服务下发的网卡快照 / 历史台账）；唤醒优先用它。</summary>
+    public List<string> Macs { get; set; } = [];
+
+    /// <summary>来自历史台账（当前未发现）：只保留唤醒 / 删除，不参与投影。</summary>
+    private bool _isHistorical;
+    public bool IsHistorical
+    {
+        get => _isHistorical;
+        set
+        {
+            if (!Set(ref _isHistorical, value)) return;
+            Notify(nameof(IsLive));
+            NotifyActions();
+        }
+    }
+
+    public bool IsLive => !IsHistorical;
+
+    private DateTime _lastSeenUtc;
+    public DateTime LastSeenUtc
+    {
+        get => _lastSeenUtc;
+        set => Set(ref _lastSeenUtc, value);
+    }
+
     public const int KindLocal = 0;
     public const int KindRemote = 1;
     public const int KindService = 2;
@@ -130,6 +164,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     {
         get
         {
+            if (IsHistorical) return "";
             if (Kind == KindLocal)
             {
                 if (IsLocalMachine) return "定位";
@@ -148,6 +183,8 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     {
         get
         {
+            // 台账里的离线设备：只提供「删除台账」，下次再被发现会重新入库
+            if (IsHistorical) return "删除";
             if (Kind == KindLocal && LayoutSlotIndex >= 0 && !IsLocalMachine)
                 return "移除";
             // 设备管理直接投影不再走布局绑定；旧绑定仍可「解除」
@@ -162,6 +199,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     {
         get
         {
+            if (IsHistorical) return "";
             if (Kind == KindLocal)
             {
                 if (IsLocalMachine) return Ui.Icons.IconCodes.Target;
@@ -185,15 +223,81 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     }
 
     public bool PrimaryActionVisible =>
-        Kind != KindLocal || !IsLocalMachine || LayoutSlotIndex >= 0;
+        !IsHistorical && (Kind != KindLocal || !IsLocalMachine || LayoutSlotIndex >= 0);
 
     public bool SecondaryActionVisible => !string.IsNullOrEmpty(SecondaryActionText);
 
-    /// <summary>仅一个操作时，主按钮拉满与双按钮同宽。</summary>
-    public bool PrimaryActionStretch => PrimaryActionVisible && !SecondaryActionVisible;
+    /// <summary>
+    /// 唤醒入口：只给「已发现过、当前离线」的电脑。在线的不需要唤醒（不显示），
+    /// 本机自己不显示。
+    /// </summary>
+    public bool WakeVisible => !IsLocalMachine && !IsOnline;
 
-    /// <summary>操作区 3 列网格中主按钮的 ColumnSpan（单钮=3，双钮=1）。</summary>
-    public int PrimaryActionColumnSpan => PrimaryActionStretch ? 3 : 1;
+    /// <summary>
+    /// 现在能不能发魔术包：只认对端宣告过 MAC（= 对端自检通过并告知支持唤醒）。
+    /// 没有告知的一律不可点，避免点了没反应。
+    /// </summary>
+    public bool CanWake => !IsLocalMachine && !IsOnline && Macs.Count > 0;
+
+    public bool WakeEnabled => CanWake;
+
+    /// <summary>置灰强度：不可唤醒时 0.35。</summary>
+    public double WakeOpacity => CanWake ? 1.0 : 0.35;
+
+    public string WakeTip => CanWake
+        ? Loc.T("Net.WakeDeviceTip")
+        : Loc.T("Net.WakeNotAnnounced");
+
+    /// <summary>唤醒按钮图标码。</summary>
+    public string WakeIconCode => Ui.Icons.IconCodes.Power;
+
+    /// <summary>地址里的 IPv4 主机（供 WOL 单播 / ARP 反查）。</summary>
+    public System.Net.IPAddress? WakeHost
+    {
+        get
+        {
+            var raw = (Address ?? "").Trim();
+            if (raw.Length == 0 || raw == "—") return null;
+            var colon = raw.LastIndexOf(':');
+            if (colon > 0 && raw.IndexOf(':') == colon)
+                raw = raw[..colon];
+            if (!System.Net.IPAddress.TryParse(raw, out var ip)) return null;
+            if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return null;
+            if (System.Net.IPAddress.IsLoopback(ip)) return null;
+            return ip;
+        }
+    }
+
+    /// <summary>
+    /// 操作区按可见按钮数量均分整宽：1 个占满，2 个各占一半，3 个各占三分之一。
+    /// 三端 XAML 用 6 等分星列，按此处的列/跨列摆放，保证单钮、双钮都填满整宽。
+    /// </summary>
+    private (int Column, int Span) ActionPlacement(int slot)
+    {
+        var visible = new[] { PrimaryActionVisible, WakeVisible, SecondaryActionVisible };
+        var index = 0;
+        var total = 0;
+        for (var i = 0; i < visible.Length; i++)
+        {
+            if (!visible[i]) continue;
+            if (i == slot) index = total;
+            total++;
+        }
+
+        return total switch
+        {
+            <= 1 => (0, 6),
+            2 => (index * 3, 3),
+            _ => (index * 2, 2)
+        };
+    }
+
+    public int PrimaryActionColumn => ActionPlacement(0).Column;
+    public int PrimaryActionColumnSpan => ActionPlacement(0).Span;
+    public int WakeActionColumn => ActionPlacement(1).Column;
+    public int WakeActionColumnSpan => ActionPlacement(1).Span;
+    public int SecondaryActionColumn => ActionPlacement(2).Column;
+    public int SecondaryActionColumnSpan => ActionPlacement(2).Span;
 
     /// <summary>同一 Id 的行只改字段，不换对象。</summary>
     public void CopyFrom(DeviceInventoryItem other)
@@ -204,6 +308,9 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         Address = other.Address;
         StatusText = other.StatusText;
         IsOnline = other.IsOnline;
+        IsHistorical = other.IsHistorical;
+        LastSeenUtc = other.LastSeenUtc;
+        Macs = [.. other.Macs];
         IsLocalMachine = other.IsLocalMachine;
         LayoutSlotIndex = other.LayoutSlotIndex;
         LayoutPositionLabel = other.LayoutPositionLabel;
@@ -214,6 +321,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         EndpointId = other.EndpointId;
         RttMs = other.RttMs;
         Peer = other.Peer;
+        NotifyActions();
     }
 
     /// <summary>
@@ -296,6 +404,11 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
            && string.Equals(x.Address, y.Address, StringComparison.Ordinal)
            && string.Equals(x.StatusText, y.StatusText, StringComparison.Ordinal)
            && x.IsOnline == y.IsOnline
+           && x.IsHistorical == y.IsHistorical
+           && x.Macs.Count == y.Macs.Count
+           && x.Macs.SequenceEqual(y.Macs, StringComparer.OrdinalIgnoreCase)
+           && string.Equals(x.EndpointId, y.EndpointId, StringComparison.Ordinal)
+           && x.CanWake == y.CanWake
            && x.IsBound == y.IsBound
            && x.IsProjecting == y.IsProjecting
            && x.LayoutSlotIndex == y.LayoutSlotIndex
@@ -311,8 +424,17 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         Notify(nameof(SecondaryActionIcon));
         Notify(nameof(PrimaryActionVisible));
         Notify(nameof(SecondaryActionVisible));
-        Notify(nameof(PrimaryActionStretch));
+        Notify(nameof(PrimaryActionColumn));
         Notify(nameof(PrimaryActionColumnSpan));
+        Notify(nameof(WakeActionColumn));
+        Notify(nameof(WakeActionColumnSpan));
+        Notify(nameof(SecondaryActionColumn));
+        Notify(nameof(SecondaryActionColumnSpan));
+        Notify(nameof(WakeVisible));
+        Notify(nameof(CanWake));
+        Notify(nameof(WakeEnabled));
+        Notify(nameof(WakeOpacity));
+        Notify(nameof(WakeTip));
     }
 
     private void Notify(string name)

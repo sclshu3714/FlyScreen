@@ -474,7 +474,10 @@ public partial class NetworkPageView : Grid
     }
 
     /// <summary>唤醒该行对应电脑：本机广播、信令服务代发或经中继节点转发，由 ConnectionManager 分流。</summary>
-    internal async Task WakeEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
+    internal Task WakeEndpointAsync(ConnectionEndpoint ep, bool updateStatusBar = true)
+        => WakeEndpointAsync(ep, null, updateStatusBar);
+
+    internal async Task WakeEndpointAsync(ConnectionEndpoint ep, string? deviceName, bool updateStatusBar = true)
     {
         if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
 
@@ -483,7 +486,7 @@ public partial class NetworkPageView : Grid
 
         try
         {
-            var result = await Host!._host.Connections.WakeEndpointAsync(ep.Id).ConfigureAwait(true);
+            var result = await Host!._host.Connections.WakeEndpointAsync(ep.Id, deviceName).ConfigureAwait(true);
             ep.LastError = result.Ok ? "" : result.Message;
             if (updateStatusBar)
                 Host!.StatusLabel.Text = result.Message;
@@ -495,6 +498,23 @@ public partial class NetworkPageView : Grid
             if (updateStatusBar)
                 Host!.StatusLabel.Text = "唤醒失败：" + ex.Message;
             AppLog.Warn($"唤醒异常：{ep.Address} · {ex}");
+        }
+    }
+
+    /// <summary>唤醒设备管理里的一行（含历史台账离线行）。</summary>
+    internal async Task WakeInventoryDeviceAsync(DeviceInventoryItem item)
+    {
+        Host!.StatusLabel.Text = Loc.T("Net.WakeSending");
+        try
+        {
+            var result = await Host!._host.Connections.WakeInventoryDeviceAsync(item).ConfigureAwait(true);
+            Host!.StatusLabel.Text = result.Message;
+            AppLog.Info($"唤醒设备：{item.Name} · {item.Address} → {result.Message}（{result.Sent} 包）");
+        }
+        catch (Exception ex)
+        {
+            Host!.StatusLabel.Text = "唤醒失败：" + ex.Message;
+            AppLog.Warn($"唤醒设备异常：{item.Name} · {ex}");
         }
     }
 
@@ -561,6 +581,27 @@ public partial class NetworkPageView : Grid
 
     internal void DeviceSecondaryAction_Tapped(object? sender, TappedEventArgs e)
         => RunDeviceSecondaryAction(ResolveDeviceInventoryItem(sender));
+
+    internal void DeviceWake_Tapped(object? sender, TappedEventArgs e)
+        => RunDeviceWake(ResolveDeviceInventoryItem(sender));
+
+    internal void DeviceWake_Clicked(object? sender, EventArgs e)
+        => RunDeviceWake(ResolveDeviceInventoryItem(sender));
+
+    internal void RunDeviceWake(DeviceInventoryItem? item)
+    {
+        if (item == null || item.IsLocalMachine) return;
+        if (!item.CanWake)
+        {
+            // 未告知可唤醒：提示到对端做一次「唤醒检查与修复」
+            Host!.StatusLabel.Text = item.Macs.Count > 0
+                ? Loc.T("Net.WakeNoMac")
+                : Loc.T("Net.WakeNotAnnounced");
+            return;
+        }
+
+        _ = Host!.PageNetwork.WakeInventoryDeviceAsync(item);
+    }
 
     internal static DeviceInventoryItem? ResolveDeviceInventoryItem(object? sender)
     {
@@ -632,6 +673,17 @@ public partial class NetworkPageView : Grid
     internal void RunDeviceSecondaryAction(DeviceInventoryItem? item)
     {
         if (item == null) return;
+        if (item.IsHistorical)
+        {
+            // 删除台账：本次移除；之后再被发现会重新入库
+            if (DeviceLedger.Current.Forget(item.Id))
+            {
+                Host!.StatusLabel.Text = string.Format(Loc.T("Net.LedgerDeleted"), item.Name);
+                Host!.PageNetwork.RefreshDiscovery();
+            }
+            return;
+        }
+
         if (item.Kind == DeviceInventoryItem.KindLocal && item.LayoutSlotIndex >= 0 && !item.IsLocalMachine)
         {
             var slot = Host!.PageBasic.Slots.ElementAtOrDefault(item.LayoutSlotIndex);
@@ -684,7 +736,8 @@ public partial class NetworkPageView : Grid
             LocalPeerIdentity.MachineName,
             Host!.PageNetwork.CollectDeviceProjectingPeers(),
             Host!._host.Connections.LocalAnnounceIp,
-            Host!._host.Connections.BuildPeerPathContext());
+            Host!._host.Connections.BuildPeerPathContext(),
+            DeviceLedger.Current);
 
         var filter = Host!._devFilterIndex switch
         {

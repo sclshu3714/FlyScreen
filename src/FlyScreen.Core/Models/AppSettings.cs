@@ -140,6 +140,11 @@ public sealed class AppSettings
     /// </summary>
     public bool ActAsRelayNode { get; set; }
     /// <summary>
+    /// 本机 WOL 能力已就绪（自检通过或修复成功）：发现包里带上物理网卡 MAC，
+    /// 其他设备才把它标成「可唤醒」。未就绪时宣告为空，对端唤醒置灰。
+    /// </summary>
+    public bool WolAdvertised { get; set; }
+    /// <summary>
     /// 连接配置附加行（远程设备 / 中转服务）。只保存在本机，不随布局同步。
     /// </summary>
     public List<ConnectionEndpoint> ConnectionEndpoints { get; set; } = [];

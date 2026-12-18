@@ -233,15 +233,7 @@
 <!-- NetIconOpBtn / ProgIconBtn / ProgRowIcon / WorkspaceCloseBtn：见 Theme.Wpf ActionStyles -->
         <!-- 侧栏链接样式（历史兼容） -->
 <!-- 工具栏紧凑态依赖本窗 ProgToolsCompact / LogToolsCompact -->
-        <local:StringBox x:Key="Str.DeleteTip" Value="删除"/>
-        <local:StringBox x:Key="Str.Add" Value="添加"/>
-        <local:StringBox x:Key="Str.ProgActStart" Value="启动"/>
-        <local:StringBox x:Key="Str.ProgActStop" Value="停止"/>
-        <local:StringBox x:Key="Str.ProgActEdit" Value="编辑"/>
-        <local:StringBox x:Key="Str.ProgActDelete" Value="删除"/>
-        <local:StringBox x:Key="Str.ProgActLog" Value="日志"/>
-        <local:StringBox x:Key="Str.ProgActShare" Value="共享"/>
-        <local:StringBox x:Key="Str.ProgActSettings" Value="设置"/>
+        <!-- 本地化字符串壳 Str.* 已移到 App.xaml（页面模板的 {StaticResource Str.*} 需要应用级作用域） -->
 
         <!-- ListView / GridView / ProgressBar / TransferListItemStyle：见 Theme.Wpf ListStyles -->
 

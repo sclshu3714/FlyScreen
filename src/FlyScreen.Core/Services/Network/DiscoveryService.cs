@@ -35,6 +35,12 @@ public sealed class DiscoveredPeer
 
     /// <summary>对端在 UDP 宣告中携带的广播域世代 Id（旧端为空）。</summary>
     public List<string> LanEpochIds { get; set; } = [];
+
+    /// <summary>
+    /// 对端宣告的物理网卡 MAC（仅在对端自检通过后随发现包带来）。
+    /// 空 = 对端未告知可唤醒能力，界面不得提供可用唤醒入口。
+    /// </summary>
+    public List<string> Macs { get; set; } = [];
 }
 
 /// <summary>发现来源（写入 DiscoveredPeer.Origin）。</summary>
@@ -291,6 +297,7 @@ public sealed class DiscoveryService : IAsyncDisposable
     private byte[] BuildAnnouncePayload(string announceIp)
     {
         var epochs = GetLocalPhysicalLanEpochIds();
+        var macs = AdvertisedMacs();
         return JsonSerializer.SerializeToUtf8Bytes(new DiscoveryPacket
         {
             MachineName = LocalMachine,
@@ -298,8 +305,45 @@ public sealed class DiscoveryService : IAsyncDisposable
             Ip = string.IsNullOrWhiteSpace(announceIp) || announceIp == "0.0.0.0"
                 ? BoundIp
                 : announceIp,
-            LanEpochIds = epochs.Count > 0 ? epochs : null
+            LanEpochIds = epochs.Count > 0 ? epochs : null,
+            Macs = macs.Count > 0 ? macs : null
         });
+    }
+
+    /// <summary>
+    /// 本机可宣告的物理网卡 MAC：显式置位（帮助页检查/修复通过）或首次自检通过后带上。
+    /// 自检只在进程内跑一次，结果不落盘，避免把「曾经好过」误当成现在可用。
+    /// </summary>
+    private List<string> AdvertisedMacs()
+    {
+        var settings = _settings;
+        if (settings == null) return [];
+        if (settings.WolAdvertised) return Wol.WolSelfCheck.LocalPhysicalMacs();
+        _wolProbe ??= ProbeWolAsync();
+        if (!_wolProbe.IsCompletedSuccessfully || !_wolProbe.Result) return [];
+        return Wol.WolSelfCheck.LocalPhysicalMacs();
+    }
+
+    private Task<bool>? _wolProbe;
+
+    private static async Task<bool> ProbeWolAsync()
+    {
+        try
+        {
+            var report = await Wol.WolSelfCheck.CheckAsync().ConfigureAwait(false);
+            return report.AllOk;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>本机唤醒能力刚变更（检查/修复完成）：丢弃自检缓存并立即重播公告。</summary>
+    public Task<bool> RefreshWakeAdvertiseAsync(CancellationToken ct = default)
+    {
+        _wolProbe = null;
+        return AnnounceNowAsync(ct);
     }
 
     /// <summary>本机物理/无线口当前宣告的 LanEpoch 列表。</summary>
@@ -643,7 +687,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                 observedIp,
                 origin,
                 stickySeconds: 0,
-                lanEpochIds: pkt.LanEpochIds);
+                lanEpochIds: pkt.LanEpochIds,
+                macs: pkt.Macs);
         }
         catch
         {
@@ -681,6 +726,23 @@ public sealed class DiscoveryService : IAsyncDisposable
     /// <summary>经发现口 UDP 广播（子网广播 + 全网广播）；发现未启动时返回 false。</summary>
     public Task<bool> TryBroadcastRawAsync(byte[] payload, CancellationToken ct = default)
         => TryBroadcastRawEverywhereAsync(payload, unicastHosts: null, ct);
+
+    /// <summary>
+    /// 立即重播一次发现包。本机唤醒能力就绪（自检通过 / 修复成功）后调用，
+    /// 让其他设备立刻拿到本机 MAC，唤醒按钮无需等下一轮心跳。
+    /// </summary>
+    public Task<bool> AnnounceNowAsync(CancellationToken ct = default)
+    {
+        if (UdpPort <= 0) return Task.FromResult(false);
+        try
+        {
+            return TryBroadcastRawAsync(BuildAnnouncePayload(BoundIp), ct);
+        }
+        catch
+        {
+            return Task.FromResult(false);
+        }
+    }
 
     /// <summary>
     /// 全网卡（含 Tailscale）逐口广播 raw 包，并可选单播到指定主机。
@@ -947,7 +1009,8 @@ public sealed class DiscoveryService : IAsyncDisposable
         string? observedIp,
         int origin,
         int stickySeconds,
-        IEnumerable<string>? lanEpochIds = null)
+        IEnumerable<string>? lanEpochIds = null,
+        IEnumerable<string>? macs = null)
     {
         var changed = false;
         lock (_gate)
@@ -960,6 +1023,7 @@ public sealed class DiscoveryService : IAsyncDisposable
             var nextPort = tcpPort > 0 ? tcpPort : AnnounceTcpPort;
             var nextObserved = IsUsableLanIpv4(observedIp) ? observedIp! : "";
             var epochList = NormalizeEpochList(lanEpochIds);
+            var macList = Wol.WolSender.NormalizeMacs(macs);
 
             if (!_peers.TryGetValue(machineName, out var existing))
             {
@@ -972,12 +1036,19 @@ public sealed class DiscoveryService : IAsyncDisposable
                     LastSeenUtc = now,
                     StickyUntilUtc = stickyUntil,
                     Origin = normOrigin,
-                    LanEpochIds = epochList
+                    LanEpochIds = epochList,
+                    Macs = macList
                 };
                 changed = true;
             }
             else
             {
+                if (macList.Count > 0 && !macList.SequenceEqual(existing.Macs, StringComparer.OrdinalIgnoreCase))
+                {
+                    existing.Macs = macList;
+                    changed = true;
+                }
+
                 if (stickyUntil > existing.StickyUntilUtc)
                     existing.StickyUntilUtc = stickyUntil;
 
@@ -1285,5 +1356,11 @@ public sealed class DiscoveryService : IAsyncDisposable
         public string? Origin { get; set; }
         /// <summary>本机物理/无线口广播域世代；旧端忽略。</summary>
         public List<string>? LanEpochIds { get; set; }
+
+        /// <summary>
+        /// 本机物理网卡 MAC（仅当本机 WOL 能力已就绪）：对端据此判断能否唤醒本机。
+        /// 旧端忽略。
+        /// </summary>
+        public List<string>? Macs { get; set; }
     }
 }
