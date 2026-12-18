@@ -21,7 +21,7 @@
             Click="HelpUpdate_Click"/>
                     <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Appearance="SoftCaution" Content="问题检查" Margin="0,0,8,0"
             Click="HelpDiag_Click"/>
-                    <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Appearance="SoftPrimary" Content="唤醒检查与修复" Margin="0,0,8,0"
+                    <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Appearance="SoftPrimary" Content="唤醒检查" Margin="0,0,8,0"
             Click="HelpWolCheckFix_Click"
             ToolTip="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"/>
                     <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Appearance="SoftCaution" Content="重置服务"
