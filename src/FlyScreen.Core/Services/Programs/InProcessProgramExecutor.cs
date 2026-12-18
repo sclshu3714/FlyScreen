@@ -191,6 +191,7 @@ public static class InProcessProgramExecutor
                 $"本地 DLL 引用失败「{Path.GetFileName(dll)}」: {error}");
         }
 
+        var pendingPackages = new List<string>();
         if (prog.Packages.Count > 0)
         {
             if (ProgramNugetResolver.CanRestoreOnline)
@@ -216,18 +217,25 @@ public static class InProcessProgramExecutor
                         $"NuGet 引用失败「{Path.GetFileName(path)}」: {error}");
                 }
             }
-            else if (catalog.ResolveLocalDllPaths(prog).Count == 0
-                     && ProgramNugetResolver.TryReadRefsCache(catalog, prog).Count == 0)
-            {
-                throw new InvalidOperationException(
-                    "程序声明了 NuGet 包，但手机端不能在线还原。请把依赖 DLL 放入 refs/ 并在程序依赖中登记。");
-            }
             else
             {
-                foreach (var path in ProgramNugetResolver.TryReadRefsCache(catalog, prog))
+                // 手机端没有 NuGet 还原能力：先试 refs/ 缓存与程序自带 DLL；
+                // 都没有也不阻断——内置 net10.0 引用已覆盖 BCL，缺类型时由编译器指出具体名称。
+                var cached = ProgramNugetResolver.TryReadRefsCache(catalog, prog);
+                foreach (var path in cached)
                 {
                     if (ProgramScriptHost.TryCreateReferenceFromFile(path, out var reference, out _, out _))
                         refs.Add(reference!);
+                }
+
+                if (cached.Count == 0 && catalog.ResolveLocalDllPaths(prog).Count == 0)
+                {
+                    pendingPackages.AddRange(prog.Packages
+                        .Select(p => string.IsNullOrWhiteSpace(p.Version) ? p.Id : $"{p.Id} {p.Version}")
+                        .Where(x => !string.IsNullOrWhiteSpace(x)));
+                    onWarn(
+                        $"程序声明的 NuGet 包（{string.Join(", ", pendingPackages)}）在手机端无法在线还原，"
+                        + "已按内置引用编译；若报 CS0246 缺少类型，把对应 DLL 放进程序目录 refs/ 即可（自动引用，无需登记）。");
                 }
             }
         }
@@ -240,6 +248,12 @@ public static class InProcessProgramExecutor
             var diags = ProgramScriptHost.MapDiagnostics(
                 compiled.Diagnostics, entryName, compiled.LineOffset, compiled.EntryPath);
             var report = string.Join(Environment.NewLine, diags.Select(d => d.FormatLine()));
+            if (pendingPackages.Count > 0)
+            {
+                report += Environment.NewLine
+                    + $"提示：已声明的 NuGet 包（{string.Join(", ", pendingPackages)}）在手机端无法还原。"
+                    + "若上面正是缺少这些类型，请把对应 DLL 放进程序目录 refs/（自动引用，无需登记）。";
+            }
             throw new InvalidOperationException(
                 string.IsNullOrWhiteSpace(report)
                     ? "C# 脚本编译失败。"

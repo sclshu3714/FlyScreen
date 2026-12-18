@@ -173,18 +173,42 @@ public static class ProgramCompiler
             }
             else
             {
-                // 手机：尝试缓存路径（通常不存在）；否则要求 refs/
+                // 手机：先试 refs/ 缓存；没有也不阻断——内置 net10.0 引用已覆盖 BCL，
+                // 缺类型时由编译器给出 CS0246，并在此附上放 refs/ 的提示。
                 var cached = ProgramNugetResolver.TryReadRefsCache(catalog, prog);
-                if (cached.Count == 0 && catalog.ResolveLocalDllPaths(prog).Count == 0)
-                {
-                    return Fail(
-                        "程序声明了 NuGet 包，但手机端不能在线还原。请把依赖 DLL 放入 refs/ 并在程序依赖中登记。",
-                        entryName);
-                }
                 foreach (var path in cached)
                 {
                     if (ProgramScriptHost.TryCreateReferenceFromFile(path, out var reference, out _, out _))
                         refs.Add(reference!);
+                }
+
+                if (cached.Count == 0 && catalog.ResolveLocalDllPaths(prog).Count == 0)
+                {
+                    var pending = prog.Packages
+                        .Select(p => string.IsNullOrWhiteSpace(p.Version) ? p.Id : $"{p.Id} {p.Version}")
+                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                        .ToList();
+                    AppLog.Warn(
+                        $"程序「{prog.Name}」声明的 NuGet 包（{string.Join(", ", pending)}）在手机端无法还原，"
+                        + "已按内置引用编译。");
+                    var result = Compile(prog.Language, source, entryName, extras, refs);
+                    if (result.Success) return result;
+
+                    var hint = new ProgramDiagnostic
+                    {
+                        Severity = "error",
+                        Id = "FLY0004",
+                        Message = $"已声明的 NuGet 包（{string.Join(", ", pending)}）在手机端无法在线还原。"
+                                  + "若上面提示缺少这些类型，请把对应 DLL 放进程序目录 refs/（自动引用，无需登记）。",
+                        Line = 1,
+                        Column = 1,
+                        FileName = entryName
+                    };
+                    return new ProgramCompileResult
+                    {
+                        Success = false,
+                        Diagnostics = [.. result.Diagnostics, hint]
+                    };
                 }
             }
         }
