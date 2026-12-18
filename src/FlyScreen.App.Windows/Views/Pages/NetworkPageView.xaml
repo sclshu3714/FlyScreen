@@ -88,7 +88,7 @@
                                                   VerticalContentAlignment="Center" Margin="0,0,8,0"/>
                         <ui:Button x:Name="RefreshNicsBtn" x:FieldModifier="public" Grid.Column="2" Style="{DynamicResource NetIconOpBtn}"
                                 ToolTip="刷新网卡" Click="RefreshNics_Click"
-                                Width="28" Height="28" HorizontalAlignment="Right">
+                                Width="62" Height="28" HorizontalAlignment="Stretch">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   Data="{DynamicResource GeoRefresh}"/>
@@ -121,25 +121,35 @@
                                                     <ui:TextBox Grid.Column="1" Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"
                                                              Margin="0,0,8,0" VerticalContentAlignment="Center"
                                                              ToolTip="{Binding AddressTip}"/>
-                                                    <Grid Grid.Column="2" HorizontalAlignment="Right">
-                                                        <!-- 两个正方形小按钮：0=注册，2=删除（注册隐藏时删除仍在最右） -->
+                                                    <Grid Grid.Column="2" HorizontalAlignment="Stretch">
+                                                        <!-- 两颗正方形小按钮：0=注册/唤醒（互斥，只有一颗），2=删除；只剩删除时独占整宽 -->
                                                         <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="28"/>
+                                                            <ColumnDefinition Width="*"/>
                                                             <ColumnDefinition Width="6"/>
-                                                            <ColumnDefinition Width="28"/>
+                                                            <ColumnDefinition Width="*"/>
                                                         </Grid.ColumnDefinitions>
                         <ui:Button Grid.Column="0" Style="{DynamicResource NetIconOpBtn}"
                                 ToolTip="注册（通过后才进入设备管理）" Click="TestEndpoint_Click" Tag="{Binding}"
-                                Width="28" Height="28"
+                                HorizontalAlignment="Stretch"
                                 Visibility="{Binding ShowTestAction, Converter={StaticResource BoolToVis}}">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   Data="{DynamicResource GeoBolt}"/>
                         </ui:Button>
-                        <ui:Button Style="{DynamicResource NetIconOpBtnWarn}"
+                        <ui:Button Grid.Column="0" Style="{DynamicResource NetIconOpBtn}"
+                                ToolTip="{Binding WakeTip}" Click="WakeEndpoint_Click" Tag="{Binding}"
+                                HorizontalAlignment="Stretch"
+                                IsEnabled="{Binding CanWake}"
+                                Opacity="{Binding WakeOpacity}"
+                                Visibility="{Binding ShowWakeAction, Converter={StaticResource BoolToVis}}">
+                            <Path Width="14" Height="14" Stretch="Uniform"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  Data="{DynamicResource GeoPower}"/>
+                        </ui:Button>
+                        <ui:Button Grid.Column="2" Style="{DynamicResource NetIconOpBtnWarn}"
                                 ToolTip="删除" Click="DeleteEndpoint_Click" Tag="{Binding}"
-                                Width="28" Height="28"
-                                Grid.Column="2">
+                                HorizontalAlignment="Stretch"
+                                Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
                             <Path Width="14" Height="14" Stretch="Uniform"
                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   Data="{DynamicResource GeoMinus}"/>

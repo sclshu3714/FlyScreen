@@ -66,9 +66,9 @@
                                         SelectedItem="{Binding SelectedNic, Mode=TwoWay}"
                                         ItemDisplayBinding="{Binding ShortDisplay}" />
                                 <ui:Button x:Name="RefreshNicsBtn" Grid.Column="2" ClassId="ConnOpBtn"
-                                           Appearance="SoftPrimary" Padding="0"
-                                           WidthRequest="32" HeightRequest="32"
-                                           HorizontalOptions="End" VerticalOptions="Center"
+                                           Appearance="SoftPrimary" Padding="0" MinimumWidthRequest="70"
+                                           WidthRequest="70" HeightRequest="32" MinimumHeightRequest="32"
+                                           HorizontalOptions="Fill" VerticalOptions="Center"
                                            Command="{Binding RefreshNicsCommand}" />
                             </Grid>
                         </Border>
@@ -88,18 +88,29 @@
                                             <Entry Grid.Column="1" Text="{Binding Address, Mode=TwoWay}"
                                                    HeightRequest="34" ClassId="ConnAddrEntry"
                                                    Placeholder="{Binding AddressPlaceholder}" />
-                                            <Grid Grid.Column="2" ColumnDefinitions="32,6,32" ClassId="ConnOpGrid">
-                                                <!-- 控件库按钮：主题软底+边框+悬停，整格可命中 -->
+                                            <Grid Grid.Column="2" ColumnDefinitions="*,6,*" ClassId="ConnOpGrid"
+                                                  HorizontalOptions="Fill">
+                                                <!-- 两颗正方形小按钮：0=注册/唤醒（互斥，只有一颗），2=删除；只剩删除时独占整宽 -->
                                                 <ui:Button ClassId="ConnOpBtn" Appearance="SoftPrimary"
-                                                           Padding="0" WidthRequest="32" HeightRequest="32"
-                                                           HorizontalOptions="Center" VerticalOptions="Center"
+                                                           Padding="0" HeightRequest="32" MinimumHeightRequest="32"
+                                                           HorizontalOptions="Fill" VerticalOptions="Center"
                                                            IsVisible="{Binding ShowTestAction}"
                                                            Icon="{Binding TestIconSource}" ShowContent="False"
                                                            ToolTipProperties.Text="{Binding TestTip}"
                                                            Command="{Binding TestCommand}" />
+                                                <ui:Button Grid.Column="0" ClassId="ConnOpBtn" Appearance="SoftPrimary"
+                                                           Padding="0" HeightRequest="32" MinimumHeightRequest="32"
+                                                           HorizontalOptions="Fill" VerticalOptions="Center"
+                                                           IsVisible="{Binding ShowWakeAction}"
+                                                           IsEnabled="{Binding CanWake}"
+                                                           Opacity="{Binding WakeOpacity}"
+                                                           Icon="{Binding WakeIconSource}" ShowContent="False"
+                                                           ToolTipProperties.Text="{Binding WakeTip}"
+                                                           Command="{Binding WakeCommand}" />
                                                 <ui:Button ClassId="ConnOpBtn" Grid.Column="2" Appearance="SoftCaution"
-                                                           Padding="0" WidthRequest="32" HeightRequest="32"
-                                                           HorizontalOptions="Center" VerticalOptions="Center"
+                                                           Padding="0" HeightRequest="32" MinimumHeightRequest="32"
+                                                           HorizontalOptions="Fill" VerticalOptions="Center"
+                                                           Grid.ColumnSpan="{Binding DeleteOpColumnSpan}"
                                                            Icon="{Binding DeleteIconSource}" ShowContent="False"
                                                            Command="{Binding DeleteCommand}" />
                                             </Grid>

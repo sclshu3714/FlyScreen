@@ -126,7 +126,6 @@ public sealed class ConnectionConfigViewModel : ObservableObject
             Rows.Clear();
             foreach (var ep in settings.ConnectionEndpoints)
                 Rows.Add(CreateRow(ep));
-
             _relayNodeEnabled = settings.ActAsRelayNode;
             OnPropertyChanged(nameof(RelayNodeEnabled));
 
@@ -142,7 +141,16 @@ public sealed class ConnectionConfigViewModel : ObservableObject
 
         RefreshNics();
         RefreshLocalized();
+        // Picker 首次装载可能先报 -1，随后显示被拉回第一项；装载完成后按模型值再对齐一次
+        _host.Post(RefreshRowKinds);
+        _ = Task.Delay(1200).ContinueWith(_ => _host.Post(RefreshRowKinds), TaskScheduler.Default);
         AppLog.Info($"连接配置：载入 {settings.ConnectionEndpoints.Count} 个端点 → {Rows.Count} 行");
+    }
+
+    /// <summary>整表把模型里的类型重新推给各行 Picker（控件被动回写时用来纠偏显示）。</summary>
+    private void RefreshRowKinds()
+    {
+        foreach (var row in Rows) row.RefreshKind();
     }
 
     /// <summary>语言切换后刷新页内文案（控件库文本不参与 XAML 静态文案）。</summary>
@@ -203,6 +211,9 @@ public sealed class ConnectionConfigViewModel : ObservableObject
 
     private void OnRowKindChanged(EndpointRowViewModel row, int index)
     {
+        // 越界索引（Picker 未选中时回写的 -1）不是用户选择，直接忽略
+        if (index is < ConnectionEndpoint.KindRemote or > ConnectionEndpoint.KindDisabled) return;
+
         var kind = index switch
         {
             1 => ConnectionEndpoint.KindRelay,

@@ -222,8 +222,11 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// 主操作（投影/加入布局）：离线时让位给唤醒——一个槽位只放一颗，永远不会出现三颗。
+    /// </summary>
     public bool PrimaryActionVisible =>
-        !IsHistorical && (Kind != KindLocal || !IsLocalMachine || LayoutSlotIndex >= 0);
+        !WakeVisible && !IsHistorical && (Kind != KindLocal || !IsLocalMachine || LayoutSlotIndex >= 0);
 
     public bool SecondaryActionVisible => !string.IsNullOrEmpty(SecondaryActionText);
 

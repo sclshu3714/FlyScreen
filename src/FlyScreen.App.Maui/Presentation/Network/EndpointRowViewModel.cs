@@ -10,6 +10,10 @@ namespace FlyScreen.AppMaui.Presentation.Network;
 /// </summary>
 public class EndpointRowViewModel : ObservableObject
 {
+    /// <summary>行新建后的绑定稳定期：这段时间内的类型回写一律视作控件初始化。</summary>
+    private const long BindSettleMilliseconds = 800;
+
+    private readonly long _createdTicks = Environment.TickCount64;
     private Action<EndpointRowViewModel, int>? _kindChanged;
     private Action<EndpointRowViewModel>? _addressChanged;
     private Func<EndpointRowViewModel, Task>? _test;
@@ -58,10 +62,22 @@ public class EndpointRowViewModel : ObservableObject
         get => Ep.KindIndex;
         set
         {
+            // Picker 装载/重建时会把 -1（未选中）回写进来，必须忽略：
+            // 拿它当用户选择会被钳成「远程」，重启后类型就被冲掉了。
+            if (value < 0) return;
             if (Ep.KindIndex == value) return;
+            // 行刚装载的这段时间里，平台 Picker 会先把首项（远程）当成选中回写；
+            // 那不是用户选择，忽略后由 RefreshKind 把模型里的类型重新推给控件。
+            if (value == ConnectionEndpoint.KindRemote
+                && Ep.KindIndex != ConnectionEndpoint.KindRemote
+                && Environment.TickCount64 - _createdTicks < BindSettleMilliseconds)
+                return;
             _kindChanged?.Invoke(this, value);
         }
     }
+
+    /// <summary>Picker 重建后重新对齐模型：把当前类型再推给控件一次。</summary>
+    public void RefreshKind() => OnPropertyChanged(nameof(KindIndex));
 
     /// <summary>与地址输入框双向绑定。</summary>
     public string Address

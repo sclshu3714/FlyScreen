@@ -133,12 +133,19 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanWake));
             OnPropertyChanged(nameof(MacTip));
+            OnPropertyChanged(nameof(ShowWakeAction));
+            OnPropertyChanged(nameof(ShowTestAction));
         }
     }
 
-    /// <summary>行上是否显示唤醒按钮（禁用行不显示）。</summary>
+    /// <summary>
+    /// 行上是否显示唤醒按钮：只给「远程行、当前离线、已录到 MAC」的电脑。
+    /// 与 <see cref="ShowTestAction"/> 互斥：同一小按钮槽只放一颗，永远不会出现三颗。
+    /// </summary>
     [JsonIgnore]
-    public bool ShowWakeAction => Kind != KindDisabled;
+    public bool ShowWakeAction => Kind == KindRemote
+        && State != StateConnected
+        && !string.IsNullOrWhiteSpace(Mac);
 
     /// <summary>
     /// 现在能不能直接唤醒：远程行有 MAC，或服务行缓存过带 MAC 的设备。
@@ -155,6 +162,10 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     /// <summary>唤醒按钮提示文案。</summary>
     [JsonIgnore]
     public string WakeTip => Loc.T("Net.WakeTip");
+
+    /// <summary>置灰强度：不可唤醒时 0.35（与设备台账保持一致的观感）。</summary>
+    [JsonIgnore]
+    public double WakeOpacity => CanWake ? 1.0 : 0.35;
 
     /// <summary>MAC 说明文案（远程行状态区/输入提示）。</summary>
     [JsonIgnore]
@@ -260,6 +271,8 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(ShowRelayNodeOption));
+            OnPropertyChanged(nameof(ShowWakeAction));
+            OnPropertyChanged(nameof(ShowTestAction));
         }
     }
 
@@ -293,19 +306,19 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
         && State == StateConnected
         && (Kind == KindRelay || Kind == KindRemote);
 
-    /// <summary>禁用行不显示测试/注册按钮。</summary>
+    /// <summary>禁用行不显示测试/注册按钮；出现唤醒按钮时它让位（两者互斥）。</summary>
     [JsonIgnore]
-    public bool ShowTestAction => Kind != KindDisabled;
+    public bool ShowTestAction => Kind != KindDisabled && !ShowWakeAction;
 
     [JsonIgnore]
     public bool IsDisabled => Kind == KindDisabled;
 
-    /// <summary>操作列删除钮：有测试钮时占最右格（前两格为测试/唤醒），禁用时占满。</summary>
+    /// <summary>操作列删除钮：有注册/唤醒钮时占最右格，只剩删除时独占整宽（=两颗小按钮+间距）。</summary>
     [JsonIgnore]
-    public int DeleteOpColumn => ShowTestAction ? 2 : 0;
+    public int DeleteOpColumn => ShowTestAction || ShowWakeAction ? 2 : 0;
 
     [JsonIgnore]
-    public int DeleteOpColumnSpan => ShowTestAction ? 1 : 3;
+    public int DeleteOpColumnSpan => ShowTestAction || ShowWakeAction ? 1 : 3;
 
     [JsonIgnore]
     public string RelayNodeLabel => Loc.T("Net.RelayNode");
@@ -337,7 +350,10 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
         }
     }
 
-    /// <summary>供 MAUI Picker SelectedIndex（与 KindChoices 顺序一致：远程/服务/禁用）。</summary>
+    /// <summary>
+    /// 供 MAUI Picker SelectedIndex（与 KindChoices 顺序一致：远程/服务/禁用）。
+    /// 越界（-1 等控件初始化值）一律忽略：写成远程会把已保存的类型冲掉。
+    /// </summary>
     [JsonIgnore]
     public int KindIndex
     {
@@ -347,12 +363,11 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
             KindDisabled => 2,
             _ => 0
         };
-        set => Kind = value switch
+        set
         {
-            1 => KindRelay,
-            2 => KindDisabled,
-            _ => KindRemote
-        };
+            if (value is < KindRemote or > KindDisabled) return;
+            Kind = value;
+        }
     }
 
     [JsonIgnore]

@@ -209,7 +209,7 @@ public sealed class DeviceLedgerTests : IDisposable
         Assert.Equal(3, history.SecondaryActionColumn);
         Assert.Equal(3, history.SecondaryActionColumnSpan);
 
-        // 离线且仍在布局：投影 + 唤醒 + 移除 → 各占三分之一
+        // 离线且仍在布局：投影让位给唤醒 → 唤醒 + 移除，仍只占两格（永不出现第三颗按钮）
         var three = new DeviceInventoryItem
         {
             Id = "local:PC-D",
@@ -219,12 +219,12 @@ public sealed class DeviceLedgerTests : IDisposable
             IsOnline = false,
             Macs = ["AA-BB-CC-DD-EE-FF"]
         };
-        Assert.Equal(0, three.PrimaryActionColumn);
-        Assert.Equal(2, three.PrimaryActionColumnSpan);
-        Assert.Equal(2, three.WakeActionColumn);
-        Assert.Equal(2, three.WakeActionColumnSpan);
-        Assert.Equal(4, three.SecondaryActionColumn);
-        Assert.Equal(2, three.SecondaryActionColumnSpan);
+        Assert.False(three.PrimaryActionVisible);
+        Assert.True(three.WakeVisible);
+        Assert.Equal(0, three.WakeActionColumn);
+        Assert.Equal(3, three.WakeActionColumnSpan);
+        Assert.Equal(3, three.SecondaryActionColumn);
+        Assert.Equal(3, three.SecondaryActionColumnSpan);
     }
 
     public void Dispose()

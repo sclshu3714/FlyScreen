@@ -63,8 +63,8 @@
                     </ComboBox.ItemTemplate>
                   </ui:ComboBox>
                   <ui:Button x:Name="RefreshNicsBtn" x:FieldModifier="public" Grid.Column="2" Classes="netIconOp"
-                          ToolTip.Tip="刷新网卡" Click="RefreshNics_Click" Width="28" Height="28"
-                          HorizontalAlignment="Right">
+                          ToolTip.Tip="刷新网卡" Click="RefreshNics_Click" Width="62" Height="28"
+                          HorizontalAlignment="Stretch">
                     <Viewbox Width="16" Height="16">
                       <Path Data="{DynamicResource GeoRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                     </Viewbox>
@@ -98,19 +98,30 @@
                         <ui:TextBox Grid.Column="1" Text="{Binding Address}" Margin="0,0,8,0"
                                  VerticalContentAlignment="Center"
                                  Watermark="{Binding AddressPlaceholder}"/>
-                        <Grid Grid.Column="2" ColumnDefinitions="28,6,28" HorizontalAlignment="Right">
+                        <Grid Grid.Column="2" ColumnDefinitions="*,6,*" HorizontalAlignment="Stretch">
                           <ui:Button Classes="netIconOp" ToolTip.Tip="注册（通过后才进入设备管理）"
                                   Click="TestEndpoint_Click" Tag="{Binding}"
-                                  Width="28" Height="28"
+                                  HorizontalAlignment="Stretch"
                                   IsVisible="{Binding ShowTestAction}">
                             <Viewbox Width="16" Height="16">
                               <Path Data="{DynamicResource GeoBolt}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                             </Viewbox>
                           </ui:Button>
+                          <ui:Button Grid.Column="0" Classes="netIconOp" ToolTip.Tip="{Binding WakeTip}"
+                                  Click="WakeEndpoint_Click" Tag="{Binding}"
+                                  HorizontalAlignment="Stretch"
+                                  IsEnabled="{Binding CanWake}"
+                                  Opacity="{Binding WakeOpacity}"
+                                  IsVisible="{Binding ShowWakeAction}">
+                            <Viewbox Width="16" Height="16">
+                              <Path Data="{DynamicResource GeoPower}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                            </Viewbox>
+                          </ui:Button>
                           <ui:Button Classes="netIconOpWarn" ToolTip.Tip="删除"
                                   Click="DeleteEndpoint_Click" Tag="{Binding}"
-                                  Width="28" Height="28"
-                                  Grid.Column="2">
+                                  HorizontalAlignment="Stretch"
+                                  Grid.Column="2"
+                                  Grid.ColumnSpan="{Binding DeleteOpColumnSpan}">
                             <Viewbox Width="16" Height="16">
                               <Path Data="{DynamicResource GeoMinus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                             </Viewbox>
