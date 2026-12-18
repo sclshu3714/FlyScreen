@@ -78,8 +78,11 @@ internal sealed class PageNavigator
         _owner.PageOptions.DrawCursorCheck.IsChecked = s.DrawMouseCursor;
         _owner.PageOptions.EasyMouseCheck.IsChecked = s.EasyMouse;
 #if WINDOWS
+        // 唤醒检查与修复、重置服务都依赖本机 Windows 唤醒/服务能力，仅电脑端显示
         if (_owner.PageHelp.HelpResetServiceBtn != null)
             _owner.PageHelp.HelpResetServiceBtn.IsVisible = true;
+        if (_owner.PageHelp.HelpWolCheckFixBtn != null)
+            _owner.PageHelp.HelpWolCheckFixBtn.IsVisible = true;
 #endif
         _owner.PageTransfer.SyncNotifyInjectCheck();
         _owner.PageOptions.LoadEdgeCrossModeUi(s.EdgeCrossMode);
