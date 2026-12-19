@@ -773,6 +773,7 @@ public sealed class MauiScreenExtendSinkWindow
     private Microsoft.UI.Xaml.Controls.TextBlock _statusFrame = null!;
     private Microsoft.UI.Xaml.Controls.TextBlock _statusRoute = null!;
     private Microsoft.UI.Xaml.Controls.TextBlock _statusCpu = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusMem = null!;
     private Microsoft.UI.Xaml.Controls.TextBlock _statusGpu = null!;
     private Microsoft.UI.Xaml.Controls.TextBlock _statusToggleText = null!;
     private Microsoft.UI.Xaml.Controls.Canvas _statusSparkHost = null!;
@@ -1435,6 +1436,7 @@ public sealed class MauiScreenExtendSinkWindow
         _statusFrame = Value("—");
         _statusRoute = Value("—");
         _statusCpu = Value("— / —");
+        _statusMem = Value("— / —");
         _statusGpu = Value("— / —");
 
         _statusBody.Children.Add(Sep());
@@ -1506,6 +1508,7 @@ public sealed class MauiScreenExtendSinkWindow
             FlyScreen.Helpers.Localization.Loc.T("Proj.Link.SysTitle"),
             FlyScreen.Helpers.Localization.Loc.T("Proj.Link.SysHint")));
         _statusBody.Children.Add(Pair(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Cpu"), _statusCpu, 6));
+        _statusBody.Children.Add(Pair(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Mem"), _statusMem, 6));
         _statusBody.Children.Add(Pair(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Gpu"), _statusGpu, 6));
 
         _statusCopyBtn = StatusActionButton(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Copy"), StatusCopy_Click);
@@ -1713,6 +1716,8 @@ public sealed class MauiScreenExtendSinkWindow
                 : FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Direct");
         _statusCpu.Text =
             $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteCpuPercent ?? -1)}";
+        _statusMem.Text =
+            $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.MemoryPercent())} / {ProjectionLinkText.Percent(stats?.RemoteMemPercent ?? -1)}";
         _statusGpu.Text = "— / —";
 
         UpdateStatusSpark(stats?.Kbps ?? 0);

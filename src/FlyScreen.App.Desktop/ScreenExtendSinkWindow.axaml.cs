@@ -1667,6 +1667,8 @@ public partial class ScreenExtendSinkWindow : Window
                 : Loc.T("Proj.Link.Direct");
         TabStatusCpu.Text =
             $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteCpuPercent ?? -1)}";
+        TabStatusMem.Text =
+            $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.MemoryPercent())} / {ProjectionLinkText.Percent(stats?.RemoteMemPercent ?? -1)}";
         TabStatusGpu.Text = "— / —";
 
         UpdateStatusSpark(stats?.Kbps ?? 0);

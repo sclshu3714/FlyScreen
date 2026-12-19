@@ -59,4 +59,41 @@ public static class SystemLoad
     }
 
     private static ulong ToU64(FileTime ft) => ((ulong)ft.High << 32) | ft.Low;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatusEx
+    {
+        public uint Length;
+        public uint MemoryLoad;
+        public ulong TotalPhys;
+        public ulong AvailPhys;
+        public ulong TotalPageFile;
+        public ulong AvailPageFile;
+        public ulong TotalVirtual;
+        public ulong AvailVirtual;
+        public ulong AvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
+
+    /// <summary>物理内存占用率 0–100；未知返回 -1。瞬时值，无需基线。</summary>
+    public static double MemoryPercent()
+    {
+        if (!OperatingSystem.IsWindows()) return -1;
+        try
+        {
+            var status = new MemoryStatusEx
+            {
+                Length = (uint)Marshal.SizeOf<MemoryStatusEx>()
+            };
+            if (!GlobalMemoryStatusEx(ref status)) return -1;
+            return Math.Clamp(status.MemoryLoad, 0u, 100u);
+        }
+        catch
+        {
+            return -1;
+        }
+    }
 }

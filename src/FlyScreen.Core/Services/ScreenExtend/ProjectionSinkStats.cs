@@ -16,6 +16,7 @@ public sealed record ProjectionSinkStats(
     bool RemoteControl,
     bool AudioSync,
     double RemoteCpuPercent,
+    double RemoteMemPercent,
     bool IsRelay)
 {
     /// <summary>画面质量结论（按端到端延迟分档）：文案 + 档位 1 绿 / 2 黄 / 3 橙 / 4 红。</summary>
@@ -86,6 +87,7 @@ public static class ProjectionLinkText
                       + $" · {(string.IsNullOrWhiteSpace(stats.CodecName) ? "—" : stats.CodecName)}");
             lines.Add($"线路：{(stats.IsRelay ? Loc.T("Proj.Link.Relay") : Loc.T("Proj.Link.Direct"))}");
             lines.Add($"本机/对方 CPU：{Percent(FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent())}/{Percent(stats.RemoteCpuPercent)}");
+            lines.Add($"本机/对方 内存：{Percent(FlyScreen.Services.Diagnostics.SystemLoad.MemoryPercent())}/{Percent(stats.RemoteMemPercent)}");
             lines.Add($"回控：{(stats.RemoteControl ? "开" : "关")} · 声音：{(stats.AudioSync ? "开" : "关")}");
             lines.Add($"会话：{stats.SessionId:D}");
         }

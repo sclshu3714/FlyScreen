@@ -1140,6 +1140,8 @@ public sealed class ScreenExtendSessionStatePayload
     public bool PrivacyHostShield { get; set; }
     /// <summary>Host 本机 CPU 占用率（0–100）；旧端不填 = -1（未知）。</summary>
     public double CpuPercent { get; set; } = -1;
+    /// <summary>Host 本机内存占用率（0–100）；旧端不填 = -1（未知）。</summary>
+    public double MemPercent { get; set; } = -1;
 }
 
 /// <summary>

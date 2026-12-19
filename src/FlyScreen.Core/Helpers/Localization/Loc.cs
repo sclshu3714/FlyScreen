@@ -668,6 +668,7 @@ public static class Loc
         ["Proj.Link.Route"] = "线路",
         ["Proj.Link.Frame"] = "画面",
         ["Proj.Link.Cpu"] = "本地/对方 CPU 占用率",
+        ["Proj.Link.Mem"] = "本地/对方 内存占用率",
         ["Proj.Link.Gpu"] = "本地/对方 GPU 占用率",
         ["Proj.Link.Copy"] = "复制信息",
         ["Proj.Link.OpenLog"] = "打开日志",

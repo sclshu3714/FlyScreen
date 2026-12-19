@@ -226,6 +226,12 @@
                          HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
             <Grid Margin="12,6,12,0">
+              <TextBlock Text="本地/对方 内存占用率" FontSize="11" Foreground="#9CA3AF"
+                         VerticalAlignment="Center"/>
+              <TextBlock x:Name="TabStatusMem" Text="— / —" FontSize="12" Foreground="#E5E7EB"
+                         HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Grid Margin="12,6,12,0">
               <TextBlock Text="本地/对方 GPU 占用率" FontSize="11" Foreground="#9CA3AF"
                          VerticalAlignment="Center"/>
               <TextBlock x:Name="TabStatusGpu" Text="— / —" FontSize="12" Foreground="#E5E7EB"
