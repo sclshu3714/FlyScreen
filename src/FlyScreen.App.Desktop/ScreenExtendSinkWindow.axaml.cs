@@ -50,6 +50,14 @@ public partial class ScreenExtendSinkWindow : Window
     private Point _fsDragStart;
     private Point _fsToolbarOrigin;
 
+    // ── Tab 信号状态面板（悬停/点击信号图标） ──
+    private readonly DispatcherTimer _statusRefreshTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _statusHideTimer = new() { Interval = TimeSpan.FromSeconds(1.6) };
+    private readonly List<double> _statusSpeedSamples = [];
+    private string? _statusPeer;
+    private bool _statusExpanded = true;
+    private bool _statusOpen;
+
     private static readonly IBrush TabActiveBg = Brush.Parse("#2C2C30");
     private static readonly IBrush TabInactiveBg = Brush.Parse("#18181B");
     private static readonly IBrush SignalGreen = Brush.Parse("#22C55E");
@@ -86,6 +94,14 @@ public partial class ScreenExtendSinkWindow : Window
         _listAddablePeers = listAddablePeers;
         _startProjection = startProjection;
         InitializeComponent();
+        _statusRefreshTimer.Tick += (_, _) => RefreshStatusPanel();
+        _statusHideTimer.Tick += (_, _) =>
+        {
+            _statusHideTimer.Stop();
+            HideStatusPanel();
+        };
+        AddHandler(PointerPressedEvent, OnStatusWindowPointerPressed,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         KeyDown += OnKeyDown;
         KeyUp += OnKeyUp;
         TextInput += OnTextInput;
@@ -94,7 +110,11 @@ public partial class ScreenExtendSinkWindow : Window
             FocusPlaybackSurface();
             TryAttachCapture();
         };
-        Deactivated += (_, _) => DetachCapture();
+        Deactivated += (_, _) =>
+        {
+            DetachCapture();
+            HideStatusPanel();
+        };
         Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
@@ -168,7 +188,18 @@ public partial class ScreenExtendSinkWindow : Window
 
     private SinkTabState CreateTabUi(string peer)
     {
-        var signalCanvas = new Canvas { Width = 14, Height = 12, Margin = new Thickness(0, 0, 8, 0) };
+        var signalCanvas = new Canvas { Width = 14, Height = 12 };
+        // 放大信号图标命中区，便于悬停/点击弹出状态面板
+        var signalHit = new Border
+        {
+            Width = 20,
+            Height = 20,
+            Background = Brushes.Transparent,
+            Margin = new Thickness(0, 0, 4, 0),
+            Child = signalCanvas,
+            Cursor = new Cursor(StandardCursorType.Hand)
+        };
+        AttachStatusTriggers(signalHit, peer);
         var nameText = new TextBlock
         {
             Text = peer,
@@ -219,7 +250,7 @@ public partial class ScreenExtendSinkWindow : Window
             Orientation = Avalonia.Layout.Orientation.Horizontal,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             Spacing = 0,
-            Children = { signalCanvas, nameText, smartBtn, closeBtn }
+            Children = { signalHit, nameText, smartBtn, closeBtn }
         };
 
         var tabBorder = new Border
@@ -285,6 +316,8 @@ public partial class ScreenExtendSinkWindow : Window
         TabsHost.Children.Remove(removed.TabBorder);
         try { removed.FrameBitmap?.Dispose(); } catch { /* ignore */ }
         _tabs.RemoveAt(idx);
+        if (string.Equals(_statusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            HideStatusPanel();
 
         if (_tabs.Count == 0)
         {
@@ -306,6 +339,8 @@ public partial class ScreenExtendSinkWindow : Window
         if (!HasTab(peer)) return;
         var same = string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase);
         _activePeer = peer;
+        if (_statusOpen && !string.Equals(_statusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            HideStatusPanel();
         _session?.SetActiveSinkPeer(peer);
         RefreshTabChrome();
         RefreshTitle();
@@ -1510,6 +1545,217 @@ public partial class ScreenExtendSinkWindow : Window
         var tip = tab?.LatencyTip ?? Loc.T("Proj.LatencyTipWait");
         if (FsGripBtn != null)
             ToolTip.SetTip(FsGripBtn, tip);
+    }
+
+    private void AttachStatusTriggers(Control hit, string peer)
+    {
+        hit.PointerEntered += (_, _) =>
+        {
+            if (_statusOpen && string.Equals(_statusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            {
+                _statusHideTimer.Stop();
+                return;
+            }
+
+            ShowStatusPanel(peer);
+        };
+        hit.PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            ShowStatusPanel(peer, expand: true);
+        };
+    }
+
+    private void ShowStatusPanel(string peer, bool expand = false)
+    {
+        var tab = FindTab(peer);
+        if (tab == null) return;
+        _statusPeer = tab.Peer;
+        if (expand) _statusExpanded = true;
+        _statusOpen = true;
+        _statusHideTimer.Stop();
+        TabStatusLayer.IsVisible = true;
+        TabStatusPanel.IsVisible = true;
+        ApplyStatusExpanded();
+        RefreshStatusPanel();
+        _statusRefreshTimer.Start();
+    }
+
+    private void HideStatusPanel()
+    {
+        if (!_statusOpen) return;
+        _statusOpen = false;
+        _statusRefreshTimer.Stop();
+        _statusHideTimer.Stop();
+        TabStatusLayer.IsVisible = false;
+        TabStatusPanel.IsVisible = false;
+        _statusSpeedSamples.Clear();
+    }
+
+    private void ApplyStatusExpanded()
+    {
+        TabStatusBody.IsVisible = _statusExpanded;
+        TabStatusToggle.Content = _statusExpanded ? Loc.T("Proj.Link.Collapse") : Loc.T("Proj.Link.Expand");
+        PositionStatusPanel();
+    }
+
+    private void PositionStatusPanel()
+    {
+        var tab = _statusPeer == null ? null : FindTab(_statusPeer);
+        if (tab == null)
+        {
+            HideStatusPanel();
+            return;
+        }
+
+        var origin = tab.SignalCanvas.TranslatePoint(new Point(0, 0), this) ?? new Point(0, 0);
+        TabStatusPanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var panelW = TabStatusPanel.Width;
+        var panelH = TabStatusPanel.DesiredSize.Height > 0
+            ? TabStatusPanel.DesiredSize.Height
+            : TabStatusPanel.Bounds.Height;
+        var winW = Bounds.Width > 0 ? Bounds.Width : 900;
+        var winH = Bounds.Height > 0 ? Bounds.Height : 600;
+
+        var left = Math.Clamp(origin.X - 44, 8, Math.Max(8, winW - panelW - 10));
+        var top = 34.0;
+        if (winH > 240 && top + panelH > winH - 8)
+            top = Math.Max(34, winH - panelH - 8);
+
+        Canvas.SetLeft(TabStatusPanel, left);
+        Canvas.SetTop(TabStatusPanel, top);
+    }
+
+    private void RefreshStatusPanel()
+    {
+        var tab = _statusPeer == null ? null : FindTab(_statusPeer);
+        if (tab == null)
+        {
+            HideStatusPanel();
+            return;
+        }
+
+        ProjectionSinkStats? stats = null;
+        if (_session != null && _session.TryGetSinkStats(tab.Peer, out var snapshot))
+            stats = snapshot;
+
+        var latency = tab.LatencyEma > 0 ? (int)Math.Round(tab.LatencyEma) : (int?)null;
+        var quality = ProjectionSinkStats.Quality(latency);
+        TabStatusQuality.Text = quality.Text;
+        TabStatusQuality.Foreground = quality.Tier switch
+        {
+            1 => SignalGreen,
+            2 => SignalYellow,
+            3 => SignalYellow,
+            4 => SignalRed,
+            _ => SignalMuted
+        };
+
+        TabStatusChannel.Text = stats != null
+            ? ProjectionLinkText.Channel(Environment.MachineName, stats)
+            : $"{Environment.MachineName} → {tab.Peer}";
+        TabStatusSpeed.Text = stats != null ? ProjectionLinkText.Speed(stats.Kbps) : "—";
+        TabStatusLatency.Text = latency is int ms ? $"{ms} ms" : "—";
+        TabStatusFps.Text = stats != null ? ProjectionLinkText.Fps(stats.Fps, stats.TargetFps) : "—";
+        TabStatusFrame.Text = stats is { Width: > 0 }
+            ? $"{stats.Width}x{stats.Height} · {(string.IsNullOrWhiteSpace(stats.CodecName) ? "—" : stats.CodecName)}"
+            : "—";
+        TabStatusRoute.Text = stats == null
+            ? "—"
+            : stats.IsRelay
+                ? $"{Loc.T("Proj.Link.Relay")} · {stats.Peer}"
+                : Loc.T("Proj.Link.Direct");
+        TabStatusCpu.Text =
+            $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteCpuPercent ?? -1)}";
+        TabStatusGpu.Text = "— / —";
+
+        UpdateStatusSpark(stats?.Kbps ?? 0);
+        PositionStatusPanel();
+    }
+
+    private void UpdateStatusSpark(double kbps)
+    {
+        _statusSpeedSamples.Add(kbps <= 0 ? 0 : kbps);
+        const int keep = 40;
+        if (_statusSpeedSamples.Count > keep)
+            _statusSpeedSamples.RemoveRange(0, _statusSpeedSamples.Count - keep);
+
+        var w = Math.Max(120, TabStatusSparkHost.Bounds.Width);
+        var h = Math.Max(20, TabStatusSparkHost.Bounds.Height) - 4;
+        var max = Math.Max(2_000, _statusSpeedSamples.Count == 0 ? 2_000 : _statusSpeedSamples.Max());
+        var points = new List<Point>(_statusSpeedSamples.Count);
+        var step = _statusSpeedSamples.Count > 1 ? w / (_statusSpeedSamples.Count - 1) : w;
+        for (var i = 0; i < _statusSpeedSamples.Count; i++)
+        {
+            var y = h - (_statusSpeedSamples[i] / max) * (h - 2);
+            points.Add(new Point(i * step, Math.Clamp(y, 0, h)));
+        }
+
+        TabStatusSpark.Points = points;
+    }
+
+    /// <summary>点击面板以外任何位置即隐藏（不吞点击）。</summary>
+    private void OnStatusWindowPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!_statusOpen) return;
+        var p = e.GetPosition(TabStatusPanel);
+        if (p.X >= 0 && p.Y >= 0 && p.X <= TabStatusPanel.Bounds.Width && p.Y <= TabStatusPanel.Bounds.Height)
+            return;
+        HideStatusPanel();
+    }
+
+    private void TabStatusPanel_PointerEntered(object? sender, PointerEventArgs e) => _statusHideTimer.Stop();
+
+    private void TabStatusPanel_PointerExited(object? sender, PointerEventArgs e)
+    {
+        if (!_statusOpen) return;
+        _statusHideTimer.Stop();
+        _statusHideTimer.Start();
+    }
+
+    private void TabStatusToggle_Click(object? sender, RoutedEventArgs e)
+    {
+        _statusExpanded = !_statusExpanded;
+        ApplyStatusExpanded();
+        RefreshStatusPanel();
+    }
+
+    private void TabStatusCopy_Click(object? sender, RoutedEventArgs e)
+    {
+        var tab = _statusPeer == null ? null : FindTab(_statusPeer);
+        ProjectionSinkStats? stats = null;
+        if (tab != null && _session != null && _session.TryGetSinkStats(tab.Peer, out var snapshot))
+            stats = snapshot;
+        var latency = tab != null && tab.LatencyEma > 0 ? (int)Math.Round(tab.LatencyEma) : (int?)null;
+        try
+        {
+            var text = ProjectionLinkText.CopyBlock(Environment.MachineName, stats, latency);
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard != null) _ = clipboard.SetTextAsync(text);
+            TabStatusCopyBtn.Content = Loc.T("Proj.Link.Copied");
+        }
+        catch
+        {
+            /* 剪贴板被占用时静默 */
+        }
+    }
+
+    private void TabStatusLog_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = FlyScreen.Services.FlyScreenDataPaths.LogsDirectory;
+            System.IO.Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = dir,
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            /* ignore */
+        }
     }
 
     private static void DrawSignalOn(Canvas canvas, ref ProjectionLatency.Signal last, ProjectionLatency.Signal signal)

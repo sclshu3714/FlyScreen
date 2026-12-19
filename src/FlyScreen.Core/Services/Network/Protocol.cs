@@ -1138,6 +1138,8 @@ public sealed class ScreenExtendSessionStatePayload
     public bool RemoteControlAllowed { get; set; }
     /// <summary>Host 源机隐私屏保是否开启。旧端缺省 false。</summary>
     public bool PrivacyHostShield { get; set; }
+    /// <summary>Host 本机 CPU 占用率（0–100）；旧端不填 = -1（未知）。</summary>
+    public double CpuPercent { get; set; } = -1;
 }
 
 /// <summary>

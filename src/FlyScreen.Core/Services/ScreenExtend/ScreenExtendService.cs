@@ -33,6 +33,17 @@ public sealed class ScreenExtendService : IDisposable
         public int JpegQuality;
         public bool CropBlackBars;
         public int FrameSeq;
+        /// <summary>统计窗口起点（Environment.TickCount64）；0 表示尚未开始。</summary>
+        public long StatStartTick;
+        public long StatBytes;
+        public int StatFrames;
+        public double LastKbps;
+        public double LastFps;
+        public int LastWidth;
+        public int LastHeight;
+        public string LastCodec = "";
+        /// <summary>对端 Host 上报的 CPU 占用率（-1=未上报）。</summary>
+        public double RemoteCpuPercent = -1;
     }
 
     /// <summary>操作机透明中继：上游 Host ↔ 本机 ↔ 下游 Sink（不全屏、不采集）。</summary>
@@ -72,6 +83,8 @@ public sealed class ScreenExtendService : IDisposable
     private int _hostFps = 12;
     private int _hostJpegQuality;
     private bool _hostCropBlackBars;
+    /// <summary>Host 会话期间每 2s 上报一次本机 CPU（供播放器「系统性能」）。</summary>
+    private Timer? _hostStatsTimer;
     private ScreenExtendVideoCodec _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
     private int _frameSeq;
     private int _audioSeq;
@@ -228,9 +241,59 @@ public sealed class ScreenExtendService : IDisposable
         return false;
     }
 
-    public bool TryGetSinkSession(string peer, out bool audioSync, out bool remoteControl)
+    /// <summary>
+    /// 读取某路投影的实时链路统计（播放端口径：收帧速率 / 帧率 / 画面尺寸 / 对端上报 CPU）。
+    /// 数据按需折算，不额外起线程。
+    /// </summary>
+    public bool TryGetSinkStats(string peer, out ProjectionSinkStats stats)
     {
+        if (string.IsNullOrWhiteSpace(peer))
+        {
+            stats = default!;
+            return false;
+        }
+
         lock (_gate)
+        {
+            if (!TryFindSink_NoLock(peer, out var s))
+            {
+                stats = default!;
+                return false;
+            }
+
+            var now = Environment.TickCount64;
+            if (s.StatStartTick == 0) s.StatStartTick = now;
+            var elapsed = now - s.StatStartTick;
+            if (elapsed >= 400)
+            {
+                var sec = elapsed / 1000.0;
+                s.LastKbps = s.StatBytes * 8 / 1000.0 / sec;
+                s.LastFps = s.StatFrames / sec;
+                s.StatBytes = 0;
+                s.StatFrames = 0;
+                s.StatStartTick = now;
+            }
+
+            stats = new ProjectionSinkStats(
+                Peer: s.Peer,
+                SourceHostPeer: s.SourceHostPeer,
+                SessionId: s.SessionId,
+                Kbps: s.LastKbps,
+                Fps: s.LastFps,
+                TargetFps: s.Fps,
+                Width: s.LastWidth,
+                Height: s.LastHeight,
+                CodecName: s.LastCodec,
+                RemoteControl: s.RemoteControl,
+                AudioSync: s.AudioSync,
+                RemoteCpuPercent: s.RemoteCpuPercent,
+                IsRelay: !string.IsNullOrWhiteSpace(s.SourceHostPeer));
+            return true;
+        }
+    }
+
+    public bool TryGetSinkSession(string peer, out bool audioSync, out bool remoteControl)
+    {        lock (_gate)
         {
             if (_sinks.TryGetValue(peer, out var s))
             {
@@ -978,6 +1041,7 @@ public sealed class ScreenExtendService : IDisposable
             _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
             _frameSeq = 0;
             _audioSeq = 0;
+            StartHostStatsTimer_NoLock();
             SyncPublic_NoLock();
         }
 
@@ -1938,6 +2002,14 @@ public sealed class ScreenExtendService : IDisposable
             if (!_sinks.TryGetValue(peer, out session)) return;
             if (session.FrameSeq == 0) first = true;
             session.FrameSeq = seq2;
+            // 实时统计：按 500ms 窗口折算码率/帧率，供播放器信号面板读取
+            var nowTick = Environment.TickCount64;
+            if (session.StatStartTick == 0) session.StatStartTick = nowTick;
+            session.StatBytes += payload.Length;
+            session.StatFrames++;
+            session.LastWidth = w2;
+            session.LastHeight = h2;
+            session.LastCodec = codec2.ToString();
         }
 
         if (first)
@@ -2291,6 +2363,7 @@ public sealed class ScreenExtendService : IDisposable
 
     private void ResetHost_NoLock()
     {
+        StopHostStatsTimer_NoLock();
         _hostPeer = null;
         _hostSessionId = Guid.Empty;
         _hostAudioSync = false;
@@ -2324,6 +2397,24 @@ public sealed class ScreenExtendService : IDisposable
         try { StatusMessage?.Invoke(msg); } catch { /* ignore */ }
     }
 
+    /// <summary>Host 会话建立后启动统计上报（幂等）。</summary>
+    private void StartHostStatsTimer_NoLock()
+    {
+        _hostStatsTimer ??= new Timer(_ =>
+        {
+            string? peer;
+            lock (_gate) peer = _hostPeer;
+            if (!string.IsNullOrWhiteSpace(peer))
+                _ = PushHostSessionStateAsync(peer!);
+        }, null, 2000, 2000);
+    }
+
+    private void StopHostStatsTimer_NoLock()
+    {
+        _hostStatsTimer?.Dispose();
+        _hostStatsTimer = null;
+    }
+
     private ScreenExtendSessionStatePayload SnapshotHostState_NoLock() => new()
     {
         SessionId = _hostSessionId.ToString("D"),
@@ -2336,7 +2427,8 @@ public sealed class ScreenExtendService : IDisposable
         RemoteControl = _hostRemoteControl,
         AudioSyncAllowed = _hostAudioSyncAllowed,
         RemoteControlAllowed = _hostRemoteControlAllowed,
-        PrivacyHostShield = _hostPrivacyShield
+        PrivacyHostShield = _hostPrivacyShield,
+        CpuPercent = FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent()
     };
 
     private static ScreenExtendSessionStatePayload SnapshotSinkState_NoLock(SinkSession s) => new()
@@ -2761,6 +2853,7 @@ public sealed class ScreenExtendService : IDisposable
             }
 
             s.PrivacyHostShield = state.PrivacyHostShield;
+            if (state.CpuPercent >= 0) s.RemoteCpuPercent = state.CpuPercent;
 
             SyncPublic_NoLock();
         }

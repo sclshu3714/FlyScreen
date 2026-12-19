@@ -761,6 +761,30 @@ public sealed class MauiScreenExtendSinkWindow
     private double _fsToolbarOriginY;
     private string _latencyTip = "";
 
+    // ── Tab 信号状态面板（悬停/点击信号图标） ──
+    private Microsoft.UI.Xaml.Controls.Canvas _statusLayer = null!;
+    private Microsoft.UI.Xaml.Controls.Border _statusPanel = null!;
+    private Microsoft.UI.Xaml.Controls.StackPanel _statusBody = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusQuality = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusChannel = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusSpeed = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusLatency = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusFps = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusFrame = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusRoute = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusCpu = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusGpu = null!;
+    private Microsoft.UI.Xaml.Controls.TextBlock _statusToggleText = null!;
+    private Microsoft.UI.Xaml.Controls.Canvas _statusSparkHost = null!;
+    private Microsoft.UI.Xaml.Shapes.Polyline _statusSpark = null!;
+    private Microsoft.UI.Xaml.Controls.Button _statusCopyBtn = null!;
+    private Microsoft.UI.Xaml.DispatcherTimer? _statusRefreshTimer;
+    private Microsoft.UI.Xaml.DispatcherTimer? _statusHideTimer;
+    private readonly List<double> _statusSpeedSamples = [];
+    private string? _statusPeer;
+    private bool _statusExpanded = true;
+    private bool _statusOpen;
+
     private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush TabActiveBg = HexBrushStatic("#2C2C30");
     private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush TabInactiveBg = HexBrushStatic("#18181B");
 
@@ -992,8 +1016,7 @@ public sealed class MauiScreenExtendSinkWindow
         _shell = new Microsoft.UI.Xaml.Controls.Grid
         {
             Background = HexBrush("#0B0B0C")
-        };
-        _shell.RowDefinitions.Add(new Microsoft.UI.Xaml.Controls.RowDefinition { Height = new Microsoft.UI.Xaml.GridLength(36) });
+        };        _shell.RowDefinitions.Add(new Microsoft.UI.Xaml.Controls.RowDefinition { Height = new Microsoft.UI.Xaml.GridLength(36) });
         _shell.RowDefinitions.Add(new Microsoft.UI.Xaml.Controls.RowDefinition { Height = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) });
         _shell.Children.Add(_titleBar);
         Microsoft.UI.Xaml.Controls.Grid.SetRow(_contentHost, 1);
@@ -1001,6 +1024,16 @@ public sealed class MauiScreenExtendSinkWindow
         Microsoft.UI.Xaml.Controls.Grid.SetRowSpan(_fsToolbarLayer, 2);
         Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_fsToolbarLayer, 100);
         _shell.Children.Add(_fsToolbarLayer);
+
+        InitStatusPanel();
+        _statusLayer.HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch;
+        _statusLayer.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch;
+        Microsoft.UI.Xaml.Controls.Grid.SetRowSpan(_statusLayer, 2);
+        Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_statusLayer, 200);
+        _shell.Children.Add(_statusLayer);
+        _shell.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) => ShellStatusDismiss(e)),
+            handledEventsToo: true);
         _shell.IsTabStop = true;
         _shell.AllowFocusOnInteraction = true;
         _contentHost.IsTabStop = true;
@@ -1225,6 +1258,8 @@ public sealed class MauiScreenExtendSinkWindow
         var removed = _tabs[idx];
         _tabsHost.Children.Remove(removed.TabBorder);
         _tabs.RemoveAt(idx);
+        if (string.Equals(_statusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            HideStatusPanel();
 
         if (_tabs.Count == 0)
         {
@@ -1240,6 +1275,530 @@ public sealed class MauiScreenExtendSinkWindow
             RefreshTabChrome();
     }
 
+    /// <summary>构建 Tab 信号状态面板（收起/展开两态，内容与 WPF 播放器一致）。</summary>
+    private void InitStatusPanel()
+    {
+        var fg = HexBrush("#E5E7EB");
+        var dim = HexBrush("#9CA3AF");
+        var faint = HexBrush("#6B7280");
+
+        Microsoft.UI.Xaml.Controls.TextBlock Label(string text, double size = 11, Microsoft.UI.Xaml.Media.Brush? brush = null)
+            => new()
+            {
+                Text = text,
+                FontSize = size,
+                Foreground = brush ?? dim,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                TextWrapping = Microsoft.UI.Xaml.TextWrapping.NoWrap
+            };
+
+        _statusQuality = new Microsoft.UI.Xaml.Controls.TextBlock
+        {
+            Text = FlyScreen.Helpers.Localization.Loc.T("Proj.Link.QualityWait"),
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = HexBrush("#F3F4F6"),
+            TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis
+        };
+        _statusChannel = new Microsoft.UI.Xaml.Controls.TextBlock
+        {
+            Text = "—",
+            FontSize = 11,
+            Foreground = dim,
+            Margin = new Microsoft.UI.Xaml.Thickness(0, 3, 0, 0),
+            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap
+        };
+
+        var iconBars = new Microsoft.UI.Xaml.Controls.StackPanel
+        {
+            Orientation = Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
+            Spacing = 2,
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center
+        };
+        foreach (var h in new[] { 7.0, 11.0, 15.0 })
+        {
+            iconBars.Children.Add(new Microsoft.UI.Xaml.Controls.Border
+            {
+                Width = 3,
+                Height = h,
+                CornerRadius = new Microsoft.UI.Xaml.CornerRadius(1.5),
+                Background = HexBrush("#22C55E"),
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom
+            });
+        }
+
+        var icon = new Microsoft.UI.Xaml.Controls.Border
+        {
+            Width = 34,
+            Height = 34,
+            CornerRadius = new Microsoft.UI.Xaml.CornerRadius(17),
+            Background = HexBrush("#2A2A30"),
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Top,
+            Child = iconBars
+        };
+
+        _statusToggleText = new Microsoft.UI.Xaml.Controls.TextBlock
+        {
+            Text = FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Collapse"),
+            FontSize = 11,
+            Foreground = HexBrush("#93C5FD")
+        };
+        var toggleBtn = new Microsoft.UI.Xaml.Controls.Button
+        {
+            Content = _statusToggleText,
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
+            Padding = new Microsoft.UI.Xaml.Thickness(4, 2, 4, 2),
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Top,
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right
+        };
+        toggleBtn.Click += (_, _) =>
+        {
+            _statusExpanded = !_statusExpanded;
+            ApplyStatusExpanded();
+            RefreshStatusPanel();
+        };
+
+        var center = new Microsoft.UI.Xaml.Controls.StackPanel
+        {
+            Margin = new Microsoft.UI.Xaml.Thickness(10, 0, 6, 0),
+            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+            Children = { _statusQuality, _statusChannel }
+        };
+
+        var header = new Microsoft.UI.Xaml.Controls.Grid
+        {
+            Margin = new Microsoft.UI.Xaml.Thickness(12, 10, 12, 8)
+        };
+        header.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Auto) });
+        header.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Auto) });
+        header.Children.Add(icon);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(center, 1);
+        header.Children.Add(center);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(toggleBtn, 2);
+        header.Children.Add(toggleBtn);
+
+        _statusBody = new Microsoft.UI.Xaml.Controls.StackPanel();
+
+        Microsoft.UI.Xaml.Controls.Border Sep() => new()
+        {
+            Height = 1,
+            Background = HexBrush("#2A2A30"),
+            Margin = new Microsoft.UI.Xaml.Thickness(12, 0, 12, 8)
+        };
+
+        Microsoft.UI.Xaml.Controls.Grid SectionHeader(string title, string hint)
+        {
+            var g = new Microsoft.UI.Xaml.Controls.Grid { Margin = new Microsoft.UI.Xaml.Thickness(12, 0, 12, 2) };
+            g.Children.Add(new Microsoft.UI.Xaml.Controls.TextBlock
+            {
+                Text = title,
+                FontSize = 12,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = fg
+            });
+            g.Children.Add(new Microsoft.UI.Xaml.Controls.TextBlock
+            {
+                Text = hint,
+                FontSize = 10,
+                Foreground = faint,
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right,
+                VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center
+            });
+            return g;
+        }
+
+        Microsoft.UI.Xaml.Controls.Grid Pair(string label, Microsoft.UI.Xaml.Controls.TextBlock value, double top, double bottom = 0)
+        {
+            var g = new Microsoft.UI.Xaml.Controls.Grid
+            {
+                Margin = new Microsoft.UI.Xaml.Thickness(12, top, 12, bottom)
+            };
+            g.Children.Add(Label(label));
+            value.HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right;
+            value.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+            g.Children.Add(value);
+            return g;
+        }
+
+        Microsoft.UI.Xaml.Controls.TextBlock Value(string text)
+            => new() { Text = text, FontSize = 12, Foreground = fg };
+
+        _statusSpeed = Value("—");
+        _statusLatency = Value("—");
+        _statusFps = Value("—");
+        _statusFrame = Value("—");
+        _statusRoute = Value("—");
+        _statusCpu = Value("— / —");
+        _statusGpu = Value("— / —");
+
+        _statusBody.Children.Add(Sep());
+        _statusBody.Children.Add(SectionHeader(
+            FlyScreen.Helpers.Localization.Loc.T("Proj.Link.NetTitle"),
+            FlyScreen.Helpers.Localization.Loc.T("Proj.Link.NetHint")));
+        _statusBody.Children.Add(Pair("速度", _statusSpeed, 4));
+
+        _statusSparkHost = new Microsoft.UI.Xaml.Controls.Canvas
+        {
+            Height = 36,
+            Margin = new Microsoft.UI.Xaml.Thickness(12, 2, 12, 2)
+        };
+        _statusSpark = new Microsoft.UI.Xaml.Shapes.Polyline
+        {
+            Stroke = HexBrush("#22C55E"),
+            StrokeThickness = 1.6
+        };
+        _statusSparkHost.Children.Add(_statusSpark);
+        _statusBody.Children.Add(_statusSparkHost);
+
+        var quad = new Microsoft.UI.Xaml.Controls.Grid
+        {
+            Margin = new Microsoft.UI.Xaml.Thickness(12, 4, 12, 0)
+        };
+        quad.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) });
+        quad.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) });
+        quad.RowDefinitions.Add(new Microsoft.UI.Xaml.Controls.RowDefinition
+            { Height = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Auto) });
+        quad.RowDefinitions.Add(new Microsoft.UI.Xaml.Controls.RowDefinition
+            { Height = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Auto) });
+
+        Microsoft.UI.Xaml.Controls.StackPanel Cell(string label, Microsoft.UI.Xaml.Controls.TextBlock value, int row, int col)
+        {
+            var sp = new Microsoft.UI.Xaml.Controls.StackPanel
+            {
+                Margin = new Microsoft.UI.Xaml.Thickness(col == 0 ? 0 : 6, 0, col == 0 ? 6 : 0, row == 0 ? 8 : 0),
+                Children =
+                {
+                    new Microsoft.UI.Xaml.Controls.TextBlock
+                    {
+                        Text = label,
+                        FontSize = 10.5,
+                        Foreground = faint
+                    },
+                    value
+                }
+            };
+            Microsoft.UI.Xaml.Controls.Grid.SetRow(sp, row);
+            Microsoft.UI.Xaml.Controls.Grid.SetColumn(sp, col);
+            return sp;
+        }
+
+        quad.Children.Add(Cell("延迟", _statusLatency, 0, 0));
+        quad.Children.Add(Cell("帧率", _statusFps, 0, 1));
+        quad.Children.Add(Cell("画面", _statusFrame, 1, 0));
+        quad.Children.Add(Cell("线路", _statusRoute, 1, 1));
+        _statusBody.Children.Add(quad);
+
+        _statusBody.Children.Add(new Microsoft.UI.Xaml.Controls.Border
+        {
+            Height = 1,
+            Background = HexBrush("#2A2A30"),
+            Margin = new Microsoft.UI.Xaml.Thickness(12, 10, 12, 8)
+        });
+        _statusBody.Children.Add(SectionHeader(
+            FlyScreen.Helpers.Localization.Loc.T("Proj.Link.SysTitle"),
+            FlyScreen.Helpers.Localization.Loc.T("Proj.Link.SysHint")));
+        _statusBody.Children.Add(Pair(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Cpu"), _statusCpu, 6));
+        _statusBody.Children.Add(Pair(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Gpu"), _statusGpu, 6));
+
+        _statusCopyBtn = StatusActionButton(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Copy"), StatusCopy_Click);
+        var logBtn = StatusActionButton(FlyScreen.Helpers.Localization.Loc.T("Proj.Link.OpenLog"), StatusLog_Click);
+        var actions = new Microsoft.UI.Xaml.Controls.Grid
+        {
+            Margin = new Microsoft.UI.Xaml.Thickness(12, 12, 12, 12)
+        };
+        actions.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) });
+        actions.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(8) });
+        actions.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition
+            { Width = new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) });
+        actions.Children.Add(_statusCopyBtn);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(logBtn, 2);
+        actions.Children.Add(logBtn);
+        _statusBody.Children.Add(actions);
+
+        var root = new Microsoft.UI.Xaml.Controls.StackPanel { Children = { header, _statusBody } };
+        _statusPanel = new Microsoft.UI.Xaml.Controls.Border
+        {
+            Width = 336,
+            Background = HexBrush("#F21A1A1E"),
+            CornerRadius = new Microsoft.UI.Xaml.CornerRadius(10),
+            BorderBrush = HexBrush("#33FFFFFF"),
+            BorderThickness = new Microsoft.UI.Xaml.Thickness(1),
+            Visibility = Microsoft.UI.Xaml.Visibility.Collapsed,
+            Child = root
+        };
+        _statusPanel.PointerEntered += (_, _) => _statusHideTimer?.Stop();
+        _statusPanel.PointerExited += (_, _) =>
+        {
+            if (!_statusOpen) return;
+            _statusHideTimer?.Stop();
+            _statusHideTimer?.Start();
+        };
+
+        _statusLayer = new Microsoft.UI.Xaml.Controls.Canvas
+        {
+            Visibility = Microsoft.UI.Xaml.Visibility.Collapsed
+        };
+        _statusLayer.Children.Add(_statusPanel);
+
+        _statusRefreshTimer = new Microsoft.UI.Xaml.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _statusRefreshTimer.Tick += (_, _) => RefreshStatusPanel();
+        _statusHideTimer = new Microsoft.UI.Xaml.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1.6)
+        };
+        _statusHideTimer.Tick += (_, _) =>
+        {
+            _statusHideTimer.Stop();
+            HideStatusPanel();
+        };
+    }
+
+    private Microsoft.UI.Xaml.Controls.Button StatusActionButton(string text, Microsoft.UI.Xaml.RoutedEventHandler handler)
+    {
+        var btn = new Microsoft.UI.Xaml.Controls.Button
+        {
+            Content = new Microsoft.UI.Xaml.Controls.TextBlock
+            {
+                Text = text,
+                FontSize = 11.5,
+                Foreground = HexBrush("#E5E7EB"),
+                HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center
+            },
+            Height = 28,
+            Background = HexBrush("#2A2A30"),
+            BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
+            CornerRadius = new Microsoft.UI.Xaml.CornerRadius(6),
+            Padding = new Microsoft.UI.Xaml.Thickness(0),
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch
+        };
+        btn.Click += handler;
+        return btn;
+    }
+
+    private void AttachStatusTriggers(Microsoft.UI.Xaml.FrameworkElement hit, string peer)
+    {
+        hit.PointerEntered += (_, _) =>
+        {
+            if (_statusOpen && string.Equals(_statusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            {
+                _statusHideTimer?.Stop();
+                return;
+            }
+
+            ShowStatusPanel(peer);
+        };
+        hit.PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            ShowStatusPanel(peer, expand: true);
+        };
+    }
+
+    private void ShowStatusPanel(string peer, bool expand = false)
+    {
+        var tab = FindTab(peer);
+        if (tab == null) return;
+        _statusPeer = tab.Peer;
+        if (expand) _statusExpanded = true;
+        _statusOpen = true;
+        _statusHideTimer?.Stop();
+        _statusLayer.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
+        _statusPanel.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
+        ApplyStatusExpanded();
+        RefreshStatusPanel();
+        _statusRefreshTimer?.Start();
+    }
+
+    private void HideStatusPanel()
+    {
+        if (!_statusOpen) return;
+        _statusOpen = false;
+        _statusRefreshTimer?.Stop();
+        _statusHideTimer?.Stop();
+        _statusLayer.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+        _statusPanel.Visibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+        _statusSpeedSamples.Clear();
+    }
+
+    private void ApplyStatusExpanded()
+    {
+        if (_statusBody == null) return;
+        _statusBody.Visibility = _statusExpanded
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+        _statusToggleText.Text = FlyScreen.Helpers.Localization.Loc.T(
+            _statusExpanded ? "Proj.Link.Collapse" : "Proj.Link.Expand");
+        PositionStatusPanel();
+    }
+
+    private void PositionStatusPanel()
+    {
+        var tab = _statusPeer == null ? null : FindTab(_statusPeer);
+        if (tab == null)
+        {
+            HideStatusPanel();
+            return;
+        }
+
+        var origin = tab.SignalPanel
+            .TransformToVisual(_shell)
+            .TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        _statusPanel.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var size = _statusPanel.DesiredSize;
+        var panelW = _statusPanel.Width;
+        var panelH = size.Height > 0 ? size.Height : _statusPanel.ActualHeight;
+        var shellW = _shell.ActualWidth > 0 ? _shell.ActualWidth : 900;
+        var shellH = _shell.ActualHeight > 0 ? _shell.ActualHeight : 600;
+
+        var left = Math.Clamp(origin.X - 44, 8, Math.Max(8, shellW - panelW - 10));
+        var top = 34.0;
+        if (shellH > 240 && top + panelH > shellH - 8)
+            top = Math.Max(34, shellH - panelH - 8);
+
+        Microsoft.UI.Xaml.Controls.Canvas.SetLeft(_statusPanel, left);
+        Microsoft.UI.Xaml.Controls.Canvas.SetTop(_statusPanel, top);
+    }
+
+    private void RefreshStatusPanel()
+    {
+        var tab = _statusPeer == null ? null : FindTab(_statusPeer);
+        if (tab == null)
+        {
+            HideStatusPanel();
+            return;
+        }
+
+        ProjectionSinkStats? stats = null;
+        if (_session != null && _session.TryGetSinkStats(tab.Peer, out var snapshot))
+            stats = snapshot;
+
+        var latency = tab.LatencyEma > 0 ? (int)Math.Round(tab.LatencyEma) : (int?)null;
+        var quality = ProjectionSinkStats.Quality(latency);
+        _statusQuality.Text = quality.Text;
+        _statusQuality.Foreground = quality.Tier switch
+        {
+            1 => HexBrush("#22C55E"),
+            2 => HexBrush("#EAB308"),
+            3 => HexBrush("#EAB308"),
+            4 => HexBrush("#EF4444"),
+            _ => HexBrush("#6B7280")
+        };
+
+        _statusChannel.Text = stats != null
+            ? ProjectionLinkText.Channel(Environment.MachineName, stats)
+            : $"{Environment.MachineName} → {tab.Peer}";
+        _statusSpeed.Text = stats != null ? ProjectionLinkText.Speed(stats.Kbps) : "—";
+        _statusLatency.Text = latency is int ms ? $"{ms} ms" : "—";
+        _statusFps.Text = stats != null ? ProjectionLinkText.Fps(stats.Fps, stats.TargetFps) : "—";
+        _statusFrame.Text = stats is { Width: > 0 }
+            ? $"{stats.Width}x{stats.Height} · {(string.IsNullOrWhiteSpace(stats.CodecName) ? "—" : stats.CodecName)}"
+            : "—";
+        _statusRoute.Text = stats == null
+            ? "—"
+            : stats.IsRelay
+                ? $"{FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Relay")} · {stats.Peer}"
+                : FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Direct");
+        _statusCpu.Text =
+            $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteCpuPercent ?? -1)}";
+        _statusGpu.Text = "— / —";
+
+        UpdateStatusSpark(stats?.Kbps ?? 0);
+        PositionStatusPanel();
+    }
+
+    private void UpdateStatusSpark(double kbps)
+    {
+        _statusSpeedSamples.Add(kbps <= 0 ? 0 : kbps);
+        const int keep = 40;
+        if (_statusSpeedSamples.Count > keep)
+            _statusSpeedSamples.RemoveRange(0, _statusSpeedSamples.Count - keep);
+
+        var w = Math.Max(120, _statusSparkHost.ActualWidth);
+        var h = Math.Max(20, _statusSparkHost.ActualHeight) - 4;
+        var max = Math.Max(2_000, _statusSpeedSamples.Count == 0 ? 2_000 : _statusSpeedSamples.Max());
+        var points = new Microsoft.UI.Xaml.Media.PointCollection();
+        var step = _statusSpeedSamples.Count > 1 ? w / (_statusSpeedSamples.Count - 1) : w;
+        for (var i = 0; i < _statusSpeedSamples.Count; i++)
+        {
+            var y = h - (_statusSpeedSamples[i] / max) * (h - 2);
+            points.Add(new global::Windows.Foundation.Point(i * step, Math.Clamp(y, 0, h)));
+        }
+
+        _statusSpark.Points = points;
+    }
+
+    /// <summary>点击面板以外任何位置即隐藏。</summary>
+    private void ShellStatusDismiss(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_statusOpen) return;
+        var p = e.GetCurrentPoint(_statusPanel);
+        if (p.Position.X >= 0 && p.Position.Y >= 0
+            && p.Position.X <= _statusPanel.ActualWidth && p.Position.Y <= _statusPanel.ActualHeight)
+            return;
+        HideStatusPanel();
+    }
+
+    private void StatusCopy_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        var tab = _statusPeer == null ? null : FindTab(_statusPeer);
+        ProjectionSinkStats? stats = null;
+        if (tab != null && _session != null && _session.TryGetSinkStats(tab.Peer, out var snapshot))
+            stats = snapshot;
+        var latency = tab != null && tab.LatencyEma > 0 ? (int)Math.Round(tab.LatencyEma) : (int?)null;
+        try
+        {
+            var dp = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+            dp.SetText(ProjectionLinkText.CopyBlock(Environment.MachineName, stats, latency));
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+            if (_statusCopyBtn.Content is Microsoft.UI.Xaml.Controls.TextBlock tb)
+                tb.Text = FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Copied");
+            var restore = new Microsoft.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.4) };
+            restore.Tick += (_, _) =>
+            {
+                restore.Stop();
+                if (_statusCopyBtn.Content is Microsoft.UI.Xaml.Controls.TextBlock t2)
+                    t2.Text = FlyScreen.Helpers.Localization.Loc.T("Proj.Link.Copy");
+            };
+            restore.Start();
+        }
+        catch
+        {
+            /* 剪贴板被占用时静默 */
+        }
+    }
+
+    private void StatusLog_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = FlyScreen.Services.FlyScreenDataPaths.LogsDirectory;
+            System.IO.Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = dir,
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            /* ignore */
+        }
+    }
+
+
     private SinkTabState CreateTabUi(string peer)
     {
         var signalPanel = new Microsoft.UI.Xaml.Controls.StackPanel
@@ -1250,6 +1809,15 @@ public sealed class MauiScreenExtendSinkWindow
             Width = 14,
             Height = 12
         };
+        // 放大信号图标命中区，便于悬停/点击弹出状态面板
+        var signalHit = new Microsoft.UI.Xaml.Controls.Border
+        {
+            Width = 20,
+            Height = 20,
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Child = signalPanel
+        };
+        AttachStatusTriggers(signalHit, peer);
         var nameText = new Microsoft.UI.Xaml.Controls.TextBlock
         {
             Text = peer,
@@ -1269,7 +1837,7 @@ public sealed class MauiScreenExtendSinkWindow
             Orientation = Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
             Spacing = 8,
             VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
-            Children = { signalPanel, nameText, smartBtn, closeBtn }
+            Children = { signalHit, nameText, smartBtn, closeBtn }
         };
 
         var tabBorder = new Microsoft.UI.Xaml.Controls.Border
@@ -1330,6 +1898,8 @@ public sealed class MauiScreenExtendSinkWindow
         if (!HasTab(peer)) return;
         var same = string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase);
         _activePeer = peer;
+        if (_statusOpen && !string.Equals(_statusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            HideStatusPanel();
         _session?.SetActiveSinkPeer(peer);
         RefreshTabChrome();
         RefreshTitle();

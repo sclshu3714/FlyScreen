@@ -51,6 +51,24 @@ public partial class ScreenExtendSinkWindow : Window
     private Point _fsToolbarOrigin;
     private readonly RemoteKeyboardState _reverseKeys = new();
 
+    // ── Tab 信号状态面板（悬停/点击信号图标） ──
+    private readonly DispatcherTimer _tabStatusRefresh = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromSeconds(1)
+    };
+    private readonly DispatcherTimer _tabStatusHide = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromSeconds(1.6)
+    };
+    private readonly DispatcherTimer _tabStatusCopyReset = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromSeconds(1.4)
+    };
+    private readonly List<double> _tabStatusSpeed = [];
+    private string? _tabStatusPeer;
+    private bool _tabStatusExpanded = true;
+    private bool _tabStatusOpen;
+
     private static readonly SolidColorBrush TabActiveBg = Brush("#2C2C30");
     private static readonly SolidColorBrush TabInactiveBg = Brush("#18181B");
     private static readonly SolidColorBrush SignalGreen = Brush("#22C55E");
@@ -84,6 +102,20 @@ public partial class ScreenExtendSinkWindow : Window
         _listAddablePeers = listAddablePeers;
         _startProjection = startProjection;
         InitializeComponent();
+        _tabStatusRefresh.Tick += (_, _) => RefreshTabStatus();
+        _tabStatusHide.Tick += (_, _) =>
+        {
+            _tabStatusHide.Stop();
+            HideTabStatus();
+        };
+        _tabStatusCopyReset.Tick += (_, _) =>
+        {
+            _tabStatusCopyReset.Stop();
+            if (TabStatusCopyBtn != null) TabStatusCopyBtn.Content = Loc.T("Proj.Link.Copy");
+        };
+        PreviewMouseDown += Window_PreviewMouseDown;
+        // 面板可能压到标题栏高度区（Chrome），需显式可命中
+        WindowChrome.SetIsHitTestVisibleInChrome(TabStatusPanel, true);
         Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
@@ -107,7 +139,11 @@ public partial class ScreenExtendSinkWindow : Window
             FocusPlaybackSurface();
             TryAttachCapture();
         };
-        Deactivated += (_, _) => DetachCapture();
+        Deactivated += (_, _) =>
+        {
+            DetachCapture();
+            HideTabStatus();
+        };
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Maximized && !_chromeFullscreen)
@@ -249,7 +285,20 @@ public partial class ScreenExtendSinkWindow : Window
 
     private SinkTabState CreateTabUi(string peer)
     {
-        var signalCanvas = new Canvas { Width = 14, Height = 12, Margin = new Thickness(0, 0, 8, 0) };
+        var signalCanvas = new Canvas { Width = 14, Height = 12 };
+        // 放大信号图标的命中区，便于悬停/点击弹出状态面板
+        var signalHit = new Border
+        {
+            Width = 20,
+            Height = 20,
+            Background = System.Windows.Media.Brushes.Transparent,
+            Margin = new Thickness(0, 0, 4, 0),
+            Child = signalCanvas,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = peer
+        };
+        WindowChrome.SetIsHitTestVisibleInChrome(signalHit, true);
+        AttachTabStatusTriggers(signalHit, peer);
         var nameText = new TextBlock
         {
             Text = peer,
@@ -301,7 +350,7 @@ public partial class ScreenExtendSinkWindow : Window
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { signalCanvas, nameText, smartBtn, closeBtn }
+            Children = { signalHit, nameText, smartBtn, closeBtn }
         };
 
         var tabBorder = new Border
@@ -372,6 +421,8 @@ public partial class ScreenExtendSinkWindow : Window
         var removed = _tabs[idx];
         TabsHost.Children.Remove(removed.TabBorder);
         _tabs.RemoveAt(idx);
+        if (string.Equals(_tabStatusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            HideTabStatus();
 
         if (_tabs.Count == 0)
         {
@@ -393,6 +444,8 @@ public partial class ScreenExtendSinkWindow : Window
         if (!HasTab(peer)) return;
         var same = string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase);
         _activePeer = peer;
+        if (_tabStatusOpen && !string.Equals(_tabStatusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            HideTabStatus();
         _service?.SetActiveSinkPeer(peer);
         RefreshTabChrome();
         RefreshTitle();
@@ -2016,6 +2069,217 @@ public partial class ScreenExtendSinkWindow : Window
             Canvas.SetLeft(bar, i * 3.5);
             Canvas.SetBottom(bar, 0);
             canvas.Children.Add(bar);
+        }
+    }
+
+    private void AttachTabStatusTriggers(FrameworkElement hit, string peer)
+    {
+        hit.MouseEnter += (_, _) =>
+        {
+            if (_tabStatusOpen && string.Equals(_tabStatusPeer, peer, StringComparison.OrdinalIgnoreCase))
+            {
+                _tabStatusHide.Stop();
+                return;
+            }
+
+            ShowTabStatus(peer);
+        };
+        hit.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            // Tab 本体的切 Tab 逻辑不参与；信号图标只负责开面板
+            e.Handled = true;
+            ShowTabStatus(peer, expand: true);
+        };
+    }
+
+    private void ShowTabStatus(string peer, bool expand = false)
+    {
+        if (string.IsNullOrWhiteSpace(peer)) return;
+        var tab = FindTab(peer);
+        if (tab == null) return;
+
+        _tabStatusPeer = tab.Peer;
+        if (expand) _tabStatusExpanded = true;
+        _tabStatusOpen = true;
+        _tabStatusHide.Stop();
+        TabStatusLayer.Visibility = Visibility.Visible;
+        TabStatusPanel.Visibility = Visibility.Visible;
+        ApplyTabStatusExpanded();
+        RefreshTabStatus();
+        _tabStatusRefresh.Start();
+    }
+
+    private void HideTabStatus()
+    {
+        if (!_tabStatusOpen && TabStatusLayer.Visibility != Visibility.Visible) return;
+        _tabStatusOpen = false;
+        _tabStatusRefresh.Stop();
+        _tabStatusHide.Stop();
+        if (TabStatusLayer != null) TabStatusLayer.Visibility = Visibility.Collapsed;
+        if (TabStatusPanel != null) TabStatusPanel.Visibility = Visibility.Collapsed;
+        _tabStatusSpeed.Clear();
+    }
+
+    private void ApplyTabStatusExpanded()
+    {
+        if (TabStatusBody == null) return;
+        TabStatusBody.Visibility = _tabStatusExpanded ? Visibility.Visible : Visibility.Collapsed;
+        TabStatusToggle.Content = Loc.T(_tabStatusExpanded ? "Proj.Link.Collapse" : "Proj.Link.Expand");
+        TabStatusPanel.Measure(new System.Windows.Size(TabStatusPanel.Width, double.PositiveInfinity));
+        PositionTabStatusPanel();
+    }
+
+    private void PositionTabStatusPanel()
+    {
+        var tab = _tabStatusPeer == null ? null : FindTab(_tabStatusPeer);
+        if (tab == null)
+        {
+            HideTabStatus();
+            return;
+        }
+
+        var origin = tab.SignalCanvas.TransformToVisual(this).Transform(new Point(0, 0));
+        var panelW = TabStatusPanel.Width;
+        var panelH = TabStatusPanel.DesiredSize.Height > 0
+            ? TabStatusPanel.DesiredSize.Height
+            : TabStatusPanel.ActualHeight;
+
+        var left = Math.Clamp(origin.X - 44, 8, Math.Max(8, ActualWidth - panelW - 10));
+        var top = 34.0;
+        if (ActualHeight > 240 && top + panelH > ActualHeight - 8)
+            top = Math.Max(34, ActualHeight - panelH - 8);
+
+        Canvas.SetLeft(TabStatusPanel, left);
+        Canvas.SetTop(TabStatusPanel, top);
+    }
+
+    private void RefreshTabStatus()
+    {
+        var tab = _tabStatusPeer == null ? null : FindTab(_tabStatusPeer);
+        if (tab == null)
+        {
+            HideTabStatus();
+            return;
+        }
+
+        ProjectionSinkStats? stats = null;
+        if (_service != null && _service.TryGetSinkStats(tab.Peer, out var snapshot))
+            stats = snapshot;
+
+        var latency = tab.LatencyEma > 0 ? (int)Math.Round(tab.LatencyEma) : (int?)null;
+        var quality = ProjectionSinkStats.Quality(latency);
+        TabStatusQuality.Text = quality.Text;
+        TabStatusQuality.Foreground = quality.Tier switch
+        {
+            1 => SignalGreen,
+            2 => SignalYellow,
+            3 => SignalYellow,
+            4 => SignalRed,
+            _ => SignalMuted
+        };
+
+        TabStatusChannel.Text = stats != null
+            ? ProjectionLinkText.Channel(Environment.MachineName, stats)
+            : $"{Environment.MachineName} → {tab.Peer}";
+        TabStatusSpeed.Text = stats != null ? ProjectionLinkText.Speed(stats.Kbps) : "—";
+        TabStatusLatency.Text = latency is int ms ? $"{ms} ms" : "—";
+        TabStatusFps.Text = stats != null ? ProjectionLinkText.Fps(stats.Fps, stats.TargetFps) : "—";
+        TabStatusFrame.Text = stats is { Width: > 0 }
+            ? $"{stats.Width}x{stats.Height} · {(string.IsNullOrWhiteSpace(stats.CodecName) ? "—" : stats.CodecName)}"
+            : "—";
+        TabStatusRoute.Text = stats == null
+            ? "—"
+            : stats.IsRelay
+                ? $"{Loc.T("Proj.Link.Relay")} · {stats.Peer}"
+                : Loc.T("Proj.Link.Direct");
+        var localCpu = FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent();
+        TabStatusCpu.Text = $"{ProjectionLinkText.Percent(localCpu)} / {ProjectionLinkText.Percent(stats?.RemoteCpuPercent ?? -1)}";
+        TabStatusGpu.Text = "— / —";
+
+        UpdateTabStatusSpark(stats?.Kbps ?? 0);
+        PositionTabStatusPanel();
+    }
+
+    private void UpdateTabStatusSpark(double kbps)
+    {
+        _tabStatusSpeed.Add(kbps <= 0 ? 0 : kbps);
+        const int keep = 40;
+        if (_tabStatusSpeed.Count > keep)
+            _tabStatusSpeed.RemoveRange(0, _tabStatusSpeed.Count - keep);
+
+        var w = Math.Max(120, TabStatusSparkHost.ActualWidth);
+        var h = Math.Max(20, TabStatusSparkHost.ActualHeight) - 4;
+        var max = Math.Max(2_000, _tabStatusSpeed.Count == 0 ? 2_000 : _tabStatusSpeed.Max());
+        var points = new PointCollection(_tabStatusSpeed.Count);
+        var step = _tabStatusSpeed.Count > 1 ? w / (_tabStatusSpeed.Count - 1) : w;
+        for (var i = 0; i < _tabStatusSpeed.Count; i++)
+        {
+            var y = h - (_tabStatusSpeed[i] / max) * (h - 2);
+            points.Add(new Point(i * step, Math.Clamp(y, 0, h)));
+        }
+
+        TabStatusSpark.Points = points;
+    }
+
+    /// <summary>点击面板以外任何位置即隐藏（不吞点击，照常传给画面/输入）。</summary>
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_tabStatusOpen) return;
+        if (TabStatusPanel.IsMouseOver) return;
+        HideTabStatus();
+    }
+
+    private void TabStatusPanel_MouseEnter(object sender, MouseEventArgs e) => _tabStatusHide.Stop();
+
+    private void TabStatusPanel_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_tabStatusOpen) return;
+        _tabStatusHide.Stop();
+        _tabStatusHide.Start();
+    }
+
+    private void TabStatusToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _tabStatusExpanded = !_tabStatusExpanded;
+        ApplyTabStatusExpanded();
+        RefreshTabStatus();
+    }
+
+    private void TabStatusCopy_Click(object sender, RoutedEventArgs e)
+    {
+        var tab = _tabStatusPeer == null ? null : FindTab(_tabStatusPeer);
+        ProjectionSinkStats? stats = null;
+        if (tab != null && _service != null && _service.TryGetSinkStats(tab.Peer, out var snapshot))
+            stats = snapshot;
+        var latency = tab != null && tab.LatencyEma > 0 ? (int)Math.Round(tab.LatencyEma) : (int?)null;
+        try
+        {
+            System.Windows.Clipboard.SetText(ProjectionLinkText.CopyBlock(Environment.MachineName, stats, latency));
+            TabStatusCopyBtn.Content = Loc.T("Proj.Link.Copied");
+            _tabStatusCopyReset.Stop();
+            _tabStatusCopyReset.Start();
+        }
+        catch
+        {
+            /* 剪贴板被占用时静默 */
+        }
+    }
+
+    private void TabStatusLog_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = FlyScreenDataPaths.LogsDirectory;
+            Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = dir,
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            /* ignore */
         }
     }
 

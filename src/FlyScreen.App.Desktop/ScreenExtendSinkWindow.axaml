@@ -127,5 +127,127 @@
         </StackPanel>
       </Border>
     </Canvas>
+
+    <!-- Tab 信号状态面板：悬停/点击信号图标弹出，点其它位置隐藏 -->
+    <Canvas x:Name="TabStatusLayer" Grid.RowSpan="2" ZIndex="200" IsVisible="False">
+      <Border x:Name="TabStatusPanel" Width="336" Background="#F21A1A1E"
+              BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="10" IsVisible="False"
+              PointerEntered="TabStatusPanel_PointerEntered"
+              PointerExited="TabStatusPanel_PointerExited">
+        <StackPanel>
+          <Grid Margin="12,10,12,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Width="34" Height="34" CornerRadius="17" Background="#2A2A30"
+                    VerticalAlignment="Top">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                          VerticalAlignment="Center" Spacing="2">
+                <Border Width="3" Height="7" CornerRadius="1.5" Background="#22C55E"
+                        VerticalAlignment="Bottom"/>
+                <Border Width="3" Height="11" CornerRadius="1.5" Background="#22C55E"
+                        VerticalAlignment="Bottom"/>
+                <Border Width="3" Height="15" CornerRadius="1.5" Background="#22C55E"
+                        VerticalAlignment="Bottom"/>
+              </StackPanel>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="10,0,6,0" VerticalAlignment="Center">
+              <TextBlock x:Name="TabStatusQuality" Text="画面流畅" FontSize="14"
+                         FontWeight="SemiBold" Foreground="#F3F4F6" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="TabStatusChannel" Text="—" FontSize="11" Foreground="#9CA3AF"
+                         Margin="0,3,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button x:Name="TabStatusToggle" Grid.Column="2" Content="收起" FontSize="11"
+                    Foreground="#93C5FD" Background="Transparent" BorderThickness="0"
+                    Padding="4,2" VerticalAlignment="Top" Click="TabStatusToggle_Click"/>
+          </Grid>
+
+          <StackPanel x:Name="TabStatusBody">
+            <Border Height="1" Background="#2A2A30" Margin="12,0,12,8"/>
+
+            <Grid Margin="12,0,12,2">
+              <TextBlock Text="网络探测" FontSize="12" FontWeight="SemiBold" Foreground="#E5E7EB"/>
+              <TextBlock Text="实时统计当前链路" FontSize="10" Foreground="#6B7280"
+                         HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Grid Margin="12,4,12,0">
+              <TextBlock Text="速度" FontSize="11" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+              <TextBlock x:Name="TabStatusSpeed" Text="—" FontSize="12" FontWeight="SemiBold"
+                         Foreground="#E5E7EB" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Canvas x:Name="TabStatusSparkHost" Height="36" Margin="12,2,12,2" ClipToBounds="True">
+              <Polyline x:Name="TabStatusSpark" Stroke="#22C55E" StrokeThickness="1.6"/>
+            </Canvas>
+
+            <Grid Margin="12,4,12,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+              <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,6,6">
+                <TextBlock Text="延迟" FontSize="10.5" Foreground="#6B7280"/>
+                <TextBlock x:Name="TabStatusLatency" Text="—" FontSize="12" Foreground="#E5E7EB"
+                           Margin="0,2,0,0"/>
+              </StackPanel>
+              <StackPanel Grid.Row="0" Grid.Column="1" Margin="6,0,0,6">
+                <TextBlock Text="帧率" FontSize="10.5" Foreground="#6B7280"/>
+                <TextBlock x:Name="TabStatusFps" Text="—" FontSize="12" Foreground="#E5E7EB"
+                           Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,6,0">
+                <TextBlock Text="画面" FontSize="10.5" Foreground="#6B7280"/>
+                <TextBlock x:Name="TabStatusFrame" Text="—" FontSize="12" Foreground="#E5E7EB"
+                           Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <StackPanel Grid.Row="1" Grid.Column="1" Margin="6,0,0,0">
+                <TextBlock Text="线路" FontSize="10.5" Foreground="#6B7280"/>
+                <TextBlock x:Name="TabStatusRoute" Text="—" FontSize="12" Foreground="#E5E7EB"
+                           Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </Grid>
+
+            <Border Height="1" Background="#2A2A30" Margin="12,10,12,8"/>
+
+            <Grid Margin="12,0,12,0">
+              <TextBlock Text="系统性能" FontSize="12" FontWeight="SemiBold" Foreground="#E5E7EB"/>
+              <TextBlock Text="对方数据由推流端上报" FontSize="10" Foreground="#6B7280"
+                         HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Grid Margin="12,6,12,0">
+              <TextBlock Text="本地/对方 CPU 占用率" FontSize="11" Foreground="#9CA3AF"
+                         VerticalAlignment="Center"/>
+              <TextBlock x:Name="TabStatusCpu" Text="— / —" FontSize="12" Foreground="#E5E7EB"
+                         HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+            <Grid Margin="12,6,12,0">
+              <TextBlock Text="本地/对方 GPU 占用率" FontSize="11" Foreground="#9CA3AF"
+                         VerticalAlignment="Center"/>
+              <TextBlock x:Name="TabStatusGpu" Text="— / —" FontSize="12" Foreground="#E5E7EB"
+                         HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+
+            <Grid Margin="12,12,12,12">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Button x:Name="TabStatusCopyBtn" Grid.Column="0" Content="复制信息" Height="28"
+                      FontSize="11.5" Foreground="#E5E7EB" Background="#2A2A30"
+                      BorderThickness="0" Click="TabStatusCopy_Click"/>
+              <Button x:Name="TabStatusLogBtn" Grid.Column="2" Content="打开日志" Height="28"
+                      FontSize="11.5" Foreground="#E5E7EB" Background="#2A2A30"
+                      BorderThickness="0" Click="TabStatusLog_Click"/>
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Canvas>
   </Grid>
 </Window>
