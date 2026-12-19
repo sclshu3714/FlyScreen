@@ -104,6 +104,8 @@ public sealed class MauiInputRouter : IDisposable
     private int[] _hotkeyVks = [];
     /// <summary>RegisterHotKey 全部注册失败时，退回钩子内识别热键。</summary>
     private bool _hotkeyHookFallback;
+    /// <summary>由系统热键处理的触发键：按下已放行，抬起也不许转发给对端。</summary>
+    private int _hotkeyDownVk;
     private Thread? _watchdog;
     private readonly ManualResetEventSlim _watchdogExit = new(false);
 
@@ -729,10 +731,23 @@ public sealed class MauiInputRouter : IDisposable
             TryClaimPhysicalInput();
         }
 
-        // 热键走 RegisterHotKey：钩子只负责「别把组合键漏给本机/对端」。
-        // 仅当注册全部失败时才退回钩子内识别（避免两条路径重复触发）。
-        if (!_hotkeyHookFallback && down && ModifierKeyRelease.IsCtrlAltPhysicallyHeld() && IsRegisteredHotkeyKey(info.vkCode))
-            return (IntPtr)1;
+        // 热键走 RegisterHotKey：钩子既不转发也不吞组合键。
+        // 注意：在 LL 钩子里 return 1 会让该键不再进入系统热键匹配，WM_HOTKEY 就不会来，
+        // 所以这里一律放行，只是别把触发键当成普通按键转给对端。
+        if (!_hotkeyHookFallback && IsRegisteredHotkeyKey(info.vkCode))
+        {
+            if (down && ModifierKeyRelease.IsCtrlAltPhysicallyHeld())
+            {
+                _hotkeyDownVk = (int)info.vkCode;
+                return NativeMethods.CallNextHookEx(_keyHook, nCode, wParam, lParam);
+            }
+
+            if (!down && _hotkeyDownVk == (int)info.vkCode)
+            {
+                _hotkeyDownVk = 0;
+                return NativeMethods.CallNextHookEx(_keyHook, nCode, wParam, lParam);
+            }
+        }
 
         if (_hotkeyHookFallback && down && ModifierKeyRelease.IsCtrlAltPhysicallyHeld())
         {
