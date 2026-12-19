@@ -35,17 +35,21 @@ public sealed class BehaviorSyncHelper
     {
         if (Volatile.Read(ref _applyingRemote) != 0) return;
 
-        var payload = BuildPayload();
+        // 修订号严格递增且不依赖对端时钟：本机时间落后于对端时，若照抄墙上时钟，
+        // 对端会一直以「修订不比本地新」丢弃本机推送（穿边模式就跟不过去）。
+        // 组包时必须带上新修订，否则线上带的是上一轮的值，对端同样当旧包丢掉。
+        var next = NextRevision(_settings.BehaviorRevision);
+        var payload = BuildPayload(next);
         var fingerprint = Fingerprint(payload);
         if (string.Equals(fingerprint, _lastBroadcastFingerprint, StringComparison.Ordinal))
         {
-            // 一个字段都没变：不要再升修订、不要写盘、不要惊动整组
+            // 一个字段都没变：不升修订、不写盘、不惊动整组
             StatusMessage?.Invoke("功能与行为未变化，跳过同步");
             return;
         }
 
         _lastBroadcastFingerprint = fingerprint;
-        _settings.BehaviorRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _settings.BehaviorRevision = next;
         _settings.Save();
 
         var bytes = MessageCodec.JsonBytes(payload);
@@ -54,6 +58,11 @@ public sealed class BehaviorSyncHelper
             .ConfigureAwait(false);
         StatusMessage?.Invoke("功能与行为已同步到已连接设备");
     }
+
+    /// <summary>下一个修订号：至少比本地大 1，且不落后于墙上时钟。</summary>
+    private static long NextRevision(long current)
+        => Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), current + 1);
+
 
     /// <summary>广播内容指纹（不含修订号），用于「未变化不广播」。</summary>
     private static string Fingerprint(BehaviorSyncPayload p) => string.Join('|', new[]
@@ -84,10 +93,12 @@ public sealed class BehaviorSyncHelper
         await _connections.SendToAsync(peer, MessageType.BehaviorSync, payload).ConfigureAwait(false);
     }
 
-    private BehaviorSyncPayload BuildPayload() => new()
+    private BehaviorSyncPayload BuildPayload() => BuildPayload(_settings.BehaviorRevision);
+
+    private BehaviorSyncPayload BuildPayload(long revision) => new()
     {
         SourceMachine = LocalPeerIdentity.MachineName,
-        Revision = _settings.BehaviorRevision,
+        Revision = revision,
         WrapMouse = _settings.WrapMouse,
         ShareClipboard = _settings.ShareClipboard,
         TransferFile = _settings.TransferFile,
@@ -119,20 +130,18 @@ public sealed class BehaviorSyncHelper
         if (string.Equals(sync.SourceMachine, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
             && !LocalPeerIdentity.IsBogusMachineName(Environment.MachineName))
             return;
-        if (sync.Revision > 0 && sync.Revision <= _settings.BehaviorRevision)
+        // 严格小于才丢弃：相等视为同一轮，按到达顺序收敛（否则时钟偏差会让两侧永久互丢）
+        if (sync.Revision > 0 && sync.Revision < _settings.BehaviorRevision)
             return;
         if (Interlocked.CompareExchange(ref _applyingRemote, 1, 0) != 0)
             return;
 
         try
         {
-            // 手机/平板没有穿边（无光标、无边缘）也没有切换机器快捷键：
-            // 它们的「穿边模式 / 切换快捷键」是缺省值，不能反向覆盖桌面端的真实选择。
-            var fromMobile = _connections.IsMobilePeer(peer);
-            ApplyPayload(sync, fromMobile);
+            ApplyPayload(sync);
             _settings.BehaviorRevision = sync.Revision > 0
-                ? sync.Revision
-                : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                ? Math.Max(sync.Revision, _settings.BehaviorRevision)
+                : NextRevision(_settings.BehaviorRevision);
             _settings.Save();
 
             var from = string.IsNullOrWhiteSpace(sync.SourceMachine) ? peer : sync.SourceMachine;
@@ -145,7 +154,7 @@ public sealed class BehaviorSyncHelper
         }
     }
 
-    private void ApplyPayload(BehaviorSyncPayload sync, bool fromMobile)
+    private void ApplyPayload(BehaviorSyncPayload sync)
     {
         _settings.WrapMouse = sync.WrapMouse;
         _settings.ShareClipboard = sync.ShareClipboard;
@@ -160,18 +169,16 @@ public sealed class BehaviorSyncHelper
         _settings.EasyMouse = sync.EasyMouse;
         if (sync.LockScreenInputHelper is { } lockHelper)
             _settings.LockScreenInputHelper = lockHelper;
-        if (!fromMobile)
+        // 穿边模式 / 切换快捷键双向同步（手机端也能设，也会推给电脑）：
+        // 手机端显示的就是本机收到的值，按「应用」只会把它原样写回，不会拿缺省值覆盖电脑。
+        _settings.EdgeCrossMode = sync.EdgeCrossMode is >= 0 and <= 3 ? sync.EdgeCrossMode : 0;
+        if (sync.SwitchHotkeyMode is >= 0 and <= 2)
         {
-            // 桌面专属行为：手机端的缺省值不得覆盖（否则「设为快捷键模式」会被手机改回无障碍）
-            _settings.EdgeCrossMode = sync.EdgeCrossMode is >= 0 and <= 3 ? sync.EdgeCrossMode : 0;
-            if (sync.SwitchHotkeyMode is >= 0 and <= 2)
-            {
-                if (sync.SwitchHotkeyMode == 2 && _settings.SwitchHotkeyMode is 0 or 1)
-                    _settings.SwitchHotkeyModeBeforeOff = _settings.SwitchHotkeyMode;
-                else if (sync.SwitchHotkeyMode is 0 or 1)
-                    _settings.SwitchHotkeyModeBeforeOff = sync.SwitchHotkeyMode;
-                _settings.SwitchHotkeyMode = sync.SwitchHotkeyMode;
-            }
+            if (sync.SwitchHotkeyMode == 2 && _settings.SwitchHotkeyMode is 0 or 1)
+                _settings.SwitchHotkeyModeBeforeOff = _settings.SwitchHotkeyMode;
+            else if (sync.SwitchHotkeyMode is 0 or 1)
+                _settings.SwitchHotkeyModeBeforeOff = sync.SwitchHotkeyMode;
+            _settings.SwitchHotkeyMode = sync.SwitchHotkeyMode;
         }
     }
 

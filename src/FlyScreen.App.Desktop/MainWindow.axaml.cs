@@ -1473,6 +1473,8 @@ public partial class MainWindow : Window
         PageOptions.BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         PageOptions.EasyMouseCheck.IsChecked = s.EasyMouse;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
+        // 穿边模式与切换快捷键都由对端同步而来：收音机必须跟着设置走，否则下次「应用」会把旧值推回去
+        ApplySwitchHotkeyRadiosFromSettings();
     }
 
     /// <summary>「空闲判定」下拉预设（秒）。</summary>
