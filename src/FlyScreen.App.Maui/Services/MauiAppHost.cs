@@ -1101,20 +1101,26 @@ public sealed class MauiAppHost : IAsyncDisposable
             {
                 var p = MessageCodec.DecodeJson<KeyEventPayload>(msg.Payload);
                 if (p == null) return;
-                if (!p.Down && string.IsNullOrEmpty(p.Text))
+                if (!string.IsNullOrEmpty(p.Text))
                 {
+                    if (!EnsureAcceptsRemoteInput(peer)) return;
+                    _platform.InjectText(p.Text);
+                    break;
+                }
+
+                if (p.Down)
+                {
+                    // 按下被门闩拒：不记账，对应的抬起同样丢弃（两端对称，避免粘键/误松键）
+                    if (!EnsureAcceptsRemoteInput(peer)) return;
                     ObserveInjectedKey(peer, p);
                     _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
                     break;
                 }
-                if (!EnsureAcceptsRemoteInput(peer)) return;
-                if (!string.IsNullOrEmpty(p.Text))
-                    _platform.InjectText(p.Text);
-                else
-                {
-                    ObserveInjectedKey(peer, p);
-                    _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
-                }
+
+                // 抬起：只对确实注入过按下的键生效，避免把对端物理按住的键抬掉
+                if (!WasInjectedDown(peer, p.VirtualKey)) return;
+                ObserveInjectedKey(peer, p);
+                _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
                 break;
             }
             case MessageType.CompositionUpdate:
@@ -1255,6 +1261,12 @@ public sealed class MauiAppHost : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(peer) || p.VirtualKey == 0) return;
         var state = _injectedKeysByPeer.GetOrAdd(peer.Trim(), _ => new RemoteKeyboardState());
         state.Observe(p.VirtualKey, p.Down, p.Extended);
+    }
+
+    private bool WasInjectedDown(string peer, ushort vk)
+    {
+        if (string.IsNullOrWhiteSpace(peer) || vk == 0) return false;
+        return _injectedKeysByPeer.TryGetValue(peer.Trim(), out var state) && state.IsDown(vk);
     }
 
     private void FlushInjectedKeysFrom(string peer)

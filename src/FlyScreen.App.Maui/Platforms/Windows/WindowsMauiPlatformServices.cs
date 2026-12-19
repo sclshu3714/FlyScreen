@@ -87,6 +87,7 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
 
     public void StartDesktopInput()
     {
+        LowLevelHooksTimeout.WarnIfTooHigh();
         _router?.Dispose();
         _router = new MauiInputRouter(_settings, _connections);
         _router.EdgeFileDrag = _edgeDrag;

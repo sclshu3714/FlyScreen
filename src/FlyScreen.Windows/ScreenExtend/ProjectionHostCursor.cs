@@ -51,7 +51,8 @@ public static class ProjectionHostCursor
         // 隐私屏关闭时可能已把全局显示计数刷回可见；远程回控中每次注入都重新断言隐藏
         try
         {
-            while (Native.NativeMethods.ShowCursor(false) >= 0) { }
+            // 限次：ShowCursor 走的是全局显示计数，无限循环会卡住钩子线程
+            for (var i = 0; i < 8 && Native.NativeMethods.ShowCursor(false) >= 0; i++) { }
             Volatile.Write(ref _hidden, 1);
         }
         catch { /* ignore */ }
@@ -65,7 +66,7 @@ public static class ProjectionHostCursor
             return;
         try
         {
-            while (Native.NativeMethods.ShowCursor(true) < 0) { }
+            for (var i = 0; i < 8 && Native.NativeMethods.ShowCursor(true) < 0; i++) { }
         }
         catch { /* ignore */ }
         Volatile.Write(ref _hidden, 0);

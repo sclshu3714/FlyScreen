@@ -86,6 +86,13 @@ public static class ModifierKeyRelease
     public static bool IsWinHeld() => _lWin || _rWin;
     public static bool IsCtrlAltHeld() => IsCtrlHeld() && IsAltHeld();
 
+    /// <summary>
+    /// 钩子状态可能因系统摘钩子/其它程序吞键而漏事件；识别热键时用 GetAsyncKeyState 兜底。
+    /// </summary>
+    public static bool IsCtrlAltPhysicallyHeld()
+        => (IsCtrlHeld() || IsPhysicallyDown(0x11) || IsPhysicallyDown(0xA2) || IsPhysicallyDown(0xA3))
+           && (IsAltHeld() || IsPhysicallyDown(0x12) || IsPhysicallyDown(0xA4) || IsPhysicallyDown(0xA5));
+
     public static bool IsPhysicallyDown(ushort vk)
         => (NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0;
 }

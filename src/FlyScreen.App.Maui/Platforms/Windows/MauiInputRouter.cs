@@ -22,7 +22,7 @@ public sealed class MauiInputRouter : IDisposable
     private NativeMethods.HookProc? _keyProc;
     private IntPtr _mouseHook;
     private IntPtr _keyHook;
-    private bool _controllingRemote;
+    private volatile bool _controllingRemote;
     /// <summary>正在被其它电脑远程操控（光标由对端注入）。</summary>
     private bool _receivingRemoteControl;
     /// <summary>光标焦点是否在本机（本机操作或被远程操控本机）。</summary>
@@ -46,7 +46,7 @@ public sealed class MauiInputRouter : IDisposable
     private long _edgeFileWaitStart;
     private bool _edgeDragSwallowLeftUp;
     /// <summary>由本机钩子消息维护的左键状态（勿用 GetAsyncKeyState：吞掉 UP 后会粘滞）。</summary>
-    private bool _hookLeftDown;
+    private volatile bool _hookLeftDown;
 
     /// <summary>按住文件拖过屏幕边缘时，把路径交给布局里的下一台。</summary>
     public EdgeFileDragService? EdgeFileDrag { get; set; }
@@ -66,8 +66,48 @@ public sealed class MauiInputRouter : IDisposable
     private readonly RemoteKeyboardState _forwardedKeys = new();
     private Thread? _hookThread;
     private int _hookThreadId;
+    /// <summary>OS 线程 ID：PostThreadMessage 只认它，托管 ID 投递必失败。</summary>
+    private int _hookNativeTid;
+    /// <summary>钩子最近一次回调时刻（看门狗据此判断钩子是否被系统摘掉）。</summary>
+    private long _lastHookEventTick;
     private readonly ManualResetEventSlim _hookReady = new(false);
     private readonly ConcurrentQueue<Action> _hookActions = new();
+
+    // ---- 输入分发：钩子回调只记录，逐帧处理放到独立工作线程 ----
+    private Thread? _worker;
+    private volatile bool _workerStop;
+    private readonly AutoResetEvent _workerSignal = new(false);
+    private int _moveX;
+    private int _moveY;
+    private long _moveTick;
+    private int _moveSeq;
+    private int _wkSeq;
+    private int _wkX;
+    private int _wkY;
+    /// <summary>下一帧鼠标样本是否作为「首帧」处理（无上一帧可比，别拿旧坐标判外推）。</summary>
+    private bool _wkFirst = true;
+    /// <summary>最近一次布局快照（4 格）；仅在设置变更时重建，回调/处理路径直接读。</summary>
+    private string?[] _slots = new string?[4];
+    private int _slotsDirty = 1;
+
+    // ---- 发送泵：按键/按钮有序单线程发送，鼠标移动合帧只留最新 ----
+    private readonly ConcurrentQueue<OutPacket> _sendQueue = new();
+    private readonly SemaphoreSlim _sendSignal = new(0);
+    private readonly object _pendingMoveLock = new();
+    private string? _pendingMovePeer;
+    private byte[]? _pendingMovePayload;
+    private Task? _sendPump;
+    private CancellationTokenSource? _sendCts;
+
+    // ---- 全局热键：RegisterHotKey，不依赖钩子是否还在 ----
+    private readonly List<int> _hotkeyIds = [];
+    private int[] _hotkeyVks = [];
+    /// <summary>RegisterHotKey 全部注册失败时，退回钩子内识别热键。</summary>
+    private bool _hotkeyHookFallback;
+    private Thread? _watchdog;
+    private readonly ManualResetEventSlim _watchdogExit = new(false);
+
+    private readonly record struct OutPacket(MessageType Type, string Peer, byte[] Payload);
     public bool HooksInstalled => _mouseHook != IntPtr.Zero && _keyHook != IntPtr.Zero;
 
     public bool EasyMouseEnabled { get; set; } = true;
@@ -101,16 +141,29 @@ public sealed class MauiInputRouter : IDisposable
         // WinUI 主线程忙碌时 LL 钩子会被系统静默卸掉 → 穿边「很难/不能」。
         // 独立 STA + GetMessage 泵，与 EdgeFileDragCapture 同套路。
         Stop();
-        _hookReady.Reset();
-        _hookThread = new Thread(HookThreadMain)
-        {
-            IsBackground = true,
-            Name = "FlyScreen.Maui.InputHooks"
-        };
-        _hookThread.SetApartmentState(ApartmentState.STA);
-        _hookThread.Start();
+        Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
+        SpawnHookThread();
         if (!_hookReady.Wait(5000))
             AppLog.Error("Maui-Win 键鼠钩子线程启动超时；穿边可能不可用");
+
+        StartSendPump();
+        StartWorker();
+        StartWatchdog();
+    }
+
+    private void SpawnHookThread()
+    {
+        _hookReady.Reset();
+        var t = new Thread(HookThreadMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Maui.InputHooks",
+            // 钩子线程必须优先于 UI：回调延迟超过 LowLevelHooksTimeout 就会被摘掉
+            Priority = ThreadPriority.Highest
+        };
+        t.SetApartmentState(ApartmentState.STA);
+        _hookThread = t;
+        t.Start();
     }
 
     public void Stop()
@@ -120,9 +173,10 @@ public sealed class MauiInputRouter : IDisposable
         FlushForwardedKeysTo(peerToFlush);
 
         var thread = _hookThread;
-        var tid = _hookThreadId;
-        if (thread == null && _mouseHook == IntPtr.Zero && _keyHook == IntPtr.Zero)
-            return;
+        var tid = _hookNativeTid;
+
+        // 先直接摘钩子：这一步跨线程安全，且能让回调立刻停止
+        SafeUnhook();
 
         try
         {
@@ -133,50 +187,60 @@ public sealed class MauiInputRouter : IDisposable
 
         if (thread != null && thread.IsAlive)
         {
-            if (!thread.Join(2000))
+            if (!thread.Join(1500))
                 AppLog.Warn("Maui-Win 键鼠钩子线程未能及时退出");
         }
 
+        StopWatchdog();
+        StopWorker();
+        StopSendPump();
+
         _hookThread = null;
         _hookThreadId = 0;
+        _hookNativeTid = 0;
         _hookSync = null;
         _mouseHook = IntPtr.Zero;
         _keyHook = IntPtr.Zero;
     }
 
+    private void SafeUnhook()
+    {
+        var m = Interlocked.Exchange(ref _mouseHook, IntPtr.Zero);
+        if (m != IntPtr.Zero)
+        {
+            try { NativeMethods.UnhookWindowsHookEx(m); } catch { /* ignore */ }
+        }
+
+        var k = Interlocked.Exchange(ref _keyHook, IntPtr.Zero);
+        if (k != IntPtr.Zero)
+        {
+            try { NativeMethods.UnhookWindowsHookEx(k); } catch { /* ignore */ }
+        }
+    }
+
     private void HookThreadMain()
     {
         _hookThreadId = Environment.CurrentManagedThreadId;
+        _hookNativeTid = (int)NativeMethods.GetCurrentThreadId();
         _hookSync = new HookThreadSynchronizationContext(this);
         SynchronizationContext.SetSynchronizationContext(_hookSync);
         try
         {
             _mouseProc = MouseHookCallback;
             _keyProc = KeyHookCallback;
-            // WH_MOUSE_LL 可用 NULL 模块句柄（本进程过程）
-            var hMod = NativeMethods.GetModuleHandle(null);
-            _mouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _mouseProc, hMod, 0);
-            _keyHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _keyProc, hMod, 0);
-            if (_mouseHook == IntPtr.Zero || _keyHook == IntPtr.Zero)
-            {
-                var err = Marshal.GetLastWin32Error();
-                AppLog.Error(
-                    $"键鼠钩子安装失败 mouse={_mouseHook} key={_keyHook} win32={err} thread={_hookThreadId}；穿边将不可用（请以管理员运行）");
-            }
-            else
-            {
-                AppLog.Info(FlyScreen.Helpers.Localization.Loc.T("Log.InputHookInstalled", _hookThreadId));
-            }
-
+            InstallHooks();
             ShowLocalCursor();
             // 强制创建消息队列，否则启动瞬间 PostThreadMessage 会失败
             NativeMethods.PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+            RegisterHotkeys();
             _hookReady.Set();
 
             while (NativeMethods.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
             {
                 if (msg.message == NativeMethods.WM_APP_HOOK_ACTION)
                     DrainHookActions();
+                else if (msg.message == NativeMethods.WM_HOTKEY)
+                    OnHotkeyMessage((int)msg.wParam);
                 NativeMethods.TranslateMessage(ref msg);
                 NativeMethods.DispatchMessage(ref msg);
             }
@@ -187,25 +251,30 @@ public sealed class MauiInputRouter : IDisposable
         }
         finally
         {
-            try
-            {
-                while (NativeMethods.ShowCursor(true) < 0) { }
-            }
-            catch { /* ignore */ }
-
-            if (_mouseHook != IntPtr.Zero)
-            {
-                NativeMethods.UnhookWindowsHookEx(_mouseHook);
-                _mouseHook = IntPtr.Zero;
-            }
-
-            if (_keyHook != IntPtr.Zero)
-            {
-                NativeMethods.UnhookWindowsHookEx(_keyHook);
-                _keyHook = IntPtr.Zero;
-            }
-
+            SafeUnhook();
+            UnregisterHotkeys();
+            try { NativeMethods.ShowCursor(true); } catch { /* ignore */ }
             _hookReady.Set();
+        }
+    }
+
+    private void InstallHooks()
+    {
+        SafeUnhook();
+        var hMod = NativeMethods.GetModuleHandle(null);
+        var mouse = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _mouseProc!, hMod, 0);
+        var key = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _keyProc!, hMod, 0);
+        _mouseHook = mouse;
+        _keyHook = key;
+        if (mouse == IntPtr.Zero || key == IntPtr.Zero)
+        {
+            var err = Marshal.GetLastWin32Error();
+            AppLog.Error(
+                $"键鼠钩子安装失败 mouse={mouse} key={key} win32={err} thread={_hookThreadId}；穿边将不可用（请以管理员运行）");
+        }
+        else
+        {
+            AppLog.Info(FlyScreen.Helpers.Localization.Loc.T("Log.InputHookInstalled", _hookThreadId));
         }
     }
 
@@ -221,7 +290,7 @@ public sealed class MauiInputRouter : IDisposable
     private void PostToHookThread(Action action)
     {
         _hookActions.Enqueue(action);
-        var tid = _hookThreadId;
+        var tid = _hookNativeTid;
         if (tid != 0)
             NativeMethods.PostThreadMessage(tid, NativeMethods.WM_APP_HOOK_ACTION, IntPtr.Zero, IntPtr.Zero);
     }
@@ -268,6 +337,7 @@ public sealed class MauiInputRouter : IDisposable
         _peerSide = 0;
         FlushForwardedKeysTo(peerToFlush);
         _edgeGate.Reset();
+        _wkFirst = true;
         _switchedToRemoteAtTick = 0;
         ArmSwitchCooldown();
         if (localX is double x && localY is double y)
@@ -421,6 +491,7 @@ public sealed class MauiInputRouter : IDisposable
         }
 
         AppLog.Info($"穿边切换 → {peer} side={peerSide}");
+        var wasControllingOther = _controllingRemote;
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
             && !string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
@@ -451,9 +522,9 @@ public sealed class MauiInputRouter : IDisposable
 
         ControlTargetChanged?.Invoke(peer);
         var (sx, sy) = _remoteCursor.Clamped01();
-        _ = SendSwitchAsync(peer, sx, sy);
+        SendSwitchAsync(peer, sx, sy);
         EdgeFileDrag?.SetHover(peer);
-        SyncHeldModifiersIntoPeer(peer);
+        SyncHeldModifiersIntoPeer(peer, injectLocalUp: !wasControllingOther);
     }
 
     /// <summary>控远端时将本机光标钉在虚拟桌面中部，用相对位移驱动对端虚拟坐标。</summary>
@@ -471,19 +542,15 @@ public sealed class MauiInputRouter : IDisposable
     private bool InSwitchCooldown()
         => Environment.TickCount64 < _switchCooldownUntilTick;
 
-    private async Task SendSwitchAsync(string peer, double x, double y)
+    private void SendSwitchAsync(string peer, double x, double y)
     {
-        try
+        // 与后续修饰键 Down 同一队列，保证「先切焦点、再补修饰键」的顺序
+        EnqueueSend(peer, MessageType.SwitchFocus, MessageCodec.JsonBytes(new SwitchFocusPayload
         {
-            var payload = MessageCodec.JsonBytes(new SwitchFocusPayload
-            {
-                TargetMachine = peer,
-                EntryX = x,
-                EntryY = y
-            });
-            await _connections.SendToAsync(peer, MessageType.SwitchFocus, payload).ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
+            TargetMachine = peer,
+            EntryX = x,
+            EntryY = y
+        }));
     }
 
     private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -497,6 +564,7 @@ public sealed class MauiInputRouter : IDisposable
         if (injectedMouse)
             return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
 
+        Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
         var msg = wParam.ToInt32();
         if (msg == NativeMethods.WM_LBUTTONDOWN)
             _hookLeftDown = true;
@@ -556,64 +624,12 @@ public sealed class MauiInputRouter : IDisposable
 
         if (!_controllingRemote && msg == NativeMethods.WM_MOUSEMOVE)
         {
-            SyncEdgeCrossMode();
-            var nxObs = screenW <= 1 ? 0.5 : Math.Clamp((info.pt.X - screenL) / (double)(screenW - 1), 0, 1);
-            var nyObs = screenH <= 1 ? 0.5 : Math.Clamp((info.pt.Y - screenT) / (double)(screenH - 1), 0, 1);
-            var rightObs = screenL + screenW - 1;
-            var bottomObs = screenT + screenH - 1;
-            var onEdge = info.pt.X <= screenL || info.pt.X >= rightObs || info.pt.Y <= screenT || info.pt.Y >= bottomObs;
-            UpdateEdgeStick(info.pt.X, info.pt.Y, screenL, screenT, rightObs, bottomObs);
-            _edgeGate.Observe(nxObs, nyObs, onEdge, Environment.TickCount64);
-
-            var leftDown = _hookLeftDown;
-            // 仅靠近屏幕外缘才挂接收条 / 预读选中项（低频路径）
-            var nearEdge = NearVirtualEdge(info.pt.X, info.pt.Y, screenL, screenT, screenW, screenH);
-            if (_settings.TransferFile && leftDown && nearEdge)
-            {
-                EdgeFileDragCapture.Arm();
-                WindowsDragPaths.PrefetchIfNeeded();
-            }
-            else
-                EdgeFileDragCapture.Disarm();
-            var dragged = Array.Empty<string>();
-            var haveDrag = _settings.TransferFile && leftDown && onEdge
-                           && WindowsDragPaths.TryGet(out dragged);
-            if (_settings.TransferFile && leftDown && onEdge && !haveDrag)
-            {
-                if (_edgeFileWaitStart == 0)
-                    _edgeFileWaitStart = Environment.TickCount64;
-                if (Environment.TickCount64 - _edgeFileWaitStart < 400)
-                    return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
-            }
-            else if (!onEdge || !leftDown)
-            {
-                _edgeFileWaitStart = 0;
-            }
-
-            var pauseExtend = ShouldPauseEasyMouseForExtend?.Invoke() == true;
-            if (EasyMouseEnabled && _settings.EasyMouse && !pauseExtend && !InSwitchCooldown())
-            {
-                if (TryDetectEdgePeer(info.pt.X, info.pt.Y, screenL, screenT, screenW, screenH,
-                        out var peer, out var entryX, out var entryY, out var peerSide))
-                {
-                    if (haveDrag && EdgeFileDrag?.TryBegin(dragged) == true)
-                    {
-                        EdgeFileDragCapture.DismissLocalDrag();
-                        EdgeFileDragCapture.Disarm();
-                    }
-
-                    SwitchToPeer(peer!, entryX, entryY, peerSide);
-                    return (IntPtr)1;
-                }
-
-                MaybeLogEdgeBlocked(onEdge, pauseExtend);
-            }
-            else if (onEdge)
-            {
-                MaybeLogEdgeBlocked(onEdge, pauseExtend,
-                    easyOff: !EasyMouseEnabled || !_settings.EasyMouse,
-                    cooldown: InSwitchCooldown());
-            }
+            // 回调内只登记最新坐标：边缘判定/切换/日志交给工作线程（≤250Hz 合帧），
+            // 高回报率鼠标下也不再占满回调线程（占满即被系统摘钩子 → 成串丢键）。
+            PublishMove(info.pt.X, info.pt.Y);
+            _lastX = info.pt.X;
+            _lastY = info.pt.Y;
+            return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
         }
 
         if (_controllingRemote && !string.IsNullOrEmpty(_activePeer))
@@ -635,15 +651,15 @@ public sealed class MauiInputRouter : IDisposable
 
                 if (_settings.MoveMouseRelatively)
                 {
-                    _ = SendMouseMoveRelAsync(_activePeer, dx, dy);
+                    EnqueueMove(_activePeer, MessageCodec.JsonBytes(
+                        new MouseMovePayload { Relative = true, Dx = dx, Dy = dy }));
                 }
                 else
                 {
                     var (nx, ny) = _remoteCursor.Clamped01();
-                    _ = SendMouseMoveAsync(_activePeer, nx, ny);
+                    EnqueueMove(_activePeer, MessageCodec.JsonBytes(new MouseMovePayload { Nx = nx, Ny = ny }));
                 }
 
-                SyncEdgeCrossMode();
                 if (!InSwitchCooldown() && TryNavigateFromRemoteVirtual(dx, dy))
                     return (IntPtr)1;
 
@@ -666,7 +682,8 @@ public sealed class MauiInputRouter : IDisposable
                     NativeMethods.WM_MBUTTONDOWN => (2, true),
                     _ => (2, false)
                 };
-                _ = SendMouseButtonAsync(_activePeer, button, down);
+                EnqueueSend(_activePeer, MessageType.MouseButton,
+                    MessageCodec.JsonBytes(new MouseButtonPayload { Button = button, Down = down }));
                 return (IntPtr)1;
             }
 
@@ -675,7 +692,12 @@ public sealed class MauiInputRouter : IDisposable
                 if (EdgeFileDrag?.IsHolding == true)
                     return (IntPtr)1;
                 var delta = (short)((info.mouseData >> 16) & 0xFFFF);
-                _ = SendWheelAsync(_activePeer, delta, msg == NativeMethods.WM_MOUSEHWHEEL);
+                EnqueueSend(_activePeer, MessageType.MouseWheel,
+                    MessageCodec.JsonBytes(new MouseWheelPayload
+                    {
+                        Delta = delta,
+                        Horizontal = msg == NativeMethods.WM_MOUSEHWHEEL
+                    }));
                 return (IntPtr)1;
             }
         }
@@ -694,6 +716,7 @@ public sealed class MauiInputRouter : IDisposable
         if (MauiInputInjector.IsInjectedKey(info.flags, info.dwExtraInfo))
             return NativeMethods.CallNextHookEx(_keyHook, nCode, wParam, lParam);
 
+        Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
         var msg = wParam.ToInt32();
         var down = msg is NativeMethods.WM_KEYDOWN or NativeMethods.WM_SYSKEYDOWN;
 
@@ -706,8 +729,12 @@ public sealed class MauiInputRouter : IDisposable
             TryClaimPhysicalInput();
         }
 
-        // Ctrl+Alt+热键（成功后必须松开修饰键，否则切入远端后本机 KEYUP 被吞会粘滞）
-        if (down && ModifierKeyRelease.IsCtrlAltHeld())
+        // 热键走 RegisterHotKey：钩子只负责「别把组合键漏给本机/对端」。
+        // 仅当注册全部失败时才退回钩子内识别（避免两条路径重复触发）。
+        if (!_hotkeyHookFallback && down && ModifierKeyRelease.IsCtrlAltPhysicallyHeld() && IsRegisteredHotkeyKey(info.vkCode))
+            return (IntPtr)1;
+
+        if (_hotkeyHookFallback && down && ModifierKeyRelease.IsCtrlAltPhysicallyHeld())
         {
             var peerBefore = _controllingRemote ? _activePeer : null;
             var triggerVk = (ushort)info.vkCode;
@@ -742,7 +769,7 @@ public sealed class MauiInputRouter : IDisposable
         if (_controllingRemote && !string.IsNullOrEmpty(_activePeer))
         {
             var extended = (info.flags & 1) != 0;
-            _ = SendKeyAsync(_activePeer, (ushort)info.vkCode, down, extended);
+            SendKeyAsync(_activePeer, (ushort)info.vkCode, down, extended);
             return (IntPtr)1;
         }
 
@@ -867,7 +894,8 @@ public sealed class MauiInputRouter : IDisposable
            && _edgeStickTick > 0
            && Environment.TickCount64 - _edgeStickTick >= EdgeStickAdmitMs;
 
-    private void MaybeLogEdgeBlocked(bool onEdge, bool pauseExtend, bool easyOff = false, bool cooldown = false)
+    private void MaybeLogEdgeBlocked(bool onEdge, bool pauseExtend, bool easyOff = false, bool cooldown = false,
+        bool fullscreen = false)
     {
         if (!onEdge) return;
         var now = Environment.TickCount64;
@@ -881,7 +909,7 @@ public sealed class MauiInputRouter : IDisposable
             : FindOccupiedNeighborOf(slots, localIdx, horizontal: side is -1 or 1, dir: side < 0 ? -1 : 1);
         AppLog.Info(
             $"穿边未切换 side={side} neighbor={neighbor ?? "(无)"} easyOff={easyOff} pauseExtend={pauseExtend} " +
-            $"cooldown={cooldown} localIdx={localIdx} stickMs={Math.Max(0, now - _edgeStickTick)} hooks={HooksInstalled}");
+            $"fullscreen={fullscreen} cooldown={cooldown} localIdx={localIdx} stickMs={Math.Max(0, now - _edgeStickTick)} hooks={HooksInstalled}");
     }
 
     private void HideLocalCursor()
@@ -889,10 +917,8 @@ public sealed class MauiInputRouter : IDisposable
         if (!_settings.HideMouseAtEdge) return;
         RunOnHookThread(() =>
         {
-            // 确保本线程计数 < 0
-            while (NativeMethods.ShowCursor(false) >= 0)
-            {
-            }
+            // 确保本线程计数 < 0；限次，避免异常计数把钩子线程卡死
+            for (var i = 0; i < 8 && NativeMethods.ShowCursor(false) >= 0; i++) { }
         });
     }
 
@@ -900,10 +926,8 @@ public sealed class MauiInputRouter : IDisposable
     {
         RunOnHookThread(() =>
         {
-            // 恢复本线程计数到可见 (>= 0)
-            while (NativeMethods.ShowCursor(true) < 0)
-            {
-            }
+            // 恢复本线程计数到可见 (>= 0)；限次，避免死循环
+            for (var i = 0; i < 8 && NativeMethods.ShowCursor(true) < 0; i++) { }
         });
     }
 
@@ -985,8 +1009,8 @@ public sealed class MauiInputRouter : IDisposable
         if (!string.IsNullOrEmpty(peerThatReceivedMods))
         {
             foreach (var (vk, ext) in ModifierKeyRelease.All)
-                _ = SendKeyAsync(peerThatReceivedMods, vk, down: false, extended: ext);
-            _ = SendKeyAsync(peerThatReceivedMods, triggerVk, down: false, extended: false);
+                SendKeyAsync(peerThatReceivedMods, vk, down: false, extended: ext);
+            SendKeyAsync(peerThatReceivedMods, triggerVk, down: false, extended: false);
         }
 
         foreach (var (vk, ext) in ModifierKeyRelease.All)
@@ -1097,21 +1121,23 @@ public sealed class MauiInputRouter : IDisposable
     /// </summary>
     private string?[] GetLayoutSlots()
     {
+        if (Interlocked.Exchange(ref _slotsDirty, 0) == 1)
+            RebuildSlots();
+
+        return _slots;
+    }
+
+    private void RebuildSlots()
+    {
         _settings.EnsureLocalMachineSlot();
         var slots = new string?[4];
         for (var i = 0; i < 4; i++)
         {
             var name = i < _settings.MachineSlots.Count ? _settings.MachineSlots[i] : null;
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                slots[i] = null;
-                continue;
-            }
-
-            slots[i] = ResolveEdgePeerNameForInput(name.Trim());
+            slots[i] = string.IsNullOrWhiteSpace(name) ? null : ResolveEdgePeerNameForInput(name.Trim());
         }
 
-        return slots;
+        _slots = slots;
     }
 
     private string ResolveEdgePeerNameForInput(string localSlotName)
@@ -1195,7 +1221,8 @@ public sealed class MauiInputRouter : IDisposable
     /// <summary>
     /// 仅在「虚拟桌面」外缘且继续向外移动时切换，避免副屏整块被当成主屏右/左边缘。
     /// </summary>
-    private bool TryDetectEdgePeer(int x, int y, int screenL, int screenT, int screenW, int screenH,
+    private bool TryDetectEdgePeer(int x, int y, int prevX, int prevY,
+        int screenL, int screenT, int screenW, int screenH,
         out string? peer, out double entryX, out double entryY, out int peerSide)
     {
         peer = null;
@@ -1228,7 +1255,7 @@ public sealed class MauiInputRouter : IDisposable
         var now = Environment.TickCount64;
 
         // 继续外推，或已贴边停留足够久（Windows 夹住光标后常不再产生「更外」位移）
-        if (x <= screenL && (x <= _lastX || EdgeStickReady(-1)))
+        if (x <= screenL && (x <= prevX || EdgeStickReady(-1)))
         {
             var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: true, dir: -1);
             if (IsValidPeer(name) && _edgeGate.TryAdmit(-1, now))
@@ -1243,7 +1270,7 @@ public sealed class MauiInputRouter : IDisposable
             return false;
         }
 
-        if (x >= right && (x >= _lastX || EdgeStickReady(1)))
+        if (x >= right && (x >= prevX || EdgeStickReady(1)))
         {
             var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: true, dir: +1);
             if (IsValidPeer(name) && _edgeGate.TryAdmit(1, now))
@@ -1260,7 +1287,7 @@ public sealed class MauiInputRouter : IDisposable
 
         if (_settings.TwoRow)
         {
-            if (y <= screenT && (y <= _lastY || EdgeStickReady(-2)))
+            if (y <= screenT && (y <= prevY || EdgeStickReady(-2)))
             {
                 var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: false, dir: -1);
                 if (IsValidPeer(name) && _edgeGate.TryAdmit(-2, now))
@@ -1275,7 +1302,7 @@ public sealed class MauiInputRouter : IDisposable
                 return false;
             }
 
-            if (y >= bottom && (y >= _lastY || EdgeStickReady(2)))
+            if (y >= bottom && (y >= prevY || EdgeStickReady(2)))
             {
                 var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: false, dir: +1);
                 if (IsValidPeer(name) && _edgeGate.TryAdmit(2, now))
@@ -1294,9 +1321,6 @@ public sealed class MauiInputRouter : IDisposable
         return false;
     }
 
-    /// <summary>应用/对端同步后立即刷新穿边门控。</summary>
-    public void RefreshEdgeCrossFromSettings() => SyncEdgeCrossMode();
-
     private void SyncEdgeCrossMode()
     {
         var mode = _settings.EdgeCrossMode switch
@@ -1306,6 +1330,7 @@ public sealed class MauiInputRouter : IDisposable
             3 => EdgeCrossMode.HotkeyOnly,
             _ => EdgeCrossMode.BarrierFree
         };
+        if (_edgeGate.Mode == mode) return; // 逐帧调用也不重建内部状态
         _edgeGate.Mode = mode;
         if (_controllingRemote)
             _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky;
@@ -1394,55 +1419,15 @@ public sealed class MauiInputRouter : IDisposable
         return physical == null ? null : ResolveEdgePeerNameForInput(physical);
     }
 
-    private async Task SendMouseMoveAsync(string peer, double nx, double ny)
-    {
-        try
-        {
-            await _connections.SendToAsync(peer, MessageType.MouseMove,
-                MessageCodec.JsonBytes(new MouseMovePayload { Nx = nx, Ny = ny })).ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
-    }
-
-    private async Task SendMouseMoveRelAsync(string peer, int dx, int dy)
-    {
-        try
-        {
-            await _connections.SendToAsync(peer, MessageType.MouseMove,
-                MessageCodec.JsonBytes(new MouseMovePayload { Relative = true, Dx = dx, Dy = dy })).ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
-    }
-
-    private async Task SendMouseButtonAsync(string peer, int button, bool down)
-    {
-        try
-        {
-            await _connections.SendToAsync(peer, MessageType.MouseButton,
-                MessageCodec.JsonBytes(new MouseButtonPayload { Button = button, Down = down })).ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
-    }
-
-    private async Task SendWheelAsync(string peer, int delta, bool horizontal)
-    {
-        try
-        {
-            await _connections.SendToAsync(peer, MessageType.MouseWheel,
-                MessageCodec.JsonBytes(new MouseWheelPayload { Delta = delta, Horizontal = horizontal })).ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
-    }
-
-    private async Task SendKeyAsync(string peer, ushort vk, bool down, bool extended)
+    /// <summary>
+    /// 按键只登记账本并入有序发送队列；真正的 socket 写由发送泵单线程串行执行。
+    /// 钩子回调里绝不能 await，否则一次网络抖动就丢几十个按键。
+    /// </summary>
+    private void SendKeyAsync(string peer, ushort vk, bool down, bool extended)
     {
         _forwardedKeys.Observe(vk, down, extended);
-        try
-        {
-            await _connections.SendToAsync(peer, MessageType.KeyEvent,
-                MessageCodec.JsonBytes(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = extended })).ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
+        EnqueueSend(peer, MessageType.KeyEvent,
+            MessageCodec.JsonBytes(new KeyEventPayload { VirtualKey = vk, Down = down, Extended = extended }));
     }
 
     /// <summary>离开对端/断线时补发 KeyUp；不经过 Observe，避免账本抖动。</summary>
@@ -1457,7 +1442,7 @@ public sealed class MauiInputRouter : IDisposable
         var peerName = peer;
         _forwardedKeys.Flush((vk, down, ext) =>
         {
-            _ = _connections.SendToAsync(peerName, MessageType.KeyEvent,
+            EnqueueSend(peerName, MessageType.KeyEvent,
                 MessageCodec.JsonBytes(new KeyEventPayload
                 {
                     VirtualKey = vk,
@@ -1468,20 +1453,443 @@ public sealed class MauiInputRouter : IDisposable
     }
 
     /// <summary>
-    /// 按住 Ctrl/Alt/Shift/Win 再穿入对端：对端补 Down；本机注入 Up，避免切入后物理 KeyUp 只转发对端导致本机粘滞。
+    /// 按住 Ctrl/Alt/Shift/Win 再穿入对端：对端补 Down；
+    /// 仅当这些键确实发给过本机（本机→远端）时才在本机注入 Up，
+    /// 否则（远端→远端）会在本机游戏里凭空松键、打断正在进行的操作。
     /// </summary>
-    private void SyncHeldModifiersIntoPeer(string peer)
+    private void SyncHeldModifiersIntoPeer(string peer, bool injectLocalUp)
     {
         foreach (var (vk, ext) in RemoteKeyboardState.SyncModifiers)
         {
             if (!ModifierKeyRelease.IsPhysicallyDown(vk)) continue;
-            _ = SendKeyAsync(peer, vk, down: true, extended: ext);
+            SendKeyAsync(peer, vk, down: true, extended: ext);
+            if (!injectLocalUp) continue;
             MauiInputInjector.Key(new KeyEventPayload
             {
                 VirtualKey = vk,
                 Down = false,
                 Extended = ext
             });
+        }
+    }
+
+    // ---------------- 输入工作线程：逐帧处理本地鼠标边缘 ----------------
+
+    private void PublishMove(int x, int y)
+    {
+        Volatile.Write(ref _moveX, x);
+        Volatile.Write(ref _moveY, y);
+        Volatile.Write(ref _moveTick, Environment.TickCount64);
+        Interlocked.Increment(ref _moveSeq);
+        _workerSignal.Set();
+    }
+
+    private void StartWorker()
+    {
+        StopWorker();
+        var t = new Thread(WorkerMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Maui.InputWorker",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _worker = t;
+        t.Start();
+    }
+
+    private void StopWorker()
+    {
+        _workerStop = true;
+        _workerSignal.Set();
+        var t = _worker;
+        _worker = null;
+        if (t != null && t.IsAlive && !t.Join(800))
+            AppLog.Warn("Maui-Win 输入处理线程未能及时退出");
+        _workerStop = false;
+    }
+
+    private void WorkerMain()
+    {
+        while (!_workerStop)
+        {
+            _workerSignal.WaitOne(4);
+            if (_workerStop) break;
+
+            var seq = Volatile.Read(ref _moveSeq);
+            if (seq == _wkSeq) continue;
+            _wkSeq = seq;
+            var x = Volatile.Read(ref _moveX);
+            var y = Volatile.Read(ref _moveY);
+            var tick = Volatile.Read(ref _moveTick);
+            var first = _wkFirst;
+            _wkFirst = false;
+            try
+            {
+                ProcessLocalMove(x, y, tick, first);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("输入处理异常: " + ex.Message);
+            }
+
+            // 上限 ~250Hz：再快的回报率也只做这么多次判定
+            Thread.Sleep(2);
+        }
+    }
+
+    private void ProcessLocalMove(int x, int y, long tick, bool first)
+    {
+        if (_controllingRemote) return;
+
+        var prevX = first ? x : _wkX;
+        var prevY = first ? y : _wkY;
+        _wkX = x;
+        _wkY = y;
+
+        VirtualScreen.GetBounds(out var screenL, out var screenT, out var screenW, out var screenH);
+        var right = screenL + screenW - 1;
+        var bottom = screenT + screenH - 1;
+        var nx = screenW <= 1 ? 0.5 : Math.Clamp((x - screenL) / (double)(screenW - 1), 0, 1);
+        var ny = screenH <= 1 ? 0.5 : Math.Clamp((y - screenT) / (double)(screenH - 1), 0, 1);
+        var onEdge = x <= screenL || x >= right || y <= screenT || y >= bottom;
+
+        UpdateEdgeStick(x, y, screenL, screenT, right, bottom);
+        _edgeGate.Observe(nx, ny, onEdge, tick);
+
+        var leftDown = _hookLeftDown;
+        var nearEdge = NearVirtualEdge(x, y, screenL, screenT, screenW, screenH);
+        if (_settings.TransferFile && leftDown && nearEdge)
+        {
+            EdgeFileDragCapture.Arm();
+            WindowsDragPaths.PrefetchIfNeeded();
+        }
+        else
+        {
+            EdgeFileDragCapture.Disarm();
+        }
+
+        var dragged = Array.Empty<string>();
+        var haveDrag = _settings.TransferFile && leftDown && onEdge && WindowsDragPaths.TryGet(out dragged);
+        if (_settings.TransferFile && leftDown && onEdge && !haveDrag)
+        {
+            if (_edgeFileWaitStart == 0)
+                _edgeFileWaitStart = tick;
+            if (tick - _edgeFileWaitStart < 400)
+                return;
+        }
+        else if (!onEdge || !leftDown)
+        {
+            _edgeFileWaitStart = 0;
+        }
+
+        var pauseExtend = ShouldPauseEasyMouseForExtend?.Invoke() == true;
+        if (EasyMouseEnabled && _settings.EasyMouse && !pauseExtend && !InSwitchCooldown())
+        {
+            // 全屏游戏/全屏视频：贴边不抢焦点（热键切换仍然可用）
+            if (onEdge && ForegroundFullscreen.IsActive())
+            {
+                MaybeLogEdgeBlocked(onEdge, pauseExtend, fullscreen: true);
+                return;
+            }
+
+            if (TryDetectEdgePeer(x, y, first ? x : prevX, first ? y : prevY,
+                    screenL, screenT, screenW, screenH,
+                    out var peer, out var entryX, out var entryY, out var peerSide))
+            {
+                if (haveDrag && EdgeFileDrag?.TryBegin(dragged) == true)
+                {
+                    EdgeFileDragCapture.DismissLocalDrag();
+                    EdgeFileDragCapture.Disarm();
+                }
+
+                SwitchToPeer(peer!, entryX, entryY, peerSide);
+                return;
+            }
+
+            MaybeLogEdgeBlocked(onEdge, pauseExtend);
+        }
+        else if (onEdge)
+        {
+            MaybeLogEdgeBlocked(onEdge, pauseExtend,
+                easyOff: !EasyMouseEnabled || !_settings.EasyMouse,
+                cooldown: InSwitchCooldown());
+        }
+    }
+
+    // ---------------- 发送泵：单线程有序写，鼠标移动只保留最新 ----------------
+
+    private void EnqueueSend(string peer, MessageType type, byte[] payload)
+        => EnqueueSend(new OutPacket(type, peer, payload));
+
+    private void EnqueueSend(OutPacket packet)
+    {
+        _sendQueue.Enqueue(packet);
+        try { _sendSignal.Release(); } catch (SemaphoreFullException) { /* ignore */ }
+    }
+
+    private void EnqueueMove(string peer, byte[] payload)
+    {
+        lock (_pendingMoveLock)
+        {
+            _pendingMovePeer = peer;
+            _pendingMovePayload = payload;
+        }
+
+        try { _sendSignal.Release(); } catch (SemaphoreFullException) { /* ignore */ }
+    }
+
+    private void StartSendPump()
+    {
+        StopSendPump();
+        var cts = new CancellationTokenSource();
+        _sendCts = cts;
+        _sendPump = Task.Run(() => SendPumpLoopAsync(cts.Token));
+    }
+
+    private void StopSendPump()
+    {
+        var cts = _sendCts;
+        _sendCts = null;
+        try { cts?.Cancel(); } catch { /* ignore */ }
+        cts?.Dispose();
+        _sendPump = null;
+
+        // 残余（通常是补发的 KeyUp）异步兜底发出，不能丢
+        var rest = new List<OutPacket>();
+        while (_sendQueue.TryDequeue(out var packet)) rest.Add(packet);
+        lock (_pendingMoveLock)
+        {
+            _pendingMovePayload = null;
+            _pendingMovePeer = null;
+        }
+
+        if (rest.Count > 0)
+        {
+            _ = Task.Run(async () =>
+            {
+                foreach (var packet in rest)
+                    await SendOneAsync(packet.Peer, packet.Type, packet.Payload).ConfigureAwait(false);
+            });
+        }
+    }
+
+    private async Task SendPumpLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                string? movePeer = null;
+                byte[]? movePayload = null;
+                lock (_pendingMoveLock)
+                {
+                    movePeer = _pendingMovePeer;
+                    movePayload = _pendingMovePayload;
+                    _pendingMovePeer = null;
+                    _pendingMovePayload = null;
+                }
+
+                if (movePeer != null && movePayload != null)
+                    await SendOneAsync(movePeer, MessageType.MouseMove, movePayload).ConfigureAwait(false);
+
+                if (_sendQueue.TryDequeue(out var packet))
+                {
+                    await SendOneAsync(packet.Peer, packet.Type, packet.Payload).ConfigureAwait(false);
+                    continue;
+                }
+
+                await _sendSignal.WaitAsync(20, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("输入发送异常: " + ex.Message);
+                await Task.Delay(5, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task SendOneAsync(string peer, MessageType type, byte[] payload)
+    {
+        try
+        {
+            await _connections.SendToAsync(peer, type, payload).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 对端不可达：丢弃本帧，勿让发送泵停摆
+        }
+    }
+
+    // ---------------- 全局热键 ----------------
+
+    private static readonly int[] SlotHotkeyVksF = [0x70, 0x71, 0x72, 0x73];
+    private static readonly int[] SlotHotkeyVksDigit = [0x31, 0x32, 0x33, 0x34];
+    private const int HotkeyIdBase = 0x9100;
+
+    private List<int> CollectHotkeyVks()
+    {
+        var list = new List<int>(8);
+        if (_settings.SwitchHotkeyMode != 2)
+        {
+            var keys = _settings.SwitchHotkeyMode == 1 ? SlotHotkeyVksDigit : SlotHotkeyVksF;
+            list.AddRange(keys);
+        }
+
+        AddHotkey(list, _settings.HotkeyReconnect);
+        AddHotkey(list, _settings.HotkeyExit);
+        AddHotkey(list, _settings.HotkeySettings);
+        AddHotkey(list, _settings.HotkeyLock);
+        return list;
+
+        static void AddHotkey(List<int> target, string key)
+        {
+            if (string.IsNullOrWhiteSpace(key) || key.Equals("Disable", StringComparison.OrdinalIgnoreCase))
+                return;
+            key = key.Trim().ToUpperInvariant();
+            if (key.Length == 1 && !target.Contains(key[0]))
+                target.Add(key[0]);
+        }
+    }
+
+    private void RegisterHotkeys()
+    {
+        UnregisterHotkeys();
+        var vks = CollectHotkeyVks();
+        var ok = true;
+        for (var i = 0; i < vks.Count; i++)
+        {
+            var id = HotkeyIdBase + i;
+            if (NativeMethods.RegisterHotKey(IntPtr.Zero, id,
+                    NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT, (uint)vks[i]))
+            {
+                _hotkeyIds.Add(id);
+                continue;
+            }
+
+            ok = false;
+            AppLog.Warn($"全局热键注册失败 vk=0x{vks[i]:X2} win32={Marshal.GetLastWin32Error()}；将退回钩子识别");
+            break;
+        }
+
+        if (!ok)
+        {
+            UnregisterHotkeys();
+            _hotkeyHookFallback = true;
+            _hotkeyVks = [];
+            return;
+        }
+
+        _hotkeyHookFallback = false;
+        _hotkeyVks = vks.ToArray();
+    }
+
+    private void UnregisterHotkeys()
+    {
+        foreach (var id in _hotkeyIds)
+        {
+            try { NativeMethods.UnregisterHotKey(IntPtr.Zero, id); } catch { /* ignore */ }
+        }
+
+        _hotkeyIds.Clear();
+        _hotkeyVks = [];
+    }
+
+    private bool IsRegisteredHotkeyKey(uint vk)
+    {
+        var keys = _hotkeyVks;
+        for (var i = 0; i < keys.Length; i++)
+        {
+            if (keys[i] == (int)vk) return true;
+        }
+
+        return false;
+    }
+
+    private void OnHotkeyMessage(int id)
+    {
+        var index = id - HotkeyIdBase;
+        var keys = _hotkeyVks;
+        if (index < 0 || index >= keys.Length) return;
+        var peerBefore = _controllingRemote ? _activePeer : null;
+        if (HandleHotkey((ushort)keys[index]))
+            AppLog.Debug($"热键 vk=0x{keys[index]:X2} 已处理 peer={peerBefore ?? "(本机)"}");
+    }
+
+    /// <summary>设置变更后刷新：布局快照、穿边门控与全局热键。</summary>
+    public void RefreshEdgeCrossFromSettings()
+    {
+        Interlocked.Exchange(ref _slotsDirty, 1);
+        SyncEdgeCrossMode();
+        PostToHookThread(RegisterHotkeys);
+    }
+
+    // ---------------- 钩子看门狗 ----------------
+
+    private void StartWatchdog()
+    {
+        StopWatchdog();
+        _watchdogExit.Reset();
+        var t = new Thread(WatchdogMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Maui.InputWatchdog"
+        };
+        _watchdog = t;
+        t.Start();
+    }
+
+    private void StopWatchdog()
+    {
+        var t = _watchdog;
+        _watchdog = null;
+        _watchdogExit.Set();
+        if (t == null) return;
+        try { t.Join(600); } catch { /* ignore */ }
+    }
+
+    private void WatchdogMain()
+    {
+        while (!_watchdogExit.Wait(1500))
+        {
+            try
+            {
+                if (_hookThread is not { IsAlive: true })
+                {
+                    AppLog.Warn("键鼠钩子线程已退出，正在重建");
+                    SpawnHookThread();
+                    continue;
+                }
+
+                if (!HooksInstalled)
+                {
+                    AppLog.Warn("键鼠钩子已丢失，正在重装");
+                    PostToHookThread(InstallHooks);
+                    continue;
+                }
+
+                var lii = new NativeMethods.LASTINPUTINFO
+                {
+                    cbSize = (uint)Marshal.SizeOf<NativeMethods.LASTINPUTINFO>()
+                };
+                if (!NativeMethods.GetLastInputInfo(ref lii)) continue;
+
+                // 系统 0.4s 内有输入，但我们的钩子 1.5s 没收到任何事件 → 回调链已被摘掉
+                var sysIdle = unchecked((uint)Environment.TickCount) - lii.dwTime;
+                var hookIdle = Environment.TickCount64 - Volatile.Read(ref _lastHookEventTick);
+                if (sysIdle < 400 && hookIdle > 1500)
+                {
+                    AppLog.Warn($"键鼠钩子无回调已达 {hookIdle}ms（系统输入正常），重装钩子");
+                    PostToHookThread(InstallHooks);
+                }
+            }
+            catch
+            {
+                // 看门狗自身不能抛
+            }
         }
     }
 
