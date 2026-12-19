@@ -972,6 +972,17 @@ public sealed class ConnectionManager : IAsyncDisposable
     public bool IsPeerEdgeMouseCapable(string peerName)
         => IsPeerReachable(peerName) && PeerSupports(peerName, PeerCaps.EdgeMouse);
 
+    /// <summary>
+    /// 对端是手机/平板（触摸设备）：没有鼠标光标，也没有「边缘回流」的概念，
+    /// 穿边进入后只能靠人眼猜测虚拟光标位置才能推出边，故穿边进出要单独对待。
+    /// </summary>
+    public bool IsMobilePeer(string peerName)
+    {
+        var dc = GetPeerRemoteInfo(peerName)?.DeviceClass;
+        return string.Equals(dc, PeerDeviceClass.Phone, StringComparison.OrdinalIgnoreCase)
+               || string.Equals(dc, PeerDeviceClass.Tablet, StringComparison.OrdinalIgnoreCase);
+    }
+
     public PeerRemoteInfo? GetPeerRemoteInfo(string peerName)
         => _links.TryGetValue(peerName, out var link) ? link.RemoteInfo : null;
 

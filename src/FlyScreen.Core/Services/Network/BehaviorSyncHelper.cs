@@ -126,7 +126,10 @@ public sealed class BehaviorSyncHelper
 
         try
         {
-            ApplyPayload(sync);
+            // 手机/平板没有穿边（无光标、无边缘）也没有切换机器快捷键：
+            // 它们的「穿边模式 / 切换快捷键」是缺省值，不能反向覆盖桌面端的真实选择。
+            var fromMobile = _connections.IsMobilePeer(peer);
+            ApplyPayload(sync, fromMobile);
             _settings.BehaviorRevision = sync.Revision > 0
                 ? sync.Revision
                 : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -142,7 +145,7 @@ public sealed class BehaviorSyncHelper
         }
     }
 
-    private void ApplyPayload(BehaviorSyncPayload sync)
+    private void ApplyPayload(BehaviorSyncPayload sync, bool fromMobile)
     {
         _settings.WrapMouse = sync.WrapMouse;
         _settings.ShareClipboard = sync.ShareClipboard;
@@ -157,14 +160,18 @@ public sealed class BehaviorSyncHelper
         _settings.EasyMouse = sync.EasyMouse;
         if (sync.LockScreenInputHelper is { } lockHelper)
             _settings.LockScreenInputHelper = lockHelper;
-        _settings.EdgeCrossMode = sync.EdgeCrossMode is >= 0 and <= 3 ? sync.EdgeCrossMode : 0;
-        if (sync.SwitchHotkeyMode is >= 0 and <= 2)
+        if (!fromMobile)
         {
-            if (sync.SwitchHotkeyMode == 2 && _settings.SwitchHotkeyMode is 0 or 1)
-                _settings.SwitchHotkeyModeBeforeOff = _settings.SwitchHotkeyMode;
-            else if (sync.SwitchHotkeyMode is 0 or 1)
-                _settings.SwitchHotkeyModeBeforeOff = sync.SwitchHotkeyMode;
-            _settings.SwitchHotkeyMode = sync.SwitchHotkeyMode;
+            // 桌面专属行为：手机端的缺省值不得覆盖（否则「设为快捷键模式」会被手机改回无障碍）
+            _settings.EdgeCrossMode = sync.EdgeCrossMode is >= 0 and <= 3 ? sync.EdgeCrossMode : 0;
+            if (sync.SwitchHotkeyMode is >= 0 and <= 2)
+            {
+                if (sync.SwitchHotkeyMode == 2 && _settings.SwitchHotkeyMode is 0 or 1)
+                    _settings.SwitchHotkeyModeBeforeOff = _settings.SwitchHotkeyMode;
+                else if (sync.SwitchHotkeyMode is 0 or 1)
+                    _settings.SwitchHotkeyModeBeforeOff = sync.SwitchHotkeyMode;
+                _settings.SwitchHotkeyMode = sync.SwitchHotkeyMode;
+            }
         }
     }
 

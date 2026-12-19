@@ -45,6 +45,8 @@ public sealed class InputRouter : IDisposable
     private readonly EdgeMouseVirtualCursor _remoteCursor = new();
     /// <summary>对端相对本机：-1 左, +1 右, -2 上, +2 下。</summary>
     private int _peerSide;
+    /// <summary>当前受控对端是手机/平板：无光标，出边必须宽松放行，否则回不来。</summary>
+    private bool _activePeerMobile;
     /// <summary>切换控制权后的短冷却，避免落在边缘时立刻被环形逻辑甩回。</summary>
     private long _switchCooldownUntilTick;
     private const int SwitchCooldownMs = 900;
@@ -139,6 +141,8 @@ public sealed class InputRouter : IDisposable
         _focusOnLocal = true;
         _activePeer = null;
         _peerSide = 0;
+        _activePeerMobile = false;
+        _remoteCursor.RelaxedExit = false;
         FlushForwardedKeysTo(peerToFlush);
         _edgeGate.Reset();
         _switchedToRemoteAtTick = 0;
@@ -256,6 +260,8 @@ public sealed class InputRouter : IDisposable
             _controllingRemote = false;
             _activePeer = null;
             _peerSide = 0;
+            _activePeerMobile = false;
+            _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peerToFlush);
             ControlTargetChanged?.Invoke(null);
         }
@@ -273,6 +279,8 @@ public sealed class InputRouter : IDisposable
             _controllingRemote = false;
             _activePeer = null;
             _peerSide = 0;
+            _activePeerMobile = false;
+            _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peer);
             ControlTargetChanged?.Invoke(null);
             BecomeCursorOwner(broadcast: true);
@@ -307,10 +315,12 @@ public sealed class InputRouter : IDisposable
         _focusOnLocal = false;
         _activePeer = peer;
         _peerSide = peerSide;
+        _activePeerMobile = _connections.IsMobilePeer(peer);
         SyncEdgeCrossMode();
         _edgeGate.Reset();
         _switchedToRemoteAtTick = Environment.TickCount64;
-        _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky;
+        _remoteCursor.RelaxedExit = _activePeerMobile;
+        _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky && !_activePeerMobile;
         _remoteCursor.BeginRemote(entryX, entryY, peerSide);
         ArmSwitchCooldown();
         // 控远端时本机光标钉在中部采集位移；活动面在对端
@@ -772,6 +782,8 @@ public sealed class InputRouter : IDisposable
         _receivingRemoteControl = false;
         _activePeer = null;
         _peerSide = 0;
+        _activePeerMobile = false;
+        _remoteCursor.RelaxedExit = false;
         _focusOnLocal = true;
         _isCursorOwner = true;
         _edgeGate.Reset();
@@ -1290,7 +1302,7 @@ public sealed class InputRouter : IDisposable
         };
         _edgeGate.Mode = mode;
         if (_controllingRemote)
-            _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky;
+            _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky && !_activePeerMobile;
     }
 
     /// <summary>
@@ -1315,7 +1327,7 @@ public sealed class InputRouter : IDisposable
         }
 
         var exitSide = dirH != 0 ? dirH : dirVSide;
-        if (!_edgeGate.TryAdmitRemoteExit(exitSide, cx0, cy0, dx, dy, now))
+        if (!_edgeGate.TryAdmitRemoteExit(exitSide, cx0, cy0, dx, dy, now, relaxed: _activePeerMobile))
         {
             if (_edgeGate.ShouldClampVirtualCursorOnReject)
                 _remoteCursor.ClampInside();

@@ -40,6 +40,8 @@ public sealed class MauiInputRouter : IDisposable
     private readonly EdgeMouseVirtualCursor _remoteCursor = new();
     /// <summary>对端相对本机：-1 左, +1 右, -2 上, +2 下。</summary>
     private int _peerSide;
+    /// <summary>当前受控对端是手机/平板：无光标，出边必须宽松放行，否则回不来。</summary>
+    private bool _activePeerMobile;
     /// <summary>切换控制权后的短冷却，避免落在边缘时立刻被环形逻辑甩回。</summary>
     private long _switchCooldownUntilTick;
     private const int SwitchCooldownMs = 900;
@@ -337,6 +339,8 @@ public sealed class MauiInputRouter : IDisposable
         _focusOnLocal = true;
         _activePeer = null;
         _peerSide = 0;
+        _activePeerMobile = false;
+        _remoteCursor.RelaxedExit = false;
         FlushForwardedKeysTo(peerToFlush);
         _edgeGate.Reset();
         _wkFirst = true;
@@ -450,6 +454,8 @@ public sealed class MauiInputRouter : IDisposable
             _controllingRemote = false;
             _activePeer = null;
             _peerSide = 0;
+            _activePeerMobile = false;
+            _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peerToFlush);
             ControlTargetChanged?.Invoke(null);
         }
@@ -467,6 +473,8 @@ public sealed class MauiInputRouter : IDisposable
             _controllingRemote = false;
             _activePeer = null;
             _peerSide = 0;
+            _activePeerMobile = false;
+            _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peer);
             ControlTargetChanged?.Invoke(null);
             BecomeCursorOwner(broadcast: true);
@@ -492,7 +500,7 @@ public sealed class MauiInputRouter : IDisposable
             return;
         }
 
-        AppLog.Info($"穿边切换 → {peer} side={peerSide}");
+        AppLog.Info($"穿边切换 → {peer} side={peerSide} mobile={_connections.IsMobilePeer(peer)}");
         var wasControllingOther = _controllingRemote;
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
@@ -511,10 +519,12 @@ public sealed class MauiInputRouter : IDisposable
         _focusOnLocal = false;
         _activePeer = peer;
         _peerSide = peerSide;
+        _activePeerMobile = _connections.IsMobilePeer(peer);
         SyncEdgeCrossMode();
         _edgeGate.Reset();
         _switchedToRemoteAtTick = Environment.TickCount64;
-        _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky;
+        _remoteCursor.RelaxedExit = _activePeerMobile;
+        _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky && !_activePeerMobile;
         _remoteCursor.BeginRemote(entryX, entryY, peerSide);
         ArmSwitchCooldown();
         _isCursorOwner = false;
@@ -823,6 +833,8 @@ public sealed class MauiInputRouter : IDisposable
         _receivingRemoteControl = false;
         _activePeer = null;
         _peerSide = 0;
+        _activePeerMobile = false;
+        _remoteCursor.RelaxedExit = false;
         _focusOnLocal = true;
         _isCursorOwner = true;
         _edgeGate.Reset();
@@ -1348,7 +1360,7 @@ public sealed class MauiInputRouter : IDisposable
         if (_edgeGate.Mode == mode) return; // 逐帧调用也不重建内部状态
         _edgeGate.Mode = mode;
         if (_controllingRemote)
-            _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky;
+            _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky && !_activePeerMobile;
     }
 
     /// <summary>
@@ -1373,7 +1385,7 @@ public sealed class MauiInputRouter : IDisposable
         }
 
         var exitSide = dirH != 0 ? dirH : dirVSide;
-        if (!_edgeGate.TryAdmitRemoteExit(exitSide, cx0, cy0, dx, dy, now))
+        if (!_edgeGate.TryAdmitRemoteExit(exitSide, cx0, cy0, dx, dy, now, relaxed: _activePeerMobile))
         {
             if (_edgeGate.ShouldClampVirtualCursorOnReject)
                 _remoteCursor.ClampInside();

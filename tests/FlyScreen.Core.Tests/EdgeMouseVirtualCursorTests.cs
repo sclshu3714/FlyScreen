@@ -64,4 +64,41 @@ public class EdgeMouseVirtualCursorTests
         Assert.False(c.TryApplyPixelDelta(900, 0, 1920, 1080));
         Assert.Equal(before, c.Nx);
     }
+
+    // ---- 手机/平板：没有光标，出边必须宽松 ----
+
+    [Fact]
+    public void Relaxed_exit_does_not_require_five_percent_overshoot()
+    {
+        var c = new EdgeMouseVirtualCursor { RelaxedExit = true };
+        c.BeginRemote(0.001, 0.5, peerSide: 1);
+        c.Set(0, 0.5);
+
+        // 一帧 40px（约 2%）就够；默认模式要 5% 过冲才会判定出界
+        Assert.True(c.TryApplyPixelDelta(-40, 0, 1920, 1080));
+        Assert.True(c.TryGetExitDirection(-40, 0, allowVertical: false, out var dirH, out var dirV));
+        Assert.Equal(-1, dirH);
+        Assert.Equal(0, dirV);
+    }
+
+    [Fact]
+    public void Relaxed_exit_ignores_entry_sticky()
+    {
+        var c = new EdgeMouseVirtualCursor { RelaxedExit = true };
+        c.BeginRemote(0.001, 0.5, peerSide: 1);
+        Assert.True(c.EntryStickyActive); // 默认粘滞仍然生效，只是宽松模式不受它拦截
+        c.Set(0, 0.5);
+        Assert.True(c.TryApplyPixelDelta(-40, 0, 1920, 1080));
+
+        Assert.True(c.TryGetExitDirection(-40, 0, allowVertical: false, out _, out _));
+    }
+
+    [Fact]
+    public void Relaxed_exit_still_needs_cursor_on_edge()
+    {
+        var c = new EdgeMouseVirtualCursor { RelaxedExit = true };
+        c.BeginRemote(0.5, 0.5, peerSide: 1);
+
+        Assert.False(c.TryGetExitDirection(-1, 0, allowVertical: false, out _, out _));
+    }
 }

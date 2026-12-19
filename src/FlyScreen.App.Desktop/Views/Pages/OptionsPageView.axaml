@@ -34,7 +34,7 @@
         <ui:TextBlock x:Name="IdleActiveLabel" x:FieldModifier="public" Text="空闲判定" VerticalAlignment="Center"
                    Foreground="{DynamicResource Muted}"/>
         <ui:ComboBox x:Name="IdleActiveCombo" x:FieldModifier="public" Width="86" MinHeight="26" VerticalAlignment="Center"/>
-        <ui:TextBlock x:Name="IdleActiveUnitLabel" x:FieldModifier="public" Text="秒无输入视为离开" VerticalAlignment="Center"
+        <ui:TextBlock x:Name="IdleActiveUnitLabel" x:FieldModifier="public" Text="秒" VerticalAlignment="Center"
                    Foreground="{DynamicResource Muted}"/>
       </StackPanel>
       <ui:CheckBox x:Name="MoveRelCheck" x:FieldModifier="public" Content="相对移动鼠标"/>

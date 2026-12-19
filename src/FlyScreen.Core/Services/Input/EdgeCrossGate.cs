@@ -141,10 +141,20 @@ public sealed class EdgeCrossGate
     /// 否则失败路径 ClampInside 会清掉过冲，永远凑不满停留时间 → 无法回到本机）。
     /// 快捷键方式：永不放行，只能用切换机器快捷键。
     /// </summary>
-    public bool TryAdmitRemoteExit(int side, double nx, double ny, int dx, int dy, long nowTickMs)
+    /// <param name="relaxed">
+    /// 对端为手机/平板：没有光标与边缘概念，退出不做任何门控（否则进了手机就出不来）。
+    /// </param>
+    public bool TryAdmitRemoteExit(int side, double nx, double ny, int dx, int dy, long nowTickMs,
+        bool relaxed = false)
     {
         var onEdge = side != 0;
         Observe(Math.Clamp(nx, 0, 1), Math.Clamp(ny, 0, 1), onEdge, nowTickMs);
+
+        if (relaxed)
+        {
+            Reset();
+            return true;
+        }
 
         if (_mode == EdgeCrossMode.HotkeyOnly)
             return false;

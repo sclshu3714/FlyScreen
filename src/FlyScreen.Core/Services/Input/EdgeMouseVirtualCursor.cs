@@ -25,6 +25,18 @@ public sealed class EdgeMouseVirtualCursor
     public bool EntryStickyActive { get; private set; }
 
     /// <summary>
+    /// 宽松出界（用于手机/平板这类没有鼠标光标的对端）：贴到边就允许退出，
+    /// 不再要求 5% 过冲，也不受进入边粘滞拦截——否则人在看不见光标的情况下永远推不回来。
+    /// </summary>
+    public bool RelaxedExit { get; set; }
+
+    /// <summary>出界过冲阈值：默认 <see cref="ExitOvershootNorm"/>，宽松模式取 1%。</summary>
+    public double ExitOvershoot => RelaxedExit ? RelaxedExitOvershootNorm : ExitOvershootNorm;
+
+    /// <summary>宽松出界阈值（归一化）。</summary>
+    public const double RelaxedExitOvershootNorm = 0.01;
+
+    /// <summary>
     /// 是否启用进入边粘滞。无障碍模式应关闭：否则慢速沿入口边外推会被 <see cref="ClampInside"/> 清掉过冲，无法回本机。
     /// </summary>
     public bool EntryStickyEnabled { get; set; } = true;
@@ -83,21 +95,29 @@ public sealed class EdgeMouseVirtualCursor
         dirH = 0;
         dirV = 0;
 
-        if (dx < 0 && Nx <= -ExitOvershootNorm)
+        var overshoot = ExitOvershoot;
+        if (dx < 0 && Nx <= -overshoot)
             dirH = -1;
-        else if (dx > 0 && Nx >= 1.0 + ExitOvershootNorm)
+        else if (dx > 0 && Nx >= 1.0 + overshoot)
             dirH = 1;
 
         if (allowVertical)
         {
-            if (dy < 0 && Ny <= -ExitOvershootNorm)
+            if (dy < 0 && Ny <= -overshoot)
                 dirV = -2;
-            else if (dy > 0 && Ny >= 1.0 + ExitOvershootNorm)
+            else if (dy > 0 && Ny >= 1.0 + overshoot)
                 dirV = 2;
         }
 
         if (dirH == 0 && dirV == 0)
             return false;
+
+        // 宽松模式：没有光标可参考，粘滞会把「原路推回」判死，直接放行
+        if (RelaxedExit)
+        {
+            if (dirH != 0) dirV = 0;
+            return true;
+        }
 
         // 水平优先
         if (dirH != 0)
