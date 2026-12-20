@@ -26,7 +26,7 @@
                     <ui:ComboBox x:Name="LogLevelFilter" x:FieldModifier="public" Width="96" Margin="0,0,4,0" Height="32"
                               VerticalAlignment="Center" SelectionChanged="LogFilter_Changed"/>
                     <ui:ToolBar x:Name="LogToolBar" x:FieldModifier="public" Grid.Column="1"
-                                HorizontalAlignment="Left"
+                                HorizontalAlignment="Stretch"
                                 Background="Transparent" BorderThickness="0"
                                 Padding="0" MinHeight="0"
                                 DisplayMode="Auto" ButtonAppearance="Transparent">
