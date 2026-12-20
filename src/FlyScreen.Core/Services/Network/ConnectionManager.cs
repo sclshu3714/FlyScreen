@@ -35,6 +35,8 @@ public sealed class ConnectionManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _adHocPeers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _outboundBusy = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _bulkBusy = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>维持循环对每个布局对端最近一次主动拨号的时刻（TickCount64），用于节流。</summary>
+    private readonly ConcurrentDictionary<string, long> _maintainDialAt = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>对端最近一次 ScreenLockState；缺省未知。</summary>
     private readonly ConcurrentDictionary<string, bool> _peerScreenLocked = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>对端最近一次 ActivityState（空闲秒数 + 接收时刻 TickCount64）。</summary>
@@ -44,6 +46,9 @@ public sealed class ConnectionManager : IAsyncDisposable
 
     /// <summary>布局内对端自动出站最多尝试次数；失败后需点卡片重试或「刷新连接」。</summary>
     public const int MaxOutboundAttempts = 3;
+
+    /// <summary>维持循环对同一对端的最小主动拨号间隔（毫秒）。</summary>
+    public const int MaintainDialIntervalMs = 6000;
 
     public string LocalMachine => LocalPeerIdentity.MachineName;
     public DiscoveryService Discovery => _discovery;
@@ -1209,6 +1214,27 @@ public sealed class ConnectionManager : IAsyncDisposable
                && link.Inbound is { IsAlive: true, Authenticated: true };
     }
 
+    /// <summary>
+    /// 维持循环的拨号节流：同一对端在 <see cref="MaintainDialIntervalMs"/> 内只允许主动拨一次。
+    /// 用于把「链路被对端新连接顶掉后立即重拨」限制在可接受频率。
+    /// </summary>
+    private bool TryClaimMaintainDial(string peerName)
+    {
+        var key = (peerName ?? "").Trim();
+        if (key.Length == 0) return false;
+        var now = Environment.TickCount64;
+        while (true)
+        {
+            if (!_maintainDialAt.TryGetValue(key, out var last))
+            {
+                if (_maintainDialAt.TryAdd(key, now)) return true;
+                continue;
+            }
+            if (now - last < MaintainDialIntervalMs) return false;
+            if (_maintainDialAt.TryUpdate(key, now, last)) return true;
+        }
+    }
+
     /// <summary>布局出站是否因连续失败已暂停自动重试。</summary>
     public bool IsOutboundPaused(string peerName)
     {
@@ -1488,6 +1514,11 @@ public sealed class ConnectionManager : IAsyncDisposable
 
                 foreach (var peer in ConfiguredPeers())
                 {
+                    // 双向已连通（本端出站、对端入站都活着）时不再主动拨。
+                    // 两端都跑本循环时，2 秒一次的互相拨号会互顶会话（SetInbound/SetOutbound 会
+                    // Dispose 掉对方那条链路），形成「刚连上就被对面新连接替换」的重建风暴。
+                    if (IsDualLinkConnected(peer))
+                        continue;
                     if (IsOutboundPaused(peer))
                     {
                         // 冷却 30s 后自动解除暂停再试；对端换网/重开会话时也能自愈，不必等人工点重试
@@ -1496,6 +1527,10 @@ public sealed class ConnectionManager : IAsyncDisposable
                             continue;
                         ClearOutboundPause(peer);
                     }
+                    // 同一对端的最小拨号间隔：把「链路被对面顶掉 → 立刻重拨」限制到可接受频率，
+                    // 避免 2 秒节拍把单次重建放大成持续风暴（内存与 CPU 陡增的主因）。
+                    if (!TryClaimMaintainDial(peer))
+                        continue;
                     var name = peer;
                     _ = Task.Run(async () =>
                     {
@@ -1562,6 +1597,15 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
             else
                 return;
+        }
+        // 短路未命中：上一条出站已死或未认证。显式摘除并留痕，
+        // 否则"每轮重建"在日志里只剩「已出站连接」，看不出旧链路为何被判失效。
+        if (link.Outbound is { } staleOutbound)
+        {
+            AppLog.Debug(
+                $"出站链路失效 {peerName}：alive={staleOutbound.IsAlive} auth={staleOutbound.Authenticated} " +
+                $"最后收包={(DateTime.UtcNow - staleOutbound.LastRecvUtc).TotalSeconds:F1}s 前");
+            await link.RemoveSessionAsync(staleOutbound).ConfigureAwait(false);
         }
         var signalingOnly = IsSignalingOnlyPeer(peerName, out var relayClient, out var relayDevice);
         if (signalingOnly
@@ -1753,11 +1797,11 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         var key = (peerName ?? "").Trim();
         if (key.Length == 0) return false;
-        foreach (var ep in _settings.ConnectionEndpoints ?? [])
+        foreach (var ep in _settings.ConnectionEndpoints?.ToArray() ?? Array.Empty<ConnectionEndpoint>())
         {
             if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
-            if (ep.DiscoveredDevices?.Any(d =>
-                    string.Equals((d.Name ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase)) == true)
+            if ((ep.DiscoveredDevices?.ToArray() ?? Array.Empty<RelayDiscoveredDevice>()).Any(d =>
+                    string.Equals((d.Name ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase)))
                 return true;
         }
 
@@ -1772,14 +1816,18 @@ public sealed class ConnectionManager : IAsyncDisposable
             return (client, device);
 
         var key = (peerName ?? "").Trim();
-        foreach (var ep in _settings.ConnectionEndpoints ?? [])
+        // 快照遍历：服务行列表会在 UI/发现线程上被替换或改写，
+        // 直接枚举会抛「Collection was modified」，被上层 catch 后表现为随机拨号失败。
+        var endpoints = _settings.ConnectionEndpoints?.ToArray() ?? Array.Empty<ConnectionEndpoint>();
+        foreach (var ep in endpoints)
         {
             if (ct.IsCancellationRequested) break;
             if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
 
-            var snap = ep.DiscoveredDevices?.FirstOrDefault(d =>
-                string.Equals((d.Name ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase));
+            var snap = (ep.DiscoveredDevices?.ToArray() ?? Array.Empty<RelayDiscoveredDevice>())
+                .FirstOrDefault(d =>
+                    string.Equals((d.Name ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase));
             var knownClient = RelayHub.TryGetClient(ep.Id, out _);
             // 快照或已有 WS：值得 Ensure；否则跳过无关服务行
             if (snap == null && !knownClient && ep.State != ConnectionEndpoint.StateConnected)
@@ -2299,7 +2347,11 @@ public sealed class ConnectionManager : IAsyncDisposable
         var ct = _cts?.Token ?? CancellationToken.None;
         if (ct.IsCancellationRequested)
             return;
-        // 对端主动请求拨号：解除暂停再试
+        // 对端主动请求拨号：受最小间隔约束后再解除暂停。
+        // 对端若在自激重连，会每 2 秒发一次 DialRequest；不放行时也不要清空失败计数，
+        // 否则「连续失败自动暂停」这道保险会被对端的高频请求一直抵消。
+        if (!TryClaimMaintainDial(name))
+            return;
         ClearOutboundPause(name);
         _ = EnsureOutboundAsync(name, ct);
     }
