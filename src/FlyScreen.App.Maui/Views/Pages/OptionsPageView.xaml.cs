@@ -38,6 +38,9 @@ public partial class OptionsPageView : ScrollView
     }
     private MainPage? Host => this.FindMainPage();
     private int _scrollTopGuardToken;
+#if WINDOWS
+    private bool _scrollGuardUserInputHooked;
+#endif
     private void NotifyInject_Changed(object? sender, CheckedChangedEventArgs e) => Host?.PageTransfer.NotifyInject_Changed(sender, e);
     private void A11yInject_Changed(object? sender, CheckedChangedEventArgs e) => Host?.PageTransfer.A11yInject_Changed(sender, e);
     private MauiAppHost? Services => Host?.Services;
@@ -711,13 +714,39 @@ public partial class OptionsPageView : ScrollView
 #if WINDOWS
         if (Handler?.PlatformView is Microsoft.UI.Xaml.Controls.ScrollViewer sv)
         {
+            HookScrollGuardUserInput(sv);
             sv.ChangeView(null, 0, null, true);
-            PinScrollTop(token, sv, 10);
+            PinScrollTop(token, sv, 5);
             return;
         }
 #endif
         _ = ScrollToAsync(0, 0, false);
     }
+
+#if WINDOWS
+    /// <summary>
+    /// 归零守卫只负责抵消「焦点落到页内控件导致 WinUI 把 offset 带到 129」。
+    /// 用户一旦自己滚轮/按住滚动条/按键翻页，立刻作废 token——否则切进高级页后
+    /// 的第一次滚动会被这条归零链拽回顶部。
+    /// </summary>
+    private void HookScrollGuardUserInput(Microsoft.UI.Xaml.Controls.ScrollViewer sv)
+    {
+        if (_scrollGuardUserInputHooked) return;
+        _scrollGuardUserInputHooked = true;
+        var pointer = new Microsoft.UI.Xaml.Input.PointerEventHandler(OnScrollGuardUserInput);
+        // handledEventsToo: 内层控件先处理了滚轮事件也要收到
+        sv.AddHandler(Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent, pointer, true);
+        sv.AddHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, pointer, true);
+        sv.AddHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent,
+            new Microsoft.UI.Xaml.Input.KeyEventHandler(OnScrollGuardUserKey), true);
+    }
+
+    private void OnScrollGuardUserInput(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        => _scrollTopGuardToken++;
+
+    private void OnScrollGuardUserKey(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+        => _scrollTopGuardToken++;
+#endif
 
 #if WINDOWS
     private void PinScrollTop(int token, Microsoft.UI.Xaml.Controls.ScrollViewer sv, int remaining)
