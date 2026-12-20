@@ -530,17 +530,28 @@ public static class Fly
     public static void OpenSettings()
         => ProgramDevice.Current?.OpenAccessibilitySettings();
 
+    /// <summary>同一告警 3 秒内只记一次：脚本每轮会调多个 Fly.*，重复写盘的日志会把界面拖死。</summary>
+    private static long _requireWarnTick;
+
+    private static void WarnThrottled(string message)
+    {
+        var now = System.Environment.TickCount64;
+        if (now - Interlocked.Read(ref _requireWarnTick) < 3000) return;
+        Interlocked.Exchange(ref _requireWarnTick, now);
+        AppLog.Warn(message);
+    }
+
     private static IProgramDeviceControl? Require()
     {
         var d = ProgramDevice.Current;
         if (d == null)
         {
-            AppLog.Warn("Fly：设备控制仅在手机 Android 可用；请在手机玄鸟上运行本程序（电脑端无界面注入）");
+            WarnThrottled("Fly：设备控制仅在手机 Android 可用；请在手机玄鸟上运行本程序（电脑端无界面注入）");
             return null;
         }
         if (!d.IsReady)
         {
-            AppLog.Warn("Fly：请先开启「玄鸟键鼠注入」无障碍（高级 → 行为）");
+            WarnThrottled("Fly：请先开启「玄鸟键鼠注入」无障碍（高级 → 行为）");
             return null;
         }
         return d;

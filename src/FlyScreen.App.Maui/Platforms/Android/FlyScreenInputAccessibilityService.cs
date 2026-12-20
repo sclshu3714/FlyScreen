@@ -69,6 +69,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     private bool _caps;
     private int _screenW = 1080;
     private int _screenH = 1920;
+    private long _screenSizeTick;
 
     // 左键按住拖拽：GestureDescription willContinue + continueStroke
     private GestureDescription.StrokeDescription? _dragStroke;
@@ -88,7 +89,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     {
         base.OnServiceConnected();
         Instance = this;
-        RefreshScreenSize();
+        RefreshScreenSize(force: true);
         EnsureCursorOverlay();
         ProgramDevice.Current = AndroidProgramDeviceControl.Instance;
         Log.Info("FlyScreen", "a11y OnServiceConnected");
@@ -112,7 +113,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         base.OnConfigurationChanged(newConfig);
         var prevW = _screenW;
         var prevH = _screenH;
-        RefreshScreenSize();
+        RefreshScreenSize(force: true);
         if (prevW == _screenW && prevH == _screenH)
             return;
 
@@ -157,7 +158,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             && type != global::Android.Views.Accessibility.EventTypes.ViewClicked
             && type != global::Android.Views.Accessibility.EventTypes.WindowStateChanged)
             return;
-        if (string.Equals(e.PackageName?.ToString(), PackageName, StringComparison.Ordinal))
+        if (string.Equals(e.PackageName, PackageName, StringComparison.Ordinal))
             return;
         RememberExternalTarget();
     }
@@ -190,6 +191,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 
     /// <summary>
     /// Fly / 键鼠注入是否可用。设置已开但实例未到时短暂等待系统绑定，避免刚开启就误判。
+    /// 服务长时间运行被系统重绑时，脚本每 700ms 会调多次 Fly.*，原来的「每次等 2 秒 + 每次写警告」
+    /// 会让脚本线程几乎全在睡眠、日志同步写盘打满 IO（表现为整机点不动），这里加节流。
     /// </summary>
     public static bool IsReady
     {
@@ -198,12 +201,20 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             if (Instance != null) return true;
             if (!IsListedInSecureSettings()) return false;
 
-            // 从设置返回或进程刚起来时，OnServiceConnected 可能略晚于 UI/脚本
-            for (var i = 0; i < 40 && Instance == null; i++)
-                Thread.Sleep(50);
-
-            if (Instance == null)
+            // 从设置返回或进程刚起来时，OnServiceConnected 可能略晚于 UI/脚本；
+            // 3 秒内只等一次，避免每个 Fly.* 调用都各等一遍。
+            var now = System.Environment.TickCount64;
+            if (now - Interlocked.Read(ref _readyWaitTick) >= 3000)
             {
+                Interlocked.Exchange(ref _readyWaitTick, now);
+                for (var i = 0; i < 12 && Instance == null; i++)
+                    Thread.Sleep(50);
+            }
+
+            // 同一警告 30 秒内只记一次：脚本高频调用会把日志刷爆（每条都同步写文件）
+            if (Instance == null && now - Interlocked.Read(ref _readyWarnTick) >= 30_000)
+            {
+                Interlocked.Exchange(ref _readyWarnTick, now);
                 AppLog.Warn(
                     "无障碍「玄鸟键鼠注入」在系统设置中已开启，但服务未连接。请关掉后再打开一次，或强行停止后重开玄鸟。");
             }
@@ -211,6 +222,9 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             return Instance != null;
         }
     }
+
+    private static long _readyWaitTick;
+    private static long _readyWarnTick;
 
     /// <summary>系统无障碍列表里是否已登记本服务（没登记时系统设置里根本找不到玄鸟）。</summary>
     public static bool IsPresentInSystem()
@@ -543,7 +557,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     }
 
     private static string CurrentText(global::Android.Views.Accessibility.AccessibilityNodeInfo node)
-        => node.Text?.ToString() ?? "";
+        => AndroidA11yNodes.TextOf(node) ?? "";
 
     private static (int start, int end) Selection(global::Android.Views.Accessibility.AccessibilityNodeInfo node, string text)
     {
@@ -691,7 +705,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             var clipboard = GetSystemService(ClipboardService) as global::Android.Content.ClipboardManager;
             var clip = clipboard?.PrimaryClip;
             if (clip == null || clip.ItemCount == 0) return null;
-            return clip.GetItemAt(0)?.Text?.ToString();
+            return clip.GetItemAt(0)?.Text;
         }
         catch
         {
@@ -763,7 +777,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         var node = CurrentTarget() ?? FindEditable() ?? FindEditableAtCursor();
         if (node == null) return;
         if (!ReferenceEquals(node, _imeTarget)
-            && !string.Equals(node.PackageName?.ToString(), PackageName, StringComparison.Ordinal))
+            && !string.Equals(AndroidA11yNodes.PackageOf(node), PackageName, StringComparison.Ordinal))
         {
             _imeTarget?.Dispose();
             _imeTarget = node;
@@ -830,7 +844,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             {
                 // 即使焦点被 IME 代理抢走，节点引用仍可用于 ACTION_SET_TEXT
                 if (_imeTarget.Refresh()
-                    && !string.Equals(_imeTarget.PackageName?.ToString(), PackageName, StringComparison.Ordinal)
+                    && !string.Equals(AndroidA11yNodes.PackageOf(_imeTarget), PackageName, StringComparison.Ordinal)
                     && IsEditable(_imeTarget))
                     return _imeTarget;
             }
@@ -930,7 +944,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         }
 
         if (focus != null && IsEditable(focus)
-            && !string.Equals(focus.PackageName?.ToString(), PackageName, StringComparison.Ordinal))
+            && !string.Equals(AndroidA11yNodes.PackageOf(focus), PackageName, StringComparison.Ordinal))
         {
             if (!ReferenceEquals(focus, root))
                 root.Dispose();
@@ -950,7 +964,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         {
             var hit = FindEditableHit(root, x, y);
             if (hit != null
-                && !string.Equals(hit.PackageName?.ToString(), PackageName, StringComparison.Ordinal))
+                && !string.Equals(AndroidA11yNodes.PackageOf(hit), PackageName, StringComparison.Ordinal))
             {
                 if (!ReferenceEquals(hit, root))
                     root.Dispose();
@@ -1055,8 +1069,15 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             return (_nx * Math.Max(_screenW - 1, 1), _ny * Math.Max(_screenH - 1, 1));
     }
 
-    private void RefreshScreenSize()
+    private void RefreshScreenSize(bool force = false)
     {
+        // 脚本每轮会分别读 Fly.ScreenWidth / Fly.ScreenHeight（两次都落到这里），
+        // 400ms 内复用上次结果，避免高频呼叫 WindowManager（旋转时 OnConfigurationChanged 会 force）。
+        if (!force && _screenW > 0 && _screenH > 0
+            && System.Environment.TickCount64 - _screenSizeTick < 400)
+            return;
+        _screenSizeTick = System.Environment.TickCount64;
+
         // 手势归一化必须跟「当前旋转后的物理像素」一致。
         // MaximumWindowMetrics 在部分机型上仍是竖屏自然尺寸，横屏会把 Y 算到屏外导致上滑无效。
         try
@@ -1603,7 +1624,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             if (root == null) return null;
             try
             {
-                return root.PackageName?.ToString();
+                return AndroidA11yNodes.PackageOf(root);
             }
             finally
             {
@@ -1699,6 +1720,24 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 
         try
         {
+            // 先看活动窗口（脚本判的就是前台 App），命中即返回；
+            // 原实现把全部窗口遍历一遍再遍历活动窗口，等于每轮白走两遍全树。
+            var active = RootInActiveWindow;
+            var activeWindowId = int.MinValue;
+            if (active != null)
+            {
+                try
+                {
+                    activeWindowId = active.WindowId;
+                    if (ContainsAnyInTree(active, arr)) return true;
+                }
+                finally
+                {
+                    AndroidA11yNodes.RecycleQuiet(active);
+                }
+            }
+
+            // 活动窗口没命中：补查浮层窗口（广告条/提示条常独立成窗）
             try
             {
                 var windows = Windows;
@@ -1706,31 +1745,31 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                 {
                     foreach (var window in windows)
                     {
-                        var root = window?.Root;
-                        if (root == null) continue;
+                        if (window == null) continue;
                         try
                         {
-                            if (ContainsAnyInTree(root, arr)) return true;
+                            if (window.Id == activeWindowId) continue;
+                            var root = window.Root;
+                            if (root == null) continue;
+                            try
+                            {
+                                if (ContainsAnyInTree(root, arr)) return true;
+                            }
+                            finally
+                            {
+                                AndroidA11yNodes.RecycleQuiet(root);
+                            }
                         }
                         finally
                         {
-                            AndroidA11yNodes.RecycleQuiet(root);
+                            AndroidA11yNodes.RecycleQuiet(window);
                         }
                     }
                 }
             }
             catch { /* 部分系统读窗口列表会抛 */ }
 
-            var active = RootInActiveWindow;
-            if (active == null) return false;
-            try
-            {
-                return ContainsAnyInTree(active, arr);
-            }
-            finally
-            {
-                AndroidA11yNodes.RecycleQuiet(active);
-            }
+            return false;
         }
         catch
         {
@@ -1740,7 +1779,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 
     private static bool ContainsAnyInTree(AccessibilityNodeInfo root, string[] keys)
     {
-        var budget = A11yWalkBudgetNodes * 2;
+        // 现在每轮只走一次活动窗口（原来是「全部窗口 + 活动窗口」两遍），预算按单树给即可
+        var budget = A11yWalkBudgetNodes;
         return ContainsAnyInTreeCore(root, keys, ref budget, 0);
     }
 
@@ -1750,8 +1790,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         if (budget-- <= 0 || depth > 60) return false;
         try
         {
-            var t = node.Text?.ToString();
-            var d = node.ContentDescription?.ToString();
+            var t = AndroidA11yNodes.TextOf(node);
+            var d = AndroidA11yNodes.DescOf(node);
             foreach (var k in keys)
             {
                 if ((!string.IsNullOrEmpty(t) && t.Contains(k, StringComparison.Ordinal))
@@ -1759,7 +1799,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                     return true;
             }
 
-            for (var i = 0; i < node.ChildCount; i++)
+            var childCount = node.ChildCount;
+            for (var i = 0; i < childCount; i++)
             {
                 if (budget <= 0) return false;
                 var child = node.GetChild(i);
@@ -1792,12 +1833,20 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                 {
                     foreach (var window in windows)
                     {
-                        var root = window?.Root;
-                        if (root == null) continue;
-                        try { WalkTexts(root, list, seen, limit); }
+                        if (window == null) continue;
+                        try
+                        {
+                            var root = window.Root;
+                            if (root == null) continue;
+                            try { WalkTexts(root, list, seen, limit); }
+                            finally
+                            {
+                                AndroidA11yNodes.RecycleQuiet(root);
+                            }
+                        }
                         finally
                         {
-                            AndroidA11yNodes.RecycleQuiet(root);
+                            AndroidA11yNodes.RecycleQuiet(window);
                         }
                         if (list.Count >= limit) return list;
                     }
@@ -2232,7 +2281,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         {
             if (node.Scrollable)
                 return AndroidA11yNodes.ObtainCopy(node);
-            for (var i = 0; i < node.ChildCount; i++)
+            var childCount = node.ChildCount;
+            for (var i = 0; i < childCount; i++)
             {
                 var child = node.GetChild(i);
                 if (child == null) continue;
@@ -2312,11 +2362,12 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     {
         try
         {
-            var d = node.ContentDescription?.ToString();
+            var d = AndroidA11yNodes.DescOf(node);
             if (!string.IsNullOrEmpty(d) && d.Contains(desc, StringComparison.Ordinal))
                 return AndroidA11yNodes.ObtainCopy(node);
 
-            for (var i = 0; i < node.ChildCount; i++)
+            var childCount = node.ChildCount;
+            for (var i = 0; i < childCount; i++)
             {
                 var child = node.GetChild(i);
                 if (child == null) continue;
@@ -2341,7 +2392,24 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         if (string.IsNullOrWhiteSpace(text)) return false;
         try
         {
-            // 遍历全部交互窗口（浮层/广告条常不在 ActiveWindow）
+            // 先查活动窗口（绝大多数命中都在这里），再补查浮层窗口，避免每轮白走两遍全树
+            var active = RootInActiveWindow;
+            var activeWindowId = int.MinValue;
+            if (active != null)
+            {
+                try
+                {
+                    activeWindowId = active.WindowId;
+                    if (TryFindTextInRoot(active, text, out found) && found != null)
+                        return true;
+                }
+                finally
+                {
+                    AndroidA11yNodes.RecycleQuiet(active);
+                }
+            }
+
+            // 浮层/广告条常不在 ActiveWindow
             try
             {
                 var windows = Windows;
@@ -2349,32 +2417,32 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                 {
                     foreach (var window in windows)
                     {
-                        var root = window?.Root;
-                        if (root == null) continue;
+                        if (window == null) continue;
                         try
                         {
-                            if (TryFindTextInRoot(root, text, out found) && found != null)
-                                return true;
+                            if (window.Id == activeWindowId) continue;
+                            var root = window.Root;
+                            if (root == null) continue;
+                            try
+                            {
+                                if (TryFindTextInRoot(root, text, out found) && found != null)
+                                    return true;
+                            }
+                            finally
+                            {
+                                AndroidA11yNodes.RecycleQuiet(root);
+                            }
                         }
                         finally
                         {
-                            AndroidA11yNodes.RecycleQuiet(root);
+                            AndroidA11yNodes.RecycleQuiet(window);
                         }
                     }
                 }
             }
             catch { /* 部分系统读窗口列表会抛 */ }
 
-            var active = RootInActiveWindow;
-            if (active == null) return false;
-            try
-            {
-                return TryFindTextInRoot(active, text, out found) && found != null;
-            }
-            finally
-            {
-                AndroidA11yNodes.RecycleQuiet(active);
-            }
+            return false;
         }
         catch
         {
@@ -2420,13 +2488,14 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         if (budget-- <= 0) return null;
         try
         {
-            var t = node.Text?.ToString();
-            var d = node.ContentDescription?.ToString();
+            var t = AndroidA11yNodes.TextOf(node);
+            var d = AndroidA11yNodes.DescOf(node);
             if ((!string.IsNullOrEmpty(t) && t.Contains(text, StringComparison.Ordinal))
                 || (!string.IsNullOrEmpty(d) && d.Contains(text, StringComparison.Ordinal)))
                 return AndroidA11yNodes.ObtainCopy(node);
 
-            for (var i = 0; i < node.ChildCount; i++)
+            var childCount = node.ChildCount;
+            for (var i = 0; i < childCount; i++)
             {
                 if (budget <= 0) return null;
                 var child = node.GetChild(i);
@@ -2461,8 +2530,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                     list.Add(s);
             }
 
-            Add(node.Text?.ToString());
-            Add(node.ContentDescription?.ToString());
+            Add(AndroidA11yNodes.TextOf(node));
+            Add(AndroidA11yNodes.DescOf(node));
 
             for (var i = 0; i < node.ChildCount && list.Count < max; i++)
             {

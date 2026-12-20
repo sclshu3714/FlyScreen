@@ -27,30 +27,76 @@ internal static class AppLogFileStore
 
     public static string DirectoryPath => FlyScreenDataPaths.LogsDirectory;
 
+    /// <summary>
+    /// 入队即返回：原来每条日志都在调用线程同步 WriteLine+Flush（并抢同一把锁），
+    /// 脚本高频输出时会把调用方（含 UI 线程）堵在磁盘 IO 上，表现就是界面点不动。
+    /// </summary>
     public static void Append(AppLogEntry entry)
+    {
+        if (entry == null) return;
+        _pending.Enqueue(entry);
+        if (Interlocked.CompareExchange(ref _pumpRunning, 1, 0) == 0)
+            ThreadPool.QueueUserWorkItem(_ => Pump());
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<AppLogEntry> _pending = new();
+    private static int _pumpRunning;
+
+    private static void Pump()
     {
         try
         {
-            lock (Gate)
+            while (true)
             {
-                EnsureWriter(entry.Time);
-                var line = FormatLine(entry);
-                _writer!.WriteLine(line);
-                _writer.Flush();
-                _writerBytes += Encoding.UTF8.GetByteCount(line) + Environment.NewLine.Length;
-                if (_writerBytes >= MaxFileBytes)
-                    RollPart(entry.Time);
+                var wrote = false;
+                for (var i = 0; i < 200 && _pending.TryDequeue(out var e); i++)
+                {
+                    try { WriteNoFlush(e); wrote = true; }
+                    catch { /* 落盘失败不影响主流程 */ }
+                }
+
+                if (wrote)
+                {
+                    try
+                    {
+                        lock (Gate)
+                            _writer?.Flush();
+                    }
+                    catch { /* ignore */ }
+                }
+
+                if (_pending.IsEmpty) return;
             }
         }
-        catch
+        finally
         {
-            /* 落盘失败不影响主流程 */
+            Interlocked.Exchange(ref _pumpRunning, 0);
+            // 退出与入队之间的竞争窗口：仍有残留就再起一轮
+            if (!_pending.IsEmpty
+                && Interlocked.CompareExchange(ref _pumpRunning, 1, 0) == 0)
+                ThreadPool.QueueUserWorkItem(_ => Pump());
+        }
+    }
+
+    private static void WriteNoFlush(AppLogEntry entry)
+    {
+        lock (Gate)
+        {
+            EnsureWriter(entry.Time);
+            var line = FormatLine(entry);
+            _writer!.WriteLine(line);
+            _writerBytes += Encoding.UTF8.GetByteCount(line) + Environment.NewLine.Length;
+            if (_writerBytes >= MaxFileBytes)
+                RollPart(entry.Time);
         }
     }
 
     /// <summary>关闭写入并删除全部日志文件（清除日志用）。</summary>
     public static void ClearAll()
     {
+        // 先丢掉还没落盘的队列，否则清完又会被旧条目写回来
+        while (_pending.TryDequeue(out _)) { }
+
         lock (Gate)
         {
             CloseWriter_NoLock();

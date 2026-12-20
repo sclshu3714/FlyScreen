@@ -883,6 +883,8 @@ public sealed class PublishService
             .FirstOrDefault()
             ?? throw new InvalidOperationException("未找到安装程序 exe");
 
+        EnsureBundleCarriesRuntimeConfig(setupExe, log);
+
         Directory.CreateDirectory(options.OutputRoot);
         var finalPath = Path.Combine(options.OutputRoot, finalName);
         File.Copy(setupExe, finalPath, overwrite: true);
@@ -890,6 +892,47 @@ public sealed class PublishService
         ScrubSingleFileHostSidecars(options.OutputRoot, log, exeBaseName: finalBaseName);
         ScrubSingleFileHostSidecars(options.OutputRoot, log, exeBaseName: "FlyScreen-Setup");
         log($"安装包已输出: {finalPath}");
+    }
+
+    /// <summary>
+    /// 单文件宿主优先用内嵌 runtimeconfig；内嵌条目一旦缺失，启动会回退读取 exe 同目录的
+    /// <c>&lt;exe&gt;.runtimeconfig.json</c>，而下载目录里常残留 0 字节同名文件，
+    /// 于是宿主直接报 “The document is empty” 而进不了安装界面。
+    /// 这里在产物被命名输出前校验 bundle 条目是否存在，缺失即中止，避免把坏包发出去。
+    /// </summary>
+    private static void EnsureBundleCarriesRuntimeConfig(string exePath, Action<string> log)
+    {
+        var pattern = System.Text.Encoding.UTF8.GetBytes(".runtimeconfig.json");
+        var buffer = new byte[4 << 20];
+        var tail = Array.Empty<byte>();
+        try
+        {
+            using var fs = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            int read;
+            while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                var chunk = new byte[tail.Length + read];
+                Buffer.BlockCopy(tail, 0, chunk, 0, tail.Length);
+                Buffer.BlockCopy(buffer, 0, chunk, tail.Length, read);
+                if (chunk.AsSpan().IndexOf(pattern) >= 0)
+                {
+                    log("安装包自检通过：单文件内含 runtimeconfig 条目。");
+                    return;
+                }
+
+                var keep = Math.Min(pattern.Length - 1, chunk.Length);
+                tail = chunk[(chunk.Length - keep)..];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"安装程序自检无法读取 {Path.GetFileName(exePath)}：{ex.Message}", ex);
+        }
+
+        throw new InvalidOperationException(
+            $"安装程序自检失败：{Path.GetFileName(exePath)} 的单文件包内缺少 runtimeconfig 条目，" +
+            "运行时会回退读取同目录 *.runtimeconfig.json，遇到空文件即无法启动。" +
+            "请清理 obj/bin 后重新发布。");
     }
 
     /// <summary>

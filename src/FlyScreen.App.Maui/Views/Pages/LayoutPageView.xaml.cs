@@ -463,6 +463,10 @@ public partial class LayoutPageView : Grid
     private bool _matrixPointerEnding;
     private Point _matrixLastPos;
     private bool _matrixMoved;
+    // 卡片文字是创建时写死的（不是绑定），状态变了才需要重建；
+    // 原来状态定时器每 2 秒无条件清空重建，长跑一天会 new/销毁上万个原生 View，越跑越卡。
+    private string _matrixSnapshot = "";
+    private long _matrixRebuiltAt;
     internal Border CreateSlotCard(MachineSlot slot)
     {
         // 与 Win 一致：默认 Margin=4；2×2 时 Margin=3；内边距由内容模板自身 Margin 承担
@@ -899,6 +903,8 @@ public partial class LayoutPageView : Grid
 
     internal void RebuildMatrix()
     {
+        _matrixSnapshot = BuildMatrixSnapshot();
+        _matrixRebuiltAt = System.Environment.TickCount64;
         var dragSlot = _matrixTouchSlot;
         var dragging = _matrixDragging;
 #if WINDOWS
@@ -1570,7 +1576,34 @@ public partial class LayoutPageView : Grid
         if (_matrixTouchSlot != null)
             return;
 
+        // 仅在卡片可见内容变化时重建（另有 30 秒兜底，防止漏掉未纳入快照的状态）
+        var snapshot = BuildMatrixSnapshot();
+        if (snapshot == _matrixSnapshot
+            && System.Environment.TickCount64 - _matrixRebuiltAt < 30_000)
+            return;
+
         RebuildMatrix();
+    }
+
+    /// <summary>卡片上写死显示的字段快照，用于判断是否需要重建矩阵。</summary>
+    private string BuildMatrixSnapshot()
+    {
+        var sb = new StringBuilder(64);
+        sb.Append(TwoRow ? '2' : '1');
+        foreach (var s in Slots)
+        {
+            sb.Append('|').Append(s.Name ?? "")
+              .Append(':').Append(s.DisplayName ?? "")
+              .Append(':').Append(s.PositionLabel ?? "")
+              .Append(s.OutboundOk ? ":1" : ":0")
+              .Append(s.InboundOk ? ":1" : ":0")
+              .Append(':').Append(s.ResolvedIp ?? "")
+              .Append(s.ShowAsRemotePrimary ? ":R1" : ":R0")
+              .Append(':').Append(s.ActiveRemoteName ?? "")
+              .Append(':').Append(s.CardStatus ?? "")
+              .Append(':').Append(s.CardEdgeHint ?? "");
+        }
+        return sb.ToString();
     }
 }
 

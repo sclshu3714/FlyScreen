@@ -53,7 +53,7 @@ dotnet run --project setup\FlyScreen.Setup\FlyScreen.Setup.csproj -c Release
 - 独立应用：`artifacts/release/FlyScreen-{ver}-{rid}.*`（经 `Finish-PublishToArtifacts.ps1`）
 - 安装包：`artifacts/release/FlyScreen-{ver}-{rid}-Setup.exe`（payload 内含 `Uninstall.exe`）
   - **请直接运行该 Setup**（可放在下载目录）；不要把 Setup.exe 拷进 `Program Files` 当主程序。
-  - 若启动报 `*.runtimeconfig.json` 为空（常见于下载目录残留空文件）：删掉 Setup **同目录**下所有 `*runtimeconfig*.json` / `*.deps.json` 后再开。从 v1.1.7 起安装壳程序集名与 `FlyScreen-{ver}-{rid}-Setup` 对齐，旧的空 `FlyScreen-Setup.runtimeconfig.json` 不再误伤新包。
+  - 若启动报 `*.runtimeconfig.json` 为空：这是单文件宿主的内嵌 runtimeconfig 条目缺失后，回退读取了同目录 0 字节同名文件。发布器现在会在产出前自检该条目，缺失即中止。下载后请把 Setup 放在独立空目录再运行，不要和 `*runtimeconfig*.json` / `*.deps.json` 同目录。
 
 ## 卸载
 
