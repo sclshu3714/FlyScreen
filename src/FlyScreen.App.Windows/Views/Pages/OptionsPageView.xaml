@@ -8,8 +8,10 @@
         xmlns:system="clr-namespace:System;assembly=System.Runtime"
         Visibility="Collapsed" ToolTipService.InitialShowDelay="400" ToolTipService.ShowDuration="20000" ToolTipService.BetweenShowDelay="200">
 
+        <ScrollViewer x:Name="PageScroll" x:FieldModifier="public" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <ui:Card Margin="0,0,0,12">
@@ -78,13 +80,13 @@
                 </StackPanel>
             </Grid>
         </ui:Card>
-        <!-- 快捷键占剩余宽度，系统设置固定较窄 -->
+        <!-- 自上而下：键盘快捷键（全宽）→ 游戏设置（全宽）→ 系统设置（窄卡，左对齐） -->
         <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="260"/>
-            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <ui:Card>
                 <StackPanel>
                     <ui:TextBlock x:Name="HotTitleText" x:FieldModifier="public" Text="键盘快捷键" FontWeight="SemiBold" Margin="0,0,0,10"/>
@@ -132,7 +134,25 @@
                 </StackPanel>
             </ui:Card>
 
-            <ui:Card Grid.Column="2">
+            <!-- 游戏设置：独立卡片，放在键盘快捷键下面 -->
+            <ui:Card Grid.Row="1" Margin="0,12,0,0">
+                <StackPanel>
+                    <ui:TextBlock x:Name="GameModeLabel" x:FieldModifier="public" Text="游戏时暂停穿边"
+                               FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <StackPanel Orientation="Horizontal">
+                        <ComboBox x:Name="GameModeCombo" x:FieldModifier="public" Width="132" VerticalAlignment="Center"
+                                  SelectionChanged="GameModeCombo_SelectionChanged"/>
+                        <ui:Button x:Name="GameModeAllowBtn" x:FieldModifier="public" Appearance="Secondary"
+                                   Content="这是游戏" Margin="12,0,6,0" VerticalAlignment="Center" Click="GameModeAllow_Click"/>
+                        <ui:Button x:Name="GameModeDenyBtn" x:FieldModifier="public" Appearance="Secondary"
+                                   Content="不是游戏" VerticalAlignment="Center" Click="GameModeDeny_Click"/>
+                    </StackPanel>
+                    <ui:TextBlock x:Name="GameModeStateText" x:FieldModifier="public" Text="" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,8,0,0"/>
+                </StackPanel>
+            </ui:Card>
+
+            <ui:Card Grid.Row="2" Margin="0,12,0,0">
                 <StackPanel>
                     <ui:TextBlock x:Name="SysTitleText" x:FieldModifier="public" Text="系统设置" FontWeight="SemiBold" Margin="0,0,0,12"/>
                     <!-- 标签固定宽 + 控件同行垂直居中，三行标签左缘对齐 -->
@@ -191,5 +211,7 @@
                 </StackPanel>
             </ui:Card>
         </Grid>
+        </Grid>
+        </ScrollViewer>
 
 </Grid>

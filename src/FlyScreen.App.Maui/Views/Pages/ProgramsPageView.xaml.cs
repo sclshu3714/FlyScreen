@@ -407,22 +407,33 @@ public partial class ProgramsPageView : Grid
 
     internal void ApplyOptionsPlacement(bool compact)
     {
-        if (Host!.PageOptions.OptionsBottomGrid == null || Host!.PageOptions.HotCard == null || Host!.PageOptions.SysCard == null || Host!.PageOptions.HotKeysGrid == null)
+        if (Host!.PageOptions.OptionsBottomGrid == null || Host!.PageOptions.HotCard == null || Host!.PageOptions.GameCard == null || Host!.PageOptions.SysCard == null || Host!.PageOptions.HotKeysGrid == null)
             return;
 
         if (compact)
         {
-            // 快捷键 / 系统设置纵向堆叠，避免并排挤压
+            // 快捷键 / 游戏设置 / 系统设置纵向堆叠，全宽单列
             Host!.PageOptions.OptionsBottomGrid.ColumnDefinitions = new ColumnDefinitionCollection
             {
                 new(GridLength.Star)
             };
+            Host!.PageOptions.OptionsBottomGrid.RowDefinitions = new RowDefinitionCollection
+            {
+                new(GridLength.Auto),
+                new(GridLength.Auto),
+                new(GridLength.Auto)
+            };
             Grid.SetRow(Host!.PageOptions.HotCard, 0);
             Grid.SetColumn(Host!.PageOptions.HotCard, 0);
             Grid.SetColumnSpan(Host!.PageOptions.HotCard, 1);
-            Grid.SetRow(Host!.PageOptions.SysCard, 1);
+            Grid.SetRow(Host!.PageOptions.GameCard, 1);
+            Grid.SetColumn(Host!.PageOptions.GameCard, 0);
+            Grid.SetColumnSpan(Host!.PageOptions.GameCard, 1);
+            Grid.SetRow(Host!.PageOptions.SysCard, 2);
             Grid.SetColumn(Host!.PageOptions.SysCard, 0);
             Grid.SetColumnSpan(Host!.PageOptions.SysCard, 1);
+            Host!.PageOptions.SysCard.WidthRequest = -1;
+            Host!.PageOptions.SysCard.HorizontalOptions = LayoutOptions.Fill;
 
             // 快捷键输入改为单列：标签 Auto + 输入填满
             Host!.PageOptions.HotKeysGrid.ColumnDefinitions = new ColumnDefinitionCollection
@@ -479,16 +490,25 @@ public partial class ProgramsPageView : Grid
         {
             Host!.PageOptions.OptionsBottomGrid.ColumnDefinitions = new ColumnDefinitionCollection
             {
-                new(GridLength.Star),
-                new(new GridLength(12)),
-                new(240)
+                new(GridLength.Star)
+            };
+            Host!.PageOptions.OptionsBottomGrid.RowDefinitions = new RowDefinitionCollection
+            {
+                new(GridLength.Auto),
+                new(GridLength.Auto),
+                new(GridLength.Auto)
             };
             Grid.SetRow(Host!.PageOptions.HotCard, 0);
             Grid.SetColumn(Host!.PageOptions.HotCard, 0);
             Grid.SetColumnSpan(Host!.PageOptions.HotCard, 1);
-            Grid.SetRow(Host!.PageOptions.SysCard, 0);
-            Grid.SetColumn(Host!.PageOptions.SysCard, 2);
+            Grid.SetRow(Host!.PageOptions.GameCard, 1);
+            Grid.SetColumn(Host!.PageOptions.GameCard, 0);
+            Grid.SetColumnSpan(Host!.PageOptions.GameCard, 1);
+            Grid.SetRow(Host!.PageOptions.SysCard, 2);
+            Grid.SetColumn(Host!.PageOptions.SysCard, 0);
             Grid.SetColumnSpan(Host!.PageOptions.SysCard, 1);
+            Host!.PageOptions.SysCard.WidthRequest = -1;
+            Host!.PageOptions.SysCard.HorizontalOptions = LayoutOptions.Fill;
 
             Host!.PageOptions.HotKeysGrid.ColumnDefinitions = new ColumnDefinitionCollection
             {

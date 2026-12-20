@@ -37,6 +37,7 @@ public partial class OptionsPageView : ScrollView
         InitializeComponent();
     }
     private MainPage? Host => this.FindMainPage();
+    private int _scrollTopGuardToken;
     private void NotifyInject_Changed(object? sender, CheckedChangedEventArgs e) => Host?.PageTransfer.NotifyInject_Changed(sender, e);
     private void A11yInject_Changed(object? sender, CheckedChangedEventArgs e) => Host?.PageTransfer.A11yInject_Changed(sender, e);
     private MauiAppHost? Services => Host?.Services;
@@ -473,6 +474,115 @@ public partial class OptionsPageView : ScrollView
         return 0;
     }
 
+    // ---------------- 游戏模式（即时生效，与穿边模式一样全组同步） ----------------
+
+    /// <summary>加载时重建下拉项会触发 SelectedIndexChanged，这里挡住，避免把界面回填当成用户修改。</summary>
+    private bool _gameModeLoading;
+
+    /// <summary>下拉顺序与 <see cref="FlyScreen.Services.Input.GameModePolicy"/> 数值一致（0 自动 / 1 始终 / 2 关闭）。</summary>
+    internal void RefreshGameModePicker(int mode)
+    {
+        EnsureGameModeStatusHook();
+        _gameModeLoading = true;
+        try
+        {
+            GameModePicker.ItemsSource = new List<string>
+            {
+                Loc.T("Opt.GameMode.Auto"),
+                Loc.T("Opt.GameMode.Always"),
+                Loc.T("Opt.GameMode.Off")
+            };
+            GameModePicker.SelectedIndex = (int)FlyScreen.Services.Input.GameModePolicies.Normalize(mode);
+        }
+        finally
+        {
+            _gameModeLoading = false;
+        }
+
+        RefreshGameModeStateUi();
+    }
+
+    private void GameModePicker_SelectedIndexChanged(object? sender, EventArgs e)
+    {
+        if (_gameModeLoading) return;
+        var settings = Services?.Settings;
+        if (settings == null) return;
+
+        var policy = Math.Clamp(GameModePicker.SelectedIndex, 0, 2);
+        if (settings.GameMode != policy)
+        {
+            settings.GameMode = policy;
+            settings.Save();
+            _ = Services!.BroadcastBehaviorSyncAsync();
+        }
+
+        RefreshGameModeStateUi();
+    }
+
+    /// <summary>状态小字：普通 / 游戏模式（进程）。</summary>
+    internal void RefreshGameModeStateUi()
+    {
+        if (GameModeStateText == null) return;
+        var process = FlyScreen.Services.Input.GameModeStatus.ProcessName;
+        GameModeStateText.Text = FlyScreen.Services.Input.GameModeStatus.Active
+            ? string.Format(Loc.T("GameMode.State.Game"), process.Length > 0 ? process : "-")
+            : Loc.T("GameMode.State.Idle");
+
+        // 主界面状态栏同步一条：在游戏里切出来一眼就能确认判定已生效
+        if (Host != null)
+        {
+            Host.SetStatusText(FlyScreen.Services.Input.GameModeStatus.Active
+                ? string.Format(Loc.T("GameMode.Status.On"), process.Length > 0 ? process : "-")
+                : Loc.T("GameMode.Status.Off"));
+        }
+    }
+
+    /// <summary>判定在输入线程，状态变化要回主线程刷新；只挂一次。</summary>
+    private bool _gameModeStatusHooked;
+
+    private void EnsureGameModeStatusHook()
+    {
+        if (_gameModeStatusHooked) return;
+        _gameModeStatusHooked = true;
+        FlyScreen.Services.Input.GameModeStatus.Changed += ()
+            => MainThread.BeginInvokeOnMainThread(RefreshGameModeStateUi);
+    }
+
+    private void GameModeAllow_Clicked(object? sender, EventArgs e) => AddGameModeList(allow: true);
+
+    private void GameModeDeny_Clicked(object? sender, EventArgs e) => AddGameModeList(allow: false);
+
+    /// <summary>把当前前台程序写进肯定/否定名单（互斥，带归一化去重），并同步到已连接设备。</summary>
+    private void AddGameModeList(bool allow)
+    {
+        var settings = Services?.Settings;
+        if (settings == null) return;
+
+        var name = FlyScreen.Services.Input.GameProcessNames.Normalize(
+            FlyScreen.Services.Input.GameModeStatus.ProcessName);
+        if (name.Length == 0)
+        {
+            Host!.StatusLabel.Text = Loc.T("GameMode.List.NoProgram");
+            return;
+        }
+
+        var target = allow ? settings.GameModeAllowList : settings.GameModeDenyList;
+        var opposite = allow ? settings.GameModeDenyList : settings.GameModeAllowList;
+        _ = opposite.RemoveAll(n => string.Equals(
+            FlyScreen.Services.Input.GameProcessNames.Normalize(n), name, StringComparison.OrdinalIgnoreCase));
+        if (!target.Any(n => string.Equals(
+                FlyScreen.Services.Input.GameProcessNames.Normalize(n), name, StringComparison.OrdinalIgnoreCase)))
+            target.Add(name);
+
+        settings.GameModeAllowList = FlyScreen.Services.Input.GameProcessNames.NormalizeList(settings.GameModeAllowList);
+        settings.GameModeDenyList = FlyScreen.Services.Input.GameProcessNames.NormalizeList(settings.GameModeDenyList);
+        settings.Save();
+        _ = Services!.BroadcastBehaviorSyncAsync();
+
+        Host!.StatusLabel.Text = string.Format(Loc.T("GameMode.List.Added"), name);
+        RefreshGameModeStateUi();
+    }
+
     /// <summary>「空闲判定」下拉预设（秒）。</summary>
     internal static readonly int[] IdleActiveOptions = [60, 120, 300, 600];
 
@@ -584,10 +694,43 @@ public partial class OptionsPageView : ScrollView
                 HotSwitchRow?.InvalidateMeasure();
                 OptionsContentRoot?.InvalidateMeasure();
                 UpdateOptionsScrollPolicy();
+                ScrollOptionsToTop();
             });
         }
 #endif
     }
+
+    /// <summary>
+    /// 进入高级页从顶部开始：底部三卡纵向排列后内容高于视口（实测 extent 738 / viewport 508），
+    /// WinUI 会在焦点落到页内控件时把滚动位置带到该控件（实测 offset 0 → 129），
+    /// 故归零后在短时间内持续钉住顶部。
+    /// </summary>
+    internal void ScrollOptionsToTop()
+    {
+        var token = ++_scrollTopGuardToken;
+#if WINDOWS
+        if (Handler?.PlatformView is Microsoft.UI.Xaml.Controls.ScrollViewer sv)
+        {
+            sv.ChangeView(null, 0, null, true);
+            PinScrollTop(token, sv, 10);
+            return;
+        }
+#endif
+        _ = ScrollToAsync(0, 0, false);
+    }
+
+#if WINDOWS
+    private void PinScrollTop(int token, Microsoft.UI.Xaml.Controls.ScrollViewer sv, int remaining)
+    {
+        if (remaining <= 0 || token != _scrollTopGuardToken) return;
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(120), () =>
+        {
+            if (token != _scrollTopGuardToken) return;
+            if (sv.VerticalOffset > 0.5) sv.ChangeView(null, 0, null, true);
+            PinScrollTop(token, sv, remaining - 1);
+        });
+    }
+#endif
 
     /// <summary>
     /// 主题切换或进入高级页：强制 RadioButton 字色/背景与资源 Text 一致。

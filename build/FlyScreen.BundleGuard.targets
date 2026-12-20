@@ -14,6 +14,8 @@
     <_FsGuardBundleBin>$(_FsGuardBundleDir)FlyScreen.Guard.bin</_FsGuardBundleBin>
     <_FsGuardIconSource>$(MSBuildThisFileDirectory)..\src\FlyScreen.Assets\Icons\app.ico</_FsGuardIconSource>
     <_FsGuardBmpIcon>$(_FsGuardBundleDir)guard.bmp.ico</_FsGuardBmpIcon>
+    <!-- 显式定位 Windows PowerShell：MSBuild 进程的 PATH 不一定含 System32\WindowsPowerShell -->
+    <_FsGuardPowerShell Condition="'$(_FsGuardPowerShell)' == ''">$([System.Environment]::GetEnvironmentVariable('SystemRoot'))\System32\WindowsPowerShell\v1.0\powershell.exe</_FsGuardPowerShell>
   </PropertyGroup>
 
   <ItemGroup>
@@ -36,7 +38,7 @@
       <_FsGuardOutFull>$([System.IO.Path]::GetFullPath('$(_FsGuardBundleDir)'))</_FsGuardOutFull>
     </PropertyGroup>
     <Message Importance="High" Text="打包玄鸟·守护 FlyScreen.Guard.bin（$(_FsGuardBundleRid)）→ $(_FsGuardOutFull)" />
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Convert-PngIcoToBmpIco.ps1&quot; -Source &quot;$(_FsGuardIconSource)&quot; -Destination &quot;$(_FsGuardBmpIcon)&quot;" />
+    <Exec Command="&quot;$(FsPowerShell)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Convert-PngIcoToBmpIco.ps1&quot; -Source &quot;$(_FsGuardIconSource)&quot; -Destination &quot;$(_FsGuardBmpIcon)&quot;" />
     <Exec Command="dotnet publish &quot;$(_FsGuardProjFull)&quot; -c &quot;$(Configuration)&quot; -f $(_FsGuardTfm) -r $(_FsGuardBundleRid) --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:FlyScreenSkipGuard=true -p:FlyScreenGuardBmpIcon=&quot;$(_FsGuardBmpIcon)&quot; -o &quot;$(_FsGuardOutFull)&quot;" />
     <Copy SourceFiles="$(_FsGuardBundleExe)" DestinationFiles="$(_FsGuardBundleBin)" OverwriteReadOnlyFiles="true"
           Condition="Exists('$(_FsGuardBundleExe)')" />

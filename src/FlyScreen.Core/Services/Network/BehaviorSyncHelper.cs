@@ -80,8 +80,17 @@ public sealed class BehaviorSyncHelper
         p.EasyMouse.ToString(),
         p.LockScreenInputHelper?.ToString() ?? "-",
         p.EdgeCrossMode.ToString(CultureInfo.InvariantCulture),
-        p.SwitchHotkeyMode.ToString(CultureInfo.InvariantCulture)
+        p.SwitchHotkeyMode.ToString(CultureInfo.InvariantCulture),
+        p.GameMode?.ToString(CultureInfo.InvariantCulture) ?? "-",
+        ListFingerprint(p.GameModeAllowList),
+        ListFingerprint(p.GameModeDenyList)
     });
+
+    /// <summary>名单指纹：排序后拼接，避免仅顺序不同也触发整组广播。</summary>
+    private static string ListFingerprint(List<string>? names)
+            => names is null or { Count: 0 }
+                ? "-"
+                : string.Join(',', names.Where(n => !string.IsNullOrWhiteSpace(n)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
 
     public async Task SendToPeerAsync(string peer)
     {
@@ -112,7 +121,10 @@ public sealed class BehaviorSyncHelper
         EasyMouse = _settings.EasyMouse,
         LockScreenInputHelper = _settings.LockScreenInputHelper,
         EdgeCrossMode = _settings.EdgeCrossMode is >= 0 and <= 3 ? _settings.EdgeCrossMode : 0,
-        SwitchHotkeyMode = _settings.SwitchHotkeyMode is >= 0 and <= 2 ? _settings.SwitchHotkeyMode : 0
+        SwitchHotkeyMode = _settings.SwitchHotkeyMode is >= 0 and <= 2 ? _settings.SwitchHotkeyMode : 0,
+        GameMode = _settings.GameMode is >= 0 and <= 2 ? _settings.GameMode : 0,
+        GameModeAllowList = [.. _settings.GameModeAllowList],
+        GameModeDenyList = [.. _settings.GameModeDenyList]
     };
 
     private void OnMessageReceived(string peer, NetMessage msg)
@@ -180,6 +192,14 @@ public sealed class BehaviorSyncHelper
                 _settings.SwitchHotkeyModeBeforeOff = sync.SwitchHotkeyMode;
             _settings.SwitchHotkeyMode = sync.SwitchHotkeyMode;
         }
+
+        // 游戏模式与名单：手机端也会改（只影响电脑端判定），必须双向同步。
+        if (sync.GameMode is >= 0 and <= 2)
+            _settings.GameMode = sync.GameMode.Value;
+        if (sync.GameModeAllowList is { } allow)
+            _settings.GameModeAllowList = FlyScreen.Services.Input.GameProcessNames.NormalizeList(allow);
+        if (sync.GameModeDenyList is { } deny)
+            _settings.GameModeDenyList = FlyScreen.Services.Input.GameProcessNames.NormalizeList(deny);
     }
 
     private void OnPeerLinkChanged(string name, bool outbound, bool inbound)

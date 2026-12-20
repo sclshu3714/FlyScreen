@@ -325,6 +325,14 @@ public static class Fly
         => !string.IsNullOrEmpty(text) && Require()?.ContainsText(text) == true;
 
     /// <summary>
+    /// 任一文案是否出现（一次树遍历）。多条提示词时用它替代循环 <see cref="HasText"/>：
+    /// 逐条调用等于每轮遍历全树 N 次，长期高频会拖慢无障碍与整机输入。
+    /// </summary>
+    /// <param name="texts">要匹配的文案集合；null / 空集合返回 false。</param>
+    public static bool HasAnyText(IReadOnlyList<string>? texts)
+        => texts is { Count: > 0 } && Require()?.ContainsAnyText(texts) == true;
+
+    /// <summary>
     /// 是否存在指定 viewId 的节点（完整 id，如 <c>com.app:id/submit</c>）。
     /// </summary>
     public static bool HasId(string? viewId)

@@ -35,6 +35,12 @@ public interface IProgramDeviceControl
     /// <summary>可见节点文本/描述中是否包含指定文案（子串匹配）。</summary>
     bool ContainsText(string text);
 
+    /// <summary>
+    /// 可见节点文本/描述中是否命中任一文案（一次树遍历）。
+    /// 供脚本一次判断多条提示词，避免逐条 <see cref="ContainsText"/> 反复遍历全树。
+    /// </summary>
+    bool ContainsAnyText(IReadOnlyList<string> texts);
+
     /// <summary>可见节点中是否存在指定 viewId（如 <c>com.app:id/btn</c>）。</summary>
     bool ContainsViewId(string viewId);
 

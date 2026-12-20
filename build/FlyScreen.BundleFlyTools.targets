@@ -46,7 +46,7 @@
            Condition="'$(_FsFlyToolsBundledDirArg)' != '' And !$([System.IO.Path]::IsPathRooted('$(_FsFlyToolsBundledDirArg)'))" />
     <Error Text="FlyScreen: 禁止写入源码树 Tools（非 bin/obj）：$(_FsFlyToolsBundledDirArg)"
            Condition="'$(_FsFlyToolsBundledDirArg)' != '' And $([System.String]::Copy('$(_FsFlyToolsBundledDirArg)').ToLowerInvariant().Contains('\src\')) And !$([System.String]::Copy('$(_FsFlyToolsBundledDirArg)').ToLowerInvariant().Contains('\bin\')) And !$([System.String]::Copy('$(_FsFlyToolsBundledDirArg)').ToLowerInvariant().Contains('\obj\'))" />
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsGuardScript)&quot; -Path &quot;$(_FsFlyToolsBundledDirArg)&quot;"
+    <Exec Command="&quot;$(FsPowerShell)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsGuardScript)&quot; -Path &quot;$(_FsFlyToolsBundledDirArg)&quot;"
           Condition="Exists('$(_FsGuardScript)') And '$(_FsFlyToolsBundledDirArg)' != ''"
           IgnoreStandardErrorWarningFormat="true" />
   </Target>
@@ -58,7 +58,7 @@
       <_FsForcePackSwitch Condition="'$(FlyScreenForceFlyTools)' == 'true'"> -Force</_FsForcePackSwitch>
     </PropertyGroup>
     <Message Importance="High" Text="增量打包 .flytool → $(_FsFlyToolsOut)（dll/manifest 新于包才重打）" />
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsFlyToolsScript)&quot; -Configuration &quot;$(Configuration)&quot; -OutRoot &quot;$(_FsFlyToolsOut)&quot; -SkipAppCopy$(_FsForcePackSwitch)"
+    <Exec Command="&quot;$(FsPowerShell)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsFlyToolsScript)&quot; -Configuration &quot;$(Configuration)&quot; -OutRoot &quot;$(_FsFlyToolsOut)&quot; -SkipAppCopy$(_FsForcePackSwitch)"
           IgnoreStandardErrorWarningFormat="true" />
   </Target>
 
@@ -138,7 +138,7 @@
     <PropertyGroup>
       <_FsStripToolsScript>$(MSBuildThisFileDirectory)Strip-ToolsInstallState.ps1</_FsStripToolsScript>
     </PropertyGroup>
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsStripToolsScript)&quot; -Root &quot;$(_FsStripRootArg)&quot;"
+    <Exec Command="&quot;$(FsPowerShell)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsStripToolsScript)&quot; -Root &quot;$(_FsStripRootArg)&quot;"
           Condition="Exists('$(_FsStripToolsScript)') And '$(_FsStripRootArg)' != ''"
           IgnoreStandardErrorWarningFormat="true"
           ContinueOnError="true" />

@@ -35,6 +35,19 @@ public static class ForegroundFullscreen
             NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
             if (pid == (uint)Environment.ProcessId) return false;
 
+            return IsWindowFullscreen(hwnd);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>窗口矩形是否铺满所在显示器（游戏模式判定复用，2px 容差）。</summary>
+    internal static bool IsWindowFullscreen(IntPtr hwnd)
+    {
+        try
+        {
             if (!NativeMethods.GetWindowRect(hwnd, out var rect)) return false;
 
             var monitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);

@@ -793,6 +793,12 @@ public sealed class BehaviorSyncPayload
     public int EdgeCrossMode { get; set; }
     /// <summary>0=F1–F4 / 1=1–4 / 2=禁用；托盘「切换机器→禁用」需跨机一致。</summary>
     public int SwitchHotkeyMode { get; set; }
+    /// <summary>游戏模式：0 自动 / 1 始终暂停穿边 / 2 关闭。可空：旧端未发此字段时保留本地值。</summary>
+    public int? GameMode { get; set; }
+    /// <summary>游戏肯定名单（小写、无 .exe）。可空：旧端未发时保留本地名单。</summary>
+    public List<string>? GameModeAllowList { get; set; }
+    /// <summary>游戏否定名单。可空：旧端未发时保留本地名单。</summary>
+    public List<string>? GameModeDenyList { get; set; }
 }
 
 public sealed class CursorOwnerPayload

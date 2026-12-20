@@ -14,13 +14,13 @@
              xmlns:mauiIcons="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
              xmlns:compat="clr-namespace:FlyScreen.Ui.Maui;assembly=FlyScreen.Ui.Maui"
              xmlns:iconCodes="clr-namespace:FlyScreen.Ui.Icons;assembly=FlyScreen.Ui.Icons"
-             IsVisible="False" VerticalScrollBarVisibility="Never">
+             IsVisible="False" VerticalScrollBarVisibility="Default">
 
     <ScrollView.Resources>
         <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
     </ScrollView.Resources>
 
-        <Grid x:Name="OptionsContentRoot" x:FieldModifier="public" RowDefinitions="*,Auto" RowSpacing="8" Padding="0,0,0,4">
+        <Grid x:Name="OptionsContentRoot" x:FieldModifier="public" RowDefinitions="Auto,Auto" RowSpacing="8" Padding="0,0,0,4">
             <Border Style="{StaticResource Card}" Padding="12,8">
                 <!-- 宽屏三列；窄屏由 ApplyOptionsPlacement 改为单列堆叠 -->
                 <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto"
@@ -159,7 +159,8 @@
                 </Grid>
             </Border>
 
-            <Grid x:Name="OptionsBottomGrid" x:FieldModifier="public" Grid.Row="1" ColumnDefinitions="*,12,240" RowDefinitions="Auto,Auto" RowSpacing="8">
+            <!-- 自上而下：键盘快捷键（全宽）→ 游戏设置（全宽）→ 系统设置（窄卡，左对齐） -->
+            <Grid x:Name="OptionsBottomGrid" x:FieldModifier="public" Grid.Row="1" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
                 <Border x:Name="HotCard" x:FieldModifier="public" Style="{StaticResource Card}" Padding="12,8">
                     <VerticalStackLayout Spacing="4">
                         <ui:TextBlock x:Name="HotTitleText" x:FieldModifier="public" Text="键盘快捷键" FontAttributes="Bold" />
@@ -212,7 +213,32 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <Border x:Name="SysCard" x:FieldModifier="public" Grid.Column="2" Style="{StaticResource Card}" Padding="12,8">
+                <!-- 游戏设置：独立卡片，放在键盘快捷键下面 -->
+                <Border x:Name="GameCard" x:FieldModifier="public" Grid.Row="1" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout Spacing="6">
+                        <ui:TextBlock x:Name="GameModeLabel" x:FieldModifier="public" Text="游戏时暂停穿边"
+                           FontAttributes="Bold" />
+                        <HorizontalStackLayout Spacing="6">
+                            <Picker x:Name="GameModePicker" x:FieldModifier="public" WidthRequest="126"
+                                    HeightRequest="32" VerticalOptions="Center"
+                                    SelectedIndexChanged="GameModePicker_SelectedIndexChanged" />
+                            <HorizontalStackLayout x:Name="GameModeListRow" x:FieldModifier="public" Spacing="6" VerticalOptions="Center">
+                                <ui:Button x:Name="GameModeAllowBtn" x:FieldModifier="public" Text="这是游戏"
+                                       Appearance="Secondary" HeightRequest="28" Padding="8,0"
+                                       Clicked="GameModeAllow_Clicked" />
+                                <ui:Button x:Name="GameModeDenyBtn" x:FieldModifier="public" Text="不是游戏"
+                                       Appearance="Secondary" HeightRequest="28" Padding="8,0"
+                                       Clicked="GameModeDeny_Clicked" />
+                            </HorizontalStackLayout>
+                        </HorizontalStackLayout>
+                        <ui:TextBlock x:Name="GameModeStateText" x:FieldModifier="public" Text=""
+                           TextColor="{DynamicResource Muted}" FontSize="11"
+                           LineBreakMode="WordWrap" MaxLines="3" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border x:Name="SysCard" x:FieldModifier="public" Grid.Row="2"
+                        Style="{StaticResource Card}" Padding="12,8">
                     <VerticalStackLayout Spacing="8">
                         <ui:TextBlock x:Name="SysTitleText" x:FieldModifier="public" Text="系统设置" FontAttributes="Bold" />
                         <!-- 标签固定宽，与选择框垂直居中同一行 -->

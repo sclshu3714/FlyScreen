@@ -43,7 +43,7 @@
       <_FsVersionJsonOut>$(MSBuildThisFileDirectory)version.json</_FsVersionJsonOut>
     </PropertyGroup>
 
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsResolveScript)&quot; -RepoRoot &quot;$(_FsRepoRoot)&quot; -WriteVersionJson &quot;$(_FsVersionJsonOut)&quot; -MachineReadable"
+    <Exec Command="&quot;$(FsPowerShell)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(_FsResolveScript)&quot; -RepoRoot &quot;$(_FsRepoRoot)&quot; -WriteVersionJson &quot;$(_FsVersionJsonOut)&quot; -MachineReadable"
           ConsoleToMSBuild="true"
           IgnoreExitCode="true"
           StandardOutputImportance="Low"
@@ -183,7 +183,7 @@
       <_FsPatchArgs>@(_FsPatchManifest->'%(FullPath)', ';')</_FsPatchArgs>
     </PropertyGroup>
     <Exec Condition="'@(_FsPatchManifest)' != ''"
-          Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Patch-AndroidManifestVersion.ps1&quot; -Version &quot;$(Version)&quot; -VersionCode &quot;$(FlyScreenVersionCode)&quot; -Files &quot;$(_FsPatchArgs)&quot;" />
+          Command="&quot;$(FsPowerShell)&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)Patch-AndroidManifestVersion.ps1&quot; -Version &quot;$(Version)&quot; -VersionCode &quot;$(FlyScreenVersionCode)&quot; -Files &quot;$(_FsPatchArgs)&quot;" />
   </Target>
 
   <Target Name="WritePublishVersion" AfterTargets="Publish">

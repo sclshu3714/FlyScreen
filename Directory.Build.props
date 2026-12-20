@@ -1,5 +1,12 @@
 <Project>
   <!--
+    Windows PowerShell 绝对路径：MSBuild 进程的 PATH 常不含 System32\WindowsPowerShell，
+    裸 powershell 在 Exec 里会直接 9009（MSB3073）。所有 targets 统一走 $(FsPowerShell)。
+  -->
+  <PropertyGroup>
+    <FsPowerShell Condition="'$(FsPowerShell)' == ''">$([System.Environment]::GetEnvironmentVariable('SystemRoot'))\System32\WindowsPowerShell\v1.0\powershell.exe</FsPowerShell>
+  </PropertyGroup>
+  <!--
     FlyScreen.Setup 并行打包：子进程设置环境变量 FlyScreenJobId 后，
     各工程中间输出落到 artifacts/setup-work/{jobId}/obj/{ProjectName}/，
     避免多任务抢同一 obj / Payload。

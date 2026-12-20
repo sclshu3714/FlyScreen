@@ -83,9 +83,14 @@ internal sealed class PageNavigator
             _owner.PageHelp.HelpResetServiceBtn.IsVisible = true;
         if (_owner.PageHelp.HelpWolCheckFixBtn != null)
             _owner.PageHelp.HelpWolCheckFixBtn.IsVisible = true;
+#else
+        // 手机端没有低级钩子，判定不在这台机器上跑：只显示电脑同步来的策略，名单按钮隐藏
+        if (_owner.PageOptions.GameModeListRow != null)
+            _owner.PageOptions.GameModeListRow.IsVisible = false;
 #endif
         _owner.PageTransfer.SyncNotifyInjectCheck();
         _owner.PageOptions.LoadEdgeCrossModeUi(s.EdgeCrossMode);
+        _owner.PageOptions.RefreshGameModePicker(s.GameMode);
         _owner.PageOptions.SameSubnetCheck.IsChecked = s.SameSubnetOnly;
         _owner.PageOptions.ShowStatusCheck.IsChecked = s.ShowStatusMessages;
         _owner.PageOptions.AutoStartCheck.IsChecked = _owner._host.Platform.SupportsAutoStart
@@ -189,6 +194,10 @@ internal sealed class PageNavigator
         MauiRadioTheme.SetContent(_owner.PageOptions.EdgeCrossSpeedRadio, Loc.T("Opt.EdgeCross.SpeedBurst"));
         MauiRadioTheme.SetContent(_owner.PageOptions.EdgeCrossHotkeyRadio, Loc.T("Opt.EdgeCross.HotkeyOnly"));
         _owner.PageOptions.RefreshEdgeCrossTip();
+        _owner.PageOptions.GameModeLabel.Text = Loc.T("Opt.GameMode");
+        _owner.PageOptions.GameModeAllowBtn.Text = Loc.T("Opt.GameMode.Allow");
+        _owner.PageOptions.GameModeDenyBtn.Text = Loc.T("Opt.GameMode.Deny");
+        _owner.PageOptions.RefreshGameModePicker(_owner._host.Settings.GameMode);
         _owner.PageTransfer.WireNotifyInjectUi();
         _owner.PageTransfer.SyncNotifyInjectCheck();
         _owner.PageTransfer.WireA11yInjectUi();
@@ -328,7 +337,17 @@ internal sealed class PageNavigator
             {
                 _owner.PageOptions.RelayoutOptionsPage();
                 _owner.PageOptions.UpdateOptionsScrollPolicy();
+                _owner.PageOptions.ScrollOptionsToTop();
             });
+            // 焦点落到页内控件时 WinUI 会把滚动位置带到该控件，延迟再归零两次
+            foreach (var ms in new[] { 200, 450 })
+            {
+                var delay = ms;
+                _owner.Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(delay), () =>
+                {
+                    if (_owner.PageOptions.IsVisible) _owner.PageOptions.ScrollOptionsToTop();
+                });
+            }
         }
         if (index == 5)
             _owner.PageAbout.RefreshAboutPage();

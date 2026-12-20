@@ -18,6 +18,9 @@ public partial class OptionsPageView : Grid
     private FlyScreen.DesktopUi.MainWindow? Host => this.FindAncestorOfType<FlyScreen.DesktopUi.MainWindow>();
     private void OptionsFeatGrid_SizeChanged(object? sender, SizeChangedEventArgs e) => Host?.OptionsFeatGrid_SizeChanged(sender, e);
     private void EdgeCrossMode_Changed(object? sender, RoutedEventArgs e) => Host?.EdgeCrossMode_Changed(sender, e);
+    private void GameModeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e) => Host?.GameModeCombo_SelectionChanged(sender, e);
+    private void GameModeAllow_Click(object? sender, RoutedEventArgs e) => Host?.GameModeAllow_Click(sender, e);
+    private void GameModeDeny_Click(object? sender, RoutedEventArgs e) => Host?.GameModeDeny_Click(sender, e);
     private void ThemeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e) => Host?.ThemeCombo_SelectionChanged(sender, e);
     private void WallpaperPick_Click(object? sender, RoutedEventArgs e) => Host?.WallpaperPick_Click(sender, e);
     private void WallpaperClear_Click(object? sender, RoutedEventArgs e) => Host?.WallpaperClear_Click(sender, e);

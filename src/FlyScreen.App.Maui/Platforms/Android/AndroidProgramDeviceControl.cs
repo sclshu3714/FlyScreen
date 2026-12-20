@@ -34,6 +34,9 @@ public sealed class AndroidProgramDeviceControl : IProgramDeviceControl
     public bool ContainsText(string text)
         => Svc?.ContainsVisibleText(text) == true;
 
+    public bool ContainsAnyText(IReadOnlyList<string> texts)
+        => Svc?.ContainsAnyVisibleText(texts) == true;
+
     public bool ContainsViewId(string viewId)
         => Svc?.ContainsViewId(viewId) == true;
 

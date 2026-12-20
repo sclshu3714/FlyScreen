@@ -67,6 +67,16 @@ public sealed class InputRouter : IDisposable
     /// <summary>已转发到对端仍处于 Down 的按键（离开/断线时补 KeyUp）。</summary>
     private readonly RemoteKeyboardState _forwardedKeys = new();
 
+    // ---- 游戏模式：识别到前台游戏就暂停穿边并摘钩（钩子留在输入链上是丢点击的根因） ----
+    private readonly GameModeDetector _gameDetector = new();
+    private DispatcherTimer? _gameModeTimer;
+    private volatile bool _gameModeActive;
+    private GameModeState _lastGameModeState = GameModeState.Idle;
+    private string _lastGameModeReason = "";
+    private const int GameProbeIntervalMs = 500;
+    private const int GameIdleExitMs = 300_000;
+    private const int GameInputRecentMs = 600;
+
     /// <summary>按住文件拖过屏幕边缘时，把路径交给布局里的下一台。</summary>
     public EdgeFileDragService? EdgeFileDrag { get; set; }
 
@@ -81,6 +91,12 @@ public sealed class InputRouter : IDisposable
     /// <summary>光标是否在本机（用于剪贴板文件异步预取，勿在钩子里做重活）。</summary>
     public bool IsFocusOnLocalMachine => _focusOnLocal;
     public string? ActivePeer => _activePeer;
+    /// <summary>游戏模式：穿边跨屏已暂停、键鼠钩子已摘除。</summary>
+    public bool GameModeActive => _gameModeActive;
+    /// <summary>最近一次判定的前台进程名（空闲时也有值，供「加入名单」用）。</summary>
+    public string ForegroundProcessName => _gameDetector.ProcessName;
+    /// <summary>判定结果变化：状态、原因、前台进程。</summary>
+    public event Action<GameModeState, string, string>? GameModeChanged;
 
     public event Action<string?>? ControlTargetChanged;
 
@@ -100,33 +116,43 @@ public sealed class InputRouter : IDisposable
     {
         // LL 钩子回调跑在安装线程；该线程必须有消息泵（须在 WPF UI 线程调用）
         Stop();
+        FlyScreen.Input.LowLevelHooksTimeout.WarnIfTooHigh();
         _hookDispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         EnsureCompositionHost();
         _mouseProc = MouseHookCallback;
         _keyProc = KeyHookCallback;
-        using var cur = System.Diagnostics.Process.GetCurrentProcess();
-        using var mod = cur.MainModule!;
-        var hMod = NativeMethods.GetModuleHandle(mod.ModuleName);
-        _mouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _mouseProc, hMod, 0);
-        _keyHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _keyProc, hMod, 0);
-        if (_mouseHook == IntPtr.Zero || _keyHook == IntPtr.Zero)
-        {
-            var err = Marshal.GetLastWin32Error();
-            AppLog.Error($"键鼠钩子安装失败 mouse={_mouseHook} key={_keyHook} win32={err} thread={Environment.CurrentManagedThreadId}");
-        }
+        InstallHooks();
         ShowLocalCursor();
+        StartGameModeTimer();
     }
 
     public void Stop()
     {
         var peerToFlush = _controllingRemote ? _activePeer : null;
         _controllingRemote = false;
+        _gameModeActive = false;
+        _lastGameModeState = GameModeState.Idle;
+        StopGameModeTimer();
         FlushForwardedKeysTo(peerToFlush);
         ShowLocalCursor();
         if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
         if (_keyHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyHook);
         _mouseHook = IntPtr.Zero;
         _keyHook = IntPtr.Zero;
+    }
+
+    private void InstallHooks()
+    {
+        using var cur = System.Diagnostics.Process.GetCurrentProcess();
+        using var mod = cur.MainModule!;
+        var hMod = NativeMethods.GetModuleHandle(mod.ModuleName);
+        _mouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _mouseProc!, hMod, 0);
+        _keyHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _keyProc!, hMod, 0);
+        if (_mouseHook == IntPtr.Zero || _keyHook == IntPtr.Zero)
+        {
+            var err = Marshal.GetLastWin32Error();
+            AppLog.Error($"键鼠钩子安装失败 mouse={_mouseHook} key={_keyHook} win32={err} thread={Environment.CurrentManagedThreadId}");
+        }
     }
 
     public void TakeLocalControl(double? localX = null, double? localY = null)
@@ -203,6 +229,13 @@ public sealed class InputRouter : IDisposable
     {
         // 已在被控：忽略重复 SwitchFocus，避免 AbsPointer 每次触控都把光标拽回入口点
         if (_receivingRemoteControl) return;
+
+        // 游戏态：穿边跨屏已暂停，任何远端穿入都不接（否则会把正在玩的人的控制权抢走）
+        if (_gameModeActive)
+        {
+            AppLog.Debug($"忽略 SwitchFocus：游戏模式（{_gameDetector.ProcessName}）");
+            return;
+        }
 
         // 本机正在「主动操作」（点击/滚轮/按键）时拒绝对端拽走光标。
         // 勿用鼠标微动：触控板/光电噪声会让对端永远穿不进来。
@@ -478,6 +511,10 @@ public sealed class InputRouter : IDisposable
 
         if (!_controllingRemote && msg == NativeMethods.WM_MOUSEMOVE)
         {
+            // 游戏态兜底：钩子正常已摘除，这里只防「摘钩失败」时贴边误切
+            if (_gameModeActive)
+                return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+
             SyncEdgeCrossMode();
             var nx = screenW <= 1 ? 0.5 : Math.Clamp((info.pt.X - screenL) / (double)(screenW - 1), 0, 1);
             var ny = screenH <= 1 ? 0.5 : Math.Clamp((info.pt.Y - screenT) / (double)(screenH - 1), 0, 1);
@@ -1289,6 +1326,136 @@ public sealed class InputRouter : IDisposable
            && Environment.TickCount64 - _edgeStickTick >= EdgeStickAdmitMs;
 
     /// <summary>应用/对端同步后立即刷新穿边门控（不必等下一次鼠标移动）。</summary>
+    // ---------------- 游戏模式：判定 + 进入/退出执行层 ----------------
+
+    private void StartGameModeTimer()
+    {
+        StopGameModeTimer();
+        _gameDetector.Reset();
+        var timer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(GameProbeIntervalMs)
+        };
+        timer.Tick += OnGameModeTick;
+        _gameModeTimer = timer;
+        timer.Start();
+    }
+
+    private void StopGameModeTimer()
+    {
+        var timer = _gameModeTimer;
+        _gameModeTimer = null;
+        if (timer is null) return;
+        timer.Stop();
+        timer.Tick -= OnGameModeTick;
+    }
+
+    private void OnGameModeTick(object? sender, EventArgs e) => SampleGameMode();
+
+    /// <summary>每 500ms 采样一次；判定在纯逻辑状态机里，这里只喂证据与执行。</summary>
+    private void SampleGameMode()
+    {
+        try
+        {
+            var now = Environment.TickCount64;
+            var options = new GameModeOptions(
+                FlyScreen.Services.Input.GameModePolicies.Normalize(_settings.GameMode),
+                _settings.GameModeAllowList ?? [],
+                _settings.GameModeDenyList ?? []);
+
+            var sample = GameModeProbe.Capture(
+                cursorHiddenBySelf: !_isCursorOwner || _receivingRemoteControl || _controllingRemote,
+                userInputRecently: now - Volatile.Read(ref _lastPhysicalInputTick) < GameInputRecentMs,
+                idleTooLong: IsSystemIdleBeyond(GameIdleExitMs));
+
+            var state = _gameDetector.Sample(sample, options);
+            var reason = _gameDetector.Reason;
+            var process = _gameDetector.ProcessName;
+
+            if (state == GameModeState.Game && !_gameModeActive)
+                EnterGameMode(reason, process);
+            else if (state != GameModeState.Game && _gameModeActive)
+                ExitGameMode(reason, process);
+            else if (state != _lastGameModeState)
+                NotifyGameModeChanged(state, reason, process);
+
+            if (state != _lastGameModeState || !string.Equals(reason, _lastGameModeReason, StringComparison.Ordinal))
+            {
+                // 判定原因变化时留一条证据快照：现场定位「为什么没进游戏模式」只能靠它
+                AppLog.Debug(
+                    $"游戏判定 state={state} reason={reason} 前台={process} 全屏={sample.WindowFullscreen} " +
+                    $"无边框={sample.FramelessWindow} 独占={sample.ExclusiveFullScreen} 遮蔽={sample.WindowCloaked} " +
+                    $"工具窗={sample.ToolWindow} 光标锁={sample.CursorClipped} 光标藏={sample.CursorHidden} " +
+                    $"busy={sample.ShellBusy} 输入近={sample.UserInputRecently} 空闲久={sample.IdleTooLong} " +
+                    $"类名={sample.WindowClass}");
+                _lastGameModeReason = reason;
+            }
+
+            _lastGameModeState = state;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug("游戏模式采样异常: " + ex.Message);
+        }
+    }
+
+    private void EnterGameMode(string reason, string process)
+    {
+        _gameModeActive = true;
+
+        // 控着远端就先收回控制权：游戏里不能把键鼠留在别人机器上
+        if (_controllingRemote) TakeLocalControl();
+
+        _edgeGate.Reset();
+        _edgeStickTick = 0;
+        _edgeStickSide = 0;
+
+        // 摘钩：钩子留在输入链上，回调一卡就整条键鼠排队（游戏里表现为丢点击/丢按键）
+        if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
+        if (_keyHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyHook);
+        _mouseHook = IntPtr.Zero;
+        _keyHook = IntPtr.Zero;
+
+        AppLog.Info($"进入游戏模式：{reason}；前台={process}；暂停穿边跨屏并摘除键鼠钩子");
+        NotifyGameModeChanged(GameModeState.Game, reason, process);
+    }
+
+    private void ExitGameMode(string reason, string process)
+    {
+        _gameModeActive = false;
+
+        // 复位边缘门控与粘滞，避免刚退出就按残留状态误切
+        _edgeGate.Reset();
+        _edgeStickTick = 0;
+        _edgeStickSide = 0;
+
+        if (_mouseHook == IntPtr.Zero || _keyHook == IntPtr.Zero)
+            InstallHooks();
+
+        AppLog.Info($"退出游戏模式：{reason}；前台={process}；恢复键鼠钩子与穿边");
+        NotifyGameModeChanged(GameModeState.Idle, reason, process);
+    }
+
+    private void NotifyGameModeChanged(GameModeState state, string reason, string process)
+    {
+        // 界面只读这个静态快照（跨端同一入口），不必为它扩展平台服务接口
+        FlyScreen.Services.Input.GameModeStatus.Publish(state == GameModeState.Game, process);
+        try { GameModeChanged?.Invoke(state, reason, process); }
+        catch { /* 订阅方异常不能打断输入处理 */ }
+    }
+
+    /// <summary>系统级空闲时长（GetLastInputInfo）：全屏看视频这类长时间无输入会退游戏模式。</summary>
+    private static bool IsSystemIdleBeyond(int thresholdMs)
+    {
+        var info = new NativeMethods.LASTINPUTINFO
+        {
+            cbSize = (uint)Marshal.SizeOf<NativeMethods.LASTINPUTINFO>()
+        };
+        if (!NativeMethods.GetLastInputInfo(ref info)) return false;
+        var idle = unchecked((uint)Environment.TickCount) - info.dwTime;
+        return idle > (uint)thresholdMs;
+    }
+
     public void RefreshEdgeCrossFromSettings() => SyncEdgeCrossMode();
 
     private void SyncEdgeCrossMode()

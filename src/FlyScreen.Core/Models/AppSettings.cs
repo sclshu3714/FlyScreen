@@ -58,6 +58,15 @@ public sealed class AppSettings
     public bool NotificationInject { get; set; }
     /// <summary>穿边模式：0 无障碍 / 1 双击 / 2 极速 / 3 快捷键（见 <see cref="FlyScreen.Services.Input.EdgeCrossMode"/>）。</summary>
     public int EdgeCrossMode { get; set; }
+    /// <summary>
+    /// 游戏模式：0 自动识别 / 1 始终暂停穿边 / 2 关闭（见 <see cref="FlyScreen.Services.Input.GameModePolicy"/>）。
+    /// 自动档识别到前台游戏时暂停穿边跨屏并摘除键鼠钩子。
+    /// </summary>
+    public int GameMode { get; set; }
+    /// <summary>用户确认过的游戏进程名（小写、无 .exe）：命中即视为游戏，跳过证据确认。</summary>
+    public List<string> GameModeAllowList { get; set; } = [];
+    /// <summary>用户否定的非游戏进程名：永不进入游戏模式（优先于一切证据）。</summary>
+    public List<string> GameModeDenyList { get; set; } = [];
     /// <summary>最近一次投影目标机器名（弹窗默认项；须双向已连接的电脑/大屏）。</summary>
     public string ScreenExtendPeer { get; set; } = "";
     /// <summary>最近一次投影方式：0 仅电脑 / 1 复制 / 2 扩展 / 3 仅第二屏。</summary>
@@ -208,6 +217,8 @@ public sealed class AppSettings
         ActiveRemoteByLocalDevice ??= new Dictionary<string, string>();
         MachineSlots ??= ["", "", "", ""];
         LanEpochByNicId ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        GameModeAllowList ??= [];
+        GameModeDenyList ??= [];
     }
 
     private int _saveSuspend;

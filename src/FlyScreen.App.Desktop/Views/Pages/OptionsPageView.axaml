@@ -9,7 +9,7 @@
         xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
         xmlns:local="using:FlyScreen.DesktopUi"
         xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
-        IsVisible="False" RowDefinitions="*,Auto">
+        IsVisible="False" RowDefinitions="Auto,Auto">
 
 <Border Classes="card" Margin="0,0,0,12">
   <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*"
@@ -56,7 +56,7 @@
     </StackPanel>
   </Grid>
 </Border>
-<Grid Grid.Row="1" ColumnDefinitions="*,12,260">
+<Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto">
   <Border Classes="card">
     <StackPanel>
       <ui:TextBlock Text="键盘快捷键" FontWeight="SemiBold" Margin="0,0,0,10"/>
@@ -83,7 +83,23 @@
       </Grid>
     </StackPanel>
   </Border>
-  <Border Grid.Column="2" Classes="card" Padding="16,16,16,20">
+  <Border Grid.Row="1" Classes="card" Margin="0,12,0,0">
+    <StackPanel>
+      <ui:TextBlock x:Name="GameModeLabel" x:FieldModifier="public" Text="游戏时暂停穿边"
+                FontWeight="SemiBold" Margin="0,0,0,8"/>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <ComboBox x:Name="GameModeCombo" x:FieldModifier="public" Width="132" VerticalAlignment="Center"
+                  SelectionChanged="GameModeCombo_SelectionChanged"/>
+        <ui:Button x:Name="GameModeAllowBtn" x:FieldModifier="public" Classes="normal" Content="这是游戏"
+                   VerticalAlignment="Center" Click="GameModeAllow_Click"/>
+        <ui:Button x:Name="GameModeDenyBtn" x:FieldModifier="public" Classes="normal" Content="不是游戏"
+                   VerticalAlignment="Center" Click="GameModeDeny_Click"/>
+      </StackPanel>
+      <ui:TextBlock x:Name="GameModeStateText" x:FieldModifier="public" Text="" TextWrapping="Wrap"
+                Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,8,0,0"/>
+    </StackPanel>
+  </Border>
+  <Border Grid.Row="2" Classes="card" Margin="0,12,0,0" Padding="16,16,16,20">
     <StackPanel Spacing="10">
       <ui:TextBlock x:Name="SysTitleText" x:FieldModifier="public" Text="系统设置" FontWeight="SemiBold"/>
       <!-- 标签固定宽 + 控件同行垂直居中，三行标签左缘对齐 -->

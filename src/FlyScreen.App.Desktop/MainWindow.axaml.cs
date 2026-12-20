@@ -1242,6 +1242,10 @@ public partial class MainWindow : Window
         PageOptions.EdgeCrossSpeedRadio.Content = Loc.T("Opt.EdgeCross.SpeedBurst");
         PageOptions.EdgeCrossHotkeyRadio.Content = Loc.T("Opt.EdgeCross.HotkeyOnly");
         RefreshEdgeCrossTip();
+        PageOptions.GameModeLabel.Text = Loc.T("Opt.GameMode");
+        PageOptions.GameModeAllowBtn.Content = Loc.T("Opt.GameMode.Allow");
+        PageOptions.GameModeDenyBtn.Content = Loc.T("Opt.GameMode.Deny");
+        RefreshGameModeUi(_host.Settings.GameMode);
 
         foreach (var item in _host.Transfers.Items.ToList())
             item.RefreshLocalized();
@@ -1278,6 +1282,111 @@ public partial class MainWindow : Window
 
     internal void EdgeCrossMode_Changed(object? sender, RoutedEventArgs e)
         => RefreshEdgeCrossTip();
+
+    // ---------------- 游戏模式（即时生效，与穿边模式一样全组同步） ----------------
+
+    /// <summary>加载时重建下拉项会触发 SelectionChanged，这里挡住「回填」被当成用户修改。</summary>
+    private bool _gameModeLoading;
+    private bool _gameModeStatusHooked;
+
+    /// <summary>下拉顺序与 GameModePolicy 数值一致（0 自动 / 1 始终 / 2 关闭）。</summary>
+    private void RefreshGameModeUi(int mode)
+    {
+        EnsureGameModeStatusHook();
+        _gameModeLoading = true;
+        try
+        {
+            PageOptions.GameModeCombo.ItemsSource = new List<string>
+            {
+                Loc.T("Opt.GameMode.Auto"),
+                Loc.T("Opt.GameMode.Always"),
+                Loc.T("Opt.GameMode.Off")
+            };
+            PageOptions.GameModeCombo.SelectedIndex =
+                (int)FlyScreen.Services.Input.GameModePolicies.Normalize(mode);
+        }
+        finally
+        {
+            _gameModeLoading = false;
+        }
+
+        RefreshGameModeStateUi();
+    }
+
+    internal void GameModeCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_gameModeLoading) return;
+
+        var policy = Math.Clamp(PageOptions.GameModeCombo.SelectedIndex, 0, 2);
+        if (_host.Settings.GameMode == policy)
+        {
+            RefreshGameModeStateUi();
+            return;
+        }
+
+        _host.Settings.GameMode = policy;
+        _host.Settings.Save();
+        _ = _host.BroadcastBehaviorSyncAsync();
+        RefreshGameModeStateUi();
+    }
+
+    private void RefreshGameModeStateUi()
+    {
+        if (PageOptions.GameModeStateText == null) return;
+        var process = FlyScreen.Services.Input.GameModeStatus.ProcessName;
+        PageOptions.GameModeStateText.Text = FlyScreen.Services.Input.GameModeStatus.Active
+            ? string.Format(Loc.T("GameMode.State.Game"), process.Length > 0 ? process : "-")
+            : Loc.T("GameMode.State.Idle");
+        ToolTip.SetTip(PageOptions.GameModeLabel, Loc.T("Tip.GameMode"));
+
+        // 主界面状态栏同步一条：在游戏里切出来一眼就能确认判定已生效
+        if (StatusText != null)
+            StatusText.Text = FlyScreen.Services.Input.GameModeStatus.Active
+                ? string.Format(Loc.T("GameMode.Status.On"), process.Length > 0 ? process : "-")
+                : Loc.T("GameMode.Status.Off");
+    }
+
+    /// <summary>判定在输入线程，状态变化要回 UI 线程刷新；只挂一次。</summary>
+    private void EnsureGameModeStatusHook()
+    {
+        if (_gameModeStatusHooked) return;
+        _gameModeStatusHooked = true;
+        FlyScreen.Services.Input.GameModeStatus.Changed += () =>
+            Dispatcher.UIThread.Post(RefreshGameModeStateUi);
+    }
+
+    internal void GameModeAllow_Click(object? sender, RoutedEventArgs e) => AddGameModeList(allow: true);
+
+    internal void GameModeDeny_Click(object? sender, RoutedEventArgs e) => AddGameModeList(allow: false);
+
+    /// <summary>把当前前台程序写进肯定/否定名单（互斥、归一化去重），并同步到已连接设备。</summary>
+    private void AddGameModeList(bool allow)
+    {
+        var s = _host.Settings;
+        var name = FlyScreen.Services.Input.GameProcessNames.Normalize(
+            FlyScreen.Services.Input.GameModeStatus.ProcessName);
+        if (name.Length == 0)
+        {
+            StatusText.Text = Loc.T("GameMode.List.NoProgram");
+            return;
+        }
+
+        var target = allow ? s.GameModeAllowList : s.GameModeDenyList;
+        var opposite = allow ? s.GameModeDenyList : s.GameModeAllowList;
+        _ = opposite.RemoveAll(n => string.Equals(
+            FlyScreen.Services.Input.GameProcessNames.Normalize(n), name, StringComparison.OrdinalIgnoreCase));
+        if (!target.Any(n => string.Equals(
+                FlyScreen.Services.Input.GameProcessNames.Normalize(n), name, StringComparison.OrdinalIgnoreCase)))
+            target.Add(name);
+
+        s.GameModeAllowList = FlyScreen.Services.Input.GameProcessNames.NormalizeList(s.GameModeAllowList);
+        s.GameModeDenyList = FlyScreen.Services.Input.GameProcessNames.NormalizeList(s.GameModeDenyList);
+        s.Save();
+        _ = _host.BroadcastBehaviorSyncAsync();
+
+        StatusText.Text = string.Format(Loc.T("GameMode.List.Added"), name);
+        RefreshGameModeStateUi();
+    }
 
     private void RefreshEdgeCrossTip()
     {
@@ -1473,6 +1582,7 @@ public partial class MainWindow : Window
         PageOptions.BlockCornerCheck.IsChecked = s.BlockMouseAtCorners;
         PageOptions.EasyMouseCheck.IsChecked = s.EasyMouse;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
+        RefreshGameModeUi(s.GameMode);
         // 穿边模式与切换快捷键都由对端同步而来：收音机必须跟着设置走，否则下次「应用」会把旧值推回去
         ApplySwitchHotkeyRadiosFromSettings();
     }
@@ -3667,6 +3777,7 @@ public partial class MainWindow : Window
         if (PageHelp.HelpResetServiceBtn != null)
             PageHelp.HelpResetServiceBtn.IsVisible = _host.SupportsGuardReset;
         LoadEdgeCrossModeUi(s.EdgeCrossMode);
+        RefreshGameModeUi(s.GameMode);
 
         // 以实际自启状态为准，禁止 settings OR 强制写回
         var autoStart = _host.SupportsAutoStart && _host.GetAutoStartEnabled();

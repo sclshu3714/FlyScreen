@@ -92,6 +92,20 @@ public sealed class MauiInputRouter : IDisposable
     private string?[] _slots = new string?[4];
     private int _slotsDirty = 1;
 
+    // ---- 游戏模式：识别到前台游戏就暂停穿边并摘钩（钩子留在输入链上是丢点击的根因） ----
+    private readonly GameModeDetector _gameDetector = new();
+    private long _lastGameProbeTick;
+    private volatile bool _gameModeActive;
+    private GameModeState _lastGameModeState = GameModeState.Idle;
+    private string _lastGameModeReason = "";
+    /// <summary>判定采样周期：与 ForegroundFullscreen 的 500ms 缓存同频。</summary>
+    private const int GameProbeIntervalMs = 500;
+    /// <summary>游戏态连续无输入多久算「人不在玩」，退出游戏模式（全屏看视频时兜底）。</summary>
+    /// <remarks>游戏过场/匹配/罚站动辄十几秒不动键鼠，10 秒会把真游戏踢出游戏模式，故取 5 分钟。</remarks>
+    private const int GameIdleExitMs = 300_000;
+    /// <summary>多近的输入算「刚刚动过鼠标」：用来识别「一动鼠标光标就显形」的播放器。</summary>
+    private const int GameInputRecentMs = 600;
+
     // ---- 发送泵：按键/按钮有序单线程发送，鼠标移动合帧只留最新 ----
     private readonly ConcurrentQueue<OutPacket> _sendQueue = new();
     private readonly SemaphoreSlim _sendSignal = new(0);
@@ -117,6 +131,12 @@ public sealed class MauiInputRouter : IDisposable
     public bool EasyMouseEnabled { get; set; } = true;
     public bool IsControllingRemote => _controllingRemote;
     public bool IsReceivingRemoteControl => _receivingRemoteControl;
+    /// <summary>游戏模式：穿边跨屏已暂停、键鼠钩子已摘除。</summary>
+    public bool GameModeActive => _gameModeActive;
+    /// <summary>最近一次判定的前台进程名（空闲时也有值，供「加入名单」用）。</summary>
+    public string ForegroundProcessName => _gameDetector.ProcessName;
+    /// <summary>判定结果变化：状态、原因、前台进程。回调在输入工作线程，订阅方自行切线程。</summary>
+    public event Action<GameModeState, string, string>? GameModeChanged;
     /// <summary>光标是否在本机（用于剪贴板文件异步预取，勿在钩子里做重活）。</summary>
     public bool IsFocusOnLocalMachine => _focusOnLocal;
     public string? ActivePeer => _activePeer;
@@ -146,6 +166,9 @@ public sealed class MauiInputRouter : IDisposable
         // 独立 STA + GetMessage 泵，与 EdgeFileDragCapture 同套路。
         Stop();
         Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
+        _gameDetector.Reset();
+        _gameModeActive = false;
+        _lastGameModeState = GameModeState.Idle;
         SpawnHookThread();
         if (!_hookReady.Wait(5000))
             AppLog.Error("Maui-Win 键鼠钩子线程启动超时；穿边可能不可用");
@@ -174,6 +197,8 @@ public sealed class MauiInputRouter : IDisposable
     {
         var peerToFlush = _controllingRemote ? _activePeer : null;
         _controllingRemote = false;
+        _gameModeActive = false;
+        _lastGameModeState = GameModeState.Idle;
         FlushForwardedKeysTo(peerToFlush);
 
         var thread = _hookThread;
@@ -398,6 +423,13 @@ public sealed class MauiInputRouter : IDisposable
     {
         // 已在被控：忽略重复 SwitchFocus，避免 AbsPointer 每次触控都把光标拽回入口点
         if (_receivingRemoteControl) return;
+
+        // 游戏态：穿边跨屏已暂停，任何远端穿入都不接（否则会把正在玩的人的控制权抢走）
+        if (_gameModeActive)
+        {
+            AppLog.Debug($"忽略 SwitchFocus：游戏模式（{_gameDetector.ProcessName}）");
+            return;
+        }
 
         // 仅按键/点击/滚轮算「本机占用」；鼠标微动会让对端永远穿不进来
         if (!_controllingRemote
@@ -1542,6 +1574,8 @@ public sealed class MauiInputRouter : IDisposable
             _workerSignal.WaitOne(4);
             if (_workerStop) break;
 
+            SampleGameModeIfDue();
+
             var seq = Volatile.Read(ref _moveSeq);
             if (seq == _wkSeq) continue;
             _wkSeq = seq;
@@ -1567,6 +1601,8 @@ public sealed class MauiInputRouter : IDisposable
     private void ProcessLocalMove(int x, int y, long tick, bool first)
     {
         if (_controllingRemote) return;
+        // 游戏态：贴边判定、文件预取、穿边全部停掉（钩子此时也已摘除，这里只是兜底）
+        if (_gameModeActive) return;
 
         var prevX = first ? x : _wkX;
         var prevY = first ? y : _wkY;
@@ -1854,6 +1890,114 @@ public sealed class MauiInputRouter : IDisposable
         PostToHookThread(RegisterHotkeys);
     }
 
+    // ---------------- 游戏模式：判定 + 进入/退出执行层 ----------------
+
+    /// <summary>工作线程每 500ms 采样一次；判定在纯逻辑状态机里，这里只负责喂证据与执行。</summary>
+    private void SampleGameModeIfDue()
+    {
+        try
+        {
+            var now = Environment.TickCount64;
+            if (now - Volatile.Read(ref _lastGameProbeTick) < GameProbeIntervalMs) return;
+            Volatile.Write(ref _lastGameProbeTick, now);
+
+            var options = new GameModeOptions(
+                FlyScreen.Services.Input.GameModePolicies.Normalize(_settings.GameMode),
+                _settings.GameModeAllowList ?? [],
+                _settings.GameModeDenyList ?? []);
+
+            // 本程序自己隐藏的光标（控远端 / 本机非活动）不算游戏特征
+            var selfHiddenCursor = !_isCursorOwner || _receivingRemoteControl || _controllingRemote;
+            var sample = GameModeProbe.Capture(
+                cursorHiddenBySelf: selfHiddenCursor,
+                userInputRecently: now - Volatile.Read(ref _lastPhysicalInputTick) < GameInputRecentMs,
+                idleTooLong: IsSystemIdleBeyond(GameIdleExitMs));
+
+            var state = _gameDetector.Sample(sample, options);
+            var reason = _gameDetector.Reason;
+            var process = _gameDetector.ProcessName;
+
+            if (state == GameModeState.Game && !_gameModeActive)
+                EnterGameMode(reason, process);
+            else if (state != GameModeState.Game && _gameModeActive)
+                ExitGameMode(reason, process);
+            else if (state != _lastGameModeState)
+                NotifyGameModeChanged(state, reason, process);
+
+            if (state != _lastGameModeState || !string.Equals(reason, _lastGameModeReason, StringComparison.Ordinal))
+            {
+                // 判定原因变化时留一条证据快照：现场定位「为什么没进游戏模式」只能靠它
+                AppLog.Debug(
+                    $"游戏判定 state={state} reason={reason} 前台={process} 全屏={sample.WindowFullscreen} " +
+                    $"无边框={sample.FramelessWindow} 独占={sample.ExclusiveFullScreen} 遮蔽={sample.WindowCloaked} " +
+                    $"工具窗={sample.ToolWindow} 光标锁={sample.CursorClipped} 光标藏={sample.CursorHidden} " +
+                    $"busy={sample.ShellBusy} 输入近={sample.UserInputRecently} 空闲久={sample.IdleTooLong} " +
+                    $"类名={sample.WindowClass}");
+                _lastGameModeReason = reason;
+            }
+
+            _lastGameModeState = state;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug("游戏模式采样异常: " + ex.Message);
+        }
+    }
+
+    private void EnterGameMode(string reason, string process)
+    {
+        _gameModeActive = true;
+
+        // 控着远端就先收回控制权：游戏里不能把键鼠留在别人机器上
+        if (_controllingRemote) TakeLocalControl();
+
+        _edgeGate.Reset();
+        _wkFirst = true;
+        _edgeStickTick = 0;
+        _edgeStickSide = 0;
+
+        // 摘钩：钩子留在输入链上，回调一卡就整条键鼠排队（游戏里表现为丢点击/丢按键）
+        PostToHookThread(SafeUnhook);
+
+        AppLog.Info($"进入游戏模式：{reason}；前台={process}；暂停穿边跨屏并摘除键鼠钩子");
+        NotifyGameModeChanged(GameModeState.Game, reason, process);
+    }
+
+    private void ExitGameMode(string reason, string process)
+    {
+        _gameModeActive = false;
+
+        // 复位边缘门控与粘滞，避免刚退出就按残留状态误切
+        _edgeGate.Reset();
+        _wkFirst = true;
+        _edgeStickTick = 0;
+        _edgeStickSide = 0;
+
+        PostToHookThread(InstallHooks);
+        AppLog.Info($"退出游戏模式：{reason}；前台={process}；恢复键鼠钩子与穿边");
+        NotifyGameModeChanged(GameModeState.Idle, reason, process);
+    }
+
+    private void NotifyGameModeChanged(GameModeState state, string reason, string process)
+    {
+        // 界面只读这个静态快照（跨端同一入口），不必为它扩展平台服务接口
+        FlyScreen.Services.Input.GameModeStatus.Publish(state == GameModeState.Game, process);
+        try { GameModeChanged?.Invoke(state, reason, process); }
+        catch { /* 订阅方异常不能打断输入线程 */ }
+    }
+
+    /// <summary>系统级空闲时长（GetLastInputInfo）：全屏看视频这类长时间无输入会退游戏模式。</summary>
+    private static bool IsSystemIdleBeyond(int thresholdMs)
+    {
+        var info = new NativeMethods.LASTINPUTINFO
+        {
+            cbSize = (uint)Marshal.SizeOf<NativeMethods.LASTINPUTINFO>()
+        };
+        if (!NativeMethods.GetLastInputInfo(ref info)) return false;
+        var idle = unchecked((uint)Environment.TickCount) - info.dwTime;
+        return idle > (uint)thresholdMs;
+    }
+
     // ---------------- 钩子看门狗 ----------------
 
     private void StartWatchdog()
@@ -1890,6 +2034,9 @@ public sealed class MauiInputRouter : IDisposable
                     SpawnHookThread();
                     continue;
                 }
+
+                // 游戏态：钩子是主动摘掉的，既不能重装也不能按空窗判故障
+                if (_gameModeActive) continue;
 
                 if (!HooksInstalled)
                 {

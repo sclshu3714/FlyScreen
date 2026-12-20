@@ -167,6 +167,12 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     public override void OnDestroy()
     {
         RemoveCursorOverlay();
+        try { SetDebugRectViewsVisible(false); } catch { /* ignore */ }
+        try { ClearAllDebugSlots_NoPost(); } catch { /* ignore */ }
+        try { InvalidateDebugOverlayContext(); } catch { /* ignore */ }
+        try { InvalidateShotCache(); } catch { /* ignore */ }
+        try { s_shotExecutor?.Shutdown(); } catch { /* ignore */ }
+        s_shotExecutor = null;
         if (ReferenceEquals(Instance, this))
             Instance = null;
         base.OnDestroy();
@@ -1675,6 +1681,103 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         }
     }
 
+    /// <summary>
+    /// 一次树遍历判断是否命中任一文案。脚本有多条提示词（如 7 条「上滑继续观看」变体）时，
+    /// 逐条调用 <see cref="ContainsVisibleText"/> 等于每轮 7 次全树查找，长期高频会把无障碍 IPC 打满。
+    /// </summary>
+    public bool ContainsAnyVisibleText(IReadOnlyList<string> texts)
+    {
+        if (texts == null || texts.Count == 0) return false;
+        var keys = new List<string>(texts.Count);
+        foreach (var t in texts)
+        {
+            if (!string.IsNullOrWhiteSpace(t))
+                keys.Add(t.Trim());
+        }
+        if (keys.Count == 0) return false;
+        var arr = keys.Distinct(StringComparer.Ordinal).ToArray();
+
+        try
+        {
+            try
+            {
+                var windows = Windows;
+                if (windows != null)
+                {
+                    foreach (var window in windows)
+                    {
+                        var root = window?.Root;
+                        if (root == null) continue;
+                        try
+                        {
+                            if (ContainsAnyInTree(root, arr)) return true;
+                        }
+                        finally
+                        {
+                            AndroidA11yNodes.RecycleQuiet(root);
+                        }
+                    }
+                }
+            }
+            catch { /* 部分系统读窗口列表会抛 */ }
+
+            var active = RootInActiveWindow;
+            if (active == null) return false;
+            try
+            {
+                return ContainsAnyInTree(active, arr);
+            }
+            finally
+            {
+                AndroidA11yNodes.RecycleQuiet(active);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool ContainsAnyInTree(AccessibilityNodeInfo root, string[] keys)
+    {
+        var budget = A11yWalkBudgetNodes * 2;
+        return ContainsAnyInTreeCore(root, keys, ref budget, 0);
+    }
+
+    private static bool ContainsAnyInTreeCore(
+        AccessibilityNodeInfo node, string[] keys, ref int budget, int depth)
+    {
+        if (budget-- <= 0 || depth > 60) return false;
+        try
+        {
+            var t = node.Text?.ToString();
+            var d = node.ContentDescription?.ToString();
+            foreach (var k in keys)
+            {
+                if ((!string.IsNullOrEmpty(t) && t.Contains(k, StringComparison.Ordinal))
+                    || (!string.IsNullOrEmpty(d) && d.Contains(k, StringComparison.Ordinal)))
+                    return true;
+            }
+
+            for (var i = 0; i < node.ChildCount; i++)
+            {
+                if (budget <= 0) return false;
+                var child = node.GetChild(i);
+                if (child == null) continue;
+                try
+                {
+                    if (ContainsAnyInTreeCore(child, keys, ref budget, depth + 1)) return true;
+                }
+                finally
+                {
+                    AndroidA11yNodes.RecycleQuiet(child);
+                }
+            }
+        }
+        catch { /* ignore */ }
+        return false;
+    }
+
     public List<string> CollectVisibleTexts(int max)
     {
         var list = new List<string>();
@@ -2301,8 +2404,20 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         return found != null;
     }
 
+    // 单次文本查找的节点访问预算：短剧列表/详情页节点可达数千，
+    // 脚本 7 条 hint 每轮各遍历一次全树会把无障碍 IPC 打满（长期运行后整机输入变钝）
+    private const int A11yWalkBudgetNodes = 1200;
+
     private static AccessibilityNodeInfo? FindNodeContains(AccessibilityNodeInfo node, string text)
     {
+        var budget = A11yWalkBudgetNodes;
+        return FindNodeContainsCore(node, text, ref budget);
+    }
+
+    private static AccessibilityNodeInfo? FindNodeContainsCore(
+        AccessibilityNodeInfo node, string text, ref int budget)
+    {
+        if (budget-- <= 0) return null;
         try
         {
             var t = node.Text?.ToString();
@@ -2313,11 +2428,12 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 
             for (var i = 0; i < node.ChildCount; i++)
             {
+                if (budget <= 0) return null;
                 var child = node.GetChild(i);
                 if (child == null) continue;
                 try
                 {
-                    var hit = FindNodeContains(child, text);
+                    var hit = FindNodeContainsCore(child, text, ref budget);
                     if (hit != null) return hit;
                 }
                 finally
@@ -2415,6 +2531,12 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         public required View View;
         public required IWindowManager Wm;
         public int ExpireSeq;
+        // 复用所需：窗口类型/布局上限/视图内容尺寸（DebugRectView 的描边几何在构造时固定）
+        public WindowManagerTypes Type;
+        public bool NoLimits;
+        public int ContentW;
+        public int ContentH;
+        public int Pad;
     }
 
     /// <summary>旋转后丢弃 createWindowContext，避免仍按旧朝向加窗。</summary>
@@ -2614,6 +2736,21 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 
                 var density = Resources?.DisplayMetrics?.Density ?? 2f;
                 var stroke = Math.Max(8f, density * 5f);
+                var pad = Math.Max(16, (int)Math.Ceiling(stroke + 4));
+                var contentW = r - l;
+                var contentH = b - t;
+
+                // 同 id、同区域：只更新布局与可见性，不再 RemoveView + 新建 View + AddView。
+                // 原实现每轮都重建 overlay 窗口（脚本 1s 级重画），长期运行会让 WindowManager
+                // 与主线程合成负担持续累积，最终整个界面点不动。
+                if (TryReuseDebugSlot(id, l, t, r, b, pad, contentW, contentH, expireSeq, persist, ms))
+                {
+                    var reuseMsg = $"DrawRect[{id}] reuse {_screenW}x{_screenH} ({l},{t})-({r},{b}) {(persist ? "persist" : ms + "ms")}";
+                    AppLog.Info(reuseMsg);
+                    try { Console.WriteLine(reuseMsg); } catch { /* ignore */ }
+                    tcs.TrySetResult(true);
+                    return;
+                }
 
                 RemoveDebugSlot_NoPost(id);
 
@@ -2635,26 +2772,16 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                     {
                         View = view,
                         Wm = wm,
-                        ExpireSeq = expireSeq
+                        ExpireSeq = expireSeq,
+                        Type = _overlayType,
+                        NoLimits = _overlayType == WindowManagerTypes.ApplicationOverlay,
+                        ContentW = contentW,
+                        ContentH = contentH,
+                        Pad = pad
                     };
                 }
 
-                if (!persist)
-                {
-                    var seq = expireSeq;
-                    var slotId = id;
-                    _ui.PostDelayed(() =>
-                    {
-                        lock (_debugRectGate)
-                        {
-                            if (!_debugSlots.TryGetValue(slotId, out var slot) || slot.ExpireSeq != seq)
-                                return;
-                            _debugSlots.Remove(slotId);
-                            try { slot.Wm.RemoveView(slot.View); } catch { /* ignore */ }
-                            try { slot.View.Dispose(); } catch { /* ignore */ }
-                        }
-                    }, ms);
-                }
+                ScheduleDebugRectExpiry(id, expireSeq, persist, ms);
 
                 var okMsg = $"DrawRect[{id}] ok {_screenW}x{_screenH} ({l},{t})-({r},{b}) {(persist ? "persist" : ms + "ms")} type={_overlayType}";
                 AppLog.Info(okMsg);
@@ -2682,6 +2809,61 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         }
 
         return tcs.Task.IsCompletedSuccessfully && tcs.Task.Result;
+    }
+
+    /// <summary>同 id、同区域时复用既有 overlay 窗口：只 UpdateViewLayout + 置可见。</summary>
+    private bool TryReuseDebugSlot(
+        string id, int l, int t, int r, int b, int pad, int contentW, int contentH,
+        int expireSeq, bool persist, int ms)
+    {
+        lock (_debugRectGate)
+        {
+            if (!_debugSlots.TryGetValue(id, out var slot))
+                return false;
+            // 描边几何在 DebugRectView 构造时固定，尺寸不同只能重建
+            if (slot.ContentW != contentW || slot.ContentH != contentH || slot.Pad != pad)
+                return false;
+            if (slot.View == null || slot.View.Handle == IntPtr.Zero)
+            {
+                _debugSlots.Remove(id);
+                return false;
+            }
+
+            try
+            {
+                var lp = BuildDebugLp(slot.Type, slot.NoLimits, l, t, r, b, pad);
+                slot.Wm.UpdateViewLayout(slot.View, lp);
+                slot.View.Visibility = ViewStates.Visible;
+                slot.ExpireSeq = expireSeq;
+            }
+            catch (Exception ex)
+            {
+                _debugRectLastError = "复用失败: " + ex.Message;
+                return false;
+            }
+        }
+
+        ScheduleDebugRectExpiry(id, expireSeq, persist, ms);
+        return true;
+    }
+
+    /// <summary>到期移除（持久框 durationMs&lt;=0 不排）；seq 已变说明被新一轮重画，跳过。</summary>
+    private void ScheduleDebugRectExpiry(string id, int expireSeq, bool persist, int ms)
+    {
+        if (persist) return;
+        var seq = expireSeq;
+        var slotId = id;
+        _ui.PostDelayed(() =>
+        {
+            lock (_debugRectGate)
+            {
+                if (!_debugSlots.TryGetValue(slotId, out var slot) || slot.ExpireSeq != seq)
+                    return;
+                _debugSlots.Remove(slotId);
+                try { slot.Wm.RemoveView(slot.View); } catch { /* ignore */ }
+                try { slot.View.Dispose(); } catch { /* ignore */ }
+            }
+        }, ms);
     }
 
     private static void LogDrawRectFail(string detail)
@@ -2731,9 +2913,6 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             try { slot.View.Dispose(); } catch { /* ignore */ }
         }
     }
-
-    /// <summary>OCR 前只撤视图，保留规格以便随后重画。</summary>
-    private void RemoveDebugRectView_NoPost() => ClearAllDebugSlots_NoPost();
 
     private static string CaptionForDebugId(string id) => id switch
     {
@@ -3024,7 +3203,18 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     private readonly object _shotCacheGate = new();
     private Bitmap? _shotCache;
     private long _shotCacheAtMs;
-    private const int ShotCacheTtlMs = 900;
+    // 与常见脚本周期（1s 左右）对齐：一次截屏覆盖两轮 OCR，资源占用减半
+    private const int ShotCacheTtlMs = 2200;
+
+    // 截屏线程池复用：原实现每次 Ocr 新建 SingleThreadExecutor（长期高频=线程反复创建）
+    private static IExecutorService? s_shotExecutor;
+
+    // OCR 节流：同一区域在极短间隔内重复调用直接复用上次结果（脚本每 1.1s 一轮会来回抖动）
+    private readonly object _ocrThrottleGate = new();
+    private long _lastOcrAtMs;
+    private string _lastOcrText = "";
+    private const int OcrThrottleMs = 300;
+    private const int OcrThrottleEmptyMs = 800;
 
     /// <summary>最近一次 TakeScreenshot 失败说明（供抽样 txt / Toast）。</summary>
     private string _lastShotFailDetail = "";
@@ -3073,7 +3263,13 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 
         _lastShotFailDetail = "";
         AppLog.Info($"抽样开始 rect=({left},{top})-({right},{bottom}) → {pngName}");
-        ocrText = TryOcrRegionCore(left, top, right, bottom, tempPng);
+        ocrText = TryOcrRegionCoreRaw(left, top, right, bottom, tempPng);
+        // 抽样要求最新图，绕过节流后清掉节流窗口，避免脚本紧接着拿到旧结果
+        lock (_ocrThrottleGate)
+        {
+            _lastOcrAtMs = 0;
+            _lastOcrText = "";
+        }
 
         if (!File.Exists(tempPng) || new FileInfo(tempPng).Length <= 0)
         {
@@ -3193,6 +3389,28 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     }
 
     private string TryOcrRegionCore(int left, int top, int right, int bottom, string? savePngPath)
+    {
+        // 节流：脚本 1s 级轮询 + 偶发抖动会在 300ms 内连发两次；此时复用上次结果，
+        // 避免每次调用都整套「截屏→多次 ML Kit→位图旋转」把堆和 CPU 打满。
+        var startedAt = System.Environment.TickCount64;
+        lock (_ocrThrottleGate)
+        {
+            // 空结果那次最贵（要试 3 个角度），窗口放宽；命中时保持短窗口
+            var window = string.IsNullOrEmpty(_lastOcrText) ? OcrThrottleEmptyMs : OcrThrottleMs;
+            if (startedAt - _lastOcrAtMs < window)
+                return _lastOcrText;
+        }
+
+        var text = TryOcrRegionCoreRaw(left, top, right, bottom, savePngPath);
+        lock (_ocrThrottleGate)
+        {
+            _lastOcrAtMs = System.Environment.TickCount64;
+            _lastOcrText = text;
+        }
+        return text;
+    }
+
+    private string TryOcrRegionCoreRaw(int left, int top, int right, int bottom, string? savePngPath)
     {
         if (Build.VERSION.SdkInt < BuildVersionCodes.R)
             return "";
@@ -3325,15 +3543,17 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             {
                 try { full.Recycle(); } catch { /* ignore */ }
             }
+            // 调试框在 OCR 期间被隐藏，结束恢复显示
+            try { RestoreDebugRectAfterOcr(); } catch { /* ignore */ }
         }
     }
 
-    /// <summary>OCR 前撤掉调试红框并清截屏缓存，避免红罩进图 / 脏缓存。</summary>
+    /// <summary>OCR 前把调试红框置为不可见并清截屏缓存（窗口保留，避免每轮重建 overlay）。</summary>
     private void HideDebugRectBeforeOcr()
     {
         void Hide()
         {
-            try { RemoveDebugRectView_NoPost(); } catch { /* ignore */ }
+            try { SetDebugRectViewsVisible(false); } catch { /* ignore */ }
             InvalidateShotCache();
         }
 
@@ -3350,8 +3570,36 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             finally { tcs.TrySetResult(true); }
         });
         tcs.Task.Wait(TimeSpan.FromMilliseconds(800));
-        // 等一帧合成，避免撤窗后立刻截仍带旧层
+        // 等一帧合成，避免隐藏后立刻截仍带旧层
         try { System.Threading.Thread.Sleep(50); } catch { /* ignore */ }
+    }
+
+    /// <summary>OCR 结束恢复红框；脚本下一轮 DrawRect 也会置可见。</summary>
+    private void RestoreDebugRectAfterOcr()
+    {
+        if (Looper.MainLooper != null && Looper.MyLooper() == Looper.MainLooper)
+        {
+            try { SetDebugRectViewsVisible(true); } catch { /* ignore */ }
+            return;
+        }
+        _ui.Post(() => { try { SetDebugRectViewsVisible(true); } catch { /* ignore */ } });
+    }
+
+    private void SetDebugRectViewsVisible(bool visible)
+    {
+        List<DebugRectSlot> slots;
+        lock (_debugRectGate)
+            slots = _debugSlots.Values.ToList();
+        var state = visible ? ViewStates.Visible : ViewStates.Invisible;
+        foreach (var slot in slots)
+        {
+            try
+            {
+                if (slot.View.Handle != IntPtr.Zero)
+                    slot.View.Visibility = state;
+            }
+            catch { /* ignore */ }
+        }
     }
 
     private void InvalidateShotCache()
@@ -3425,8 +3673,9 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                 recognizeBmp = scaled;
         }
 
-        // 非水平文字：先正交角，再轻量倾斜（±15/±30）
-        foreach (var deg in new[] { 0, 90, 270, 180 })
+        // 只试正交角 0/90/270：原实现还跑 180 与 ±15/±30 四个倾斜角，
+        // 空结果时一轮要 8 次 ML Kit + 8 张旋转位图，1s 级轮询下直接打满堆和 CPU。
+        foreach (var deg in new[] { 0, 90, 270 })
         {
             var text = RecognizeText(recognizeBmp, rotationDegrees: deg) ?? "";
             if (!string.IsNullOrWhiteSpace(text))
@@ -3436,29 +3685,6 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                     try { Console.WriteLine($"OCR hit rotation={deg} len={text.Length}"); } catch { /* ignore */ }
                 }
                 return PreferHintish(text);
-            }
-        }
-
-        foreach (var tilt in new[] { 15f, -15f, 30f, -30f })
-        {
-            Bitmap? tilted = null;
-            try
-            {
-                tilted = RotateBitmapDegrees(recognizeBmp, tilt);
-                if (tilted == null) continue;
-                var text = RecognizeText(tilted, rotationDegrees: 0) ?? "";
-                if (!string.IsNullOrWhiteSpace(text))
-                {
-                    try { Console.WriteLine($"OCR hit tilt={tilt:0} len={text.Length}"); } catch { /* ignore */ }
-                    return PreferHintish(text);
-                }
-            }
-            finally
-            {
-                if (tilted != null && !ReferenceEquals(tilted, recognizeBmp))
-                {
-                    try { tilted.Recycle(); } catch { /* ignore */ }
-                }
             }
         }
 
@@ -3475,21 +3701,6 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             l.Contains("上滑", StringComparison.Ordinal)
             || l.Contains("继续观看", StringComparison.Ordinal));
         return string.IsNullOrEmpty(hit) ? text : hit;
-    }
-
-    private static Bitmap? RotateBitmapDegrees(Bitmap src, float degrees)
-    {
-        try
-        {
-            var m = new Matrix();
-            m.PostRotate(degrees);
-            return Bitmap.CreateBitmap(src, 0, 0, src.Width, src.Height, m, true);
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("FlyOcr", "RotateBitmapDegrees: " + ex.Message);
-            return null;
-        }
     }
 
     /// <summary>
@@ -3698,7 +3909,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         ShotCallback? callback = null;
         try
         {
-            executor = Executors.NewSingleThreadExecutor();
+            // 复用单线程执行器：原实现每次 Ocr 都新建线程池，长期高频会反复创建/销毁线程
+            executor = GetShotExecutor();
             callback = new ShotCallback(tcs, detail => _lastShotFailDetail = detail);
             _pinnedShotCallback = callback; // 钉住 JNI 回调，避免 GC
 
@@ -3747,9 +3959,12 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         {
             if (ReferenceEquals(_pinnedShotCallback, callback))
                 _pinnedShotCallback = null;
-            try { executor?.Shutdown(); } catch { /* ignore */ }
         }
     }
+
+    /// <summary>截屏专用执行器：全服务复用一个单线程池，避免每次 Ocr 新建线程。</summary>
+    private static IExecutorService GetShotExecutor()
+        => s_shotExecutor ??= Executors.NewSingleThreadExecutor();
 
     private static string? RecognizeText(Bitmap bitmap, int rotationDegrees = 0)
     {
@@ -3760,16 +3975,17 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         return null;
 #else
         InputImage? image = null;
+        MlText? mlText = null;
         try
         {
             var recognizer = GetRecognizer();
             var rot = rotationDegrees % 360;
             if (rot < 0) rot += 360;
             image = InputImage.FromBitmap(bitmap, rot);
-            var text = AwaitGmsResult(recognizer.Process(image), TimeSpan.FromSeconds(12));
-            if (text == null)
+            mlText = AwaitGmsResult(recognizer.Process(image), TimeSpan.FromSeconds(12));
+            if (mlText == null)
                 return null;
-            var raw = text.GetText();
+            var raw = mlText.GetText();
             if (string.IsNullOrWhiteSpace(raw))
                 return "";
             return NormalizeOcrText(raw);
@@ -3783,6 +3999,8 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         finally
         {
             try { image?.Dispose(); } catch { /* ignore */ }
+            // 结果对象也是 JNI 包装：显式释放，避免高频识别累积全局引用
+            try { mlText?.Dispose(); } catch { /* ignore */ }
         }
 #endif
     }
@@ -3897,6 +4115,9 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
                 {
                     try { buffer?.Close(); } catch { /* ignore */ }
                 }
+                // ScreenshotResult 是 JNI 包装：不 Dispose 会一直挂全局引用，
+                // 1s 级截屏跑一整天会逼近 JNI 引用上限，最终整进程调用变慢/异常
+                try { screenshot.Dispose(); } catch { /* ignore */ }
             }
         }
 
