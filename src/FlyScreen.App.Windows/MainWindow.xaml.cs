@@ -4151,7 +4151,14 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
         ThemeService.Apply(themeId, this, null);
     }
 
-    private sealed record ThemeListItem(string Id, string Display);
+    /// <summary>
+    /// 主题项：<c>ui:ComboBox</c> 的选中项按 ToString 显示（不走 ItemTemplate），
+    /// 与 <see cref="LanguageOption"/> 一致地重写，避免出现「ThemeListItem { Id = Dark, … }」。
+    /// </summary>
+    private sealed record ThemeListItem(string Id, string Display)
+    {
+        public override string ToString() => Display ?? Id;
+    }
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         ApplyWindowRoundedShadow();

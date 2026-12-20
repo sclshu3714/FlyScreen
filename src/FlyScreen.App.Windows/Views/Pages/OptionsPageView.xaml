@@ -140,7 +140,7 @@
                     <ui:TextBlock x:Name="GameModeLabel" x:FieldModifier="public" Text="游戏时暂停穿边"
                                FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <StackPanel Orientation="Horizontal">
-                        <ComboBox x:Name="GameModeCombo" x:FieldModifier="public" Width="132" VerticalAlignment="Center"
+                        <ui:ComboBox x:Name="GameModeCombo" x:FieldModifier="public" Width="132" MinHeight="34" VerticalAlignment="Center"
                                   SelectionChanged="GameModeCombo_SelectionChanged"/>
                         <ui:Button x:Name="GameModeAllowBtn" x:FieldModifier="public" Appearance="Secondary"
                                    Content="这是游戏" Margin="12,0,6,0" VerticalAlignment="Center" Click="GameModeAllow_Click"/>
