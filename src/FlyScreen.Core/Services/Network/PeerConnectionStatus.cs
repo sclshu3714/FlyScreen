@@ -4,7 +4,9 @@ public sealed record PeerConnectionStatus(
     string Name,
     bool Outbound,
     bool Inbound,
-    string? DiscoveredIp)
+    string? DiscoveredIp,
+    /// <summary>对端身份键（<c>dev:{deviceId}</c>，旧端回退显示名）；同名两台靠它区分。</summary>
+    string PeerId = "")
 {
     public bool AnyAlive => Outbound || Inbound;
 

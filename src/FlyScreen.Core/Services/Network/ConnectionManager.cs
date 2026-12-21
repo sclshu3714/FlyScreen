@@ -18,6 +18,10 @@ public sealed class ConnectionManager : IAsyncDisposable
 {
     private readonly AppSettings _settings;
     private readonly DiscoveryService _discovery = new();
+    /// <summary>
+    /// 键 = 对端 PeerId（<c>dev:{deviceId}</c>，旧端没有设备 Id 才退回机器名）。
+    /// 同名同 IP 的两台机器各自一条链路，互不覆盖。
+    /// </summary>
     private readonly ConcurrentDictionary<string, PeerLink> _links = new(StringComparer.OrdinalIgnoreCase);
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -209,10 +213,10 @@ public sealed class ConnectionManager : IAsyncDisposable
                 overlay.Add(name);
         }
 
-        foreach (var name in _links.Keys.ToArray())
+        foreach (var link in _links.Values)
         {
-            if (HasPhysicalLanControlLink(name))
-                physical.Add(name);
+            if (HasPhysicalLanControlLink(link.PeerIdKey))
+                physical.Add(link.Name);
         }
 
         var (livePeers, liveDeviceIds, liveLocal) = CollectLiveLinkAddresses();
@@ -240,9 +244,10 @@ public sealed class ConnectionManager : IAsyncDisposable
         var physicalLocal = "";
         var anyLocal = "";
 
-        foreach (var (name, link) in _links)
+        foreach (var link in _links.Values)
         {
-            if (!link.ControlAlive || string.IsNullOrWhiteSpace(name)) continue;
+            var name = link.Name.Trim();
+            if (!link.ControlAlive || name.Length == 0) continue;
 
             PeerSession? best = null;
             foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
@@ -259,11 +264,18 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
 
             if (best is null) continue;
-            peers[name.Trim()] = best.PeerIp;
+            // 身份键（dev:{id}）优先，同时保留名字键供旧调用方按名字读；
+            // 同名两台各自写自己的身份键，名字键只留最先出现的那条。
+            var peerKey = link.PeerIdKey;
+            peers[peerKey] = best.PeerIp;
+            if (!peers.ContainsKey(name)) peers[name] = best.PeerIp;
 
             var deviceId = (best.RemoteInfo?.DeviceId ?? "").Trim();
             if (deviceId.Length > 0)
-                deviceIds[name.Trim()] = deviceId;
+            {
+                deviceIds[peerKey] = deviceId;
+                if (!deviceIds.ContainsKey(name)) deviceIds[name] = deviceId;
+            }
 
             var local = (best.LocalIp ?? "").Trim();
             if (local.Length == 0 || local == "0.0.0.0" || local.StartsWith("127.", StringComparison.Ordinal))
@@ -308,7 +320,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     private string? ObservedPeerLanIp(string peerName)
     {
         if (string.IsNullOrWhiteSpace(peerName)) return null;
-        if (!_links.TryGetValue(peerName.Trim(), out var link) || !link.ControlAlive)
+        if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
             return null;
 
         foreach (var ip in new[]
@@ -628,6 +640,137 @@ public sealed class ConnectionManager : IAsyncDisposable
         _links.Clear();
     }
 
+    /// <summary>
+    /// 按「PeerId 或显示名」取链路。<b>PeerId 精确命中</b>（同名多台只有它分得开）；
+    /// 只给机器名时取控制面活着、最近活跃的那一条，保持旧行为。
+    /// </summary>
+    private bool TryGetLink(string? peerIdOrName, out PeerLink link)
+    {
+        var key = (peerIdOrName ?? "").Trim();
+        if (key.Length > 0 && _links.TryGetValue(key, out var direct))
+        {
+            link = direct;
+            return true;
+        }
+
+        PeerLink? best = null;
+        if (key.Length > 0)
+        {
+            foreach (var candidate in _links.Values)
+            {
+                if (!string.Equals(candidate.Name, key, StringComparison.OrdinalIgnoreCase)) continue;
+                if (best is null) { best = candidate; continue; }
+                if (candidate.ControlAlive && !best.ControlAlive) best = candidate;
+                else if (candidate.ControlAlive == best.ControlAlive && candidate.LastActivityUtc > best.LastActivityUtc)
+                    best = candidate;
+            }
+        }
+
+        link = best!;
+        return best is not null;
+    }
+
+    /// <summary>
+    /// 取/建某个对端的链路。有设备 Id 用 <c>dev:</c> 键；双方都没有设备 Id（旧端）时沿用同名旧链路，
+    /// 不会把同一台机器因为不同发现路径拆成两条。
+    /// </summary>
+    private PeerLink GetOrAddLink(string name, string? deviceId)
+    {
+        var peerName = (name ?? "").Trim();
+        // 调用方可能直接传身份键（布局/配置侧），链路里仍要留显示名
+        if (PeerId.IsDeviceKey(peerName)) peerName = DisplayNameOf(peerName);
+        var key = PeerId.For(deviceId, peerName);
+        if (_links.TryGetValue(key, out var existing))
+        {
+            existing.Rename(peerName);
+            return existing;
+        }
+
+        if (!PeerId.IsDeviceKey(key))
+        {
+            foreach (var candidate in _links.Values)
+            {
+                if (!string.Equals(candidate.Name, key, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrWhiteSpace(candidate.DeviceId)) continue;
+                return candidate;
+            }
+        }
+
+        var link = _links.GetOrAdd(key, _ => new PeerLink(key, peerName));
+        link.Rename(peerName);
+        return link;
+    }
+
+    /// <summary>拿到设备 Id 后把「按名字登记」的链路升级为 <c>dev:</c> 键，避免同名两台共用一条。</summary>
+    private void PromoteLink(PeerLink link)
+    {
+        var deviceId = link.DeviceId;
+        if (deviceId.Length == 0) return;
+        var target = PeerId.For(deviceId, link.Name);
+        if (string.Equals(target, link.PeerIdKey, StringComparison.OrdinalIgnoreCase)) return;
+
+        if (_links.TryGetValue(target, out var occupied) && !ReferenceEquals(occupied, link))
+        {
+            // 目标键已被同设备 Id 的链路占用：把会话并过去，旧键丢弃
+            occupied.Rename(link.Name);
+            _links.TryRemove(link.PeerIdKey, out _);
+            return;
+        }
+
+        if (_links.TryRemove(link.PeerIdKey, out _))
+        {
+            link.Rebind(target);
+            _links[target] = link;
+        }
+    }
+
+    private bool RemoveLink(string? peerIdOrName)
+    {
+        if (!TryGetLink(peerIdOrName, out var link)) return false;
+        return _links.TryRemove(link.PeerIdKey, out _);
+    }
+
+    /// <summary>链路表按显示名取（同名多条时给全部，供拓扑/清理按名字遍历）。</summary>
+    private List<PeerLink> LinksNamed(string name)
+    {
+        var key = (name ?? "").Trim();
+        if (key.Length == 0) return [];
+        return _links.Values
+            .Where(l => string.Equals(l.Name, key, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    /// <summary>
+    /// 身份键对应的显示名：布局槽位 → 发现表 → 已建链路 → 原样返回。
+    /// 布局与托盘里传 PeerId，卡片上仍要显示机器名。
+    /// </summary>
+    public string DisplayNameOf(string? peerIdOrName)
+    {
+        var key = (peerIdOrName ?? "").Trim();
+        if (key.Length == 0) return "";
+        if (!PeerId.IsDeviceKey(key))
+        {
+            if (TryGetLink(key, out var named)) return named.Name;
+            return key;
+        }
+
+        var deviceId = PeerId.DeviceIdOf(key);
+        _settings.EnsureLocalMachineSlot();
+        var index = _settings.FindSlotIndex(key);
+        if (index >= 0)
+        {
+            var slotName = (_settings.MachineSlots[index] ?? "").Trim();
+            if (slotName.Length > 0) return slotName;
+        }
+
+        var peer = _discovery.GetPeers().FirstOrDefault(p =>
+            string.Equals((p.DeviceId ?? "").Trim(), deviceId, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(peer?.MachineName)) return peer!.MachineName.Trim();
+
+        if (TryGetLink(key, out var link) && !string.IsNullOrWhiteSpace(link.Name)) return link.Name;
+        return key;
+    }
+
     /// <summary>电脑布局槽位中的对端（不含远程绑定 / 临时会话）。标题栏投影只用这些。</summary>
     public IEnumerable<string> LayoutPeers()
     {
@@ -639,12 +782,42 @@ public sealed class ConnectionManager : IAsyncDisposable
             .Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>是否已在电脑布局槽位中（不含本机）。</summary>
+    /// <summary>
+    /// 布局里每个对端格的身份键（不含本机格）。同名两台在这里是两个不同的 PeerId，
+    /// 连接状态、穿边目标、投影都按它定位，不能退回机器名。
+    /// </summary>
+    public IReadOnlyList<string> LayoutPeerIds()
+    {
+        _settings.EnsureLocalMachineSlot();
+        var list = new List<string>();
+        var slots = _settings.MachineSlots ?? [];
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var name = (slots[i] ?? "").Trim();
+            if (name.Length == 0) continue;
+            if (string.Equals(name, LocalMachine, StringComparison.OrdinalIgnoreCase)) continue;
+            var id = _settings.SlotPeerId(i);
+            if (id.Length == 0) continue;
+            if (!list.Contains(id, StringComparer.OrdinalIgnoreCase)) list.Add(id);
+        }
+
+        return list;
+    }
+
+    /// <summary>是否已在电脑布局槽位中（不含本机）。名字与 PeerId 都认。</summary>
     public bool IsLayoutPeer(string? peerName)
     {
-        var name = (peerName ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        return LayoutPeers().Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        var key = (peerName ?? "").Trim();
+        if (key.Length == 0) return false;
+        _settings.EnsureLocalMachineSlot();
+        var index = _settings.FindSlotIndex(key);
+        if (index >= 0)
+        {
+            var slotName = (_settings.MachineSlots[index] ?? "").Trim();
+            return !string.Equals(slotName, LocalMachine, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return LayoutPeers().Any(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase));
     }
 
     public IReadOnlyList<PeerConnectionStatus> GetLayoutPeerStatuses()
@@ -776,10 +949,11 @@ public sealed class ConnectionManager : IAsyncDisposable
         foreach (var n in _adHocPeers.Keys.ToArray())
             _adHocPeers.TryRemove(n, out _);
 
-        foreach (var name in _links.Keys.ToArray())
+        foreach (var link in _links.Values.ToArray())
         {
-            if (IsPersistentlyConfiguredPeer(name)) continue;
-            await DropPeerAsync(name).ConfigureAwait(false);
+            var key = link.PeerIdKey;
+            if (IsPersistentlyConfiguredPeer(key)) continue;
+            await DropPeerAsync(key).ConfigureAwait(false);
         }
     }
 
@@ -792,6 +966,10 @@ public sealed class ConnectionManager : IAsyncDisposable
             return false;
 
         _settings.EnsureLocalMachineSlot();
+        // 槽位身份优先（同名两台各占一格，按名字会把另一台也当布局对端）
+        if (_settings.FindSlotIndex(name) >= 0)
+            return true;
+
         if ((_settings.MachineSlots ?? [])
             .Any(m => string.Equals((m ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)))
             return true;
@@ -876,12 +1054,12 @@ public sealed class ConnectionManager : IAsyncDisposable
     }
 
     public bool IsPeerReachable(string name)
-        => _links.TryGetValue(name, out var link) && link.ControlAlive;
+        => TryGetLink(name, out var link) && link.ControlAlive;
 
     /// <summary>本机与对端 Caps 交集；对端未宣告（旧端）时等同本机 Caps。</summary>
     public string[] GetEffectiveCaps(string peerName)
     {
-        if (!_links.TryGetValue(peerName, out var link))
+        if (!TryGetLink(peerName, out var link))
             return LocalPeerIdentity.Caps;
         return LocalPeerIdentity.IntersectCaps(link.RemoteInfo.Caps);
     }
@@ -898,14 +1076,30 @@ public sealed class ConnectionManager : IAsyncDisposable
         return caps.Contains(cap, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>当前控制面仍存活的对端名。</summary>
+    /// <summary>当前控制面仍存活的对端显示名（同名只留一条，供 UI 列表用）。</summary>
     public IReadOnlyList<string> ListLivePeerNames()
     {
         var list = new List<string>();
-        foreach (var kv in _links)
+        foreach (var link in _links.Values)
         {
-            if (kv.Value.ControlAlive && !string.IsNullOrWhiteSpace(kv.Key))
-                list.Add(kv.Key);
+            if (!link.ControlAlive) continue;
+            var name = link.Name.Trim();
+            if (name.Length == 0) continue;
+            if (!list.Contains(name, StringComparer.OrdinalIgnoreCase)) list.Add(name);
+        }
+
+        return list;
+    }
+
+    /// <summary>当前控制面仍存活的对端身份键（同名两台各一条）。</summary>
+    public IReadOnlyList<string> ListLivePeerIds()
+    {
+        var list = new List<string>();
+        foreach (var link in _links.Values)
+        {
+            if (!link.ControlAlive) continue;
+            if (link.PeerIdKey.Length == 0) continue;
+            list.Add(link.PeerIdKey);
         }
 
         return list;
@@ -930,6 +1124,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             {
                 Index = i,
                 Name = n,
+                DeviceId = _settings.SlotPeerId(i),
                 Enabled = true,
                 IsLocal = string.Equals(n, local, StringComparison.OrdinalIgnoreCase)
             });
@@ -1096,7 +1291,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     }
 
     public PeerRemoteInfo? GetPeerRemoteInfo(string peerName)
-        => _links.TryGetValue(peerName, out var link) ? link.RemoteInfo : null;
+        => TryGetLink(peerName, out var link) ? link.RemoteInfo : null;
 
     /// <summary>对端是否锁屏；null 表示尚未收到 ScreenLockState。</summary>
     public bool? GetPeerScreenLocked(string peerName)
@@ -1122,18 +1317,26 @@ public sealed class ConnectionManager : IAsyncDisposable
         return new PeerIdleSample(TimeSpan.FromSeconds(sample.IdleSeconds), TimeSpan.FromMilliseconds(ageMs));
     }
 
-    /// <summary>查询对端出入站连接状态（诊断用）。</summary>
+    /// <summary>查询对端出入站连接状态（诊断用）。<paramref name="name"/> 可传 PeerId 或显示名。</summary>
     public PeerConnectionStatus GetPeerStatus(string name)
     {
         var outbound = false;
         var inbound = false;
-        if (_links.TryGetValue(name, out var link))
+        var display = (name ?? "").Trim();
+        var peerId = display;
+        var ip = "";
+        if (TryGetLink(name, out var link))
         {
             outbound = link.Outbound is { IsAlive: true };
             inbound = link.Inbound is { IsAlive: true };
+            peerId = link.PeerIdKey;
+            display = link.Name;
+            // 已建连的实测地址优先：同名多台各自只认自己那条链路，发现表按名字取会串到第一台
+            ip = link.RemoteIp;
         }
 
-        return new PeerConnectionStatus(name, outbound, inbound, _discovery.FindIp(name));
+        if (ip.Length == 0) ip = _discovery.FindIp(display);
+        return new PeerConnectionStatus(display, outbound, inbound, ip, peerId);
     }
 
     public IReadOnlyList<PeerConnectionStatus> GetConfiguredPeerStatuses()
@@ -1143,7 +1346,7 @@ public sealed class ConnectionManager : IAsyncDisposable
 
     public async Task<bool> SendToAsync(string peerName, MessageType type, byte[]? payload = null)
     {
-        if (!_links.TryGetValue(peerName, out var link))
+        if (!TryGetLink(peerName, out var link))
             return false;
 
         // 大块消息优先走独立 bulk 连接，避免堵死键鼠控制面；无 bulk 时回退控制通道（兼容旧端）
@@ -1176,7 +1379,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// <summary>投影帧：队列里只留最新一张，避免停投影的信令被一长串旧画面挡住。</summary>
     public bool SendLatest(string peerName, MessageType type, byte[]? payload = null)
     {
-        if (!_links.TryGetValue(peerName, out var link))
+        if (!TryGetLink(peerName, out var link))
             return false;
 
         var useBulk = PreferBulkChannel(link, type);
@@ -1204,7 +1407,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// <summary>控制面不可用时，把同一条信令写到 bulk，接收端两条连接都会分发。</summary>
     public async Task<bool> SendOnBulkAsync(string peerName, MessageType type, byte[]? payload = null)
     {
-        if (!_links.TryGetValue(peerName, out var link) || !link.BulkAlive)
+        if (!TryGetLink(peerName, out var link) || !link.BulkAlive)
             return false;
 
         try
@@ -1248,11 +1451,12 @@ public sealed class ConnectionManager : IAsyncDisposable
 
     public async Task BroadcastAsync(MessageType type, byte[]? payload = null, string? requiredCap = null)
     {
-        foreach (var name in _links.Keys.ToArray())
+        foreach (var link in _links.Values.ToArray())
         {
-            if (requiredCap != null && !PeerSupports(name, requiredCap))
+            var key = link.PeerIdKey;
+            if (requiredCap != null && !PeerSupports(key, requiredCap))
                 continue;
-            await SendToAsync(name, type, payload).ConfigureAwait(false);
+            await SendToAsync(key, type, payload).ConfigureAwait(false);
         }
     }
 
@@ -1316,7 +1520,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     public bool IsDualLinkConnected(string peerName)
     {
         if (string.IsNullOrWhiteSpace(peerName)) return false;
-        return _links.TryGetValue(peerName.Trim(), out var link)
+        return TryGetLink(peerName, out var link)
                && link.Outbound is { IsAlive: true, Authenticated: true }
                && link.Inbound is { IsAlive: true, Authenticated: true };
     }
@@ -1666,8 +1870,9 @@ public sealed class ConnectionManager : IAsyncDisposable
         ClearOutboundPause(peerName);
         try { await RelayNodeProxy.ReleasePeerAsync(peerName).ConfigureAwait(false); }
         catch { /* ignore */ }
-        if (!_links.TryRemove(peerName, out var link)) return;
-        try { await link.DisposeAsync().ConfigureAwait(false); }
+        if (!TryGetLink(peerName, out var link)) return;
+        if (!_links.TryRemove(link.PeerIdKey, out var removed)) return;
+        try { await removed.DisposeAsync().ConfigureAwait(false); }
         catch { /* ignore */ }
         PeerLinkChanged?.Invoke(peerName, false, false);
     }
@@ -1676,13 +1881,14 @@ public sealed class ConnectionManager : IAsyncDisposable
     public async Task PruneUnconfiguredLinksAsync()
     {
         var allowed = new HashSet<string>(ConfiguredPeers(), StringComparer.OrdinalIgnoreCase);
-        foreach (var name in _links.Keys.ToArray())
+        foreach (var link in _links.Values.ToArray())
         {
-            if (allowed.Contains(name)) continue;
+            var key = link.PeerIdKey;
+            if (allowed.Contains(key) || allowed.Contains(link.Name)) continue;
             // 对端以 AdHocConnect 入站时本机不一定写入 AdHoc；存活链路留给投影结束时 DropNonPersistent
-            if (_links.TryGetValue(name, out var link) && link.AnyAlive)
+            if (link.AnyAlive)
                 continue;
-            await DropPeerAsync(name).ConfigureAwait(false);
+            await DropPeerAsync(key).ConfigureAwait(false);
         }
     }
 
@@ -1690,7 +1896,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         if (ct.IsCancellationRequested) return;
 
-        var link = _links.GetOrAdd(peerName, _ => new PeerLink(peerName));
+        var link = GetOrAddLink(peerName, null);
         // 已有本端出站则不必再拨。
         // 信令/中继回环入站：复用管道，勿再开第二条抢 WebSocket。
         // 局域网入站：即使对端也在中继房间，仍必须 TCP 回拨，否则布局卡在「仅入站/仅出站」。
@@ -1700,7 +1906,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (IsBogusRelayMasquerade(link.RemoteInfo))
             {
                 await DropPeerAsync(peerName).ConfigureAwait(false);
-                link = _links.GetOrAdd(peerName, _ => new PeerLink(peerName));
+                link = GetOrAddLink(peerName, null);
             }
             else
                 return;
@@ -1820,7 +2026,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         if (ct.IsCancellationRequested) return;
 
-        if (!_links.TryGetValue(peerName, out var link) || !link.ControlAlive)
+        if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
             return;
         if (!RemoteAdvertisesBulk(link.RemoteInfo))
             return;
@@ -2204,6 +2410,8 @@ public sealed class ConnectionManager : IAsyncDisposable
             session.SetPeerIdentity(peerName, remote);
             await link.SetOutboundAsync(session).ConfigureAwait(false);
             link.UpdateRemoteInfo(remote);
+            // 对端宣告了设备 Id：把链路从「按名字」升级成 dev: 键，同名两台从此各自一条
+            PromoteLink(link);
             if (rememberPeer)
                 RememberPeerAddress(peerName, ip, ack!.LocalIp);
             AbsorbPeerLanEpochs(peerName, remote.LanEpochIds);
@@ -2306,7 +2514,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         }
 
         // 已有会话对端 IP 优先（回拨时最准，避免发现表旧地址抢先失败）
-        if (_links.TryGetValue(peerName, out var link))
+        if (TryGetLink(peerName, out var link))
         {
             foreach (var known in new[]
                      {
@@ -2482,7 +2690,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     private void NoteOutboundFailure(string peerName, string detail)
     {
         // 该对端已经有存活链路（对端主动入站/中继等）时，出站拨号失败不代表断连，不计入暂停
-        if (_links.TryGetValue(peerName.Trim(), out var linked) && linked.ControlAlive)
+        if (TryGetLink(peerName, out var linked) && linked.ControlAlive)
             return;
         var n = _outboundFailCount.AddOrUpdate(peerName, 1, (_, c) => c + 1);
         ReportConnectFailed(peerName, detail);
@@ -2671,7 +2879,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         var hs = MessageCodec.DecodeJson<HandshakePayload>(msg.Payload);
         if (hs == null) return;
-        if (!_links.TryGetValue(peerName, out var link)) return;
+        if (!TryGetLink(peerName, out var link)) return;
 
         // 保留已有字段，避免对端发残缺包把 Caps 清空
         var prev = link.RemoteInfo;
@@ -2689,6 +2897,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                                       prev.RelayServiceAddress, next.RelayServiceAddress));
         var lostRelayNode = prev.IsRelayNode && !next.IsRelayNode;
         link.UpdateRemoteInfo(next);
+        PromoteLink(link);
         AbsorbPeerLanEpochs(peerName, next.LanEpochIds);
         LearnPeerMac(peerName, next.Mac);
         try { PeerInfoUpdated?.Invoke(peerName); } catch { /* ignore */ }
@@ -3650,7 +3859,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         var remote = PeerRemoteInfo.FromHandshake(hs);
         session.SetPeerIdentity(hs.MachineName, remote, isBulkChannel: isBulk);
 
-        var link = _links.GetOrAdd(hs.MachineName, _ => new PeerLink(hs.MachineName));
+        var link = GetOrAddLink(hs.MachineName, hs.DeviceId);
         if (isBulk)
         {
             await link.SetInboundBulkAsync(session).ConfigureAwait(false);
@@ -3661,6 +3870,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             await link.SetInboundAsync(session).ConfigureAwait(false);
             link.UpdateRemoteInfo(remote);
+            PromoteLink(link);
             // 对端已主动连上：解除该对端的自动拨号暂停，否则会一直显示暂停且不再回拨
             ClearOutboundPause(hs.MachineName);
             RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
@@ -3682,13 +3892,14 @@ public sealed class ConnectionManager : IAsyncDisposable
     private async void OnSessionDisconnected(PeerSession session, Exception? ex)
     {
         UnwireSession(session);
-        if (!string.IsNullOrEmpty(session.PeerName) && _links.TryGetValue(session.PeerName, out var link))
+        var sessionKey = !string.IsNullOrEmpty(session.PeerIdKey) ? session.PeerIdKey : session.PeerName;
+        if (!string.IsNullOrEmpty(sessionKey) && TryGetLink(sessionKey, out var link))
         {
             await link.RemoveSessionAsync(session).ConfigureAwait(false);
-            NotifyLink(session.PeerName, link);
+            NotifyLink(sessionKey, link);
             if (!link.ControlAlive)
             {
-                try { await RelayNodeProxy.ReleasePeerAsync(session.PeerName).ConfigureAwait(false); }
+                try { await RelayNodeProxy.ReleasePeerAsync(sessionKey).ConfigureAwait(false); }
                 catch { /* ignore */ }
             }
         }
@@ -3801,7 +4012,17 @@ public sealed class ConnectionManager : IAsyncDisposable
     private sealed class PeerLink
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
-        public string Name { get; }
+        private string _name;
+
+        /// <summary>链路键（PeerId）：<c>dev:{deviceId}</c>，旧端回退机器名。</summary>
+        public string PeerIdKey { get; private set; }
+
+        /// <summary>显示名（机器名）。同名多台时可以相同，不参与判重。</summary>
+        public string Name => _name;
+
+        /// <summary>对端宣告的设备 Id；未认证/旧端为空。</summary>
+        public string DeviceId => (RemoteInfo?.DeviceId ?? "").Trim();
+
         public PeerSession? Outbound { get; private set; }
         public PeerSession? Inbound { get; private set; }
         public PeerSession? OutboundBulk { get; private set; }
@@ -3811,7 +4032,51 @@ public sealed class ConnectionManager : IAsyncDisposable
         public bool ControlAlive => Outbound is { IsAlive: true } || Inbound is { IsAlive: true };
         public bool BulkAlive => OutboundBulk is { IsAlive: true } || InboundBulk is { IsAlive: true };
 
-        public PeerLink(string name) => Name = name;
+        /// <summary>
+        /// 对端实测 IP（socket 对端端点，握手后即已知）。同名多台各取自己这条链路，
+        /// 不读发现表——发现表按名字索引，同名时永远只会返回第一台。
+        /// </summary>
+        public string RemoteIp
+        {
+            get
+            {
+                var ip = Outbound is { IsAlive: true } o ? o.PeerIp : "";
+                if (string.IsNullOrEmpty(ip) && Inbound is { IsAlive: true } i) ip = i.PeerIp;
+                if (string.IsNullOrEmpty(ip)) ip = Outbound?.PeerIp ?? Inbound?.PeerIp ?? "";
+                if (string.IsNullOrEmpty(ip)) ip = OutboundBulk?.PeerIp ?? InboundBulk?.PeerIp ?? "";
+                return ip ?? "";
+            }
+        }
+
+        /// <summary>最近一次收到对端消息的时间，用于「同名多条链路」时挑最活跃的一条。</summary>
+        public DateTime LastActivityUtc
+        {
+            get
+            {
+                var a = Outbound?.LastRecvUtc ?? DateTime.MinValue;
+                var b = Inbound?.LastRecvUtc ?? DateTime.MinValue;
+                var c = OutboundBulk?.LastRecvUtc ?? DateTime.MinValue;
+                var d = InboundBulk?.LastRecvUtc ?? DateTime.MinValue;
+                var ab = a > b ? a : b;
+                var cd = c > d ? c : d;
+                return ab > cd ? ab : cd;
+            }
+        }
+
+        public PeerLink(string peerIdKey, string name)
+        {
+            PeerIdKey = peerIdKey;
+            _name = name;
+        }
+
+        public void Rename(string name)
+        {
+            var v = (name ?? "").Trim();
+            if (v.Length > 0) _name = v;
+        }
+
+        /// <summary>升级链路键（按名字登记 → <c>dev:</c>）。</summary>
+        public void Rebind(string peerIdKey) => PeerIdKey = peerIdKey;
 
         public void UpdateRemoteInfo(PeerRemoteInfo info) => RemoteInfo = info;
 

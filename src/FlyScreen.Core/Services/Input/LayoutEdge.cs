@@ -8,13 +8,30 @@ namespace FlyScreen.Services.Input;
 /// </summary>
 public static class LayoutEdge
 {
+    /// <summary>该格的身份键（<c>dev:{deviceId}</c>，旧配置回退机器名）：穿边目标按它定位。</summary>
+    public static string? SlotKeyAt(AppSettings settings, int index)
+    {
+        if (index < 0 || index >= settings.MachineSlots.Count) return null;
+        var name = (settings.MachineSlots[index] ?? "").Trim();
+        if (name.Length == 0) return null;
+        var key = settings.SlotPeerId(index);
+        return key.Length > 0 ? key : name;
+    }
+
+    /// <summary>按机器名或身份键找格位。</summary>
     public static int FindIndex(AppSettings settings, string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return -1;
         var n = Math.Min(4, settings.MachineSlots.Count);
         for (var i = 0; i < n; i++)
         {
-            if (string.Equals(settings.MachineSlots[i], name, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(settings.SlotPeerId(i), name, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            if (string.Equals((settings.MachineSlots[i] ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
                 return i;
         }
 
@@ -36,7 +53,7 @@ public static class LayoutEdge
         var slots = new string?[4];
         var n = Math.Min(4, settings.MachineSlots.Count);
         for (var i = 0; i < n; i++)
-            slots[i] = settings.MachineSlots[i];
+            slots[i] = SlotKeyAt(settings, i);
         return Neighbor(slots, settings.TwoRow, settings.WrapMouse, fromIndex, horizontal, dir);
     }
 

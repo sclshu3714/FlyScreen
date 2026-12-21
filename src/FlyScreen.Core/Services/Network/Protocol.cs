@@ -722,6 +722,12 @@ public sealed class LayoutSyncPayload
 {
     public string SourceMachine { get; set; } = "";
     public List<string> MachineSlots { get; set; } = ["", "", "", ""];
+
+    /// <summary>
+    /// 每格身份键（<c>dev:{deviceId}</c>），与 <see cref="MachineSlots"/> 等长、同索引。
+    /// 同名同 IP 的两台机器靠它各占一格；旧端没有这一项，为空数组时按机器名匹配。
+    /// </summary>
+    public List<string> MachineSlotDeviceIds { get; set; } = ["", "", "", ""];
     public bool TwoRow { get; set; }
     /// <summary>UTC 毫秒时间戳，用于忽略过期布局。</summary>
     public long Revision { get; set; }

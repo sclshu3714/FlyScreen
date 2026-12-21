@@ -29,6 +29,8 @@ public sealed class PeerSession : IAsyncDisposable
     private int _disposed;
 
     public string PeerName { get; private set; } = "";
+    /// <summary>对端身份键（<c>dev:{deviceId}</c>，旧端回退机器名）：同名两台靠它区分。</summary>
+    public string PeerIdKey { get; private set; } = "";
     public string PeerIp { get; }
     /// <summary>本机在本次 TCP 连接上使用的 IPv4（socket 本地端点，即对端看到的我方地址）。</summary>
     public string LocalIp { get; }
@@ -62,6 +64,7 @@ public sealed class PeerSession : IAsyncDisposable
     public void SetPeerIdentity(string name, PeerRemoteInfo? remote = null, bool isBulkChannel = false)
     {
         PeerName = name;
+        PeerIdKey = PeerId.For(remote?.DeviceId, name);
         Authenticated = true;
         IsBulkChannel = isBulkChannel;
         if (remote != null)

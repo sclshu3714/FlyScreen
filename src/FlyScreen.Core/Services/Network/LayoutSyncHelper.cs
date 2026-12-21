@@ -137,10 +137,25 @@ public sealed class LayoutSyncHelper
         {
             SourceMachine = LocalPeerIdentity.MachineName,
             MachineSlots = slots,
+            // 身份列跟着名字同索引发出：同名两台在对端各占一格，不会被名字吞并
+            MachineSlotDeviceIds = _settings.ProjectSlotIds(slots),
             TwoRow = _settings.TwoRow,
             Revision = _settings.LayoutRevision,
             Mode = mode
         };
+    }
+
+    /// <summary>
+    /// 写入槽位并重算身份列。对端带来的 Id 参与补齐，本机原有绑定尽量原位保留。
+    /// </summary>
+    private void ApplySlots(List<string> names, LayoutSyncPayload? sync = null)
+    {
+        var oldNames = _settings.MachineSlots ?? [];
+        var oldIds = _settings.MachineSlotIds ?? [];
+        _settings.MachineSlotIds = AppSettings.ReconcileSlotIds(
+            oldNames, oldIds, names, sync?.MachineSlots, sync?.MachineSlotDeviceIds);
+        _settings.MachineSlots = names;
+        _settings.EnsureLocalMachineSlot();
     }
 
     /// <summary>
@@ -192,9 +207,8 @@ public sealed class LayoutSyncHelper
             return false;
         }
 
-        _settings.MachineSlots = merged;
+        ApplySlots(merged);
         _settings.LayoutRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        _settings.EnsureLocalMachineSlot();
         _settings.Save();
         StatusMessage?.Invoke($"已自动添加 {peerName}");
         try { LayoutSyncedFromPeer?.Invoke(peerName); } catch { /* ignore */ }
@@ -277,10 +291,9 @@ public sealed class LayoutSyncHelper
 
                 var expandedBeyondRemote = LayoutSlotMerge.CountUnique(ordered)
                                            > LayoutSlotMerge.CountUnique(remoteSlots);
-                _settings.MachineSlots = ordered;
+                ApplySlots(ordered, sync);
                 // 行/列视图（1×4 还是 2×2）是本机显示偏好，不跟对端同步
                 _settings.LayoutRevision = NextRevision();
-                _settings.EnsureLocalMachineSlot();
                 _settings.Save();
                 needRebroadcastMerge = expandedBeyondRemote;
                 slotsChanged = true;
@@ -308,10 +321,9 @@ public sealed class LayoutSyncHelper
                     if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots))
                         return;
 
-                    _settings.MachineSlots = ordered;
+                    ApplySlots(ordered, sync);
                     // 行/列视图（1×4 还是 2×2）是本机显示偏好，不跟对端同步
                     _settings.LayoutRevision = NextRevision();
-                    _settings.EnsureLocalMachineSlot();
                     _settings.Save();
                     slotsChanged = true;
                     status = $"已同步布局 ← {DisplayName(sync, peer)}";
@@ -358,9 +370,8 @@ public sealed class LayoutSyncHelper
             var slots = LayoutSlotMerge.PadTo4(_settings.MachineSlots)
                 .Select(n => string.Equals(n, rejector, StringComparison.OrdinalIgnoreCase) ? "" : n)
                 .ToList();
-            _settings.MachineSlots = slots;
+            ApplySlots(slots, sync);
             _settings.LayoutRevision = NextRevision();
-            _settings.EnsureLocalMachineSlot();
             _settings.Save();
             StatusMessage?.Invoke($"添加 {rejector} 失败：合并后将超过 {LayoutSlotMerge.MaxSlots} 台，已回滚");
         }
@@ -379,14 +390,16 @@ public sealed class LayoutSyncHelper
         try
         {
             if (!_connections.IsPeerReachable(peer)) return;
+            var rejectSlots = LayoutSlotMerge.FilterForPeer(
+                _settings.MachineSlots,
+                LocalPeerIdentity.MachineName,
+                peer,
+                name => IsMutuallyReachableThirdParty(peer, name));
             var payload = MessageCodec.JsonBytes(new LayoutSyncPayload
             {
                 SourceMachine = LocalPeerIdentity.MachineName,
-                MachineSlots = LayoutSlotMerge.FilterForPeer(
-                    _settings.MachineSlots,
-                    LocalPeerIdentity.MachineName,
-                    peer,
-                    name => IsMutuallyReachableThirdParty(peer, name)),
+                MachineSlots = rejectSlots,
+                MachineSlotDeviceIds = _settings.ProjectSlotIds(rejectSlots),
                 TwoRow = _settings.TwoRow,
                 Revision = _settings.LayoutRevision,
                 Mode = LayoutSyncModes.MergeReject
@@ -401,7 +414,7 @@ public sealed class LayoutSyncHelper
 
     private void ApplyKickedSolo(string local)
     {
-        _settings.MachineSlots = [local, "", "", ""];
+        ApplySlots([local, "", "", ""]);
         _settings.LayoutRevision = NextRevision();
         _settings.Save();
     }

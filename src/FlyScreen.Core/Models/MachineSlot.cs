@@ -122,6 +122,84 @@ public sealed class MachineSlot : INotifyPropertyChanged
     /// <summary>只读展示用；空位显示占位文案。</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(_name) ? "（空位）" : _name;
 
+    private string _deviceId = "";
+
+    /// <summary>
+    /// 该格绑定的对端身份键（<c>dev:{deviceId}</c>，旧配置等于机器名）。
+    /// 同名同 IP 的两台机器靠它各自占一格；显示仍用 <see cref="Name"/>。
+    /// </summary>
+    public string DeviceId
+    {
+        get => _deviceId;
+        set
+        {
+            var v = value ?? "";
+            if (_deviceId == v) return;
+            _deviceId = v;
+            OnPropertyChanged();
+        }
+    }
+
+    private string _addressHint = "";
+
+    /// <summary>布局里出现同名机器时，名称下方的小字地址（IP），用于区分是哪一台。</summary>
+    public string AddressHint
+    {
+        get => _addressHint;
+        set
+        {
+            var v = value ?? "";
+            if (_addressHint == v) return;
+            _addressHint = v;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasAddressHint));
+        }
+    }
+
+    public bool HasAddressHint => !string.IsNullOrWhiteSpace(_addressHint);
+
+    /// <summary>按同名组重算小字地址：只有同名机器才显示，其它保持干净。</summary>
+    public static void SyncAddressHints(IEnumerable<MachineSlot> slots)
+    {
+        var list = slots as IList<MachineSlot> ?? slots.ToList();
+        var groups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var slot in list)
+        {
+            if (slot.IsLocal || slot.IsEmpty) continue;
+            groups.TryGetValue(slot.Name, out var count);
+            groups[slot.Name] = count + 1;
+        }
+
+        foreach (var slot in list)
+        {
+            if (slot.IsLocal || slot.IsEmpty)
+            {
+                slot.AddressHint = "";
+                continue;
+            }
+
+            slot.AddressHint = groups.TryGetValue(slot.Name, out var count) && count > 1
+                ? HostOf(slot.ResolvedIp)
+                : "";
+        }
+    }
+
+    /// <summary>地址里只取主机部分：IPv6 去方括号、IPv4 去端口。</summary>
+    public static string HostOf(string? address)
+    {
+        var text = (address ?? "").Trim();
+        if (text.Length == 0 || text == "—") return "";
+        if (text.StartsWith('['))
+        {
+            var end = text.IndexOf(']');
+            return end > 0 ? text[1..end] : text;
+        }
+
+        var colon = text.LastIndexOf(':');
+        var first = text.IndexOf(':');
+        return colon > 0 && colon == first ? text[..colon] : text;
+    }
+
     public bool IsEmpty => string.IsNullOrWhiteSpace(_name);
 
     /// <summary>本机不可移除；有名称的对端可从布局中拿掉，之后可从发现再添加。</summary>

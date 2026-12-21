@@ -1101,29 +1101,31 @@ public sealed class InputRouter : IDisposable
         var slots = new string?[4];
         for (var i = 0; i < 4; i++)
         {
-            var name = i < _settings.MachineSlots.Count ? _settings.MachineSlots[i] : null;
-            if (string.IsNullOrWhiteSpace(name))
+            var name = i < _settings.MachineSlots.Count ? (_settings.MachineSlots[i] ?? "").Trim() : "";
+            if (name.Length == 0)
             {
                 slots[i] = null;
                 continue;
             }
 
-            // 投影中：仅当远程已具备穿边能力时才改写目标；否则保留本地名，避免残留「投影中」导致整边失效
-            slots[i] = ResolveEdgePeerNameForInput(name.Trim());
+            // 用该格自己的身份键（同名两台穿边各到自己那台）；旧配置无绑定键时即机器名
+            var key = _settings.SlotPeerId(i);
+            slots[i] = ResolveEdgePeerNameForInput(key.Length > 0 ? key : name);
         }
 
         return slots;
     }
 
-    private string ResolveEdgePeerNameForInput(string localSlotName)
+    private string ResolveEdgePeerNameForInput(string slotKey)
     {
-        var resolved = RemoteBindingHelper.ResolveEdgePeerName(_settings, localSlotName);
+        var slotName = _connections.DisplayNameOf(slotKey);
+        var resolved = RemoteBindingHelper.ResolveEdgePeerName(_settings, slotName);
         if (string.IsNullOrWhiteSpace(resolved)
-            || string.Equals(resolved, localSlotName, StringComparison.OrdinalIgnoreCase))
-            return localSlotName;
+            || string.Equals(resolved, slotName, StringComparison.OrdinalIgnoreCase))
+            return slotKey;
         if (_connections.IsPeerEdgeMouseCapable(resolved))
             return resolved;
-        return localSlotName;
+        return slotKey;
     }
 
     private int ResolvePeerSide(string peer)
@@ -1149,11 +1151,19 @@ public sealed class InputRouter : IDisposable
         return peerRow < localRow ? -2 : 2;
     }
 
-    private static int FindSlotIndex(string?[] slots, string name)
+    private int FindSlotIndex(string?[] slots, string peer)
     {
         for (var i = 0; i < slots.Length; i++)
         {
-            if (string.Equals(slots[i], name, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(slots[i], peer, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        // 传进来的是机器名（托盘/热键）而槽位存的是身份键时，按显示名再比一次
+        for (var i = 0; i < slots.Length; i++)
+        {
+            if (slots[i] is not { Length: > 0 } key) continue;
+            if (string.Equals(_connections.DisplayNameOf(key), peer, StringComparison.OrdinalIgnoreCase))
                 return i;
         }
 

@@ -14,6 +14,11 @@ public sealed class AppSettings
     /// </summary>
     public Dictionary<string, string> LanEpochByNicId { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> MachineSlots { get; set; } = ["", "", "", ""];
+    /// <summary>
+    /// 布局槽位身份（PeerId：<c>dev:{deviceId}</c>，旧配置留空 → 按机器名）。
+    /// 与 <see cref="MachineSlots"/> 等长：同名同 IP 的两台机器靠它各占一格，显示名仍然可以相同。
+    /// </summary>
+    public List<string> MachineSlotIds { get; set; } = ["", "", "", ""];
     public bool TwoRow { get; set; }
     /// <summary>最近一次布局修订（UTC 毫秒），用于跨机同步去重。</summary>
     public long LayoutRevision { get; set; }
@@ -216,6 +221,7 @@ public sealed class AppSettings
         RemoteBindings ??= [];
         ActiveRemoteByLocalDevice ??= new Dictionary<string, string>();
         MachineSlots ??= ["", "", "", ""];
+        MachineSlotIds ??= ["", "", "", ""];
         LanEpochByNicId ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         GameModeAllowList ??= [];
         GameModeDenyList ??= [];
@@ -295,14 +301,175 @@ public sealed class AppSettings
         // 只保证本机名在槽位中。绝不能按 Environment.MachineName 清空/改写其它槽：
         // 本机显示名与系统名不同时（/etc/hostname、发行版后缀等），同名槽往往是
         // 局域网里另一台真实机器（例如 WSL 测试时的 Windows 宿主机）。
-        if (MachineSlots.Any(m => string.Equals(m, local, StringComparison.OrdinalIgnoreCase)))
-            return;
+        if (!MachineSlots.Any(m => string.Equals(m, local, StringComparison.OrdinalIgnoreCase)))
+        {
+            var empty = MachineSlots.FindIndex(string.IsNullOrWhiteSpace);
+            if (empty >= 0)
+                MachineSlots[empty] = local;
+            else
+                MachineSlots[0] = local;
+        }
 
-        var empty = MachineSlots.FindIndex(string.IsNullOrWhiteSpace);
-        if (empty >= 0)
-            MachineSlots[empty] = local;
-        else
-            MachineSlots[0] = local;
+        EnsureSlotIdentity();
+    }
+
+    /// <summary>把槽位身份列表补齐到与名字列表等长，并让本机格带上本机设备 Id。</summary>
+    public void EnsureSlotIdentity()
+    {
+        while (MachineSlotIds.Count < MachineSlots.Count)
+            MachineSlotIds.Add("");
+        while (MachineSlotIds.Count > MachineSlots.Count)
+            MachineSlotIds.RemoveAt(MachineSlotIds.Count - 1);
+
+        var local = FlyScreen.Services.Network.LocalPeerIdentity.MachineName;
+        var localId = FlyScreen.Services.Network.LocalPeerIdentity.DeviceId;
+        if (string.IsNullOrWhiteSpace(localId)) return;
+
+        for (var i = 0; i < MachineSlots.Count; i++)
+        {
+            if (!string.Equals((MachineSlots[i] ?? "").Trim(), local, StringComparison.OrdinalIgnoreCase))
+                continue;
+            MachineSlotIds[i] = FlyScreen.Services.Network.PeerId.For(localId, local);
+            return;
+        }
+    }
+
+    /// <summary>
+    /// 第 <paramref name="index"/> 格的布局身份键：已绑定设备 Id 用 <c>dev:{id}</c>，旧配置退回机器名。
+    /// 判重、建链、穿边目标都用它，界面仍显示 <see cref="MachineSlots"/> 里的名字。
+    /// </summary>
+    public string SlotPeerId(int index)
+    {
+        if (index < 0 || index >= MachineSlots.Count) return "";
+        var name = (MachineSlots[index] ?? "").Trim();
+        var id = index < MachineSlotIds.Count ? (MachineSlotIds[index] ?? "").Trim() : "";
+        return id.Length > 0 ? id : name;
+    }
+
+    /// <summary>在布局里找该设备所在格（按身份键优先、退回机器名）；找不到返回 -1。</summary>
+    public int FindSlotIndex(string? peerIdOrName)
+    {
+        var key = (peerIdOrName ?? "").Trim();
+        if (key.Length == 0) return -1;
+
+        for (var i = 0; i < MachineSlots.Count; i++)
+        {
+            if (string.Equals(SlotPeerId(i), key, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        if (FlyScreen.Services.Network.PeerId.IsDeviceKey(key)) return -1;
+        for (var i = 0; i < MachineSlots.Count; i++)
+        {
+            if (string.Equals((MachineSlots[i] ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>写入一格：名字用于显示，<paramref name="peerId"/> 用于身份（空则解除绑定）。</summary>
+    public void SetMachineSlot(int index, string name, string? peerId = null)
+    {
+        while (MachineSlots.Count <= index)
+            MachineSlots.Add("");
+        while (MachineSlotIds.Count < MachineSlots.Count)
+            MachineSlotIds.Add("");
+
+        MachineSlots[index] = (name ?? "").Trim();
+        MachineSlotIds[index] = (peerId ?? "").Trim();
+    }
+
+    /// <summary>把一组槽位名字投影成对应的身份列（同名多台按出现顺序各取一个 Id）。</summary>
+    public List<string> ProjectSlotIds(IReadOnlyList<string?> names)
+    {
+        EnsureSlotIdentity();
+        var result = new List<string>(names.Count);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in names)
+        {
+            var name = (raw ?? "").Trim();
+            var id = "";
+            if (name.Length > 0)
+            {
+                for (var i = 0; i < MachineSlots.Count; i++)
+                {
+                    if (!string.Equals((MachineSlots[i] ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var candidate = SlotPeerId(i);
+                    if (candidate.Length == 0 || used.Contains(candidate)) continue;
+                    id = candidate;
+                    break;
+                }
+            }
+
+            if (id.Length > 0) used.Add(id);
+            result.Add(id);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 槽位名字变了以后重算身份列：同格位同名字的 Id 原地保留，
+    /// 其次按「同名字且未被占用」补齐，最后从对端同步过来的 Id 里按同名字取。
+    /// 这样同名两台的绑定不会因为格位交换/合并而互相串。
+    /// </summary>
+    public static List<string> ReconcileSlotIds(
+        IReadOnlyList<string?> oldNames,
+        IReadOnlyList<string?> oldIds,
+        IReadOnlyList<string?> newNames,
+        IReadOnlyList<string?>? remoteNames = null,
+        IReadOnlyList<string?>? remoteIds = null)
+    {
+        var result = new List<string>(newNames.Count);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        string IdAt(IReadOnlyList<string?> ids, int i)
+            => i >= 0 && i < ids.Count ? (ids[i] ?? "").Trim() : "";
+
+        for (var i = 0; i < newNames.Count; i++)
+        {
+            var name = (newNames[i] ?? "").Trim();
+            var id = "";
+            if (name.Length > 0)
+            {
+                if (i < oldNames.Count
+                    && string.Equals((oldNames[i] ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                    id = IdAt(oldIds, i);
+
+                if (id.Length == 0)
+                {
+                    for (var j = 0; j < oldNames.Count; j++)
+                    {
+                        if (!string.Equals((oldNames[j] ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        var candidate = IdAt(oldIds, j);
+                        if (candidate.Length == 0 || used.Contains(candidate)) continue;
+                        id = candidate;
+                        break;
+                    }
+                }
+
+                if (id.Length == 0 && remoteNames != null && remoteIds != null)
+                {
+                    for (var j = 0; j < remoteNames.Count && j < remoteIds.Count; j++)
+                    {
+                        if (!string.Equals((remoteNames[j] ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        var candidate = IdAt(remoteIds, j);
+                        if (candidate.Length == 0 || used.Contains(candidate)) continue;
+                        id = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (id.Length > 0) used.Add(id);
+            result.Add(id);
+        }
+
+        return result;
     }
 
     /// <summary>确保 <see cref="RelayDeviceId"/> 为 N 格式 GUID 并已写入设置。</summary>

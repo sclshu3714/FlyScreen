@@ -70,6 +70,14 @@ public static class DeviceInventoryBuilder
             slotByName[s.Name.Trim()] = (s, i);
         }
 
+        // 槽位身份键 → 格位：同名两台各占一格，只能按 PeerId 命中，光看名字永远落到第一格
+        var slotById = new Dictionary<string, (MachineSlot Slot, int Index)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, val) in slotByName)
+        {
+            var id = (val.Slot.DeviceId ?? "").Trim();
+            if (id.Length > 0) slotById[id] = val;
+        }
+
         var listedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(localMachineName))
             listedNames.Add(localMachineName);
@@ -147,7 +155,9 @@ public static class DeviceInventoryBuilder
         foreach (var name in localNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
         {
             peerByName.TryGetValue(name, out var peer);
-            var hasSlot = slotByName.TryGetValue(name, out var slotInfo);
+            var nameKey = PeerId.For(peer?.DeviceId, name);
+            var hasSlot = slotById.TryGetValue(nameKey, out var slotInfo);
+            if (!hasSlot) hasSlot = slotByName.TryGetValue(name, out slotInfo);
             var slot = hasSlot ? slotInfo.Slot : null;
             var isLocal = string.Equals(name, localMachineName, StringComparison.OrdinalIgnoreCase);
             var inLayout = slot != null;
@@ -167,12 +177,12 @@ public static class DeviceInventoryBuilder
 
             // 局域网对端同样以 socket 实测地址为准（对端自报的可能是它选错的虚拟网卡）
             if (!isLocal)
-                address = WithLiveHost(paths.LivePeerAddresses.GetValueOrDefault(name), address);
+                address = WithLiveHost(LiveHostOf(paths, nameKey, name), address);
 
             var isProjecting = !isLocal && projecting.Contains(name);
 
             // 地址来源：本机与对端都用链路实测；无实测才回退自报值并标注
-            var liveHost = isLocal ? "" : paths.LivePeerAddresses.GetValueOrDefault(name);
+            var liveHost = isLocal ? "" : LiveHostOf(paths, nameKey, name);
             var addressSource = isLocal
                 ? (string.IsNullOrWhiteSpace(paths.LiveLocalAddress)
                     ? DeviceAddressSource.SelfReported
@@ -184,7 +194,7 @@ public static class DeviceInventoryBuilder
             // 否则同名两台会被「名字+IP」判成同一台。
             var deviceId = isLocal
                 ? ""
-                : paths.LivePeerDeviceIds.GetValueOrDefault(name) is { Length: > 0 } liveDeviceId
+                : LiveDeviceIdOf(paths, nameKey, name) is { Length: > 0 } liveDeviceId
                     ? liveDeviceId
                     : (peer?.DeviceId ?? "").Trim();
 
@@ -267,6 +277,13 @@ public static class DeviceInventoryBuilder
             if (twinMacs.Count > 0) twinStatus += $" · MAC {twinMacs[0]}";
             else if (twinDeviceId.Length >= 8) twinStatus += $" · ID {twinDeviceId[..8]}";
 
+            // 同名第二台自己是否已在布局，同样按身份键查，不能借用第一台的格位
+            var twinHasSlot = slotById.TryGetValue(PeerId.For(twinDeviceId, peerName), out var twinSlot);
+            if (twinHasSlot)
+                twinStatus += $" · 已在布局：{twinSlot!.Slot.PositionLabel}";
+            else
+                twinStatus += " · 未加入布局";
+
             list.Add(new DeviceInventoryItem
             {
                 Id = PeerItemId(peerName, twinDeviceId, FirstMac(twinMacs), "peer:", twinAddress),
@@ -275,8 +292,10 @@ public static class DeviceInventoryBuilder
                 Kind = kind,
                 Address = twinAddress,
                 AddressSource = DeviceAddressSource.SelfReported,
-                StatusText = twinStatus + " · 未加入布局",
+                StatusText = twinStatus,
                 IsOnline = true,
+                LayoutSlotIndex = twinHasSlot ? twinSlot!.Index : -1,
+                LayoutPositionLabel = twinHasSlot ? twinSlot!.Slot.PositionLabel : "",
                 Macs = twinMacs,
                 Peer = peer
             });
@@ -322,16 +341,18 @@ public static class DeviceInventoryBuilder
             }
 
             // 握手成功后以 TCP socket 实测的对端地址为准（保留原端口）
-            address = WithLiveHost(paths.LivePeerAddresses.GetValueOrDefault(name), address);
+            var pathKeyId = PeerId.For(peer.DeviceId, name);
+            address = WithLiveHost(LiveHostOf(paths, pathKeyId, name), address);
 
-            var deviceId = paths.LivePeerDeviceIds.GetValueOrDefault(name) ?? "";
+            var deviceId = LiveDeviceIdOf(paths, pathKeyId, name);
+            if (deviceId.Length == 0) deviceId = (peer.DeviceId ?? "").Trim().ToLowerInvariant();
             // 有设备 Id 时以它做去重键：同一台机器双通路也只留一行（地址取最可信），
             // 同名同 IP 的两台机器则天然分开。
             var pathKey = deviceId.Length > 0 ? "dev:" + deviceId.ToLowerInvariant() : PathKey(name, address);
             if (!listedPathKeys.Add(pathKey)) continue;
 
             var path = new PeerPath(peer.Ip, peer.ObservedIp, peer.TcpPort, peer.Origin, peer);
-            var addressSource = !string.IsNullOrWhiteSpace(paths.LivePeerAddresses.GetValueOrDefault(name))
+            var addressSource = !string.IsNullOrWhiteSpace(LiveHostOf(paths, pathKeyId, name))
                 ? DeviceAddressSource.Link
                 : DeviceAddressSource.SelfReported;
             DeviceInventoryItem item;
@@ -584,6 +605,20 @@ public static class DeviceInventoryBuilder
             return host + prev[colon..];
 
         return host;
+    }
+
+    /// <summary>链路实测地址：先按 PeerId 键取（同名多台各一条），再退回名字键（旧端只写名字键）。</summary>
+    private static string LiveHostOf(PeerPathContext paths, string peerIdKey, string name)
+    {
+        var ip = paths.LivePeerAddresses.GetValueOrDefault(peerIdKey);
+        return string.IsNullOrWhiteSpace(ip) ? paths.LivePeerAddresses.GetValueOrDefault(name) ?? "" : ip;
+    }
+
+    /// <summary>链路实测设备 Id：同样先按 PeerId 键、再退回名字键。</summary>
+    private static string LiveDeviceIdOf(PeerPathContext paths, string peerIdKey, string name)
+    {
+        var id = (paths.LivePeerDeviceIds.GetValueOrDefault(peerIdKey) ?? "").Trim();
+        return id.Length > 0 ? id : (paths.LivePeerDeviceIds.GetValueOrDefault(name) ?? "").Trim();
     }
 
     private static string FormatPeerAddress(string? ip, int tcpPort)
