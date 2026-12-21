@@ -61,7 +61,12 @@ public static class StunProbe
             if (!ReferenceEquals(finished, receive)) return null;
 
             var result = await receive.ConfigureAwait(false);
-            return ParseBindingSuccess(result.Buffer, transactionId);
+            var mapped = ParseBindingSuccess(result.Buffer, transactionId);
+            // 双栈服务端（IPv6 dual-mode）会把 IPv4 客户端报成 ::ffff:a.b.c.d，
+            // 这里归一成 IPv4，否则候选地址会变成 "<v6>:port" 这种非法写法。
+            if (mapped is not null && mapped.Address.IsIPv4MappedToIPv6)
+                mapped = new IPEndPoint(mapped.Address.MapToIPv4(), mapped.Port);
+            return mapped;
         }
         catch
         {

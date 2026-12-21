@@ -1338,12 +1338,7 @@ public sealed class RelayClient : IAsyncDisposable
                 && cached.TcpPort == tcpPort
                 && DateTime.UtcNow - cached.At < StunCacheTtl)
             {
-                return new RelayAddressCandidate
-                {
-                    Kind = RelayAddressKinds.Stun,
-                    Address = $"{cached.Address}:{tcpPort}",
-                    Priority = 5
-                };
+                return IsUnusableStunExit(cached.Address) ? null : BuildStunCandidate(cached.Address, tcpPort);
             }
         }
 
@@ -1357,14 +1352,44 @@ public sealed class RelayClient : IAsyncDisposable
 
         var address = mapped.Address.ToString();
         lock (_stateGate) _stunMapped = (address, tcpPort, DateTime.UtcNow);
-        AppLog.Info($"STUN 反射地址 {address}:{tcpPort}（{hint.Host}:{hint.Port}）");
-        return new RelayAddressCandidate
+        if (IsUnusableStunExit(address))
+        {
+            // Docker/NAT 部署下 STUN 看到的是网桥出口（如 172.19.0.1），对端根本拨不到
+            AppLog.Info($"STUN 反射地址 {address} 是 NAT/网桥出口，不作为候选上报");
+            return null;
+        }
+
+        AppLog.Info($"STUN 反射地址 {FormatHostPort(address, tcpPort)}（{hint.Host}:{hint.Port}）");
+        return BuildStunCandidate(address, tcpPort);
+    }
+
+    private static RelayAddressCandidate BuildStunCandidate(string address, int tcpPort)
+        => new()
         {
             Kind = RelayAddressKinds.Stun,
-            Address = $"{address}:{tcpPort}",
+            Address = FormatHostPort(address, tcpPort),
             Priority = 5
         };
+
+    /// <summary>
+    /// STUN 反射地址是否只是 NAT/网桥出口：回环、169.254、Docker 默认桥接段
+    /// （172.17.0.0/16 ~ 172.31.0.0/16）。这类地址不可达，不能进候选。
+    /// </summary>
+    private static bool IsUnusableStunExit(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return true;
+        if (!IPAddress.TryParse(address, out var ip)) return true;
+        if (IPAddress.IsLoopback(ip)) return true;
+        if (ip.AddressFamily != AddressFamily.InterNetwork) return false;
+
+        var bytes = ip.GetAddressBytes();
+        if (bytes[0] == 169 && bytes[1] == 254) return true;
+        return bytes[0] == 172 && bytes[1] >= 17 && bytes[1] <= 31;
     }
+
+    /// <summary>IPv6 地址必须加方括号，否则 host:port 无法解析。</summary>
+    private static string FormatHostPort(string address, int port)
+        => address.Contains(':') ? $"[{address}]:{port}" : $"{address}:{port}";
 
     /// <summary>枚举本机可用于 hello 的网卡候选（供本机注册与中继代注册共用）。</summary>
     public static List<RelayAddressCandidate> CollectLocalCandidates(int tcpPort)
