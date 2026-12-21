@@ -521,6 +521,18 @@ public partial class LayoutPageView : Grid
                 HorizontalTextAlignment = TextAlignment.Start
             });
             text.Children.Add(CreateSlotStatusView(slot, statusColor, TextAlignment.Start, new Thickness(0, 3, 0, 0)));
+            if (slot.HasAddressHint)
+            {
+                text.Children.Add(new Label
+                {
+                    Text = slot.AddressHint,
+                    FontSize = 9,
+                    TextColor = (Color)Application.Current!.Resources["Muted"],
+                    LineBreakMode = LineBreakMode.TailTruncation,
+                    HorizontalTextAlignment = TextAlignment.Start,
+                    Margin = new Thickness(0, 1, 0, 0)
+                });
+            }
             if (slot.ShowHostHint)
             {
                 text.Children.Add(new Label
@@ -577,6 +589,18 @@ public partial class LayoutPageView : Grid
                 HorizontalTextAlignment = TextAlignment.Center
             });
             stack.Children.Add(CreateSlotStatusView(slot, statusColor, TextAlignment.Center, new Thickness(0, 4, 0, 0)));
+            if (slot.HasAddressHint)
+            {
+                stack.Children.Add(new Label
+                {
+                    Text = slot.AddressHint,
+                    FontSize = 9,
+                    TextColor = (Color)Application.Current!.Resources["Muted"],
+                    LineBreakMode = LineBreakMode.TailTruncation,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    Margin = new Thickness(0, 1, 0, 0)
+                });
+            }
             if (slot.ShowHostHint)
             {
                 stack.Children.Add(new Label
@@ -887,6 +911,9 @@ public partial class LayoutPageView : Grid
             {
                 Index = i,
                 Name = name,
+                DeviceId = string.Equals(name, local, StringComparison.OrdinalIgnoreCase)
+                    ? ""
+                    : s.SlotPeerId(i),
                 IsLocal = string.Equals(name, local, StringComparison.OrdinalIgnoreCase)
                           || (envOk && string.Equals(name, env, StringComparison.OrdinalIgnoreCase)),
                 Enabled = !string.IsNullOrWhiteSpace(name)
@@ -896,6 +923,7 @@ public partial class LayoutPageView : Grid
             Slots.Add(slot);
         }
 
+        MachineSlot.SyncAddressHints(Slots);
         MachineSlot.SyncLocalLayoutIndices(Slots);
         RemoteBindingHelper.ApplyToSlots(Slots, AppHost!.Settings);
         Selected = null;
@@ -1455,6 +1483,7 @@ public partial class LayoutPageView : Grid
     internal static void SwapSlotData(MachineSlot a, MachineSlot b)
     {
         (a.Name, b.Name) = (b.Name, a.Name);
+        (a.DeviceId, b.DeviceId) = (b.DeviceId, a.DeviceId);
         (a.Enabled, b.Enabled) = (b.Enabled, a.Enabled);
         (a.IsLocal, b.IsLocal) = (b.IsLocal, a.IsLocal);
         (a.ResolvedIp, b.ResolvedIp) = (b.ResolvedIp, a.ResolvedIp);
@@ -1562,8 +1591,10 @@ public partial class LayoutPageView : Grid
         MachineSlot.SyncLocalLayoutIndices(Slots);
         foreach (var st in AppHost!.Connections.GetConfiguredPeerStatuses())
         {
-            var slot = Slots.FirstOrDefault(s =>
-                string.Equals(s.Name, st.Name, StringComparison.OrdinalIgnoreCase));
+            // 同名两台按身份键各刷各的，名字只在没有 Id 的旧配置下兜底
+            var key = string.IsNullOrWhiteSpace(st.PeerId) ? st.Name : st.PeerId;
+            var slot = Slots.FirstOrDefault(s => string.Equals(s.DeviceId, key, StringComparison.OrdinalIgnoreCase))
+                       ?? Slots.FirstOrDefault(s => string.Equals(s.Name, st.Name, StringComparison.OrdinalIgnoreCase));
             if (slot == null) continue;
             slot.OutboundOk = st.Outbound;
             slot.InboundOk = st.Inbound;
@@ -1571,6 +1602,8 @@ public partial class LayoutPageView : Grid
                 slot.ResolvedIp = st.DiscoveredIp;
             slot.RefreshStatus();
         }
+
+        MachineSlot.SyncAddressHints(Slots);
 
         // 拖拽中重建会清掉 Translation，表现为「按住一会儿拖影没了」
         if (_matrixTouchSlot != null)

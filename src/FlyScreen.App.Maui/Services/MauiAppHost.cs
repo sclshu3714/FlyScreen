@@ -1018,11 +1018,28 @@ public sealed class MauiAppHost : IAsyncDisposable
         string? hotkeyExit = null,
         string? uiTheme = null,
         string? uiLanguage = null,
-        int edgeCrossMode = 0)
+        int edgeCrossMode = 0,
+        IReadOnlyList<string>? slotIds = null)
     {
         Settings.SecurityKey = securityKey.Trim();
-        Settings.MachineSlots = slots.Select(s => s.Trim()).ToList();
-        while (Settings.MachineSlots.Count < 4) Settings.MachineSlots.Add("");
+        var prevSlotNames = Settings.MachineSlots.ToList();
+        var prevSlotIds = Settings.MachineSlotIds.ToList();
+        var newSlotNames = slots.Select(s => s.Trim()).ToList();
+        while (newSlotNames.Count < 4) newSlotNames.Add("");
+        Settings.MachineSlots = newSlotNames;
+        // 身份列跟着重算：同名两台各自绑定各自的设备 Id，交换格位也不会串
+        var newSlotIds = FlyScreen.Models.AppSettings.ReconcileSlotIds(prevSlotNames, prevSlotIds, newSlotNames);
+        if (slotIds is { Count: > 0 })
+        {
+            for (var i = 0; i < newSlotIds.Count && i < slotIds.Count; i++)
+            {
+                var id = (slotIds[i] ?? "").Trim();
+                if (id.Length > 0) newSlotIds[i] = id;
+            }
+        }
+
+        while (newSlotIds.Count < newSlotNames.Count) newSlotIds.Add("");
+        Settings.MachineSlotIds = newSlotIds;
         Settings.TwoRow = twoRow;
         Settings.TcpPort = tcpPort;
         Settings.UdpPort = udpPort;

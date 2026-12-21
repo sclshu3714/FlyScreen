@@ -103,9 +103,15 @@
                     </Grid>
                     <Control Grid.Row="1" Template="{StaticResource PcIconTemplate}"
                      HorizontalAlignment="Center" Margin="0,0,0,6"/>
-                    <ui:TextBlock Grid.Row="2" Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
-                       TextAlignment="Center" TextTrimming="CharacterEllipsis"
-                       ToolTip="{Binding CardTitle}"/>
+                    <StackPanel Grid.Row="2" HorizontalAlignment="Center">
+                        <ui:TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
+                           TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding CardTitle}"/>
+                        <ui:TextBlock Text="{Binding AddressHint}" FontSize="9" Margin="0,1,0,0"
+                           Foreground="{DynamicResource Muted}" TextAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding AddressHint}"
+                           Visibility="{Binding HasAddressHint, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
                     <Grid Grid.Row="3" Margin="0,4,0,0" HorizontalAlignment="Center">
                         <TextBlock Text="{Binding CardStatus}"
                                    FontWeight="SemiBold" FontSize="11" TextAlignment="Center">
@@ -179,6 +185,10 @@
                         </Grid>
                         <ui:TextBlock Text="{Binding CardTitle}" FontSize="13" FontWeight="SemiBold"
                          TextAlignment="Left" TextTrimming="CharacterEllipsis" ToolTip="{Binding CardTitle}"/>
+                        <ui:TextBlock Text="{Binding AddressHint}" FontSize="9" Margin="0,1,0,0"
+                         TextAlignment="Left" Foreground="{DynamicResource Muted}"
+                         TextTrimming="CharacterEllipsis" ToolTip="{Binding AddressHint}"
+                         Visibility="{Binding HasAddressHint, Converter={StaticResource BoolToVis}}"/>
                         <Grid Margin="0,3,0,0" HorizontalAlignment="Left">
                             <TextBlock Text="{Binding CardStatus}"
                                        FontWeight="SemiBold" FontSize="11" TextAlignment="Left">

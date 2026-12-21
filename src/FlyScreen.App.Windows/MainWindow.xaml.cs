@@ -1445,7 +1445,10 @@ internal async void ToolsImport_Click(object sender, RoutedEventArgs e)
             name = string.IsNullOrWhiteSpace(name) ? "" : name.Trim();
             var slot = _slots[i];
             var isLocal = string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
+            // 该格身份键：同名两台靠它各自取状态与穿边目标
+            var peerId = s.SlotPeerId(i);
             slot.Name = name;
+            slot.DeviceId = isLocal ? "" : (peerId.Length > 0 ? peerId : name);
             slot.Enabled = !string.IsNullOrWhiteSpace(name);
             slot.IsLocal = isLocal;
             slot.ResolvedIp = "";
@@ -1459,7 +1462,7 @@ internal async void ToolsImport_Click(object sender, RoutedEventArgs e)
             {
                 if (!string.IsNullOrEmpty(name))
                 {
-                    var st = _host.Connections.GetPeerStatus(name);
+                    var st = _host.Connections.GetPeerStatus(slot.DeviceId);
                     slot.OutboundOk = st.Outbound;
                     slot.InboundOk = st.Inbound;
                     if (!string.IsNullOrEmpty(st.DiscoveredIp))
@@ -1480,6 +1483,8 @@ internal async void ToolsImport_Click(object sender, RoutedEventArgs e)
                 slot.RefreshStatus();
             }
         }
+
+        MachineSlot.SyncAddressHints(_slots);
 
         ApplyLayoutGrid();
         RefreshPositionLabels();
@@ -3712,6 +3717,7 @@ internal void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArg
     private static void SwapSlotData(MachineSlot a, MachineSlot b)
     {
         (a.Name, b.Name) = (b.Name, a.Name);
+        (a.DeviceId, b.DeviceId) = (b.DeviceId, a.DeviceId);
         (a.Enabled, b.Enabled) = (b.Enabled, a.Enabled);
         (a.IsLocal, b.IsLocal) = (b.IsLocal, a.IsLocal);
         (a.ResolvedIp, b.ResolvedIp) = (b.ResolvedIp, a.ResolvedIp);
@@ -3881,6 +3887,7 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
 
         var name = slot.Name;
         slot.Name = "";
+        slot.DeviceId = "";
         slot.Enabled = false;
         slot.IsLocal = false;
         slot.ResolvedIp = "";
@@ -3908,7 +3915,10 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
             return;
         }
 
-        if (_slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase)))
+        var peerId = PeerId.For(peer.DeviceId, peer.MachineName);
+        if (_slots.Any(s => string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
+            || (!PeerId.IsDeviceKey(peerId)
+                && _slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase))))
         {
             StatusText.Text = $"{peer.MachineName} 已在布局中";
             return;
@@ -3923,6 +3933,7 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
 
         empty.Enabled = true;
         empty.Name = peer.MachineName;
+        empty.DeviceId = PeerId.For(peer.DeviceId, peer.MachineName);
         empty.ResolvedIp = peer.Ip;
         empty.IsLocal = false;
         empty.OutboundOk = false;
@@ -3938,10 +3949,16 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
     private void PersistSlots()
     {
         var s = _host.Settings;
-        s.MachineSlots = _slots
+        var names = _slots
             .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : x.Name.Trim())
             .ToList();
-        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
+        var ids = _slots
+            .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : (x.DeviceId ?? "").Trim())
+            .ToList();
+        while (names.Count < 4) names.Add("");
+        while (ids.Count < names.Count) ids.Add("");
+        s.MachineSlots = names;
+        s.MachineSlotIds = ids;
         s.EnsureLocalMachineSlot();
         s.Save();
         SyncSlotLocalFlags();

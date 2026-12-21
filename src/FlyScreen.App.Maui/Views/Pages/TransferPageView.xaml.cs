@@ -854,7 +854,8 @@ public partial class TransferPageView : Grid
             return;
         }
 
-        TryAddPeer(Host!._discovery[0].MachineName);
+        var first = Host!._discovery[0];
+        TryAddPeer(first.MachineName, first.DeviceId, first.Ip);
     }
 
     internal void RemovePeer_Clicked(object? sender, EventArgs e)
@@ -902,7 +903,9 @@ public partial class TransferPageView : Grid
         }
     }
 
-    internal void TryAddPeer(string name)
+    internal void TryAddPeer(string name) => TryAddPeer(name, null, null);
+
+    internal void TryAddPeer(string name, string? deviceId, string? ip)
     {
         if (Host!._host.Connections.IsLayoutIneligiblePeer(name))
         {
@@ -910,7 +913,11 @@ public partial class TransferPageView : Grid
             return;
         }
 
-        if (Host!.PageBasic.Slots.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+        // 同名两台各按设备 Id 各占一格；没有设备 Id 的旧端才退回按名字判重
+        var peerId = FlyScreen.Services.Network.PeerId.For(deviceId, name);
+        if (Host!.PageBasic.Slots.Any(s => string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
+            || (!FlyScreen.Services.Network.PeerId.IsDeviceKey(peerId)
+                && Host!.PageBasic.Slots.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))))
         {
             Host!.StatusLabel.Text = $"{name} 已在布局中";
             return;
@@ -924,9 +931,12 @@ public partial class TransferPageView : Grid
         }
 
         empty.Name = name;
+        empty.DeviceId = peerId;
+        if (!string.IsNullOrWhiteSpace(ip)) empty.ResolvedIp = ip!;
         empty.Enabled = true;
         empty.IsLocal = false;
         empty.RefreshStatus();
+        MachineSlot.SyncAddressHints(Host!.PageBasic.Slots);
         PersistSlotsFromUi();
         Host!._host.Connections.ArmLayoutJoin(name);
         Host!.PageBasic.RebuildMatrix();
@@ -939,8 +949,11 @@ public partial class TransferPageView : Grid
     internal void PersistSlotsFromUi()
     {
         var slots = Host!.PageBasic.Slots.Select(s => s.Name?.Trim() ?? "").ToList();
+        var ids = Host!.PageBasic.Slots.Select(s => (s.DeviceId ?? "").Trim()).ToList();
         while (slots.Count < 4) slots.Add("");
+        while (ids.Count < slots.Count) ids.Add("");
         Host!._host.Settings.MachineSlots = slots;
+        Host!._host.Settings.MachineSlotIds = ids;
         Host!._host.Settings.EnsureLocalMachineSlot();
         Host!._host.Settings.Save();
     }

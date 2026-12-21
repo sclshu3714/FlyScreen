@@ -246,7 +246,8 @@ public partial class OptionsPageView : ScrollView
             HotkeyExitEntry.Text,
             theme,
             lang,
-            ReadEdgeCrossModeUi());
+            ReadEdgeCrossModeUi(),
+            Host!.PageBasic.Slots.Select(s => s.DeviceId ?? "").ToList());
 
             Loc.SetCulture(lang);
             UiWallpaperStore.ApplyThemePolicy(

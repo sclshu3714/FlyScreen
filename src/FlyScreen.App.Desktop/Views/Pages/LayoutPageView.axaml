@@ -97,6 +97,10 @@
                     <ui:TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="SemiBold"
                                TextAlignment="Center" TextTrimming="CharacterEllipsis"
                                IsHitTestVisible="False"/>
+                    <ui:TextBlock Text="{Binding AddressHint}" FontSize="9" Margin="0,1,0,0"
+                               Foreground="{DynamicResource Muted}" TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis" IsHitTestVisible="False"
+                               IsVisible="{Binding HasAddressHint}"/>
                     <Panel HorizontalAlignment="Center">
                       <TextBlock Text="{Binding CardStatus}"
                                  FontFamily="Segoe UI Variable, Segoe UI, Microsoft YaHei UI"

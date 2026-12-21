@@ -984,9 +984,11 @@ public partial class MainWindow : Window
             var name = i < s.MachineSlots.Count ? s.MachineSlots[i] : "";
             name = string.IsNullOrWhiteSpace(name) ? "" : name.Trim();
             var slot = _slots[i];
+            var isLocal = string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
             slot.Name = name;
+            slot.DeviceId = isLocal ? "" : s.SlotPeerId(i);
             slot.Enabled = !string.IsNullOrWhiteSpace(name);
-            slot.IsLocal = string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase);
+            slot.IsLocal = isLocal;
             if (slot.IsLocal)
             {
                 slot.OutboundOk = true;
@@ -994,7 +996,7 @@ public partial class MainWindow : Window
             }
             else if (!string.IsNullOrEmpty(name))
             {
-                var st = _host.Connections.GetPeerStatus(name);
+                var st = _host.Connections.GetPeerStatus(slot.DeviceId);
                 slot.OutboundOk = st.Outbound;
                 slot.InboundOk = st.Inbound;
                 if (!string.IsNullOrEmpty(st.DiscoveredIp))
@@ -1010,6 +1012,7 @@ public partial class MainWindow : Window
             slot.RefreshStatus();
         }
 
+        MachineSlot.SyncAddressHints(_slots);
         MachineSlot.SyncLocalLayoutIndices(_slots);
         ApplyLayoutGrid();
         RefreshSlotBoundRemotes();
@@ -3497,6 +3500,7 @@ public partial class MainWindow : Window
     private static void SwapSlotData(MachineSlot a, MachineSlot b)
     {
         (a.Name, b.Name) = (b.Name, a.Name);
+        (a.DeviceId, b.DeviceId) = (b.DeviceId, a.DeviceId);
         (a.Enabled, b.Enabled) = (b.Enabled, a.Enabled);
         (a.IsLocal, b.IsLocal) = (b.IsLocal, a.IsLocal);
         (a.ResolvedIp, b.ResolvedIp) = (b.ResolvedIp, a.ResolvedIp);
@@ -3548,6 +3552,7 @@ public partial class MainWindow : Window
 
         var name = slot.Name;
         slot.Name = "";
+        slot.DeviceId = "";
         slot.Enabled = false;
         slot.IsLocal = false;
         slot.ResolvedIp = "";
@@ -3575,7 +3580,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase)))
+        var peerId = PeerId.For(peer.DeviceId, peer.MachineName);
+        if (_slots.Any(s => string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
+            || (!PeerId.IsDeviceKey(peerId)
+                && _slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase))))
         {
             StatusText.Text = $"{peer.MachineName} 已在布局中";
             return;
@@ -3590,6 +3598,7 @@ public partial class MainWindow : Window
 
         empty.Enabled = true;
         empty.Name = peer.MachineName;
+        empty.DeviceId = peerId;
         empty.ResolvedIp = peer.Ip;
         empty.IsLocal = false;
         empty.OutboundOk = false;
@@ -3605,10 +3614,16 @@ public partial class MainWindow : Window
     private void PersistSlots()
     {
         var s = _host.Settings;
-        s.MachineSlots = _slots
+        var names = _slots
             .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : x.Name.Trim())
             .ToList();
-        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
+        var ids = _slots
+            .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : (x.DeviceId ?? "").Trim())
+            .ToList();
+        while (names.Count < 4) names.Add("");
+        while (ids.Count < names.Count) ids.Add("");
+        s.MachineSlots = names;
+        s.MachineSlotIds = ids;
         s.EnsureLocalMachineSlot();
         s.Save();
         SyncSlotLocalFlags();
@@ -3828,6 +3843,7 @@ public partial class MainWindow : Window
             {
                 Index = i,
                 Name = string.IsNullOrWhiteSpace(name) ? "" : name,
+                DeviceId = isLocal ? "" : s.SlotPeerId(i),
                 Enabled = !string.IsNullOrWhiteSpace(name),
                 IsLocal = isLocal,
                 StatusText = isLocal
@@ -3835,6 +3851,8 @@ public partial class MainWindow : Window
                     : (string.IsNullOrWhiteSpace(name) ? Loc.T("Slot.Disconnected") : Loc.T("Slot.RetryConnect"))
             });
         }
+
+        MachineSlot.SyncAddressHints(_slots);
 
         PageSecurity.SecurityKeyBox.IsPasswordRevealed = false;
         ApplyLayoutGrid();

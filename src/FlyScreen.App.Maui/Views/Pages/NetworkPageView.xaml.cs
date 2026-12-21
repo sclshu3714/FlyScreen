@@ -661,7 +661,7 @@ public partial class NetworkPageView : Grid
                     Host!.StatusLabel.Text = string.Format(Loc.T("Net.LocatedSlot"), item.LayoutPositionLabel);
                 }
                 else if (item.Peer != null)
-                    Host!.PageTransfer.TryAddPeer(item.Peer.MachineName);
+                    Host!.PageTransfer.TryAddPeer(item.Peer.MachineName, item.DeviceId, item.Peer.Ip);
                 break;
             case DeviceInventoryItem.KindRemote:
             case DeviceInventoryItem.KindService:
