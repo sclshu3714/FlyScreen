@@ -3669,16 +3669,43 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>按槽位绑定的身份键重取链路状态（低频自愈，不依赖 PeerLinkChanged 的事件名）。</summary>
+    private void RefreshSlotLinkStatuses()
+    {
+        foreach (var slot in _slots)
+        {
+            if (slot.IsLocal || string.IsNullOrWhiteSpace(slot.Name)) continue;
+            var key = string.IsNullOrWhiteSpace(slot.DeviceId) ? slot.Name : slot.DeviceId;
+            var st = _host.Connections.GetPeerStatus(key);
+            // 槽位绑的 DeviceId 可能是这台机器换 Id 前的旧值：按 Id 查不到时退回按名字查，避免自愈反而刷成「未连接」
+            if (!st.Outbound && !st.Inbound && !string.Equals(key, slot.Name, StringComparison.OrdinalIgnoreCase))
+                st = _host.Connections.GetPeerStatus(slot.Name);
+            if (slot.OutboundOk == st.Outbound && slot.InboundOk == st.Inbound
+                && (string.IsNullOrEmpty(st.DiscoveredIp) || slot.ResolvedIp == st.DiscoveredIp))
+                continue;
+            slot.OutboundOk = st.Outbound;
+            slot.InboundOk = st.Inbound;
+            if (!string.IsNullOrEmpty(st.DiscoveredIp))
+                slot.ResolvedIp = st.DiscoveredIp;
+            slot.RefreshStatus();
+        }
+    }
+
     private void OnPeerLinkChanged(string name, bool outbound, bool inbound)
     {
         Dispatcher.UIThread.Post(() =>
         {
             var slot = _slots.FirstOrDefault(s =>
                 string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+            // 链路事件也可能按身份键（dev:{id}）发布：再按槽位绑定身份兜一次
+            slot ??= _slots.FirstOrDefault(s =>
+                !string.IsNullOrWhiteSpace(s.DeviceId)
+                && string.Equals(s.DeviceId, name, StringComparison.OrdinalIgnoreCase));
             if (slot == null) return;
             slot.OutboundOk = outbound;
             slot.InboundOk = inbound;
-            var ip = _host.Connections.Discovery.FindIp(name);
+            var lookup = string.IsNullOrWhiteSpace(slot.Name) ? name : slot.Name;
+            var ip = _host.Connections.Discovery.FindIp(lookup);
             if (ip != null) slot.ResolvedIp = ip;
         });
     }
@@ -4052,7 +4079,12 @@ public partial class MainWindow : Window
         PlatformStatusText.Text = _host.PlatformStatusLine;
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _refreshTimer.Tick += (_, _) => PlatformStatusText.Text = _host.PlatformStatusLine;
+        // 顺带做槽位状态自愈：链路可能由对端先建立，事件名对不上时卡片会长期停在「未连接」
+        _refreshTimer.Tick += (_, _) =>
+        {
+            PlatformStatusText.Text = _host.PlatformStatusLine;
+            RefreshSlotLinkStatuses();
+        };
         _refreshTimer.Start();
 
         HideTrayBtn.IsVisible = _host.SupportsTray;

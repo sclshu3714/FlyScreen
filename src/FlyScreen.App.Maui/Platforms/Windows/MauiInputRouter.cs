@@ -65,6 +65,9 @@ public sealed class MauiInputRouter : IDisposable
     private int _edgeStickSide;
     private long _edgeStickTick;
     private long _lastEdgeDiagTick;
+    /// <summary>远端出边（跨屏后回本机）失败原因节流。</summary>
+    private long _remoteExitLogTick;
+    private string _remoteExitLogKey = "";
     private readonly RemoteKeyboardState _forwardedKeys = new();
     private Thread? _hookThread;
     private int _hookThreadId;
@@ -953,6 +956,19 @@ public sealed class MauiInputRouter : IDisposable
            && _edgeStickTick > 0
            && Environment.TickCount64 - _edgeStickTick >= EdgeStickAdmitMs;
 
+    /// <summary>远端出边（跨屏后回到本机）失败原因：同一原因 1.2 秒只记一次。</summary>
+    private void LogRemoteExit(string stage, string detail)
+    {
+        var key = stage + "|" + detail;
+        var now = Environment.TickCount64;
+        if (string.Equals(key, _remoteExitLogKey, StringComparison.Ordinal)
+            && now - _remoteExitLogTick < 1200)
+            return;
+        _remoteExitLogKey = key;
+        _remoteExitLogTick = now;
+        AppLog.Info($"远端出边未通过：{stage}；{detail} activePeer={_activePeer} peerSide={_peerSide}");
+    }
+
     private void MaybeLogEdgeBlocked(bool onEdge, bool pauseExtend, bool easyOff = false, bool cooldown = false,
         bool fullscreen = false)
     {
@@ -1201,7 +1217,9 @@ public sealed class MauiInputRouter : IDisposable
 
             // 该格自己的身份键（同名两台各到自己那台）
             var key = _settings.SlotPeerId(i);
-            slots[i] = ResolveEdgePeerNameForInput(key.Length > 0 ? key : name);
+            // 本机槽位永远存机器名：从对端穿回来时靠 IsLocalMachine(名字) 认领本机，
+            // 存成 dev:{id} 会让「回到本机」被判成「不可达对端」而卡在远端出不去。
+            slots[i] = IsLocalMachine(name) ? name : ResolveEdgePeerNameForInput(key.Length > 0 ? key : name);
         }
 
         _slots = slots;
@@ -1285,6 +1303,14 @@ public sealed class MauiInputRouter : IDisposable
                && string.Equals(name, env, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>该格是不是本机：机器名直接比，身份键（dev:{id}）先解析成显示名再比。</summary>
+    private bool IsLocalSlot(string? key)
+    {
+        if (IsLocalMachine(key)) return true;
+        if (string.IsNullOrWhiteSpace(key) || !PeerId.IsDeviceKey(key)) return false;
+        return IsLocalMachine(_connections.DisplayNameOf(key));
+    }
+
     /// <summary>距虚拟桌面外缘 ≤ margin 像素（用于提前挂拖放接收条，又不干扰中央拖影）。</summary>
     private static bool NearVirtualEdge(int x, int y, int screenL, int screenT, int screenW, int screenH, int margin = 28)
     {
@@ -1322,7 +1348,7 @@ public sealed class MauiInputRouter : IDisposable
 
         bool IsValidPeer(string? name) =>
             !string.IsNullOrWhiteSpace(name)
-            && !IsLocalMachine(name)
+            && !IsLocalSlot(name)
             && _connections.IsPeerEdgeMouseCapable(name!)
             && IsEdgeCrossExcluded?.Invoke(name!) != true;
 
@@ -1430,6 +1456,10 @@ public sealed class MauiInputRouter : IDisposable
             var onGeomEdge = _remoteCursor.Nx <= 0 || _remoteCursor.Nx >= 1
                 || (_settings.TwoRow && (_remoteCursor.Ny <= 0 || _remoteCursor.Ny >= 1));
             _edgeGate.Observe(cx0, cy0, onGeomEdge, now);
+            // 远端出边失败的每一段都留痕：只靠代码推理已经排除了三轮，必须以运行时数据为准
+            LogRemoteExit("未达出界阈值", $"nx={_remoteCursor.Nx:F3} ny={_remoteCursor.Ny:F3} " +
+                                          $"dx={dx} dy={dy} sticky={_remoteCursor.EntryStickyEnabled} " +
+                                          $"mode={_edgeGate.Mode}");
             return false;
         }
 
@@ -1446,7 +1476,11 @@ public sealed class MauiInputRouter : IDisposable
 
         var slots = GetLayoutSlots();
         var activeIdx = FindSlotIndex(slots, _activePeer);
-        if (activeIdx < 0) return false;
+        if (activeIdx < 0)
+        {
+            LogRemoteExit("当前对端不在布局格内", $"activePeer={_activePeer} slots=[{string.Join(",", slots)}]");
+            return false;
+        }
 
         var horizontal = dirH != 0;
         var dir = horizontal ? dirH : dirV;
@@ -1454,13 +1488,16 @@ public sealed class MauiInputRouter : IDisposable
 
         if (string.IsNullOrWhiteSpace(next))
         {
+            LogRemoteExit("出边方向没有邻居格", $"dirH={dirH} dirV={dirVSide} activeIdx={activeIdx} " +
+                                                $"slots=[{string.Join(",", slots)}]");
             _remoteCursor.ClampInside();
             return false;
         }
 
         var (vx, vy) = _remoteCursor.Clamped01();
-        if (IsLocalMachine(next))
+        if (IsLocalSlot(next))
         {
+            AppLog.Info($"远端出边 → 回到本机 dirH={dirH} dirV={dirVSide} activeIdx={activeIdx}");
             // 远端往右出 → 进本机左边；远端往左出 → 进本机右边
             _peerSide = dirH != 0 ? -dirH : -dirVSide;
             if (dirH != 0)
@@ -1473,6 +1510,9 @@ public sealed class MauiInputRouter : IDisposable
 
         if (!_connections.IsPeerEdgeMouseCapable(next) || IsEdgeCrossExcluded?.Invoke(next) == true)
         {
+            LogRemoteExit("邻居不能接收穿边", $"next={next} reachable={_connections.IsPeerReachable(next)} " +
+                                              $"edgeCap={_connections.PeerSupports(next, PeerCaps.EdgeMouse)} " +
+                                              $"excluded={IsEdgeCrossExcluded?.Invoke(next) == true}");
             _remoteCursor.ClampInside();
             return false;
         }
@@ -1490,9 +1530,11 @@ public sealed class MauiInputRouter : IDisposable
     /// </summary>
     private string? FindOccupiedNeighborOf(string?[] slots, int fromIndex, bool horizontal, int dir)
     {
-        _ = slots;
-        var physical = LayoutEdge.Neighbor(_settings, fromIndex, horizontal, dir);
-        return physical == null ? null : ResolveEdgePeerNameForInput(physical);
+        // 必须用已解析的 slots：本机格已归一成机器名、对端格可能是投影改写名。
+        // 早先这里回到 settings 重取 LayoutEdge.Neighbor(settings,…) → 拿到的是 dev:{id} 身份键，
+        // 「回到本机」就被判成「不可达对端」而卡在远端，这是跨屏后回不来的直接原因。
+        var key = LayoutEdge.Neighbor(slots, _settings.TwoRow, _settings.WrapMouse, fromIndex, horizontal, dir);
+        return key == null ? null : ResolveEdgePeerNameForInput(key);
     }
 
     /// <summary>

@@ -63,6 +63,9 @@ public sealed class InputRouter : IDisposable
     private bool _hookLeftDown;
     private int _edgeStickSide;
     private long _edgeStickTick;
+    /// <summary>穿边被拒的诊断节流：同一条原因 1.5 秒内只记一次，避免刷屏。</summary>
+    private long _edgeRejectTick;
+    private string _edgeRejectKey = "";
     private const int EdgeStickAdmitMs = 80;
     /// <summary>已转发到对端仍处于 Down 的按键（离开/断线时补 KeyUp）。</summary>
     private readonly RemoteKeyboardState _forwardedKeys = new();
@@ -1110,7 +1113,9 @@ public sealed class InputRouter : IDisposable
 
             // 用该格自己的身份键（同名两台穿边各到自己那台）；旧配置无绑定键时即机器名
             var key = _settings.SlotPeerId(i);
-            slots[i] = ResolveEdgePeerNameForInput(key.Length > 0 ? key : name);
+            // 本机槽位永远存机器名：从对端穿回来时靠 IsLocalMachine(名字) 认领本机，
+            // 存成 dev:{id} 会让「回到本机」被判成「不可达对端」而卡在远端出不去。
+            slots[i] = IsLocalMachine(name) ? name : ResolveEdgePeerNameForInput(key.Length > 0 ? key : name);
         }
 
         return slots;
@@ -1195,6 +1200,14 @@ public sealed class InputRouter : IDisposable
                && string.Equals(name, env, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>该格是不是本机：机器名直接比，身份键（dev:{id}）先解析成显示名再比。</summary>
+    private bool IsLocalSlot(string? key)
+    {
+        if (IsLocalMachine(key)) return true;
+        if (string.IsNullOrWhiteSpace(key) || !PeerId.IsDeviceKey(key)) return false;
+        return IsLocalMachine(_connections.DisplayNameOf(key));
+    }
+
     /// <summary>距虚拟桌面外缘 ≤ margin 像素（用于提前挂拖放接收条，又不干扰中央拖影）。</summary>
     private static bool NearVirtualEdge(int x, int y, int screenL, int screenT, int screenW, int screenH, int margin = 28)
     {
@@ -1229,11 +1242,23 @@ public sealed class InputRouter : IDisposable
         var localIdx = FindLocalSlotIndex(slots);
         if (localIdx < 0) return false;
 
-        bool IsValidPeer(string? name) =>
-            !string.IsNullOrWhiteSpace(name)
-            && !IsLocalMachine(name)
-            && _connections.IsPeerEdgeMouseCapable(name!)
-            && IsEdgeCrossExcluded?.Invoke(name!) != true;
+        bool IsValidPeer(string? name, int side)
+        {
+            if (!string.IsNullOrWhiteSpace(name)
+                && !IsLocalSlot(name)
+                && _connections.IsPeerEdgeMouseCapable(name!)
+                && IsEdgeCrossExcluded?.Invoke(name!) != true)
+                return true;
+
+            // 拒绝原因必须留痕：单向穿边（能出去回不来）只能靠这条日志区分是「链路/能力缺失」还是「被投影排除」
+            if (string.IsNullOrWhiteSpace(name)) LogEdgeReject(side, "邻居槽位为空");
+            else if (IsLocalSlot(name)) LogEdgeReject(side, $"邻居是本机 {name}");
+            else if (!_connections.IsPeerEdgeMouseCapable(name))
+                LogEdgeReject(side, $"邻居 {name} 无穿边能力 reachable={_connections.IsPeerReachable(name)} " +
+                                    $"edgeCap={_connections.PeerSupports(name, PeerCaps.EdgeMouse)}");
+            else LogEdgeReject(side, $"邻居 {name} 被扩展屏/投影排除");
+            return false;
+        }
 
         var nx = screenW <= 1 ? 0.5 : Math.Clamp((x - screenL) / (double)(screenW - 1), 0, 1);
         var ey = entryY;
@@ -1244,7 +1269,7 @@ public sealed class InputRouter : IDisposable
         if (x <= screenL && (x <= _lastX || EdgeStickReady(-1)))
         {
             var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: true, dir: -1);
-            if (IsValidPeer(name) && _edgeGate.TryAdmit(-1, now))
+            if (IsValidPeer(name, -1) && _edgeGate.TryAdmit(-1, now))
             {
                 peer = name;
                 peerSide = -1;
@@ -1259,7 +1284,7 @@ public sealed class InputRouter : IDisposable
         if (x >= right && (x >= _lastX || EdgeStickReady(1)))
         {
             var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: true, dir: +1);
-            if (IsValidPeer(name) && _edgeGate.TryAdmit(1, now))
+            if (IsValidPeer(name, 1) && _edgeGate.TryAdmit(1, now))
             {
                 peer = name;
                 peerSide = 1;
@@ -1276,7 +1301,7 @@ public sealed class InputRouter : IDisposable
             if (y <= screenT && (y <= _lastY || EdgeStickReady(-2)))
             {
                 var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: false, dir: -1);
-                if (IsValidPeer(name) && _edgeGate.TryAdmit(-2, now))
+                if (IsValidPeer(name, -2) && _edgeGate.TryAdmit(-2, now))
                 {
                     peer = name;
                     peerSide = -2;
@@ -1291,7 +1316,7 @@ public sealed class InputRouter : IDisposable
             if (y >= bottom && (y >= _lastY || EdgeStickReady(2)))
             {
                 var name = FindOccupiedNeighborOf(slots, localIdx, horizontal: false, dir: +1);
-                if (IsValidPeer(name) && _edgeGate.TryAdmit(2, now))
+                if (IsValidPeer(name, 2) && _edgeGate.TryAdmit(2, now))
                 {
                     peer = name;
                     peerSide = 2;
@@ -1327,6 +1352,16 @@ public sealed class InputRouter : IDisposable
             _edgeStickSide = side;
             _edgeStickTick = Environment.TickCount64;
         }
+    }
+
+    private void LogEdgeReject(int side, string reason)
+    {
+        var key = side + "|" + reason;
+        var now = Environment.TickCount64;
+        if (string.Equals(key, _edgeRejectKey, StringComparison.Ordinal) && now - _edgeRejectTick < 1500) return;
+        _edgeRejectKey = key;
+        _edgeRejectTick = now;
+        AppLog.Info($"穿边未切换 side={side} 原因：{reason}");
     }
 
     private bool EdgeStickReady(int side)
@@ -1516,7 +1551,12 @@ public sealed class InputRouter : IDisposable
 
         var slots = GetLayoutSlots();
         var activeIdx = FindSlotIndex(slots, _activePeer);
-        if (activeIdx < 0) return false;
+        if (activeIdx < 0)
+        {
+            AppLog.Info($"远端出边未通过：当前对端不在布局格内 activePeer={_activePeer} " +
+                        $"slots=[{string.Join(",", slots)}]");
+            return false;
+        }
 
         var horizontal = dirH != 0;
         var dir = horizontal ? dirH : dirV;
@@ -1524,13 +1564,16 @@ public sealed class InputRouter : IDisposable
 
         if (string.IsNullOrWhiteSpace(next))
         {
+            AppLog.Info($"远端出边未通过：出边方向没有邻居格 dirH={dirH} dirV={dirVSide} " +
+                        $"activeIdx={activeIdx} slots=[{string.Join(",", slots)}]");
             _remoteCursor.ClampInside();
             return false;
         }
 
         var (vx, vy) = _remoteCursor.Clamped01();
-        if (IsLocalMachine(next))
+        if (IsLocalSlot(next))
         {
+            AppLog.Info($"远端出边 → 回到本机 dirH={dirH} dirV={dirVSide}");
             // 远端往右出 → 进本机左边；远端往左出 → 进本机右边
             _peerSide = dirH != 0 ? -dirH : -dirVSide;
             if (dirH != 0)
@@ -1543,6 +1586,10 @@ public sealed class InputRouter : IDisposable
 
         if (!_connections.IsPeerEdgeMouseCapable(next) || IsEdgeCrossExcluded?.Invoke(next) == true)
         {
+            AppLog.Info($"远端出边未通过：邻居不能接收穿边 next={next} " +
+                        $"reachable={_connections.IsPeerReachable(next)} " +
+                        $"edgeCap={_connections.PeerSupports(next, PeerCaps.EdgeMouse)} " +
+                        $"excluded={IsEdgeCrossExcluded?.Invoke(next) == true}");
             _remoteCursor.ClampInside();
             return false;
         }
@@ -1560,9 +1607,11 @@ public sealed class InputRouter : IDisposable
     /// </summary>
     private string? FindOccupiedNeighborOf(string?[] slots, int fromIndex, bool horizontal, int dir)
     {
-        _ = slots;
-        var physical = LayoutEdge.Neighbor(_settings, fromIndex, horizontal, dir);
-        return physical == null ? null : ResolveEdgePeerNameForInput(physical);
+        // 必须用已解析的 slots：本机格已归一成机器名、对端格可能是投影改写名。
+        // 早先这里回到 settings 重取 LayoutEdge.Neighbor(settings,…) → 拿到的是 dev:{id} 身份键，
+        // 「回到本机」就被判成「不可达对端」而卡在远端，这是跨屏后回不来的直接原因。
+        var key = LayoutEdge.Neighbor(slots, _settings.TwoRow, _settings.WrapMouse, fromIndex, horizontal, dir);
+        return key == null ? null : ResolveEdgePeerNameForInput(key);
     }
 
     private async Task SendMouseMoveAsync(string peer, double nx, double ny)

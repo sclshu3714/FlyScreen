@@ -104,11 +104,93 @@ public sealed class DeviceInventoryAddressTests
     [Fact]
     public void Without_measured_addresses_display_falls_back_to_announced_values()
     {
-        // 没有链路（未握手）时不能瞎改：仍按自报/宣告值显示
+        // 没有链路（未握手）时：对端按宣告值显示；本机绝不照抄不是自己网卡的地址
         var ctx = Ctx(physical: "PC-A");
         var rows = Build([Peer("PC-A", "192.168.31.114")], ctx, "199.199.199.101");
 
-        Assert.Equal("199.199.199.101:15155", rows.Single(r => r.IsLocalMachine).Address);
         Assert.Equal("192.168.31.114:15155", rows.Single(r => r.Name == "PC-A").Address);
+        if (NicService.PickBestUsableNic() is not null)
+            Assert.DoesNotContain("199.199.199.101", rows.Single(r => r.IsLocalMachine).Address);
+    }
+
+    [Fact]
+    public void Slot_identity_keeps_one_row_and_drops_relay_endpoint_address()
+    {
+        // 真实现场：本机局域网设备被中继节点代注册，服务快照给的地址是信令端点 172.16.2.84，
+        // 槽位已按 dev:{id} 绑定，链路实测地址 10.10.1.16 —— 只能出一行，地址必须是实测值。
+        const string devId = "dev:138df565e9cf46878090dddfc5b74e79";
+        var ctx = new PeerPathContext
+        {
+            PhysicalLanPeers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PC-B" },
+            VirtualOverlayPeers = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            LocallyHeardEpochs = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            LivePeerAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [devId] = "10.10.1.16"
+            },
+            LiveLocalAddress = "10.10.1.15"
+        };
+        var slots = new List<MachineSlot>
+        {
+            new() { Name = "PC-B", DeviceId = devId, Index = 0, Enabled = true },
+            new() { Name = "THIS-PC", IsLocal = true, Index = 1, Enabled = true }
+        };
+        var endpoints = new List<ConnectionEndpoint>
+        {
+            new()
+            {
+                Kind = ConnectionEndpoint.KindRelay,
+                Address = "172.16.2.84:8443",
+                State = ConnectionEndpoint.StateConnected
+            }
+        };
+
+        var rows = DeviceInventoryBuilder.Build(
+            [Peer("PC-B", "172.16.2.84")],
+            slots,
+            endpoints,
+            [],
+            localMachineName: "THIS-PC",
+            projectingPeerNames: null,
+            localDisplayIp: "199.199.199.101",
+            pathContext: ctx);
+
+        var row = Assert.Single(rows, r => r.Name == "PC-B");
+        Assert.Equal(devId, row.Id);
+        Assert.Equal(DeviceInventoryItem.KindLocal, row.Kind);
+        Assert.Equal("10.10.1.16:15155", row.Address);
+    }
+
+    [Fact]
+    public void Same_name_devices_keep_two_rows_and_hint_ip()
+    {
+        // 同名同 IP 也必须各占一行：靠设备 Id 区分，名称不变，仅在名称下给 IP 小字
+        var ctx = Ctx(physical: "PC-A");
+        var peers = new[]
+        {
+            new DiscoveredPeer
+            {
+                MachineName = "PC-A", DeviceId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                Ip = "10.10.1.21", ObservedIp = "10.10.1.21", TcpPort = 15155, Origin = DiscoveryOrigin.Lan
+            },
+            new DiscoveredPeer
+            {
+                MachineName = "PC-A", DeviceId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                Ip = "10.10.1.22", ObservedIp = "10.10.1.22", TcpPort = 15155, Origin = DiscoveryOrigin.Lan
+            }
+        };
+
+        var rows = DeviceInventoryBuilder.Build(
+            peers, [], [], [],
+            localMachineName: "THIS-PC",
+            projectingPeerNames: null,
+            localDisplayIp: "10.10.1.15",
+            pathContext: ctx);
+
+        var same = rows.Where(r => r.Name == "PC-A").ToList();
+        Assert.Equal(2, same.Count);
+        Assert.All(same, r => Assert.Equal("PC-A", r.Name));
+        Assert.Equal(new[] { "10.10.1.21", "10.10.1.22" },
+            same.Select(r => r.NameHint).OrderBy(x => x, StringComparer.Ordinal).ToArray());
     }
 }

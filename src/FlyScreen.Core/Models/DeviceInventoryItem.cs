@@ -20,6 +20,23 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     private string _name = "";
     public string Name { get => _name; set => Set(ref _name, value); }
 
+    /// <summary>
+    /// 名称下方的小字地址：只有「同名多台」时才填（用 IP 区分是哪一台），其余为空。
+    /// 显示名始终保持原样，不因同名而改写。
+    /// </summary>
+    private string _nameHint = "";
+    public string NameHint
+    {
+        get => _nameHint;
+        set
+        {
+            if (!Set(ref _nameHint, value)) return;
+            Notify(nameof(HasNameHint));
+        }
+    }
+
+    public bool HasNameHint => !string.IsNullOrWhiteSpace(_nameHint);
+
     /// <summary>0=本地 1=远程 2=服务。</summary>
     private int _kind;
     public int Kind
@@ -352,6 +369,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     {
         Id = other.Id;
         Name = other.Name;
+        NameHint = other.NameHint;
         Kind = other.Kind;
         Address = other.Address;
         StatusText = other.StatusText;
@@ -450,6 +468,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     private static bool RowEqual(DeviceInventoryItem x, DeviceInventoryItem y)
         => string.Equals(x.Id, y.Id, StringComparison.Ordinal)
            && string.Equals(x.Name, y.Name, StringComparison.Ordinal)
+           && string.Equals(x.NameHint, y.NameHint, StringComparison.Ordinal)
            && x.Kind == y.Kind
            && string.Equals(x.Address, y.Address, StringComparison.Ordinal)
            && string.Equals(x.StatusText, y.StatusText, StringComparison.Ordinal)

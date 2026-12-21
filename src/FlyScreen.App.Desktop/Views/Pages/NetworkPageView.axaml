@@ -228,7 +228,12 @@
           <DataTemplate x:DataType="models:DeviceInventoryItem">
             <Border Classes="devRow" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10">
               <Grid ColumnDefinitions="1.3*,66,1.1*,1.5*,62">
-                <ui:TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center">
+                  <ui:TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <!-- 同名多台：名称下方小字标 IP，显示名本身不变 -->
+                  <ui:TextBlock Text="{Binding NameHint}" FontSize="10" Foreground="{DynamicResource Muted}"
+                                TextTrimming="CharacterEllipsis" IsVisible="{Binding HasNameHint}"/>
+                </StackPanel>
                 <ui:TextBlock Grid.Column="1" Text="{Binding KindLabel}" VerticalAlignment="Center" FontWeight="SemiBold"
                            Foreground="{DynamicResource Success}"
                            Classes.kindRemote="{Binding IsKindRemote}"

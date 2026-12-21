@@ -109,7 +109,12 @@
                                                     <Grid.Behaviors>
                                                         <helpers:RowHoverBehavior />
                                                     </Grid.Behaviors>
-                                                    <ui:TextBlock Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                    <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center">
+                                                        <ui:TextBlock Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                                                        <!-- 同名多台：名称下方小字标 IP，显示名本身不变 -->
+                                                        <ui:TextBlock Text="{Binding NameHint}" FontSize="10" LineBreakMode="TailTruncation"
+                                                                      TextColor="{DynamicResource Muted}" IsVisible="{Binding HasNameHint}" />
+                                                    </VerticalStackLayout>
                                                     <ui:TextBlock Grid.Column="1" Text="{Binding KindLabel}" FontAttributes="Bold"
                                                        TextColor="{DynamicResource Success}" VerticalOptions="Center">
                                                         <Label.Triggers>

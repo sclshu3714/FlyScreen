@@ -124,6 +124,21 @@ public sealed class DeviceIdentityDistinctRowsTests : IDisposable
     }
 
     [Fact]
+    public void Ledger_absorbs_old_id_row_when_same_name_seen_once()
+    {
+        var ledger = new DeviceLedger(_path);
+        // 旧版本给这台机器记的条目（旧设备 Id、未记录 MAC）
+        ledger.MergeInto([Live("dev:cccccccccccccccccccccccccccccccc", "PC-A", null, "cccccccccccccccccccccccccccccccc")]);
+        Assert.Equal(1, ledger.Count);
+
+        // 重装后设备 Id 变了，同名同地址，且当前只有它一条实时行：应替换旧条目，不该多出一行历史
+        var rows = ledger.MergeInto([Live("dev:dddddddddddddddddddddddddddddddd", "PC-A", null, "dddddddddddddddddddddddddddddddd")]);
+
+        Assert.Equal(1, ledger.Count);
+        Assert.Single(rows, r => r.Name == "PC-A");
+    }
+
+    [Fact]
     public void Ledger_upgrades_legacy_entry_only_when_mac_matches()
     {
         var ledger = new DeviceLedger(_path);

@@ -1,6 +1,7 @@
 using BreadcrumbSegment = FlyScreen.Ui.Navigation.CapsuleBreadcrumbSegment;
 using Controls = FlyScreen.Ui.Controls;
 using FluentWindow = FlyScreen.Ui.Controls.FluentWindow;
+using System.Windows.Threading;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
@@ -42,6 +43,8 @@ public partial class MainWindow : FluentWindow
 
     private readonly AppHost _host;
     private readonly ObservableCollection<MachineSlot> _slots = [];
+    /// <summary>槽位链路状态低频自愈：链路可能由对端先建立，事件名对不上时卡片会长期停在「未连接」。</summary>
+    private DispatcherTimer? _slotStatusTimer;
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
     private string _networkSubPage = "conn"; // conn | devices
@@ -3996,16 +3999,43 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
         }
     }
 
+    /// <summary>按槽位绑定的身份键重取链路状态（低频自愈，不依赖 PeerLinkChanged 的事件名）。</summary>
+    private void RefreshSlotLinkStatuses()
+    {
+        foreach (var slot in _slots)
+        {
+            if (slot.IsLocal || string.IsNullOrWhiteSpace(slot.Name)) continue;
+            var key = string.IsNullOrWhiteSpace(slot.DeviceId) ? slot.Name : slot.DeviceId;
+            var st = _host.Connections.GetPeerStatus(key);
+            // 槽位绑的 DeviceId 可能是这台机器换 Id 前的旧值：按 Id 查不到时退回按名字查，避免自愈反而刷成「未连接」
+            if (!st.Outbound && !st.Inbound && !string.Equals(key, slot.Name, StringComparison.OrdinalIgnoreCase))
+                st = _host.Connections.GetPeerStatus(slot.Name);
+            if (slot.OutboundOk == st.Outbound && slot.InboundOk == st.Inbound
+                && (string.IsNullOrEmpty(st.DiscoveredIp) || slot.ResolvedIp == st.DiscoveredIp))
+                continue;
+            slot.OutboundOk = st.Outbound;
+            slot.InboundOk = st.Inbound;
+            if (!string.IsNullOrEmpty(st.DiscoveredIp))
+                slot.ResolvedIp = st.DiscoveredIp;
+            slot.RefreshStatus();
+        }
+    }
+
     private void OnPeerLinkChanged(string name, bool outbound, bool inbound)
     {
         Dispatcher.Invoke(() =>
         {
             var slot = _slots.FirstOrDefault(s =>
                 string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+            // 链路事件也可能按身份键（dev:{id}）发布：再按槽位绑定身份兜一次
+            slot ??= _slots.FirstOrDefault(s =>
+                !string.IsNullOrWhiteSpace(s.DeviceId)
+                && string.Equals(s.DeviceId, name, StringComparison.OrdinalIgnoreCase));
             if (slot == null) return;
             slot.OutboundOk = outbound;
             slot.InboundOk = inbound;
-            var ip = _host.Connections.Discovery.FindIp(name);
+            var lookup = string.IsNullOrWhiteSpace(slot.Name) ? name : slot.Name;
+            var ip = _host.Connections.Discovery.FindIp(lookup);
             if (ip != null) slot.ResolvedIp = ip;
         });
     }
@@ -4241,6 +4271,14 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
         foreach (var module in ToolService.Instance.Host.All)
             module.StateChanged += () => Dispatcher.BeginInvoke(RefreshToolsPage);
         _host.Connections.PeerLinkChanged += OnPeerLinkChanged;
+        // 卡片状态不能只靠 PeerLinkChanged：链路可能由对端先建立、或事件键是 dev:{id} 而槽位存显示名，
+        // 一旦漏一次卡片就永久停在「未连接」。这里每 2 秒按槽位绑定的身份键重取一次，显示跟着真实链路走。
+        _slotStatusTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(2)
+        };
+        _slotStatusTimer.Tick += (_, _) => RefreshSlotLinkStatuses();
+        _slotStatusTimer.Start();
         // 发现表高频更新：合并到 UI 队列，避免 Clear/Add 与 ListBox 枚举重入抛 Collection was modified
         _host.Connections.Discovery.PeersUpdated += _ => QueueDiscoveryRefresh();
         _host.Connections.ConnectionEndpointsChanged += () => Dispatcher.BeginInvoke(QueueDiscoveryRefresh);

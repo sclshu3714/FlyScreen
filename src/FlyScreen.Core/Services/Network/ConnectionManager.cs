@@ -671,6 +671,39 @@ public sealed class ConnectionManager : IAsyncDisposable
     }
 
     /// <summary>
+    /// 拨号前解析该对端已知的设备 Id：布局槽位绑定 → 发现表宣告 → 现有同名链路。
+    /// 拿不到才返回空串（对端是旧版本、从未宣告设备 Id）。
+    /// </summary>
+    private string ResolveKnownDeviceId(string peerName)
+    {
+        var name = (peerName ?? "").Trim();
+        if (name.Length == 0) return "";
+        if (PeerId.IsDeviceKey(name)) return PeerId.DeviceIdOf(name);
+
+        _settings.EnsureLocalMachineSlot();
+        var index = _settings.FindSlotIndex(name);
+        if (index >= 0)
+        {
+            var slotId = PeerId.DeviceIdOf(_settings.SlotPeerId(index));
+            if (slotId.Length > 0) return slotId;
+        }
+
+        var peer = _discovery.GetPeers().FirstOrDefault(p =>
+            string.Equals((p.MachineName ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
+        var fromDiscovery = (peer?.DeviceId ?? "").Trim().ToLowerInvariant();
+        if (fromDiscovery.Length > 0) return fromDiscovery;
+
+        foreach (var candidate in _links.Values)
+        {
+            if (!string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            var id = candidate.DeviceId.ToLowerInvariant();
+            if (id.Length > 0) return id;
+        }
+
+        return "";
+    }
+
+    /// <summary>
     /// 取/建某个对端的链路。有设备 Id 用 <c>dev:</c> 键；双方都没有设备 Id（旧端）时沿用同名旧链路，
     /// 不会把同一台机器因为不同发现路径拆成两条。
     /// </summary>
@@ -688,11 +721,23 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         if (!PeerId.IsDeviceKey(key))
         {
+            // 只有机器名（本次没拿到设备 Id）时，绝不能另起一条名字键链路：
+            // 已被 PromoteLink 升级成 dev: 键的那条才是同一台机器，必须复用它，
+            // 否则入站按 dev: 登记、出站按名字登记，双方各持半条链路、无限互拨。
+            // 但同名多条时无从判断归属，宁可新建也不能串台。
+            PeerLink? only = null;
+            var count = 0;
             foreach (var candidate in _links.Values)
             {
                 if (!string.Equals(candidate.Name, key, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!string.IsNullOrWhiteSpace(candidate.DeviceId)) continue;
-                return candidate;
+                only = candidate;
+                if (++count > 1) break;
+            }
+
+            if (count == 1 && only is not null)
+            {
+                only.Rename(peerName);
+                return only;
             }
         }
 
@@ -711,9 +756,13 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         if (_links.TryGetValue(target, out var occupied) && !ReferenceEquals(occupied, link))
         {
-            // 目标键已被同设备 Id 的链路占用：把会话并过去，旧键丢弃
+            // 目标键已被同设备 Id 的链路占用：会话必须并过去（或关掉）。
+            // 旧实现只把链路从字典摘掉、会话留在游离对象里继续收包，
+            // 每 2ms 一轮「入站→出站→合并」就把内存和句柄一路推高。
             occupied.Rename(link.Name);
-            _links.TryRemove(link.PeerIdKey, out _);
+            occupied.UpdateRemoteInfo(link.RemoteInfo);
+            if (_links.TryRemove(link.PeerIdKey, out var detached))
+                _ = MergeSessionsAsync(detached, occupied);
             return;
         }
 
@@ -721,6 +770,34 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             link.Rebind(target);
             _links[target] = link;
+        }
+    }
+
+    /// <summary>
+    /// 合并两条同一设备的链路登记：会话交给接管方，接管方已有同槽活会话就关掉来源那条。
+    /// 绝不允许会话脱离链路表继续收包（那是内存与句柄泄漏的直接来源）。
+    /// </summary>
+    private async Task MergeSessionsAsync(PeerLink source, PeerLink target)
+    {
+        try
+        {
+            var sessions = await source.DetachSessionsAsync().ConfigureAwait(false);
+            var moved = 0;
+            for (var i = 0; i < sessions.Length; i++)
+            {
+                var session = sessions[i];
+                if (session is null) continue;
+                if (await target.AdoptAsync(i, session).ConfigureAwait(false))
+                    moved++;
+                else
+                    await session.DisposeAsync().ConfigureAwait(false);
+            }
+
+            AppLog.Info($"链路已合并 {source.Name}：{source.PeerIdKey} → {target.PeerIdKey}，接管 {moved} 条会话");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"链路合并失败 {source.Name}：{ex.Message}");
         }
     }
 
@@ -1332,7 +1409,8 @@ public sealed class ConnectionManager : IAsyncDisposable
             peerId = link.PeerIdKey;
             display = link.Name;
             // 已建连的实测地址优先：同名多台各自只认自己那条链路，发现表按名字取会串到第一台
-            ip = link.RemoteIp;
+            // 经信令中继转发的链路，socket 对端是中继节点而不是设备本身，不能当设备地址展示
+            ip = IsRelayEndpointHost(link.RemoteIp) ? "" : link.RemoteIp;
         }
 
         if (ip.Length == 0) ip = _discovery.FindIp(display);
@@ -1896,7 +1974,10 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         if (ct.IsCancellationRequested) return;
 
-        var link = GetOrAddLink(peerName, null);
+        // 拨号前先把已知设备 Id 解析出来：入站握手是按 dev:{id} 登记链路的，
+        // 这里若仍按机器名建键，两条登记各持半条链路，就成了「入站→回拨→入站」的死循环。
+        var knownDeviceId = ResolveKnownDeviceId(peerName);
+        var link = GetOrAddLink(peerName, knownDeviceId);
         // 已有本端出站则不必再拨。
         // 信令/中继回环入站：复用管道，勿再开第二条抢 WebSocket。
         // 局域网入站：即使对端也在中继房间，仍必须 TCP 回拨，否则布局卡在「仅入站/仅出站」。
@@ -1906,7 +1987,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (IsBogusRelayMasquerade(link.RemoteInfo))
             {
                 await DropPeerAsync(peerName).ConfigureAwait(false);
-                link = GetOrAddLink(peerName, null);
+                link = GetOrAddLink(peerName, knownDeviceId);
             }
             else
                 return;
@@ -3911,9 +3992,24 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         var outbound = link.Outbound is { IsAlive: true };
         var inbound = link.Inbound is { IsAlive: true };
+        // 事件必须带上显示名：布局卡片按机器名匹配，链路键是 dev:{id} 时用键发布会一条都刷不到，
+        // 表现就是「实际已双向连通，卡片却一直显示未连接」。这里只读链路自带的名字，不回调可能加锁的解析。
+        var display = (link.Name ?? "").Trim();
+        if (display.Length == 0)
+            display = PeerId.IsDeviceKey(name) ? PeerId.DeviceIdOf(name) : name;
+        if (string.IsNullOrWhiteSpace(display)) display = name;
+
         if (outbound || inbound)
+        {
             ClearOutboundPause(name);
-        PeerLinkChanged?.Invoke(name, outbound, inbound);
+            if (!string.Equals(display, name, StringComparison.OrdinalIgnoreCase))
+                ClearOutboundPause(display);
+        }
+
+        PeerLinkChanged?.Invoke(display, outbound, inbound);
+        // 仍按原键发一次：部分订阅方（同步/传输）按身份键登记
+        if (!string.Equals(display, name, StringComparison.OrdinalIgnoreCase))
+            PeerLinkChanged?.Invoke(name, outbound, inbound);
         // 邻居变化后刷新 ReachablePeers，供对端投影 Sink 过滤
         ScheduleReachablePeersBroadcast();
     }
@@ -4137,6 +4233,52 @@ public sealed class ConnectionManager : IAsyncDisposable
                 if (ReferenceEquals(Inbound, session)) Inbound = null;
                 if (ReferenceEquals(OutboundBulk, session)) OutboundBulk = null;
                 if (ReferenceEquals(InboundBulk, session)) InboundBulk = null;
+            }
+            finally { _gate.Release(); }
+        }
+
+        /// <summary>摘走全部会话并清空本链路，由调用方负责接管或关闭（合并链路时用）。</summary>
+        public async Task<PeerSession?[]> DetachSessionsAsync()
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var all = new[] { Outbound, Inbound, OutboundBulk, InboundBulk };
+                Outbound = null;
+                Inbound = null;
+                OutboundBulk = null;
+                InboundBulk = null;
+                return all;
+            }
+            finally { _gate.Release(); }
+        }
+
+        /// <summary>
+        /// 按槽位接管会话（0 出站 / 1 入站 / 2 出站 bulk / 3 入站 bulk）。
+        /// 该槽已有活会话时返回 false，由调用方把这条多余的会话关掉。
+        /// </summary>
+        public async Task<bool> AdoptAsync(int slot, PeerSession session)
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                switch (slot)
+                {
+                    case 0 when Outbound is null || !Outbound.IsAlive:
+                        Outbound = session;
+                        return true;
+                    case 1 when Inbound is null || !Inbound.IsAlive:
+                        Inbound = session;
+                        return true;
+                    case 2 when OutboundBulk is null || !OutboundBulk.IsAlive:
+                        OutboundBulk = session;
+                        return true;
+                    case 3 when InboundBulk is null || !InboundBulk.IsAlive:
+                        InboundBulk = session;
+                        return true;
+                    default:
+                        return false;
+                }
             }
             finally { _gate.Release(); }
         }

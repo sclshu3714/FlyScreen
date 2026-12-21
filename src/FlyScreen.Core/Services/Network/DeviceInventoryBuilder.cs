@@ -56,6 +56,9 @@ public static class DeviceInventoryBuilder
         // 宣告网卡是多虚拟网卡机器上的猜测值，可能落到 199.x 之类的虚拟口。
         if (!string.IsNullOrWhiteSpace(paths.LiveLocalAddress))
             localIp = paths.LiveLocalAddress.Trim();
+        // 没有实测、且宣告值根本不是本机任一网卡地址时，退回本机可用网卡，避免显示虚拟/别人的 IP
+        else if (IsUnusableDisplayHost(localIp) || !IsOwnNicAddress(localIp))
+            localIp = PickFallbackLocalIp() ?? localIp;
         var list = new List<DeviceInventoryItem>();
         var peerByName = peerList
             .Where(p => !string.IsNullOrWhiteSpace(p.MachineName))
@@ -155,11 +158,14 @@ public static class DeviceInventoryBuilder
         foreach (var name in localNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
         {
             peerByName.TryGetValue(name, out var peer);
-            var nameKey = PeerId.For(peer?.DeviceId, name);
-            var hasSlot = slotById.TryGetValue(nameKey, out var slotInfo);
+            var isLocal = string.Equals(name, localMachineName, StringComparison.OrdinalIgnoreCase);
+            // 槽位绑定的身份键（dev:{id}）是这台机器最稳的身份：发现包/服务快照缺 Id 时也要用它，
+            // 否则同一台机器会同时出现「local:名字」与「dev:id」两行，台账也各记一条。
+            var hasSlot = slotById.TryGetValue(PeerId.For(peer?.DeviceId, name), out var slotInfo);
             if (!hasSlot) hasSlot = slotByName.TryGetValue(name, out slotInfo);
             var slot = hasSlot ? slotInfo.Slot : null;
-            var isLocal = string.Equals(name, localMachineName, StringComparison.OrdinalIgnoreCase);
+            var deviceId = ResolvePeerDeviceId(isLocal, peer, slot, name, paths);
+            var nameKey = PeerId.For(deviceId, name);
             var inLayout = slot != null;
             var online = peer != null || (inLayout && (slot!.OutboundOk || slot.InboundOk || isLocal));
             if (isLocal) online = true;
@@ -170,14 +176,24 @@ public static class DeviceInventoryBuilder
                 var port = peer is { TcpPort: > 0 } ? peer.TcpPort : 15155;
                 address = $"{localIp}:{port}";
             }
-            else if (peer != null && !string.IsNullOrWhiteSpace(peer.Ip))
+            // 连接配置端点的地址（信令服务/远程配置本身）不是这台设备的地址：
+            // 代注册场景下它会被当成「设备 IP」漏进来，必须弃用后回退到槽位/实测地址。
+            else if (peer != null && !string.IsNullOrWhiteSpace(peer.Ip) && !IsEndpointHost(peer.Ip, endpoints))
                 address = peer.TcpPort > 0 ? $"{peer.Ip}:{peer.TcpPort}" : peer.Ip;
-            else if (inLayout && !string.IsNullOrWhiteSpace(slot!.ResolvedIp))
+            else if (inLayout && !string.IsNullOrWhiteSpace(slot!.ResolvedIp)
+                     && !IsEndpointHost(slot!.ResolvedIp, endpoints))
                 address = slot.ResolvedIp;
 
             // 局域网对端同样以 socket 实测地址为准（对端自报的可能是它选错的虚拟网卡）
             if (!isLocal)
+            {
                 address = WithLiveHost(LiveHostOf(paths, nameKey, name), address);
+                // 原地址（端点/不可用）被丢弃、只剩实测主机时，用对端宣告端口补齐
+                if (peer is { TcpPort: > 0 }
+                    && IPAddress.TryParse(address, out var liveIp)
+                    && liveIp.AddressFamily == AddressFamily.InterNetwork)
+                    address = $"{address}:{peer.TcpPort}";
+            }
 
             var isProjecting = !isLocal && projecting.Contains(name);
 
@@ -190,13 +206,6 @@ public static class DeviceInventoryBuilder
                 : (!string.IsNullOrWhiteSpace(liveHost)
                     ? DeviceAddressSource.Link
                     : DeviceAddressSource.SelfReported);
-            // 设备 Id：握手表里带了就用它；还没握手（只有发现包）也要用宣告的 Id，
-            // 否则同名两台会被「名字+IP」判成同一台。
-            var deviceId = isLocal
-                ? ""
-                : LiveDeviceIdOf(paths, nameKey, name) is { Length: > 0 } liveDeviceId
-                    ? liveDeviceId
-                    : (peer?.DeviceId ?? "").Trim();
 
             var status = online ? "在线" : "离线";
             if (inLayout)
@@ -326,23 +335,29 @@ public static class DeviceInventoryBuilder
                 && TryFindRelayDevice(name, endpoints, out var relayDev)
                 && relayDev != null)
             {
-                address = FormatRelayDeviceAddress(relayDev);
-                if (address == "—" && !IsUnusableDisplayHost(peer.Ip))
+                address = FormatRelayDeviceAddress(relayDev, endpoints);
+                if (address == "—" && !IsUnusableDisplayHost(peer.Ip) && !IsEndpointHost(peer.Ip, endpoints))
                     address = FormatPeerAddress(peer.Ip, peer.TcpPort);
             }
-            else if (IsUnusableDisplayHost(peer.Ip) && IsUnusableDisplayHost(peer.ObservedIp))
+            else if ((IsUnusableDisplayHost(peer.Ip) || IsEndpointHost(peer.Ip, endpoints))
+                     && (IsUnusableDisplayHost(peer.ObservedIp) || IsEndpointHost(peer.ObservedIp, endpoints)))
             {
                 continue;
             }
             else
             {
-                var host = !IsUnusableDisplayHost(peer.Ip) ? peer.Ip : peer.ObservedIp;
+                var host = !IsUnusableDisplayHost(peer.Ip) && !IsEndpointHost(peer.Ip, endpoints)
+                    ? peer.Ip
+                    : peer.ObservedIp;
                 address = FormatPeerAddress(host, peer.TcpPort);
             }
 
             // 握手成功后以 TCP socket 实测的对端地址为准（保留原端口）
             var pathKeyId = PeerId.For(peer.DeviceId, name);
             address = WithLiveHost(LiveHostOf(paths, pathKeyId, name), address);
+            // 除远程配置行本身，信令服务端点地址永远不能当设备地址展示
+            if (!remoteConfigured && IsEndpointHost(address, endpoints))
+                address = "—";
 
             var deviceId = LiveDeviceIdOf(paths, pathKeyId, name);
             if (deviceId.Length == 0) deviceId = (peer.DeviceId ?? "").Trim().ToLowerInvariant();
@@ -405,7 +420,9 @@ public static class DeviceInventoryBuilder
                     continue;
 
                 var liveHost = paths.LivePeerAddresses.GetValueOrDefault(key);
-                var address = WithLiveHost(liveHost, FormatRelayDeviceAddress(d));
+                var address = WithLiveHost(liveHost, FormatRelayDeviceAddress(d, endpoints));
+                if (IsEndpointHost(address, endpoints))
+                    address = "—";
                 var addressSource = !string.IsNullOrWhiteSpace(liveHost)
                     ? DeviceAddressSource.Link
                     : (address == "—" ? DeviceAddressSource.Unknown : DeviceAddressSource.SelfReported);
@@ -497,7 +514,34 @@ public static class DeviceInventoryBuilder
             });
         }
 
-        return ledger is null ? list : ledger.MergeInto(list);
+        ApplyNameHints(list);
+        var merged = ledger is null ? list : ledger.MergeInto(list);
+        // 台账会补进离线行：合并后再算一次，实时行与历史行同名也要能靠小字区分
+        ApplyNameHints(merged);
+        return merged;
+    }
+
+    /// <summary>
+    /// 同名多台时在名称下方标注 IP：显示名保持原样，只靠小字区分是哪一台。
+    /// 只有同名组大于 1 才填，单台保持干净。
+    /// </summary>
+    private static void ApplyNameHints(List<DeviceInventoryItem> list)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in list)
+        {
+            var name = (item.Name ?? "").Trim();
+            if (name.Length == 0) continue;
+            counts[name] = counts.TryGetValue(name, out var count) ? count + 1 : 1;
+        }
+
+        foreach (var item in list)
+        {
+            var name = (item.Name ?? "").Trim();
+            item.NameHint = name.Length > 0 && counts[name] > 1
+                ? AddressHost(item.Address)
+                : "";
+        }
     }
 
     private static string FormatProjectStatus(
@@ -621,21 +665,92 @@ public static class DeviceInventoryBuilder
         return id.Length > 0 ? id : (paths.LivePeerDeviceIds.GetValueOrDefault(name) ?? "").Trim();
     }
 
+    /// <summary>
+    /// 一台「本地」对端的稳定设备 Id：链路实测 → 发现包宣告 → 布局槽位绑定。
+    /// 三条都没有（旧端）才返回空串，此时行键才退化到「名字+IP」。
+    /// </summary>
+    private static string ResolvePeerDeviceId(
+        bool isLocal,
+        DiscoveredPeer? peer,
+        MachineSlot? slot,
+        string name,
+        PeerPathContext paths)
+    {
+        if (isLocal) return "";
+        var id = LiveDeviceIdOf(paths, PeerId.For(peer?.DeviceId, name), name);
+        if (id.Length == 0) id = (peer?.DeviceId ?? "").Trim().ToLowerInvariant();
+        if (id.Length == 0) id = PeerId.DeviceIdOf(slot?.DeviceId);
+        return id;
+    }
+
+    /// <summary>
+    /// 地址主机是否就是信令服务端点本身。代注册场景里服务端点地址会被当成「设备 IP」漏进设备行，
+    /// 端点地址不是任何设备的地址，必须弃用；只认中继端点，避免误伤把远程配置填成局域网 IP 的用法。
+    /// </summary>
+    private static bool IsEndpointHost(string? addressOrHost, IReadOnlyList<ConnectionEndpoint>? endpoints)
+    {
+        var host = AddressHost(addressOrHost);
+        if (host.Length == 0) return false;
+        foreach (var ep in endpoints ?? Array.Empty<ConnectionEndpoint>())
+        {
+            if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
+            var epHost = AddressHost(ep.Address);
+            if (epHost.Length > 0 && string.Equals(epHost, host, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
     private static string FormatPeerAddress(string? ip, int tcpPort)
     {
         if (string.IsNullOrWhiteSpace(ip) || IsUnusableDisplayHost(ip)) return "—";
         return tcpPort > 0 ? $"{ip}:{tcpPort}" : ip;
     }
 
-    /// <summary>优先设备自报候选；绝不使用 RemoteAddress（Docker NAT 下常为 172.17.0.1）。</summary>
-    private static string FormatRelayDeviceAddress(RelayDiscoveredDevice d)
+    /// <summary>该 IPv4 是否就是本机某个网卡上的地址。</summary>
+    private static bool IsOwnNicAddress(string? ip)
     {
-        var list = ListRelayDisplayAddresses(d);
+        if (string.IsNullOrWhiteSpace(ip)) return false;
+        try
+        {
+            return NicService.FindByIpv4(ip.Trim()) is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>没有链路实测时，用本机可用网卡地址作兜底展示。</summary>
+    private static string? PickFallbackLocalIp()
+    {
+        try
+        {
+            var nic = NicService.PickBestUsableNic()
+                      ?? NicService.ListAnnounceIpv4Nics(includeOverlay: false).FirstOrDefault();
+            var ip = (nic?.IPv4 ?? "").Trim();
+            return ip.Length > 0 && !IsUnusableDisplayHost(ip) ? ip : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>优先设备自报候选；绝不使用 RemoteAddress（Docker NAT 下常为 172.17.0.1）。</summary>
+    private static string FormatRelayDeviceAddress(
+        RelayDiscoveredDevice d,
+        IReadOnlyList<ConnectionEndpoint>? endpoints = null)
+    {
+        var list = ListRelayDisplayAddresses(d, endpoints);
         return list.Count > 0 ? list[0] : "—";
     }
 
     /// <summary>按可用性排序的展示地址（仅 IPv4 候选）。</summary>
-    private static List<string> ListRelayDisplayAddresses(RelayDiscoveredDevice d)
+    private static List<string> ListRelayDisplayAddresses(
+        RelayDiscoveredDevice d,
+        IReadOnlyList<ConnectionEndpoint>? endpoints = null)
     {
         var fallbackPort = d.TcpPort is > 0 ? d.TcpPort.Value : 15155;
         var ranked = new List<(int Rank, string Address, string Host)>();
@@ -645,6 +760,9 @@ public static class DeviceInventoryBuilder
         {
             var host = ExtractHost(raw);
             if (string.IsNullOrWhiteSpace(host) || IsUnusableDisplayHost(host))
+                continue;
+            // 服务端点自己的地址不是设备地址（代注册场景常被混进候选）
+            if (IsEndpointHost(host, endpoints))
                 continue;
             if (!seen.Add(host)) continue;
             var port = TryExtractPort(raw) is int p and > 0 ? p : fallbackPort;

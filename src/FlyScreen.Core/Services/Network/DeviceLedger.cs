@@ -139,8 +139,13 @@ public sealed class DeviceLedger
 
                 var macs = Wol.WolSender.NormalizeMacs(item.Macs);
                 if (entry.Name != item.Name) { entry.Name = item.Name ?? ""; changed = true; }
-                // 类型只升不降（服务 > 本地 > 远程）：同一台机器换发现路径时，标签稳定下来
-                if (KindRank(item.Kind) < KindRank(entry.Kind))
+                // 有实测链路证据（Link / 节点实测）时以本次判定为准：同一台机器从「服务」路径
+                // 被重新识别到物理网口，标签必须跟着降级，否则会永久锁死成「服务」。
+                // 只有自报/服务端出口这类间接证据才沿用「只升不降」，避免标签来回闪。
+                var decidedByLink = item.AddressSource is >= DeviceAddressSource.Link
+                    and <= DeviceAddressSource.ProxyObserved;
+                if ((decidedByLink && entry.Kind != item.Kind)
+                    || (!decidedByLink && KindRank(item.Kind) < KindRank(entry.Kind)))
                 {
                     entry.Kind = item.Kind;
                     changed = true;
@@ -188,6 +193,30 @@ public sealed class DeviceLedger
                 // 实时行拿到台账里的 MAC：保证刚发现的设备立刻可唤醒
                 if (item.Macs.Count == 0 && entry.Macs is { Count: > 0 } knownMacs)
                     item.Macs = [.. knownMacs];
+            }
+
+            // 同一台机器更换设备 Id（重装、清配置、换网卡重生成）后，台账会留下带旧 Id 的同名条目。
+            // 判据：同名实时行只有一条 + 地址相同 + MAC 不冲突 → 该名字当前只对应这一台，历史条目是它自己的旧影子；
+            // 同名实时行多于一条（确实有两台同名机器）或 MAC 明确冲突 → 一条都不动，宁可多一行也不认错机器。
+            foreach (var group in live
+                         .Where(i => !string.IsNullOrWhiteSpace(i.Name))
+                         .GroupBy(i => i.Name.Trim(), StringComparer.OrdinalIgnoreCase))
+            {
+                if (group.Count() != 1) continue;
+                var item = group.First();
+                var name = group.Key;
+                var address = (item.Address ?? "").Trim();
+                var stale = entries
+                    .Where(e => !string.Equals(e.Id, item.Id, StringComparison.Ordinal)
+                                && string.Equals((e.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)
+                                && string.Equals((e.Address ?? "").Trim(), address, StringComparison.OrdinalIgnoreCase)
+                                && MacsCompatible(e, item))
+                    .ToList();
+                foreach (var old in stale)
+                {
+                    entries.Remove(old);
+                    changed = true;
+                }
             }
 
             var liveIds = new HashSet<string>(
@@ -373,6 +402,29 @@ public sealed class DeviceLedger
             }
         }
 
+        // 3) 同名、设备 Id 不同，但两边记录的 MAC 确实相交 → 同一台机器换了设备 Id（重装/清配置后重新生成），
+        //    并入最近一次看到的那条。两条都无 MAC 或 MAC 不同则不动，宁可多一行也不认错机器。
+        foreach (var group in entries
+                     .Where(e => !string.IsNullOrWhiteSpace(e.DeviceId) && !string.IsNullOrWhiteSpace(e.Name))
+                     .GroupBy(e => e.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                     .Where(g => g.Count() > 1)
+                     .ToList())
+        {
+            var ordered = group
+                .OrderByDescending(e => e.LastSeenUtc)
+                .ThenBy(e => e.Id, StringComparer.Ordinal)
+                .ToList();
+            var keep = ordered[0];
+            var absorbed = ordered.Skip(1).Where(e => HasSharedMac(keep, e)).ToList();
+            if (absorbed.Count == 0) continue;
+            var merged = new List<DeviceLedgerEntry> { keep };
+            merged.AddRange(absorbed);
+            MergeFields(keep, merged);
+            foreach (var duplicate in absorbed)
+                entries.Remove(duplicate);
+            changed = true;
+        }
+
         return changed;
     }
 
@@ -389,6 +441,22 @@ public sealed class DeviceLedger
         if (left.Macs is not { Count: > 0 }) return true;
         if (right.Macs is not { Count: > 0 }) return true;
         return left.Macs.Intersect(right.Macs, StringComparer.OrdinalIgnoreCase).Any();
+    }
+
+    /// <summary>两边都记录过 MAC 且确有重合：可判定为同一台（同网卡/同机箱）。</summary>
+    private static bool HasSharedMac(DeviceLedgerEntry entry, DeviceInventoryItem item)
+    {
+        if (entry.Macs is not { Count: > 0 } left) return false;
+        if (item.Macs is not { Count: > 0 } right) return false;
+        return left.Intersect(right, StringComparer.OrdinalIgnoreCase).Any();
+    }
+
+    /// <summary>两条台账条目都记录过 MAC 且确有重合。</summary>
+    private static bool HasSharedMac(DeviceLedgerEntry left, DeviceLedgerEntry right)
+    {
+        if (left.Macs is not { Count: > 0 } a) return false;
+        if (right.Macs is not { Count: > 0 } b) return false;
+        return a.Intersect(b, StringComparer.OrdinalIgnoreCase).Any();
     }
 
     /// <summary>把一组条目里「更好的值」并到 keep 上：地址/端点取首个有效，MAC 取并集，时间取最新。</summary>
