@@ -1634,7 +1634,8 @@ public partial class LayoutPageView : Grid
               .Append(s.ShowAsRemotePrimary ? ":R1" : ":R0")
               .Append(':').Append(s.ActiveRemoteName ?? "")
               .Append(':').Append(s.CardStatus ?? "")
-              .Append(':').Append(s.CardEdgeHint ?? "");
+              .Append(':').Append(s.CardEdgeHint ?? "")
+              .Append(':').Append(s.AddressHint ?? "");
         }
         return sb.ToString();
     }
