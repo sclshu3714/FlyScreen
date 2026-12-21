@@ -40,6 +40,7 @@ public static class DeviceInventoryBuilder
         DeviceLedger? ledger = null)
     {
         var paths = pathContext ?? PeerPathContext.Empty;
+        var peerList = peers as IReadOnlyList<DiscoveredPeer> ?? peers?.ToList() ?? [];
         var projecting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (projectingPeerNames != null)
         {
@@ -56,7 +57,7 @@ public static class DeviceInventoryBuilder
         if (!string.IsNullOrWhiteSpace(paths.LiveLocalAddress))
             localIp = paths.LiveLocalAddress.Trim();
         var list = new List<DeviceInventoryItem>();
-        var peerByName = peers
+        var peerByName = peerList
             .Where(p => !string.IsNullOrWhiteSpace(p.MachineName))
             .GroupBy(p => p.MachineName, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastSeenUtc).First(), StringComparer.OrdinalIgnoreCase);
@@ -179,7 +180,13 @@ public static class DeviceInventoryBuilder
                 : (!string.IsNullOrWhiteSpace(liveHost)
                     ? DeviceAddressSource.Link
                     : DeviceAddressSource.SelfReported);
-            var deviceId = isLocal ? "" : paths.LivePeerDeviceIds.GetValueOrDefault(name) ?? "";
+            // 设备 Id：握手表里带了就用它；还没握手（只有发现包）也要用宣告的 Id，
+            // 否则同名两台会被「名字+IP」判成同一台。
+            var deviceId = isLocal
+                ? ""
+                : paths.LivePeerDeviceIds.GetValueOrDefault(name) is { Length: > 0 } liveDeviceId
+                    ? liveDeviceId
+                    : (peer?.DeviceId ?? "").Trim();
 
             var status = online ? "在线" : "离线";
             if (inLayout)
@@ -193,7 +200,7 @@ public static class DeviceInventoryBuilder
 
             list.Add(new DeviceInventoryItem
             {
-                Id = PeerItemId(name, deviceId, "local:", null),
+                Id = PeerItemId(name, deviceId, peer?.Macs is { Count: > 0 } m0 ? m0[0] : null, "local:", null),
                 Name = isLocal ? $"{name}（本机）" : name,
                 DeviceId = deviceId,
                 Kind = DeviceInventoryItem.KindLocal,
@@ -215,12 +222,65 @@ public static class DeviceInventoryBuilder
 
         // 已列出的「名字+地址主机」，用于双通路并存时拆行，而不是来回改同一行 IP
         var listedPathKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // 已列出的设备 Id：同名同 IP 的两台机器靠它分开，不会被名字去重吞掉
+        // 已列出的行身份键（设备 Id / MAC / 名字+IP）：判断「是不是同一台机器」只能靠这里
+        var listedRowKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 已列出的设备 Id：服务快照里同名同 IP 的两台靠它分开，不会被名字去重吞掉
         var listedDeviceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in list)
         {
             listedPathKeys.Add(PathKey(item.Name, item.Address));
+            listedRowKeys.Add(RowKey(item));
             if (item.DeviceId.Length > 0) listedDeviceIds.Add(item.DeviceId);
+        }
+
+        // —— 同名但确实是另一台机器：各自占一行 ——
+        // 显示成同名同 IP 是允许的，但绝不能并成同一条数据：
+        // 主行只代表该名字下最新的一条，其余按「设备 Id → MAC → 名字+IP」逐台列出。
+        foreach (var peer in peerList)
+        {
+            var peerName = (peer.MachineName ?? "").Trim();
+            if (peerName.Length == 0) continue;
+            if (string.Equals(peerName, localMachineName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (peerByName.TryGetValue(peerName, out var primary) && ReferenceEquals(primary, peer)) continue;
+
+            var rowKey = RowKey(peer);
+            if (!listedRowKeys.Add(rowKey)) continue;
+
+            var inService = IsServiceConfiguredPeer(peerName, peer, endpoints, paths);
+            var peerPathKind = paths.Resolve(peerName, peer, inService);
+            var kind = peerPathKind switch
+            {
+                PeerPathKind.PhysicalLan => DeviceInventoryItem.KindLocal,
+                PeerPathKind.Signaling => DeviceInventoryItem.KindService,
+                PeerPathKind.VirtualOverlay => DeviceInventoryItem.KindRemote,
+                _ => inService || peer.Origin == DiscoveryOrigin.Service
+                    ? DeviceInventoryItem.KindService
+                    : DeviceInventoryItem.KindRemote
+            };
+
+            var host = !IsUnusableDisplayHost(peer.Ip) ? peer.Ip : peer.ObservedIp;
+            var twinAddress = FormatPeerAddress(host, peer.TcpPort);
+            var twinMacs = peer.Macs is { Count: > 0 } pm ? [.. pm] : new List<string>();
+            var twinDeviceId = (peer.DeviceId ?? "").Trim().ToLowerInvariant();
+
+            var twinStatus = "在线 · 同名设备";
+            if (twinMacs.Count > 0) twinStatus += $" · MAC {twinMacs[0]}";
+            else if (twinDeviceId.Length >= 8) twinStatus += $" · ID {twinDeviceId[..8]}";
+
+            list.Add(new DeviceInventoryItem
+            {
+                Id = PeerItemId(peerName, twinDeviceId, FirstMac(twinMacs), "peer:", twinAddress),
+                Name = peerName,
+                DeviceId = twinDeviceId,
+                Kind = kind,
+                Address = twinAddress,
+                AddressSource = DeviceAddressSource.SelfReported,
+                StatusText = twinStatus + " · 未加入布局",
+                IsOnline = true,
+                Macs = twinMacs,
+                Peer = peer
+            });
+            if (twinDeviceId.Length > 0) listedDeviceIds.Add(twinDeviceId);
         }
 
         // —— 远程配置 / 服务 / 虚拟组网发现 ——
@@ -484,6 +544,7 @@ public static class DeviceInventoryBuilder
             Id = PeerItemId(
                 name,
                 deviceId,
+                path.PeerView.Macs is { Count: > 0 } pms ? pms[0] : null,
                 kind == DeviceInventoryItem.KindService ? "svc-peer:" : "remote-peer:",
                 address),
             Name = name,
@@ -712,16 +773,46 @@ public static class DeviceInventoryBuilder
 
     /// <summary>
     /// 展示行 Id：有设备 Id 时统一用 <c>dev:{deviceId}</c>——同一台机器换发现路径不会多出一行，
-    /// 同名同 IP 的两台机器也能区分；旧端没有设备 Id 才回退「前缀 + 名字(:主机)」。
+    /// 同名同 IP 的两台机器也能区分；其次用 <c>mac:{MAC}</c>（旧端没有设备 Id 时最可靠的物理身份）；
+    /// 两者都没有才回退「前缀 + 名字(:主机)」。
     /// </summary>
-    private static string PeerItemId(string name, string? deviceId, string fallbackPrefix, string? address)
+    private static string PeerItemId(
+        string name,
+        string? deviceId,
+        string? mac,
+        string fallbackPrefix,
+        string? address)
     {
         var id = (deviceId ?? "").Trim();
         if (id.Length > 0)
             return "dev:" + id.ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(mac))
+            return "mac:" + mac.Trim().ToUpperInvariant();
         var suffix = string.IsNullOrWhiteSpace(address) ? "" : ":" + AddressHost(address);
         return fallbackPrefix + name + suffix;
     }
+
+    /// <summary>设备行的身份键：设备 Id → MAC → 名字+IP，与发现表的判重规则一致。</summary>
+    private static string RowKey(DeviceInventoryItem item)
+    {
+        var id = (item.DeviceId ?? "").Trim();
+        if (id.Length > 0) return "dev:" + id.ToLowerInvariant();
+        if (item.Macs is { Count: > 0 }) return "mac:" + item.Macs[0].Trim().ToUpperInvariant();
+        return "ip:" + (item.Name ?? "").Trim().ToLowerInvariant() + "|" + AddressHost(item.Address);
+    }
+
+    /// <summary>发现条目的身份键：与 <see cref="RowKey(DeviceInventoryItem)"/> 同构。</summary>
+    private static string RowKey(DiscoveredPeer peer)
+    {
+        var id = (peer.DeviceId ?? "").Trim();
+        if (id.Length > 0) return "dev:" + id.ToLowerInvariant();
+        if (peer.Macs is { Count: > 0 }) return "mac:" + peer.Macs[0].Trim().ToUpperInvariant();
+        var host = !IsUnusableDisplayHost(peer.Ip) ? peer.Ip : peer.ObservedIp;
+        return "ip:" + (peer.MachineName ?? "").Trim().ToLowerInvariant() + "|" + AddressHost(host);
+    }
+
+    private static string? FirstMac(IReadOnlyList<string> macs)
+        => macs is { Count: > 0 } && !string.IsNullOrWhiteSpace(macs[0]) ? macs[0] : null;
 
     private static string FindEndpointId(
         string name,

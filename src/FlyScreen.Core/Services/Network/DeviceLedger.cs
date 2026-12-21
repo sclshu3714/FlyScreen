@@ -92,12 +92,14 @@ public sealed class DeviceLedger
                 {
                     // 同一台设备换发现路径会得到新 Id 时按名字复用（同 DeviceId 的不会互相抢）：
                     // 新行有设备 Id → 只认领无 Id 的同名旧条目并升级；新行无 Id → 只匹配同样无 Id 的条目。
+                    // 还必须 MAC 兼容：同名但 MAC 不同就是另一台机器，不能并成一条。
                     var name = item.Name.Trim();
                     entry = entries.FirstOrDefault(e =>
                         (string.IsNullOrWhiteSpace(e.DeviceId)
                          || (devId.Length > 0
                              && string.Equals((e.DeviceId ?? "").Trim(), devId, StringComparison.OrdinalIgnoreCase)))
-                        && string.Equals((e.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
+                        && string.Equals((e.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)
+                        && MacsCompatible(e, item));
                 }
                 if (entry is null)
                 {
@@ -324,36 +326,69 @@ public sealed class DeviceLedger
             foreach (var group in legacy
                          .Where(e => !string.IsNullOrWhiteSpace(e.Name))
                          .GroupBy(e => e.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                         .Select(g => g.ToList())
                          .ToList())
             {
-                if (ownedByName.TryGetValue(group.Key, out var owners) && owners.Count == 1)
+                var rest = new List<DeviceLedgerEntry>(group);
+                List<DeviceLedgerEntry>? owners = null;
+                if (ownedByName.TryGetValue(group[0].Name.Trim(), out var found))
                 {
-                    var target = owners[0];
-                    var groupList = new List<DeviceLedgerEntry> { target };
-                    groupList.AddRange(group);
-                    MergeFields(target, groupList);
-                    foreach (var duplicate in group)
-                        entries.Remove(duplicate);
-                    changed = true;
-                    continue;
+                    owners = found;
+                    if (owners.Count == 1)
+                    {
+                        // 只有一台带 Id 的同名条目：MAC 不冲突的旧条目才归它（同名另一台必须留着自己占行）
+                        var target = owners[0];
+                        var absorbed = rest.Where(e => MacsCompatible(target, e)).ToList();
+                        if (absorbed.Count > 0)
+                        {
+                            var groupList = new List<DeviceLedgerEntry> { target };
+                            groupList.AddRange(absorbed);
+                            MergeFields(target, groupList);
+                            foreach (var duplicate in absorbed)
+                                rest.Remove(duplicate);
+                            changed = true;
+                        }
+                    }
                 }
 
-                // 没有带 Id 的同名条目：组内多条旧条目按名字收敛为一条
-                if (owners is { Count: > 1 } || group.Count() < 2) continue;
-                var ordered = group
-                    .OrderBy(e => KindRank(e.Kind))
-                    .ThenByDescending(e => e.LastSeenUtc)
-                    .ThenBy(e => e.Id, StringComparer.Ordinal)
-                    .ToList();
-                var keep = ordered[0];
-                MergeFields(keep, ordered);
-                foreach (var duplicate in ordered.Skip(1))
-                    entries.Remove(duplicate);
-                changed = true;
+                // 没有带 Id 的同名条目：余下旧条目按 MAC 分簇收敛（同 MAC 即同一台，
+                // 无 MAC 的旧条目只能自己一簇）。MAC 冲突的簇绝不合并——同名两台各占一条。
+                if (owners is { Count: > 1 } || rest.Count < 2) continue;
+                foreach (var cluster in rest
+                             .GroupBy(e => e.Macs is { Count: > 0 } ? e.Macs[0].Trim().ToUpperInvariant() : "")
+                             .Where(c => c.Count() > 1)
+                             .ToList())
+                {
+                    var ordered = cluster
+                        .OrderBy(e => KindRank(e.Kind))
+                        .ThenByDescending(e => e.LastSeenUtc)
+                        .ThenBy(e => e.Id, StringComparer.Ordinal)
+                        .ToList();
+                    var keep = ordered[0];
+                    MergeFields(keep, ordered);
+                    foreach (var duplicate in ordered.Skip(1))
+                        entries.Remove(duplicate);
+                    changed = true;
+                }
             }
         }
 
         return changed;
+    }
+
+    /// <summary>MAC 是否兼容（任一方没有 MAC 视为无从判定，按兼容处理；双方都有则必须相交）。</summary>
+    private static bool MacsCompatible(DeviceLedgerEntry entry, DeviceInventoryItem item)
+    {
+        if (entry.Macs is not { Count: > 0 }) return true;
+        if (item.Macs is not { Count: > 0 }) return true;
+        return entry.Macs.Intersect(item.Macs, StringComparer.OrdinalIgnoreCase).Any();
+    }
+
+    private static bool MacsCompatible(DeviceLedgerEntry left, DeviceLedgerEntry right)
+    {
+        if (left.Macs is not { Count: > 0 }) return true;
+        if (right.Macs is not { Count: > 0 }) return true;
+        return left.Macs.Intersect(right.Macs, StringComparer.OrdinalIgnoreCase).Any();
     }
 
     /// <summary>把一组条目里「更好的值」并到 keep 上：地址/端点取首个有效，MAC 取并集，时间取最新。</summary>

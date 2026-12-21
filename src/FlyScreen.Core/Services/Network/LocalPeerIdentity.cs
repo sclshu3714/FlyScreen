@@ -200,9 +200,12 @@ public static class LocalPeerIdentity
         }
     }
 
-    /// <summary>从设置注入本机设备 Id（与信令注册同一身份），握手时宣告给对端。</summary>
+    /// <summary>从设置注入本机设备 Id（与信令注册同一身份），握手/发现时宣告给对端。</summary>
     public static void SetDeviceId(string? deviceId)
         => _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim().ToLowerInvariant();
+
+    /// <summary>当前宣告的设备 Id；未注入时为空（发现包此时不发，对端退回用 MAC 判重）。</summary>
+    public static string? DeviceId => _deviceId;
 
     public static HandshakePayload Enrich(HandshakePayload payload)
     {

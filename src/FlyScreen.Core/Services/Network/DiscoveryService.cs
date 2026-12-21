@@ -8,6 +8,13 @@ namespace FlyScreen.Services.Network;
 public sealed class DiscoveredPeer
 {
     public string MachineName { get; set; } = "";
+
+    /// <summary>
+    /// 对端设备唯一 Id（32 位 hex，发现包新增字段；旧端为空）。
+    /// 机器名会重复（同名两台电脑），判重必须以它为准，其次 MAC，最后才用「名字 + IP」。
+    /// </summary>
+    public string DeviceId { get; set; } = "";
+
     /// <summary>对端宣告的 IPv4。</summary>
     public string Ip { get; set; } = "";
     /// <summary>实际收到 UDP 的来源 IPv4（回连优先用它）。</summary>
@@ -301,6 +308,8 @@ public sealed class DiscoveryService : IAsyncDisposable
         return JsonSerializer.SerializeToUtf8Bytes(new DiscoveryPacket
         {
             MachineName = LocalMachine,
+            // 设备 Id 优先（同名两台电脑只能靠它区分）；未注入时对端退回用 MAC 判重
+            DeviceId = LocalPeerIdentity.DeviceId ?? _settings?.EnsureRelayDeviceId(),
             TcpPort = AnnounceTcpPort,
             Ip = string.IsNullOrWhiteSpace(announceIp) || announceIp == "0.0.0.0"
                 ? BoundIp
@@ -415,10 +424,14 @@ public sealed class DiscoveryService : IAsyncDisposable
         if (list.Count == 0) return;
         lock (_gate)
         {
-            if (!_peers.TryGetValue(machineName, out var existing))
-                return;
-            if (MergePeerEpochs(existing, list))
-                RaisePeersUpdated();
+            // 同名两台机器：把 epoch 合并到该名下所有条目（谁在广播域里都算）
+            foreach (var existing in _peers.Values
+                         .Where(p => string.Equals(p.MachineName, machineName, StringComparison.OrdinalIgnoreCase))
+                         .ToList())
+            {
+                if (MergePeerEpochs(existing, list))
+                    RaisePeersUpdated();
+            }
         }
     }
 
@@ -688,7 +701,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                 origin,
                 stickySeconds: 0,
                 lanEpochIds: pkt.LanEpochIds,
-                macs: pkt.Macs);
+                macs: pkt.Macs,
+                deviceId: pkt.DeviceId);
         }
         catch
         {
@@ -946,18 +960,30 @@ public sealed class DiscoveryService : IAsyncDisposable
     {
         lock (_gate)
         {
-            if (!_peers.TryGetValue(machineName, out var p))
-                return null;
+            var p = LatestByNameLocked(machineName);
+            if (p is null) return null;
             return OrderConnectIps(p.Ip, p.ObservedIp).FirstOrDefault();
         }
     }
+
+    /// <summary>同名的多台机器时取最后见到的那条（连接/布局仍按名字语义工作）。</summary>
+    private DiscoveredPeer? LatestByNameLocked(string machineName)
+        => _peers.Values
+            .Where(p => string.Equals(p.MachineName, machineName, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(p => p.LastSeenUtc)
+            .FirstOrDefault();
 
     /// <summary>出站候选：先 UDP 来源地址，再宣告地址；端口为对端宣告的 TCP 端口。</summary>
     public bool TryGetConnectTargets(string machineName, int fallbackTcpPort, out IReadOnlyList<(string Ip, int Port)> targets)
     {
         lock (_gate)
         {
-            if (!_peers.TryGetValue(machineName, out var p))
+            // 同名可能有多台机器：把所有同名条目的路径都并进候选，避免漏拨
+            var sameName = _peers.Values
+                .Where(x => string.Equals(x.MachineName, machineName, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(x => x.LastSeenUtc)
+                .ToList();
+            if (sameName.Count == 0)
             {
                 targets = [];
                 return false;
@@ -975,10 +1001,13 @@ public sealed class DiscoveryService : IAsyncDisposable
                 }
             }
 
-            AddPath(p.Ip, p.ObservedIp, p.TcpPort);
-            if (!string.IsNullOrWhiteSpace(p.AlternateIp)
-                && (DateTime.UtcNow - p.AlternateLastSeenUtc).TotalSeconds <= 8)
-                AddPath(p.AlternateIp, p.AlternateObservedIp, p.AlternateTcpPort);
+            foreach (var p in sameName)
+            {
+                AddPath(p.Ip, p.ObservedIp, p.TcpPort);
+                if (!string.IsNullOrWhiteSpace(p.AlternateIp)
+                    && (DateTime.UtcNow - p.AlternateLastSeenUtc).TotalSeconds <= 8)
+                    AddPath(p.AlternateIp, p.AlternateObservedIp, p.AlternateTcpPort);
+            }
 
             targets = list;
             return targets.Count > 0;
@@ -1002,6 +1031,42 @@ public sealed class DiscoveryService : IAsyncDisposable
         UpsertPeer(machineName, ip, tcpPort, observedIp, origin, stickySeconds, lanEpochIds);
     }
 
+    /// <summary>
+    /// 发现表键。机器名会重复（同名两台电脑、两处同名机器），绝不能当唯一键：
+    /// 设备 Id → 首个 MAC → 名字|IP 逐级退化，保证同一台机器换 IP 时仍复用同一条。
+    /// </summary>
+    private static string PeerEntryKey(
+        string machineName,
+        string? deviceId,
+        IReadOnlyList<string> macs,
+        string ip)
+    {
+        var id = (deviceId ?? "").Trim();
+        if (id.Length > 0) return "dev:" + id.ToLowerInvariant();
+        if (macs is { Count: > 0 }) return "mac:" + macs[0].ToUpperInvariant();
+        return "ip:" + (machineName ?? "").Trim().ToLowerInvariant() + "|" + (ip ?? "").Trim();
+    }
+
+    /// <summary>
+    /// 找一个可被接管的「无身份」同名旧条目（没有设备 Id）。
+    /// MAC 明确不同（双方都报了且无交集）时判定为另一台机器，不接管。
+    /// </summary>
+    private DiscoveredPeer? FindAdoptableLegacyPeer(string machineName, IReadOnlyList<string> macs)
+    {
+        if (string.IsNullOrWhiteSpace(machineName)) return null;
+        foreach (var p in _peers.Values)
+        {
+            if (!string.Equals(p.MachineName, machineName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!string.IsNullOrWhiteSpace(p.DeviceId)) continue;
+            if (macs.Count > 0 && p.Macs is { Count: > 0 }
+                && !p.Macs.Intersect(macs, StringComparer.OrdinalIgnoreCase).Any())
+                continue;
+            return p;
+        }
+
+        return null;
+    }
+
     private void UpsertPeer(
         string machineName,
         string ip,
@@ -1010,7 +1075,8 @@ public sealed class DiscoveryService : IAsyncDisposable
         int origin,
         int stickySeconds,
         IEnumerable<string>? lanEpochIds = null,
-        IEnumerable<string>? macs = null)
+        IEnumerable<string>? macs = null,
+        string? deviceId = null)
     {
         var changed = false;
         lock (_gate)
@@ -1024,12 +1090,28 @@ public sealed class DiscoveryService : IAsyncDisposable
             var nextObserved = IsUsableLanIpv4(observedIp) ? observedIp! : "";
             var epochList = NormalizeEpochList(lanEpochIds);
             var macList = Wol.WolSender.NormalizeMacs(macs);
+            var normDeviceId = (deviceId ?? "").Trim().ToLowerInvariant();
+            var key = PeerEntryKey(machineName, normDeviceId, macList, ip);
 
-            if (!_peers.TryGetValue(machineName, out var existing))
+            if (!_peers.TryGetValue(key, out var existing))
             {
-                _peers[machineName] = new DiscoveredPeer
+                // 身份信息刚齐全（旧端开始发设备 Id / MAC）：接管同名的旧「无身份」条目，
+                // 否则同名两台里会多出一条永不刷新的副行。
+                existing = FindAdoptableLegacyPeer(machineName, macList);
+                if (existing is not null)
+                {
+                    var oldKey = _peers.FirstOrDefault(kv => ReferenceEquals(kv.Value, existing)).Key;
+                    if (!string.IsNullOrEmpty(oldKey) && !string.Equals(oldKey, key, StringComparison.OrdinalIgnoreCase))
+                        _peers.Remove(oldKey);
+                }
+            }
+
+            if (existing is null)
+            {
+                _peers[key] = new DiscoveredPeer
                 {
                     MachineName = machineName,
+                    DeviceId = normDeviceId,
                     Ip = ip,
                     ObservedIp = nextObserved,
                     TcpPort = nextPort,
@@ -1043,6 +1125,15 @@ public sealed class DiscoveryService : IAsyncDisposable
             }
             else
             {
+                // 键可能刚升级（ip: → mac: / dev:），按新键重新挂上
+                _peers[key] = existing;
+                if (normDeviceId.Length > 0
+                    && !string.Equals(existing.DeviceId, normDeviceId, StringComparison.OrdinalIgnoreCase))
+                {
+                    existing.DeviceId = normDeviceId;
+                    changed = true;
+                }
+
                 if (macList.Count > 0 && !macList.SequenceEqual(existing.Macs, StringComparer.OrdinalIgnoreCase))
                 {
                     existing.Macs = macList;
@@ -1350,6 +1441,8 @@ public sealed class DiscoveryService : IAsyncDisposable
     private sealed class DiscoveryPacket
     {
         public string MachineName { get; set; } = "";
+        /// <summary>设备唯一 Id（32 位 hex）；旧端忽略、旧包没有。</summary>
+        public string? DeviceId { get; set; }
         public string Ip { get; set; } = "";
         public int TcpPort { get; set; }
         /// <summary>可选：local/lan | remote | service/relay。旧端忽略。</summary>

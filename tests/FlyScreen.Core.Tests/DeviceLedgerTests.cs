@@ -12,7 +12,12 @@ public sealed class DeviceLedgerTests : IDisposable
     private readonly string _path = Path.Combine(
         Path.GetTempPath(), "flyscreen-ledger-test-" + Guid.NewGuid().ToString("N") + ".json");
 
-    private static DeviceInventoryItem Live(string id, string name, int kind = DeviceInventoryItem.KindService, string? mac = null)
+    private static DeviceInventoryItem Live(
+        string id,
+        string name,
+        int kind = DeviceInventoryItem.KindService,
+        string? mac = null,
+        string[]? macs = null)
         => new()
         {
             Id = id,
@@ -21,7 +26,7 @@ public sealed class DeviceLedgerTests : IDisposable
             Address = "192.168.31.50:15155",
             StatusText = "在线",
             IsOnline = true,
-            Macs = mac is null ? [] : [mac]
+            Macs = macs is { Length: > 0 } ? [.. macs] : mac is null ? [] : [mac]
         };
 
     [Fact]
@@ -106,7 +111,9 @@ public sealed class DeviceLedgerTests : IDisposable
         ledger.MergeInto([Live("local:PC-A", "PC-A", DeviceInventoryItem.KindLocal)]);
         ledger.MergeInto([Live("svc-dev:ep1:dev9", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
         Assert.Equal(["AA-BB-CC-DD-EE-FF"], Assert.Single(ledger.Entries).Macs);
-        ledger.MergeInto([Live("svc-peer:PC-A:192.168.31.50", "PC-A", mac: "1C-2B-3A-4D-5E-6F")]);
+        // 同一台机器的另一块网卡报上来（与已学到的 MAC 有交集才算同一台，MAC 不相交就是同名另一台）
+        ledger.MergeInto([Live("svc-peer:PC-A:192.168.31.50", "PC-A",
+            macs: ["AA-BB-CC-DD-EE-FF", "1C-2B-3A-4D-5E-6F"])]);
         Assert.Equal(2, Assert.Single(ledger.Entries).Macs.Count);
         ledger.MergeInto([Live("remote-peer:PC-A:172.16.2.84", "PC-A", DeviceInventoryItem.KindRemote)]);
 
