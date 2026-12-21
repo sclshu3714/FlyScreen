@@ -215,7 +215,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 physical.Add(name);
         }
 
-        var (livePeers, liveLocal) = CollectLiveLinkAddresses();
+        var (livePeers, liveDeviceIds, liveLocal) = CollectLiveLinkAddresses();
 
         return new PeerPathContext
         {
@@ -223,17 +223,20 @@ public sealed class ConnectionManager : IAsyncDisposable
             VirtualOverlayPeers = overlay,
             LocallyHeardEpochs = heard,
             LivePeerAddresses = livePeers,
+            LivePeerDeviceIds = liveDeviceIds,
             LiveLocalAddress = liveLocal
         };
     }
 
     /// <summary>
-    /// 已建立 TCP 链路的实测地址：设备管理列表用它，而不是对端自报的网卡 IP 或本机猜测的宣告网卡。
-    /// 物理局域网 socket 优先；中继节点地址/回环不算「对端真实地址」。
+    /// 已建立 TCP 链路的实测地址与对端设备 Id：设备管理列表用它，而不是对端自报的网卡 IP
+    /// 或本机猜测的宣告网卡。物理局域网 socket 优先；中继节点地址/回环不算「对端真实地址」。
     /// </summary>
-    private (Dictionary<string, string> Peers, string Local) CollectLiveLinkAddresses()
+    private (Dictionary<string, string> Peers, Dictionary<string, string> DeviceIds, string Local)
+        CollectLiveLinkAddresses()
     {
         var peers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var deviceIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var physicalLocal = "";
         var anyLocal = "";
 
@@ -258,6 +261,10 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (best is null) continue;
             peers[name.Trim()] = best.PeerIp;
 
+            var deviceId = (best.RemoteInfo?.DeviceId ?? "").Trim();
+            if (deviceId.Length > 0)
+                deviceIds[name.Trim()] = deviceId;
+
             var local = (best.LocalIp ?? "").Trim();
             if (local.Length == 0 || local == "0.0.0.0" || local.StartsWith("127.", StringComparison.Ordinal))
                 continue;
@@ -266,7 +273,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 physicalLocal = local;
         }
 
-        return (peers, physicalLocal.Length > 0 ? physicalLocal : anyLocal);
+        return (peers, deviceIds, physicalLocal.Length > 0 ? physicalLocal : anyLocal);
     }
 
     /// <summary>该 IP 是否就是某个中继/信令服务端点（中继转发场景下 socket 对端是节点，不是设备）。</summary>
@@ -292,11 +299,17 @@ public sealed class ConnectionManager : IAsyncDisposable
     }
 
     /// <summary>控制面 TCP 对端 socket 是否落在本机物理网卡（真实包路径）。</summary>
-    public bool HasPhysicalLanControlLink(string peerName)
+    public bool HasPhysicalLanControlLink(string peerName) => ObservedPeerLanIp(peerName) is not null;
+
+    /// <summary>
+    /// 与该设备之间链路实测到的物理局域网地址（任一方向的 socket 端点）。
+    /// 这是不依赖设备自报网卡选择、也不需要 STUN 就能拿到的真实 IP。
+    /// </summary>
+    private string? ObservedPeerLanIp(string peerName)
     {
-        if (string.IsNullOrWhiteSpace(peerName)) return false;
+        if (string.IsNullOrWhiteSpace(peerName)) return null;
         if (!_links.TryGetValue(peerName.Trim(), out var link) || !link.ControlAlive)
-            return false;
+            return null;
 
         foreach (var ip in new[]
                  {
@@ -305,10 +318,33 @@ public sealed class ConnectionManager : IAsyncDisposable
                  })
         {
             if (PeerNetworkPaths.IsPhysicalLanSocketIp(ip))
-                return true;
+                return ip!.Trim();
         }
 
-        return false;
+        return null;
+    }
+
+    /// <summary>
+    /// 代注册时给服务端补一条「节点实测」候选：节点与该设备 TCP 连接的来源地址。
+    /// 设备自报的网卡可能选错（虚拟网卡/多网卡），实测地址才是局域网内真正可达的那个。
+    /// </summary>
+    private List<RelayAddressCandidate>? WithProxyObservedCandidate(
+        List<RelayAddressCandidate>? candidates, string peerName)
+    {
+        var observed = ObservedPeerLanIp(peerName);
+        if (observed is null) return candidates;
+
+        List<RelayAddressCandidate> list = candidates is null ? [] : [.. candidates];
+        if (list.Any(c => string.Equals(HostPart(c.Address), observed, StringComparison.OrdinalIgnoreCase)))
+            return list;
+
+        list.Insert(0, new RelayAddressCandidate
+        {
+            Kind = RelayAddressKinds.ProxyObserved,
+            Address = observed,
+            Priority = -1
+        });
+        return list;
     }
 
     private List<RelayDiscoveredDevice> FilterServiceDiscoveredDevices(
@@ -352,6 +388,9 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         LocalPeerIdentity.SetMachineNameOverride(
             string.IsNullOrWhiteSpace(_settings.MachineNameOverride) ? null : _settings.MachineNameOverride);
+        // 握手宣告设备 Id：机器名/IP 可能重复，跨端区分同名设备靠它
+        try { LocalPeerIdentity.SetDeviceId(_settings.EnsureRelayDeviceId()); }
+        catch { /* ignore */ }
 
         var nic = NicService.ResolvePreferred(_settings.PreferredNicId, _settings.PreferredLocalIp);
         _bindIp = nic?.IPv4 ?? "0.0.0.0";
@@ -2971,7 +3010,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         var ct = _cts?.Token ?? CancellationToken.None;
         try
         {
-            var dialCandidates = req.Candidates;
+            var dialCandidates = WithProxyObservedCandidate(req.Candidates, peerName);
             var result = await RelayNodeProxy.EnsureForPeerAsync(
                 peerName,
                 localEp.Address.Trim(),

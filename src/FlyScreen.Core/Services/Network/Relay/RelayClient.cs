@@ -39,6 +39,10 @@ public sealed class RelayClient : IAsyncDisposable
     private readonly SemaphoreSlim _topologyKick = new(0, 1);
     private int _topologySeq;
     private List<RelayAddressCandidate> _sentCandidates = [];
+    /// <summary>welcome 下发的 STUN 提示；旧服务为 null。</summary>
+    private RelayStunHint? _stunHint;
+    /// <summary>STUN 探测到的反射地址缓存（地址 + 当时的发布端口 + 探测时间）。</summary>
+    private (string Address, int TcpPort, DateTime At)? _stunMapped;
 
     private volatile bool _registered;
     private volatile string _lastError = "";
@@ -437,7 +441,7 @@ public sealed class RelayClient : IAsyncDisposable
         {
             await ReceiveWelcomeAsync(socket, ct).ConfigureAwait(false);
 
-            var candidates = CollectLocalCandidates(tcpPort);
+            var candidates = await CollectCandidatesAsync(tcpPort, ct).ConfigureAwait(false);
             var nics = NetworkTopologyCollector.CollectNics();
             var epochs = NetworkTopologyCollector.CollectLanEpochs();
             var hello = new RelayWireMessage
@@ -518,6 +522,9 @@ public sealed class RelayClient : IAsyncDisposable
                 foreach (var cap in msg.Capabilities.Where(c => !string.IsNullOrWhiteSpace(c)))
                     _serverCapabilities.Add(cap.Trim());
             }
+
+            // 有 STUN 提示就先占位，真正探测在收集候选时做（失败不影响注册）
+            _stunHint = msg.Stun is { IsUsable: true } stun ? stun : null;
         }
     }
 
@@ -565,7 +572,7 @@ public sealed class RelayClient : IAsyncDisposable
     {
         int port;
         lock (_stateGate) port = _tcpPort;
-        var current = CollectLocalCandidates(port);
+        var current = await CollectCandidatesAsync(port, ct).ConfigureAwait(false);
         bool changed;
         lock (_stateGate)
         {
@@ -1302,6 +1309,63 @@ public sealed class RelayClient : IAsyncDisposable
         return false;
     }
 
+    /// <summary>STUN 反射地址缓存有效期：换网/DHCP 后 10 分钟内一定会重测一次。</summary>
+    private static readonly TimeSpan StunCacheTtl = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// 本次要上报的候选 = 本机网卡 + STUN 反射地址。
+    /// 网卡列表可能包含虚拟网卡/NAT 内网地址，STUN 反射地址补上「别人看到的我」。
+    /// </summary>
+    private async Task<List<RelayAddressCandidate>> CollectCandidatesAsync(int tcpPort, CancellationToken ct)
+    {
+        var list = CollectLocalCandidates(tcpPort);
+        var stun = await TryGetStunCandidateAsync(tcpPort, ct).ConfigureAwait(false);
+        if (stun is not null) list.Add(stun);
+        return list;
+    }
+
+    private async Task<RelayAddressCandidate?> TryGetStunCandidateAsync(int tcpPort, CancellationToken ct)
+    {
+        if (tcpPort is <= 0 or > 65535) return null;
+
+        RelayStunHint? hint;
+        lock (_stateGate) hint = _stunHint;
+        if (hint is not { IsUsable: true }) return null;
+
+        lock (_stateGate)
+        {
+            if (_stunMapped is { } cached
+                && cached.TcpPort == tcpPort
+                && DateTime.UtcNow - cached.At < StunCacheTtl)
+            {
+                return new RelayAddressCandidate
+                {
+                    Kind = RelayAddressKinds.Stun,
+                    Address = $"{cached.Address}:{tcpPort}",
+                    Priority = 5
+                };
+            }
+        }
+
+        var mapped = await StunProbe.ProbeAsync(hint.Host!, hint.Port!.Value, TimeSpan.FromSeconds(2), ct)
+            .ConfigureAwait(false);
+        if (mapped is null)
+        {
+            AppLog.Info($"STUN 反射未取到地址（{hint.Host}:{hint.Port}），仅上报本机网卡候选");
+            return null;
+        }
+
+        var address = mapped.Address.ToString();
+        lock (_stateGate) _stunMapped = (address, tcpPort, DateTime.UtcNow);
+        AppLog.Info($"STUN 反射地址 {address}:{tcpPort}（{hint.Host}:{hint.Port}）");
+        return new RelayAddressCandidate
+        {
+            Kind = RelayAddressKinds.Stun,
+            Address = $"{address}:{tcpPort}",
+            Priority = 5
+        };
+    }
+
     /// <summary>枚举本机可用于 hello 的网卡候选（供本机注册与中继代注册共用）。</summary>
     public static List<RelayAddressCandidate> CollectLocalCandidates(int tcpPort)
     {
@@ -1336,7 +1400,9 @@ public sealed class RelayClient : IAsyncDisposable
                         ? $"[{addr}]:{tcpPort}"
                         : $"{addr}:{tcpPort}";
                     if (!seen.Add(text)) continue;
-                    var kind = addr.AddressFamily == AddressFamily.InterNetworkV6 ? "ipv6" : "host";
+                    var kind = addr.AddressFamily == AddressFamily.InterNetworkV6
+                        ? RelayAddressKinds.Ipv6
+                        : RelayAddressKinds.Host;
                     list.Add(new RelayAddressCandidate
                     {
                         Kind = kind,

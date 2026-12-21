@@ -51,6 +51,9 @@ public sealed class RelayWireMessage
     /// <summary>welcome 下发的服务端能力（老服务无此字段）。</summary>
     public List<string>? Capabilities { get; set; }
 
+    /// <summary>welcome 下发的 STUN 提示；有它才能确认本机的反射地址（老服务无此字段）。</summary>
+    public RelayStunHint? Stun { get; set; }
+
     /// <summary>本机物理/无线 LanEpoch；旧信令忽略。</summary>
     public List<string>? LanEpochIds { get; set; }
 
@@ -153,9 +156,36 @@ public static class RelayCapabilities
 
 public sealed class RelayAddressCandidate
 {
-    public string Kind { get; set; } = "host";
+    public string Kind { get; set; } = RelayAddressKinds.Host;
     public string Address { get; set; } = "";
     public int Priority { get; set; }
+}
+
+/// <summary>welcome 里的 STUN 提示：客户端据此探测自己的反射地址。</summary>
+public sealed class RelayStunHint
+{
+    public string? Host { get; set; }
+    public int? Port { get; set; }
+
+    public bool IsUsable => !string.IsNullOrWhiteSpace(Host) && Port is > 0 and <= 65535;
+}
+
+/// <summary>候选地址来源标记。只作标识与展示，拨号端按 Priority 逐个试。</summary>
+public static class RelayAddressKinds
+{
+    /// <summary>设备自己上报的网卡地址（可能是虚拟网卡，选错很常见）。</summary>
+    public const string Host = "host";
+
+    /// <summary>IPv6 网卡地址。</summary>
+    public const string Ipv6 = "ipv6";
+
+    /// <summary>
+    /// 中继节点与设备之间 TCP 连接实测的来源地址：由节点补报，不依赖设备选对网卡。
+    /// </summary>
+    public const string ProxyObserved = "proxy-observed";
+
+    /// <summary>STUN 反射得到的公网出口地址（单机直连信令服务、无节点可观测时唯一的真实来源）。</summary>
+    public const string Stun = "stun";
 }
 
 public sealed class RelayDeviceDto

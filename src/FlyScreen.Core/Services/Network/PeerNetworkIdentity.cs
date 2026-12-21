@@ -39,6 +39,13 @@ public sealed class PeerPathContext
     /// <summary>本机在已建立链路上实际使用的 IP（对端看到的我方地址）。</summary>
     public string LiveLocalAddress { get; init; } = "";
 
+    /// <summary>
+    /// 握手中对端宣告的设备 Id（键=对端机器名）。旧端为空；
+    /// 同名同 IP 的两台机器只能靠它区分，展示 Id 应带它而不是靠名字。
+    /// </summary>
+    public IReadOnlyDictionary<string, string> LivePeerDeviceIds { get; init; }
+        = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
     public PeerPathKind Resolve(
         string name,
         DiscoveredPeer? peer,

@@ -170,6 +170,17 @@ public static class DeviceInventoryBuilder
 
             var isProjecting = !isLocal && projecting.Contains(name);
 
+            // 地址来源：本机与对端都用链路实测；无实测才回退自报值并标注
+            var liveHost = isLocal ? "" : paths.LivePeerAddresses.GetValueOrDefault(name);
+            var addressSource = isLocal
+                ? (string.IsNullOrWhiteSpace(paths.LiveLocalAddress)
+                    ? DeviceAddressSource.SelfReported
+                    : DeviceAddressSource.Link)
+                : (!string.IsNullOrWhiteSpace(liveHost)
+                    ? DeviceAddressSource.Link
+                    : DeviceAddressSource.SelfReported);
+            var deviceId = isLocal ? "" : paths.LivePeerDeviceIds.GetValueOrDefault(name) ?? "";
+
             var status = online ? "在线" : "离线";
             if (inLayout)
                 status += $" · 已在布局：{slot!.PositionLabel}";
@@ -182,10 +193,12 @@ public static class DeviceInventoryBuilder
 
             list.Add(new DeviceInventoryItem
             {
-                Id = "local:" + name,
+                Id = PeerItemId(name, deviceId, "local:", null),
                 Name = isLocal ? $"{name}（本机）" : name,
+                DeviceId = deviceId,
                 Kind = DeviceInventoryItem.KindLocal,
                 Address = address,
+                AddressSource = addressSource,
                 StatusText = status,
                 IsOnline = online,
                 IsLocalMachine = isLocal,
@@ -202,8 +215,13 @@ public static class DeviceInventoryBuilder
 
         // 已列出的「名字+地址主机」，用于双通路并存时拆行，而不是来回改同一行 IP
         var listedPathKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 已列出的设备 Id：同名同 IP 的两台机器靠它分开，不会被名字去重吞掉
+        var listedDeviceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in list)
+        {
             listedPathKeys.Add(PathKey(item.Name, item.Address));
+            if (item.DeviceId.Length > 0) listedDeviceIds.Add(item.DeviceId);
+        }
 
         // —— 远程配置 / 服务 / 虚拟组网发现 ——
         foreach (var (name, peer) in peerByName.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
@@ -246,29 +264,38 @@ public static class DeviceInventoryBuilder
             // 握手成功后以 TCP socket 实测的对端地址为准（保留原端口）
             address = WithLiveHost(paths.LivePeerAddresses.GetValueOrDefault(name), address);
 
-            var pathKey = PathKey(name, address);
+            var deviceId = paths.LivePeerDeviceIds.GetValueOrDefault(name) ?? "";
+            // 有设备 Id 时以它做去重键：同一台机器双通路也只留一行（地址取最可信），
+            // 同名同 IP 的两台机器则天然分开。
+            var pathKey = deviceId.Length > 0 ? "dev:" + deviceId.ToLowerInvariant() : PathKey(name, address);
             if (!listedPathKeys.Add(pathKey)) continue;
 
             var path = new PeerPath(peer.Ip, peer.ObservedIp, peer.TcpPort, peer.Origin, peer);
+            var addressSource = !string.IsNullOrWhiteSpace(paths.LivePeerAddresses.GetValueOrDefault(name))
+                ? DeviceAddressSource.Link
+                : DeviceAddressSource.SelfReported;
             DeviceInventoryItem item;
             if (remoteConfigured)
             {
                 item = BuildNonLocalFromPath(
                     name, path, DeviceInventoryItem.KindRemote, "来自远程配置",
-                    slots, bindings, endpoints, projecting, addressOverride: address);
+                    slots, bindings, endpoints, projecting, addressOverride: address,
+                    deviceId: deviceId, addressSource: addressSource);
             }
             else if (serviceConfigured && pathKind != PeerPathKind.VirtualOverlay)
             {
                 item = BuildNonLocalFromPath(
                     name, path, DeviceInventoryItem.KindService, "来自服务",
-                    slots, bindings, endpoints, projecting, addressOverride: address);
+                    slots, bindings, endpoints, projecting, addressOverride: address,
+                    deviceId: deviceId, addressSource: addressSource);
             }
             else
             {
                 // 虚拟局域网等跨网发现：类型远程，文案区分「未手动配置远程」
                 item = BuildNonLocalFromPath(
                     name, path, DeviceInventoryItem.KindRemote, "来自组网",
-                    slots, bindings, endpoints, projecting, addressOverride: address);
+                    slots, bindings, endpoints, projecting, addressOverride: address,
+                    deviceId: deviceId, addressSource: addressSource);
             }
 
             list.Add(item);
@@ -291,12 +318,17 @@ public static class DeviceInventoryBuilder
                 // 本机已有 PhysicalLan 路径：不进服务数据（勿用 RFC1918 数字重合）
                 if (paths.ShouldOmitFromServiceList(key, knownPeer)) continue;
                 if (MatchesRemoteEndpointName(key, endpoints)) continue;
-                if (listedNames.Contains(key)) continue;
+                // 有设备 Id 按 Id 去重：同名同 IP 的两台机器是两条独立记录；旧端无 Id 才按名字
+                var devId = (d.Id ?? "").Trim().ToLowerInvariant();
+                if (devId.Length > 0 ? listedDeviceIds.Contains(devId) : listedNames.Contains(key))
+                    continue;
 
-                var address = WithLiveHost(
-                    paths.LivePeerAddresses.GetValueOrDefault(key),
-                    FormatRelayDeviceAddress(d));
-                var pathKey = PathKey(key, address);
+                var liveHost = paths.LivePeerAddresses.GetValueOrDefault(key);
+                var address = WithLiveHost(liveHost, FormatRelayDeviceAddress(d));
+                var addressSource = !string.IsNullOrWhiteSpace(liveHost)
+                    ? DeviceAddressSource.Link
+                    : (address == "—" ? DeviceAddressSource.Unknown : DeviceAddressSource.SelfReported);
+                var pathKey = devId.Length > 0 ? "dev:" + devId : PathKey(key, address);
                 if (!listedPathKeys.Add(pathKey)) continue;
 
                 var bound = (bindings ?? Array.Empty<RemoteBinding>()).FirstOrDefault(b =>
@@ -312,10 +344,13 @@ public static class DeviceInventoryBuilder
 
                 list.Add(new DeviceInventoryItem
                 {
-                    Id = "svc-dev:" + ep.Id + ":" + (string.IsNullOrWhiteSpace(d.Id) ? key : d.Id),
+                    // 服务端下发的 d.Id 就是设备 DeviceId，直接当行主键：跨路径稳定、同名可区分
+                    Id = devId.Length > 0 ? "dev:" + devId : "svc-dev:" + ep.Id + ":" + key,
                     Name = key,
+                    DeviceId = devId,
                     Kind = DeviceInventoryItem.KindService,
                     Address = address,
+                    AddressSource = addressSource,
                     StatusText = statusNew,
                     IsOnline = d.Online,
                     Macs = Wol.WolSender.NormalizeMacs(d.Macs),
@@ -330,6 +365,7 @@ public static class DeviceInventoryBuilder
                     RttMs = d.RttMs
                 });
                 listedNames.Add(key);
+                if (devId.Length > 0) listedDeviceIds.Add(devId);
             }
         }
 
@@ -349,17 +385,23 @@ public static class DeviceInventoryBuilder
             var isProjecting = projecting.Contains(name);
             var status = online ? "在线" : "离线";
             status += FormatProjectStatus(isProjecting, bound, bound ? b : null, slots);
+            var shadowLiveHost = paths.LivePeerAddresses.GetValueOrDefault(name);
+            var shadowDeviceId = (paths.LivePeerDeviceIds.GetValueOrDefault(name) ?? "").Trim().ToLowerInvariant();
 
             list.Add(new DeviceInventoryItem
             {
-                Id = "remote:" + b.RemoteId,
+                Id = shadowDeviceId.Length > 0 ? "dev:" + shadowDeviceId : "remote:" + b.RemoteId,
                 Name = name,
+                DeviceId = shadowDeviceId,
                 Kind = b.Mode == RemoteBinding.ModeRelay
                     ? DeviceInventoryItem.KindService
                     : DeviceInventoryItem.KindRemote,
                 Address = WithLiveHost(
-                    paths.LivePeerAddresses.GetValueOrDefault(name),
+                    shadowLiveHost,
                     string.IsNullOrWhiteSpace(b.Endpoint) ? "—" : b.Endpoint),
+                AddressSource = !string.IsNullOrWhiteSpace(shadowLiveHost)
+                    ? DeviceAddressSource.Link
+                    : DeviceAddressSource.SelfReported,
                 StatusText = status,
                 IsOnline = online,
                 IsBound = bound,
@@ -413,7 +455,9 @@ public static class DeviceInventoryBuilder
         IReadOnlyList<RemoteBinding>? bindings,
         IReadOnlyList<ConnectionEndpoint>? endpoints,
         HashSet<string> projectingPeerNames,
-        string? addressOverride = null)
+        string? addressOverride = null,
+        string? deviceId = null,
+        int addressSource = DeviceAddressSource.Unknown)
     {
         var address = !string.IsNullOrWhiteSpace(addressOverride)
             ? addressOverride!
@@ -437,11 +481,16 @@ public static class DeviceInventoryBuilder
 
         return new DeviceInventoryItem
         {
-            Id = (kind == DeviceInventoryItem.KindService ? "svc-peer:" : "remote-peer:")
-                 + name + ":" + AddressHost(address),
+            Id = PeerItemId(
+                name,
+                deviceId,
+                kind == DeviceInventoryItem.KindService ? "svc-peer:" : "remote-peer:",
+                address),
             Name = name,
+            DeviceId = (deviceId ?? "").Trim().ToLowerInvariant(),
             Kind = kind,
             Address = address,
+            AddressSource = addressSource,
             StatusText = status,
             IsOnline = true,
             Macs = macs,
@@ -660,6 +709,19 @@ public static class DeviceInventoryBuilder
 
     private static string PathKey(string name, string? address)
         => name.Trim() + "@" + AddressHost(address);
+
+    /// <summary>
+    /// 展示行 Id：有设备 Id 时统一用 <c>dev:{deviceId}</c>——同一台机器换发现路径不会多出一行，
+    /// 同名同 IP 的两台机器也能区分；旧端没有设备 Id 才回退「前缀 + 名字(:主机)」。
+    /// </summary>
+    private static string PeerItemId(string name, string? deviceId, string fallbackPrefix, string? address)
+    {
+        var id = (deviceId ?? "").Trim();
+        if (id.Length > 0)
+            return "dev:" + id.ToLowerInvariant();
+        var suffix = string.IsNullOrWhiteSpace(address) ? "" : ":" + AddressHost(address);
+        return fallbackPrefix + name + suffix;
+    }
 
     private static string FindEndpointId(
         string name,

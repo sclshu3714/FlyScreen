@@ -252,6 +252,12 @@ public sealed class HandshakePayload
     /// 本机物理/无线网卡 MAC（AA-BB-CC-DD-EE-FF）。供同布局对端做 WOL 唤醒；旧端忽略。
     /// </summary>
     public string? Mac { get; set; }
+
+    /// <summary>
+    /// 本机设备唯一 Id（32 位 hex，与信令服务 / 台账同一身份）。
+    /// 机器名与 IP 都可能重复，跨端区分同名设备只能靠它；旧端忽略。
+    /// </summary>
+    public string? DeviceId { get; set; }
 }
 
 /// <summary>经中继节点代注册信令：请求方 → 中继节点。</summary>

@@ -9,9 +9,17 @@ namespace FlyScreen.Services.Network;
 public sealed class DeviceLedgerEntry
 {
     public string Id { get; set; } = "";
+
+    /// <summary>设备唯一 Id（32 位 hex）。为空表示旧版本留下的条目或对方是旧端。</summary>
+    public string DeviceId { get; set; } = "";
+
     public string Name { get; set; } = "";
     public int Kind { get; set; }
     public string Address { get; set; } = "";
+
+    /// <summary>见 <see cref="DeviceAddressSource"/>；离线行沿用最后在线时的来源。</summary>
+    public int AddressSource { get; set; }
+
     public string EndpointId { get; set; } = "";
     public List<string> Macs { get; set; } = [];
     public DateTime LastSeenUtc { get; set; }
@@ -65,35 +73,64 @@ public sealed class DeviceLedger
         lock (_gate)
         {
             var entries = LoadLocked();
-            // 先按机器名收敛历史重复（旧版本按发现路径各记一条），再并入本次发现
-            var changed = NormalizeByName(entries);
+            // 先收敛历史重复（旧版本按发现路径各记一条），再并入本次发现
+            var changed = NormalizeByIdentity(entries);
 
             foreach (var item in live)
             {
                 if (item.IsLocalMachine || string.IsNullOrWhiteSpace(item.Id)) continue;
 
+                var devId = (item.DeviceId ?? "").Trim().ToLowerInvariant();
                 var entry = entries.FirstOrDefault(e =>
                     string.Equals(e.Id, item.Id, StringComparison.Ordinal));
+                if (entry is null && devId.Length > 0)
+                {
+                    entry = entries.FirstOrDefault(e =>
+                        string.Equals((e.DeviceId ?? "").Trim(), devId, StringComparison.OrdinalIgnoreCase));
+                }
                 if (entry is null && !string.IsNullOrWhiteSpace(item.Name))
                 {
-                    // 同一台设备换发现路径会得到新 Id；按名字复用已有条目，避免台账里堆成多行
+                    // 同一台设备换发现路径会得到新 Id 时按名字复用（同 DeviceId 的不会互相抢）：
+                    // 新行有设备 Id → 只认领无 Id 的同名旧条目并升级；新行无 Id → 只匹配同样无 Id 的条目。
+                    var name = item.Name.Trim();
                     entry = entries.FirstOrDefault(e =>
-                        string.Equals((e.Name ?? "").Trim(), item.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+                        (string.IsNullOrWhiteSpace(e.DeviceId)
+                         || (devId.Length > 0
+                             && string.Equals((e.DeviceId ?? "").Trim(), devId, StringComparison.OrdinalIgnoreCase)))
+                        && string.Equals((e.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
                 }
                 if (entry is null)
                 {
                     entry = new DeviceLedgerEntry
                     {
                         Id = item.Id,
+                        DeviceId = devId,
                         Name = item.Name ?? "",
-                        Kind = item.Kind
+                        Kind = item.Kind,
+                        AddressSource = item.AddressSource
                     };
                     entries.Add(entry);
                     changed = true;
                 }
+
+                // 设备 Id 一经识别就固定成行主键：跨发现路径稳定，同名机器互不覆盖
+                if (devId.Length > 0)
+                {
+                    if (!string.Equals(entry.DeviceId, devId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.DeviceId = devId;
+                        changed = true;
+                    }
+                    var stableId = "dev:" + devId;
+                    if (!string.Equals(entry.Id, stableId, StringComparison.Ordinal))
+                    {
+                        entry.Id = stableId;
+                        changed = true;
+                    }
+                }
                 else if (entry.Id != item.Id)
                 {
-                    // Id 跟随当前发现路径，保证「删除」按列表里这一行的 Id 一次删净
+                    // 无设备 Id（旧端）时退化为跟随当前发现路径
                     entry.Id = item.Id;
                     changed = true;
                 }
@@ -110,6 +147,15 @@ public sealed class DeviceLedger
                     && entry.Address != item.Address)
                 {
                     entry.Address = item.Address;
+                    // 地址换了，可信度跟着换（Go 端也可能变）
+                    entry.AddressSource = item.AddressSource;
+                    changed = true;
+                }
+                else if (item.AddressSource > DeviceAddressSource.Unknown
+                         && item.AddressSource < entry.AddressSource)
+                {
+                    // 地址没变但本次是更强的证据（数值越小越可信）
+                    entry.AddressSource = item.AddressSource;
                     changed = true;
                 }
                 if (!string.IsNullOrWhiteSpace(item.EndpointId) && entry.EndpointId != item.EndpointId)
@@ -145,26 +191,41 @@ public sealed class DeviceLedger
             var liveIds = new HashSet<string>(
                 live.Where(i => !string.IsNullOrWhiteSpace(i.Id)).Select(i => i.Id),
                 StringComparer.Ordinal);
+            var liveDeviceIds = new HashSet<string>(
+                live.Select(i => (i.DeviceId ?? "").Trim().ToLowerInvariant())
+                    .Where(id => id.Length > 0),
+                StringComparer.OrdinalIgnoreCase);
             // 同名设备实时行已列出（如局域网行与服务行并存）时，不再补一条同名历史行
             var liveNames = new HashSet<string>(
                 live.Where(i => !string.IsNullOrWhiteSpace(i.Name)).Select(i => i.Name.Trim()),
                 StringComparer.OrdinalIgnoreCase);
 
-            // 同名设备只补一条历史行：同一台机器可能因不同发现路径在台账里留下多个条目，
-            // 若逐个输出，设备管理会出现「服务×2 + 本地 + 远程」四行。
+            // 无设备 Id 的旧条目按名字去重；有设备 Id 的条目是确定的一台机器，
+            // 即使同名也要单独保留（同名两台机器都曾被发现过）。
             var offlineNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in entries.Where(e => !liveIds.Contains(e.Id)))
             {
-                if (liveNames.Contains(entry.Name)) continue;
-                if (!string.IsNullOrWhiteSpace(entry.Name)
-                    && !offlineNames.Add(entry.Name.Trim()))
-                    continue;
+                var entryDeviceId = (entry.DeviceId ?? "").Trim();
+                if (entryDeviceId.Length > 0)
+                {
+                    if (liveDeviceIds.Contains(entryDeviceId)) continue;
+                }
+                else
+                {
+                    if (liveNames.Contains(entry.Name)) continue;
+                    if (!string.IsNullOrWhiteSpace(entry.Name)
+                        && !offlineNames.Add(entry.Name.Trim()))
+                        continue;
+                }
+
                 offline.Add(new DeviceInventoryItem
                 {
                     Id = entry.Id,
                     Name = entry.Name,
+                    DeviceId = entryDeviceId.ToLowerInvariant(),
                     Kind = entry.Kind,
                     Address = string.IsNullOrWhiteSpace(entry.Address) ? "—" : entry.Address,
+                    AddressSource = entry.AddressSource,
                     EndpointId = entry.EndpointId,
                     Macs = [.. entry.Macs],
                     IsHistorical = true,
@@ -219,22 +280,23 @@ public sealed class DeviceLedger
     };
 
     /// <summary>
-    /// 同一台设备的多个台账条目按机器名归并为一条：
-    /// 名称相同即视为同一台机器（FlyScreen 以 MachineName 作设备标识）。
-    /// 保留「服务」类型那条，地址/端点取首个有值的，MAC 取并集，时间取最新。
+    /// 收敛台账里的重复条目。
+    /// 顺序很关键：<b>先按设备 Id 归并</b>，再只对「没有设备 Id 的旧条目」按机器名并入同名条目。
+    /// 反之会误伤同名但确实是两台不同机器（两个不同设备 Id）的情形——那正是要靠设备 Id 分开的。
     /// </summary>
-    private static bool NormalizeByName(List<DeviceLedgerEntry> entries)
+    private static bool NormalizeByIdentity(List<DeviceLedgerEntry> entries)
     {
         if (entries.Count < 2) return false;
 
-        var groups = entries
-            .Where(e => !string.IsNullOrWhiteSpace(e.Name))
-            .GroupBy(e => e.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+        var changed = false;
+
+        // 1) 同一设备 Id 的多条 → 一条（历史版本按发现路径各记一条留下的）
+        var byDevice = entries
+            .Where(e => !string.IsNullOrWhiteSpace(e.DeviceId))
+            .GroupBy(e => e.DeviceId.Trim(), StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1)
             .ToList();
-        if (groups.Count == 0) return false;
-
-        foreach (var group in groups)
+        foreach (var group in byDevice)
         {
             var ordered = group
                 .OrderBy(e => KindRank(e.Kind))
@@ -242,35 +304,89 @@ public sealed class DeviceLedger
                 .ThenBy(e => e.Id, StringComparer.Ordinal)
                 .ToList();
             var keep = ordered[0];
-
-            var address = ordered
-                .Select(e => e.Address)
-                .FirstOrDefault(a => !string.IsNullOrWhiteSpace(a) && a != "—");
-            if (!string.IsNullOrWhiteSpace(address))
-                keep.Address = address;
-
-            var endpointId = ordered
-                .Select(e => e.EndpointId)
-                .FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
-            if (!string.IsNullOrWhiteSpace(endpointId))
-                keep.EndpointId = endpointId;
-
-            var macs = ordered
-                .SelectMany(e => e.Macs ?? [])
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (macs.Count > 0)
-                keep.Macs = macs;
-
-            var lastSeen = ordered.Max(e => e.LastSeenUtc);
-            if (lastSeen > keep.LastSeenUtc)
-                keep.LastSeenUtc = lastSeen;
-
+            MergeFields(keep, ordered);
+            keep.Id = "dev:" + keep.DeviceId.Trim().ToLowerInvariant();
             foreach (var duplicate in ordered.Skip(1))
                 entries.Remove(duplicate);
+            changed = true;
         }
 
-        return true;
+        // 2) 没有设备 Id 的旧条目：只有「同名且带设备 Id 的条目恰好一条」时才并入，
+        //    否则保持独立（同名多台机器无法判断归属，宁可不合也不能认错）。
+        var legacy = entries.Where(e => string.IsNullOrWhiteSpace(e.DeviceId)).ToList();
+        if (legacy.Count > 0)
+        {
+            var ownedByName = entries
+                .Where(e => !string.IsNullOrWhiteSpace(e.DeviceId) && !string.IsNullOrWhiteSpace(e.Name))
+                .GroupBy(e => e.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var group in legacy
+                         .Where(e => !string.IsNullOrWhiteSpace(e.Name))
+                         .GroupBy(e => e.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                         .ToList())
+            {
+                if (ownedByName.TryGetValue(group.Key, out var owners) && owners.Count == 1)
+                {
+                    var target = owners[0];
+                    var groupList = new List<DeviceLedgerEntry> { target };
+                    groupList.AddRange(group);
+                    MergeFields(target, groupList);
+                    foreach (var duplicate in group)
+                        entries.Remove(duplicate);
+                    changed = true;
+                    continue;
+                }
+
+                // 没有带 Id 的同名条目：组内多条旧条目按名字收敛为一条
+                if (owners is { Count: > 1 } || group.Count() < 2) continue;
+                var ordered = group
+                    .OrderBy(e => KindRank(e.Kind))
+                    .ThenByDescending(e => e.LastSeenUtc)
+                    .ThenBy(e => e.Id, StringComparer.Ordinal)
+                    .ToList();
+                var keep = ordered[0];
+                MergeFields(keep, ordered);
+                foreach (var duplicate in ordered.Skip(1))
+                    entries.Remove(duplicate);
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>把一组条目里「更好的值」并到 keep 上：地址/端点取首个有效，MAC 取并集，时间取最新。</summary>
+    private static void MergeFields(DeviceLedgerEntry keep, IReadOnlyList<DeviceLedgerEntry> group)
+    {
+        var address = group
+            .Select(e => e.Address)
+            .FirstOrDefault(a => !string.IsNullOrWhiteSpace(a) && a != "—");
+        if (!string.IsNullOrWhiteSpace(address))
+            keep.Address = address;
+
+        var endpointId = group
+            .Select(e => e.EndpointId)
+            .FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
+        if (!string.IsNullOrWhiteSpace(endpointId))
+            keep.EndpointId = endpointId;
+
+        var deviceId = group
+            .Select(e => e.DeviceId)
+            .FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
+        if (!string.IsNullOrWhiteSpace(deviceId))
+            keep.DeviceId = deviceId.Trim().ToLowerInvariant();
+
+        var macs = group
+            .SelectMany(e => e.Macs ?? [])
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (macs.Count > 0)
+            keep.Macs = macs;
+
+        var lastSeen = group.Max(e => e.LastSeenUtc);
+        if (lastSeen > keep.LastSeenUtc)
+            keep.LastSeenUtc = lastSeen;
     }
 
     private static string FormatOfflineStatus(DateTime lastSeenUtc)
@@ -301,6 +417,7 @@ public sealed class DeviceLedger
                     {
                         if (e is null || string.IsNullOrWhiteSpace(e.Id)) continue;
                         e.Name ??= "";
+                        e.DeviceId ??= "";
                         e.Address ??= "";
                         e.EndpointId ??= "";
                         e.Macs ??= [];

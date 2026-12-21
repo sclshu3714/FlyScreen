@@ -112,6 +112,26 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     private string _endpointId = "";
     public string EndpointId { get => _endpointId; set => Set(ref _endpointId, value); }
 
+    /// <summary>
+    /// 对端设备唯一 Id（32 位 hex）。机器名与 IP 都会重复，同名设备只能靠它区分；
+    /// 旧端未宣告时为空，此时才回退「名字 + 主机」。
+    /// </summary>
+    private string _deviceId = "";
+    public string DeviceId { get => _deviceId; set => Set(ref _deviceId, value); }
+
+    /// <summary>展示地址的来源与可信度，见 <see cref="DeviceAddressSource"/>。</summary>
+    private int _addressSource;
+    public int AddressSource
+    {
+        get => _addressSource;
+        set
+        {
+            if (!Set(ref _addressSource, value)) return;
+            Notify(nameof(AddressSourceLabel));
+            Notify(nameof(AddressUnverified));
+        }
+    }
+
     private int? _rttMs;
     public int? RttMs { get => _rttMs; set => Set(ref _rttMs, value); }
 
@@ -145,6 +165,22 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     public const int KindLocal = 0;
     public const int KindRemote = 1;
     public const int KindService = 2;
+
+    /// <summary>
+    /// 展示地址来源。数值越小越可信：实测链路 &gt; 中继节点实测 &gt; 设备自报 &gt; 服务端观测出口。
+    /// 出口/NAT/虚拟网卡地址不能顶替设备真实 IP 展示，只作兜底并标注。
+    /// </summary>
+    public string AddressSourceLabel => AddressSource switch
+    {
+        DeviceAddressSource.Link => "实测地址",
+        DeviceAddressSource.ProxyObserved => "节点实测",
+        DeviceAddressSource.SelfReported => "设备自报",
+        DeviceAddressSource.ServerExit => "服务端观测",
+        _ => ""
+    };
+
+    /// <summary>地址不是链路实测（可能指向虚拟网卡或 NAT 出口），UI 可加提示。</summary>
+    public bool AddressUnverified => AddressSource >= DeviceAddressSource.SelfReported;
 
     public string KindLabel => Kind switch
     {
@@ -331,6 +367,8 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         BoundPositionLabel = other.BoundPositionLabel;
         BoundLocalDeviceId = other.BoundLocalDeviceId;
         EndpointId = other.EndpointId;
+        DeviceId = other.DeviceId;
+        AddressSource = other.AddressSource;
         RttMs = other.RttMs;
         Peer = other.Peer;
         NotifyActions();
@@ -420,6 +458,8 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
            && x.Macs.Count == y.Macs.Count
            && x.Macs.SequenceEqual(y.Macs, StringComparer.OrdinalIgnoreCase)
            && string.Equals(x.EndpointId, y.EndpointId, StringComparison.Ordinal)
+           && string.Equals(x.DeviceId, y.DeviceId, StringComparison.OrdinalIgnoreCase)
+           && x.AddressSource == y.AddressSource
            && x.CanWake == y.CanWake
            && x.IsBound == y.IsBound
            && x.IsProjecting == y.IsProjecting
@@ -462,4 +502,22 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         Notify(name!);
         return true;
     }
+}
+
+/// <summary>
+/// 设备展示地址的来源与可信度（数值越小越可信）。
+/// 只有 <see cref="Link"/> / <see cref="ProxyObserved"/> 是「与该机实际通信过的地址」；
+/// 自报与服务端出口地址只能兜底展示，必须标注。
+/// </summary>
+public static class DeviceAddressSource
+{
+    public const int Unknown = 0;
+    /// <summary>本机与该设备之间的 TCP socket 实测地址。</summary>
+    public const int Link = 1;
+    /// <summary>中继节点与被代注册设备之间实测（代注册场景，局域网内可达）。</summary>
+    public const int ProxyObserved = 2;
+    /// <summary>设备自己上报的网卡候选，可能是虚拟网卡。</summary>
+    public const int SelfReported = 3;
+    /// <summary>信令服务看到的 WS 出口地址（NAT 后为网关，不是设备 IP）。</summary>
+    public const int ServerExit = 4;
 }

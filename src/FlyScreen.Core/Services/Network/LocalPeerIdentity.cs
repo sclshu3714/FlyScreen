@@ -13,6 +13,7 @@ public static class LocalPeerIdentity
     private static string? _machineNameOverride;
     private static string? _resolvedMachineName;
     private static Func<string?>? _machineNameResolver;
+    private static string? _deviceId;
 
     public static string Platform { get; private set; } = DetectPlatform();
     public static string DeviceClass { get; private set; } = PeerDeviceClass.Desktop;
@@ -199,6 +200,10 @@ public static class LocalPeerIdentity
         }
     }
 
+    /// <summary>从设置注入本机设备 Id（与信令注册同一身份），握手时宣告给对端。</summary>
+    public static void SetDeviceId(string? deviceId)
+        => _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim().ToLowerInvariant();
+
     public static HandshakePayload Enrich(HandshakePayload payload)
     {
         payload.ProtocolVersion = ProtocolVersion;
@@ -207,6 +212,8 @@ public static class LocalPeerIdentity
         payload.Caps = Caps;
         payload.AppVersion = AppVersion;
         payload.Mac = string.IsNullOrWhiteSpace(payload.Mac) ? Mac : payload.Mac;
+        if (string.IsNullOrWhiteSpace(payload.DeviceId))
+            payload.DeviceId = _deviceId;
         return payload;
     }
 
