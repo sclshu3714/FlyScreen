@@ -51,6 +51,10 @@ public static class DeviceInventoryBuilder
         }
 
         var localIp = (localDisplayIp ?? "").Trim();
+        // 本机地址以实测为准：TCP 链路的本地端点就是「对端看到的我方地址」；
+        // 宣告网卡是多虚拟网卡机器上的猜测值，可能落到 199.x 之类的虚拟口。
+        if (!string.IsNullOrWhiteSpace(paths.LiveLocalAddress))
+            localIp = paths.LiveLocalAddress.Trim();
         var list = new List<DeviceInventoryItem>();
         var peerByName = peers
             .Where(p => !string.IsNullOrWhiteSpace(p.MachineName))
@@ -160,6 +164,10 @@ public static class DeviceInventoryBuilder
             else if (inLayout && !string.IsNullOrWhiteSpace(slot!.ResolvedIp))
                 address = slot.ResolvedIp;
 
+            // 局域网对端同样以 socket 实测地址为准（对端自报的可能是它选错的虚拟网卡）
+            if (!isLocal)
+                address = WithLiveHost(paths.LivePeerAddresses.GetValueOrDefault(name), address);
+
             var isProjecting = !isLocal && projecting.Contains(name);
 
             var status = online ? "在线" : "离线";
@@ -235,6 +243,9 @@ public static class DeviceInventoryBuilder
                 address = FormatPeerAddress(host, peer.TcpPort);
             }
 
+            // 握手成功后以 TCP socket 实测的对端地址为准（保留原端口）
+            address = WithLiveHost(paths.LivePeerAddresses.GetValueOrDefault(name), address);
+
             var pathKey = PathKey(name, address);
             if (!listedPathKeys.Add(pathKey)) continue;
 
@@ -282,7 +293,9 @@ public static class DeviceInventoryBuilder
                 if (MatchesRemoteEndpointName(key, endpoints)) continue;
                 if (listedNames.Contains(key)) continue;
 
-                var address = FormatRelayDeviceAddress(d);
+                var address = WithLiveHost(
+                    paths.LivePeerAddresses.GetValueOrDefault(key),
+                    FormatRelayDeviceAddress(d));
                 var pathKey = PathKey(key, address);
                 if (!listedPathKeys.Add(pathKey)) continue;
 
@@ -344,7 +357,9 @@ public static class DeviceInventoryBuilder
                 Kind = b.Mode == RemoteBinding.ModeRelay
                     ? DeviceInventoryItem.KindService
                     : DeviceInventoryItem.KindRemote,
-                Address = string.IsNullOrWhiteSpace(b.Endpoint) ? "—" : b.Endpoint,
+                Address = WithLiveHost(
+                    paths.LivePeerAddresses.GetValueOrDefault(name),
+                    string.IsNullOrWhiteSpace(b.Endpoint) ? "—" : b.Endpoint),
                 StatusText = status,
                 IsOnline = online,
                 IsBound = bound,
@@ -440,6 +455,25 @@ public static class DeviceInventoryBuilder
             EndpointId = epId,
             Peer = path.PeerView
         };
+    }
+
+    /// <summary>
+    /// 用实测 IP 替换展示地址的主机部分、保留原端口。
+    /// 实测来自握手后的 TCP socket，比「对端自报地址 / 中继快照 / 宣告网卡」可信。
+    /// </summary>
+    private static string WithLiveHost(string? liveHost, string? previous)
+    {
+        var host = (liveHost ?? "").Trim();
+        var prev = (previous ?? "").Trim();
+        if (host.Length == 0 || IsUnusableDisplayHost(host) || string.Equals(prev, host, StringComparison.OrdinalIgnoreCase))
+            return prev;
+
+        var colon = prev.LastIndexOf(':');
+        if (colon > 0 && prev.IndexOf(':') == colon
+            && int.TryParse(prev[(colon + 1)..], out var port) && port > 0)
+            return host + prev[colon..];
+
+        return host;
     }
 
     private static string FormatPeerAddress(string? ip, int tcpPort)

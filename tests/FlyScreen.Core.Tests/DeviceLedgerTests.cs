@@ -99,6 +99,46 @@ public sealed class DeviceLedgerTests : IDisposable
     }
 
     [Fact]
+    public void Merge_CollapsesSameMachineFromDifferentDiscoveryPathsIntoOneServiceRow()
+    {
+        // 真机现场：同一台电脑先后被四种发现路径记进台账，Id 各不相同、机器名相同
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("local:PC-A", "PC-A", DeviceInventoryItem.KindLocal)]);
+        ledger.MergeInto([Live("svc-dev:ep1:dev9", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+        Assert.Equal(["AA-BB-CC-DD-EE-FF"], Assert.Single(ledger.Entries).Macs);
+        ledger.MergeInto([Live("svc-peer:PC-A:192.168.31.50", "PC-A", mac: "1C-2B-3A-4D-5E-6F")]);
+        Assert.Equal(2, Assert.Single(ledger.Entries).Macs.Count);
+        ledger.MergeInto([Live("remote-peer:PC-A:172.16.2.84", "PC-A", DeviceInventoryItem.KindRemote)]);
+
+        // 台账里始终只留一条，设备管理离线后不会出现「服务×2 + 本地 + 远程」四行
+        Assert.Equal(1, ledger.Count);
+
+        var row = Assert.Single(ledger.MergeInto([]));
+        Assert.True(row.IsHistorical);
+        Assert.Equal("PC-A", row.Name);
+        Assert.Equal(DeviceInventoryItem.KindService, row.Kind);
+        Assert.Equal("服务", row.KindLabel);
+        // MAC 取并集，历史离线行照样能唤醒
+        Assert.Equal(
+            ["1C-2B-3A-4D-5E-6F", "AA-BB-CC-DD-EE-FF"],
+            row.Macs.OrderBy(m => m, StringComparer.Ordinal).ToArray());
+        Assert.True(row.CanWake);
+    }
+
+    [Fact]
+    public void Forget_RemovesAllTracesOfSameMachine()
+    {
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("local:PC-A", "PC-A", DeviceInventoryItem.KindLocal)]);
+        ledger.MergeInto([Live("svc-dev:ep1:dev9", "PC-A")]);
+
+        var row = Assert.Single(ledger.MergeInto([]));
+        Assert.True(ledger.Forget(row.Id));
+        Assert.Empty(ledger.MergeInto([]));
+        Assert.Equal(0, ledger.Count);
+    }
+
+    [Fact]
     public void Ledger_PersistsAcrossInstances()
     {
         new DeviceLedger(_path).MergeInto([Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);

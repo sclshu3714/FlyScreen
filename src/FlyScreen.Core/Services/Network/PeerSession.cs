@@ -30,6 +30,8 @@ public sealed class PeerSession : IAsyncDisposable
 
     public string PeerName { get; private set; } = "";
     public string PeerIp { get; }
+    /// <summary>本机在本次 TCP 连接上使用的 IPv4（socket 本地端点，即对端看到的我方地址）。</summary>
+    public string LocalIp { get; }
     public bool IsOutbound { get; }
     public bool Authenticated { get; private set; }
     /// <summary>是否为大块传输通道（与控制面键鼠分离）。</summary>
@@ -52,6 +54,7 @@ public sealed class PeerSession : IAsyncDisposable
         _stream = client.GetStream();
         IsOutbound = isOutbound;
         PeerIp = (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.ToString() ?? "";
+        LocalIp = (client.Client.LocalEndPoint as System.Net.IPEndPoint)?.Address.ToString() ?? "";
         _sendLoop = Task.Run(SendLoopAsync);
         _recvLoop = Task.Run(RecvLoopAsync);
     }

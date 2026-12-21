@@ -29,6 +29,16 @@ public sealed class PeerPathContext
     public required IReadOnlySet<string> VirtualOverlayPeers { get; init; }
     public required IReadOnlySet<string> LocallyHeardEpochs { get; init; }
 
+    /// <summary>
+    /// 已建立 TCP 链路的实测地址：键=对端机器名，值=本机 socket 观测到的对端 IP。
+    /// 设备管理优先用它——对端自报 / 中继快照里的 IP 可能是它选错的虚拟网卡。
+    /// </summary>
+    public IReadOnlyDictionary<string, string> LivePeerAddresses { get; init; }
+        = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>本机在已建立链路上实际使用的 IP（对端看到的我方地址）。</summary>
+    public string LiveLocalAddress { get; init; } = "";
+
     public PeerPathKind Resolve(
         string name,
         DiscoveredPeer? peer,

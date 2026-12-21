@@ -215,12 +215,80 @@ public sealed class ConnectionManager : IAsyncDisposable
                 physical.Add(name);
         }
 
+        var (livePeers, liveLocal) = CollectLiveLinkAddresses();
+
         return new PeerPathContext
         {
             PhysicalLanPeers = physical,
             VirtualOverlayPeers = overlay,
-            LocallyHeardEpochs = heard
+            LocallyHeardEpochs = heard,
+            LivePeerAddresses = livePeers,
+            LiveLocalAddress = liveLocal
         };
+    }
+
+    /// <summary>
+    /// 已建立 TCP 链路的实测地址：设备管理列表用它，而不是对端自报的网卡 IP 或本机猜测的宣告网卡。
+    /// 物理局域网 socket 优先；中继节点地址/回环不算「对端真实地址」。
+    /// </summary>
+    private (Dictionary<string, string> Peers, string Local) CollectLiveLinkAddresses()
+    {
+        var peers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var physicalLocal = "";
+        var anyLocal = "";
+
+        foreach (var (name, link) in _links)
+        {
+            if (!link.ControlAlive || string.IsNullOrWhiteSpace(name)) continue;
+
+            PeerSession? best = null;
+            foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
+            {
+                if (session is not { IsAlive: true, Authenticated: true }) continue;
+                if (IsRelayStylePeerIp(session.PeerIp) || IsRelayEndpointHost(session.PeerIp)) continue;
+                if (PeerNetworkPaths.IsPhysicalLanSocketIp(session.PeerIp))
+                {
+                    best = session;
+                    break;
+                }
+
+                best ??= session;
+            }
+
+            if (best is null) continue;
+            peers[name.Trim()] = best.PeerIp;
+
+            var local = (best.LocalIp ?? "").Trim();
+            if (local.Length == 0 || local == "0.0.0.0" || local.StartsWith("127.", StringComparison.Ordinal))
+                continue;
+            if (anyLocal.Length == 0) anyLocal = local;
+            if (physicalLocal.Length == 0 && PeerNetworkPaths.IsPhysicalLanSocketIp(local))
+                physicalLocal = local;
+        }
+
+        return (peers, physicalLocal.Length > 0 ? physicalLocal : anyLocal);
+    }
+
+    /// <summary>该 IP 是否就是某个中继/信令服务端点（中继转发场景下 socket 对端是节点，不是设备）。</summary>
+    private bool IsRelayEndpointHost(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return false;
+        foreach (var ep in _settings.ConnectionEndpoints ?? [])
+        {
+            if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
+            if (string.Equals(HostPart(ep.Address), ip, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static string HostPart(string? address)
+    {
+        var text = (address ?? "").Trim();
+        if (text.Length == 0 || text == "—") return "";
+        var colon = text.LastIndexOf(':');
+        return colon > 0 && text.IndexOf(':') == colon ? text[..colon] : text;
     }
 
     /// <summary>控制面 TCP 对端 socket 是否落在本机物理网卡（真实包路径）。</summary>
