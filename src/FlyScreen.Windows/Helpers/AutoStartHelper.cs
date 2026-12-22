@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Principal;
 using System.Text;
+using FlyScreen.Services;
 using Microsoft.Win32;
 
 namespace FlyScreen.Helpers;
@@ -32,28 +34,46 @@ public static class AutoStartHelper
         }
     }
 
-    public static bool SetEnabled(bool enabled)
+    public static bool SetEnabled(bool enabled) => TrySetEnabled(enabled, out _);
+
+    /// <summary>设置开机自启；失败时通过 <paramref name="error"/> 返回真实原因（schtasks 原话），供界面与日志定位。</summary>
+    public static bool TrySetEnabled(bool enabled, out string error)
     {
+        error = "";
         try
         {
             // 始终清掉无效的 Run 项，避免用户以为已自启
             RemoveLegacyRunKey();
 
             if (!enabled)
-                return DisableAndDeleteTask();
+                return DisableAndDeleteTask(out error);
 
             var exe = ResolveExecutablePath();
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+            {
+                error = $"找不到当前程序文件（{exe}）";
+                AppLog.Warn($"开机自启：{error}");
                 return false;
+            }
 
             // 任务已正确指向当前 exe 时跳过删建，避免启动/应用时反复 schtasks 卡住 UI/钩子
             if (IsEnabled() && TaskRunsExecutable(exe))
                 return true;
 
-            return CreateElevatedLogonTask(exe);
+            if (CreateElevatedLogonTask(exe, out var createError))
+            {
+                AppLog.Info($"开机自启：已创建计划任务「{TaskName}」→ {exe} {AutostartArg}");
+                return true;
+            }
+
+            error = createError;
+            AppLog.Error($"开机自启：创建计划任务失败 → {createError}");
+            return false;
         }
-        catch
+        catch (Exception ex)
         {
+            error = ex.Message;
+            AppLog.Error(ex, "开机自启设置异常");
             return false;
         }
     }
@@ -62,8 +82,13 @@ public static class AutoStartHelper
         => args != null && args.Any(a =>
             string.Equals(a, AutostartArg, StringComparison.OrdinalIgnoreCase));
 
-    private static bool CreateElevatedLogonTask(string exePath)
+    /// <summary>
+    /// 建登录触发任务：先按 XML（可控延迟/最高权限）创建；XML 被拒（编码、策略、项模板差异）时
+    /// 退回纯命令行形式，两者都是 schtasks，不引入额外依赖。
+    /// </summary>
+    private static bool CreateElevatedLogonTask(string exePath, out string error)
     {
+        error = "";
         var workDir = Path.GetDirectoryName(exePath) ?? "";
         var xml = BuildTaskXml(exePath, workDir);
         var xmlPath = Path.Combine(Path.GetTempPath(), $"FlyScreen-autostart-{Guid.NewGuid():N}.xml");
@@ -74,15 +99,36 @@ public static class AutoStartHelper
             File.WriteAllText(xmlPath, xml, Encoding.Unicode);
 
             // 先删旧任务再创建，保证路径更新（发布新目录后重开自启）
-            DisableAndDeleteTask();
+            DisableAndDeleteTask(out _);
 
-            var (ok, _) = RunSchTasks($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
-            return ok && IsEnabled();
+            var (ok, output) = RunSchTasks($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
+            if (ok && IsEnabled())
+                return true;
+
+            var xmlError = Describe(ok, output);
+            AppLog.Warn($"开机自启：/XML 方式失败（{xmlError}），改用命令行方式重试");
+
+            var (ok2, output2) = RunSchTasks(
+                $"/Create /TN \"{TaskName}\" /TR \"\\\"{exePath}\\\" {AutostartArg}\" "
+                + "/SC ONLOGON /RL HIGHEST /DELAY 0000:15 /F");
+            if (ok2 && IsEnabled())
+                return true;
+
+            error = $"{xmlError}；命令行方式：{Describe(ok2, output2)}";
+            return false;
         }
         finally
         {
             try { File.Delete(xmlPath); } catch { /* ignore */ }
         }
+    }
+
+    private static string Describe(bool ok, string output)
+    {
+        var text = (output ?? "").Trim().Replace("\r", " ").Replace("\n", " ");
+        if (text.Length > 300) text = text[..300];
+        if (text.Length == 0) text = ok ? "无输出" : "无输出（可能是权限不足）";
+        return text;
     }
 
     private static string BuildTaskXml(string exePath, string workDir)
@@ -92,6 +138,11 @@ public static class AutoStartHelper
              .Replace("<", "&lt;", StringComparison.Ordinal)
              .Replace(">", "&gt;", StringComparison.Ordinal)
              .Replace("\"", "&quot;", StringComparison.Ordinal);
+
+        // 显式绑定当前登录用户：不带 UserId 的任务在某些账户/策略下会被登记成别的运行身份，
+        // 登录触发看似存在却永不触发（表现为「设置了开机启动但没生效」）。
+        var userId = Esc(CurrentUserName());
+        var hasUser = userId.Length > 0;
 
         // 登录后延迟数秒，等网卡/桌面就绪，便于自动连接对端
         return $"""
@@ -103,11 +154,13 @@ public static class AutoStartHelper
               <Triggers>
                 <LogonTrigger>
                   <Enabled>true</Enabled>
+                  {(hasUser ? $"<UserId>{userId}</UserId>" : "")}
                   <Delay>PT15S</Delay>
                 </LogonTrigger>
               </Triggers>
               <Principals>
                 <Principal id="Author">
+                  {(hasUser ? $"<UserId>{userId}</UserId>" : "")}
                   <LogonType>InteractiveToken</LogonType>
                   <RunLevel>HighestAvailable</RunLevel>
                 </Principal>
@@ -135,6 +188,18 @@ public static class AutoStartHelper
             """;
     }
 
+    private static string CurrentUserName()
+    {
+        try
+        {
+            return (WindowsIdentity.GetCurrent().Name ?? "").Trim();
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
     private static bool TaskExists()
     {
         var (ok, _) = RunSchTasks($"/Query /TN \"{TaskName}\"");
@@ -142,8 +207,9 @@ public static class AutoStartHelper
     }
 
     /// <summary>关闭自启：先禁用再删除，降低「删不掉但仍会跑」的概率。</summary>
-    private static bool DisableAndDeleteTask()
+    private static bool DisableAndDeleteTask(out string error)
     {
+        error = "";
         if (!TaskExists())
             return true;
 
@@ -152,12 +218,19 @@ public static class AutoStartHelper
 
         var (ok, output) = RunSchTasks($"/Delete /TN \"{TaskName}\" /F");
         if (ok || IsTaskMissingOutput(output))
-            return !TaskExists() || IsTaskDisabled();
+        {
+            var gone = !TaskExists() || IsTaskDisabled();
+            if (gone) return true;
+            error = $"删除后任务仍存在：{Describe(ok, output)}";
+            return false;
+        }
 
         // 删除失败但已禁用 → 仍视为关闭成功
         if (IsTaskDisabled())
             return true;
 
+        error = Describe(ok, output);
+        AppLog.Warn($"开机自启：删除计划任务失败 → {error}");
         return !TaskExists();
     }
 

@@ -555,7 +555,13 @@ public partial class MainWindow : FluentWindow
 
     private async Task ApplyAutoStartAsync(bool wantAutoStart)
     {
-        var ok = await Task.Run(() => AutoStartHelper.SetEnabled(wantAutoStart)).ConfigureAwait(true);
+        var error = "";
+        var ok = await Task.Run(() =>
+        {
+            var success = AutoStartHelper.TrySetEnabled(wantAutoStart, out var why);
+            error = why;
+            return success;
+        }).ConfigureAwait(true);
         // schtasks 查询会拉起进程（实测 60~100ms/次），不要留在 UI 线程上
         var actual = await Task.Run(AutoStartHelper.IsEnabled).ConfigureAwait(true);
         var s = _host.Settings;
@@ -568,9 +574,10 @@ public partial class MainWindow : FluentWindow
         PageOptions.AutoStartCheck.IsChecked = actual;
         if (!ok || actual != wantAutoStart)
         {
+            var reason = string.IsNullOrWhiteSpace(error) ? "" : $"：{error}";
             StatusText.Text = wantAutoStart
-                ? "开机自启设置失败（需管理员权限创建计划任务）"
-                : "关闭开机自启失败";
+                ? $"开机自启设置失败{reason}"
+                : $"关闭开机自启失败{reason}";
         }
         else if (wantAutoStart)
             StatusText.Text = "已启用开机自启（登录后约 15 秒以管理员启动）";
