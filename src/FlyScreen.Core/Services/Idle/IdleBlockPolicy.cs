@@ -42,17 +42,27 @@ public static class IdleBlockPolicy
     /// <param name="activeIdleSeconds">「在用途」空闲阈值。</param>
     /// <param name="participants">本机 + 各对端的锁屏/空闲快照。</param>
     /// <param name="keepAliveWithoutPeer">无存活对端是否仍需保活（本机作中继节点 / 已注册到信令服务）。</param>
+    /// <param name="localLocked">
+    /// 本机是否已锁屏。已锁屏即用户已离开这台机器，本机不再被「组内另一台正在用」拖着长亮；
+    /// 否则 ES_DISPLAY_REQUIRED 与零位移注入会一直重置息屏计时，表现为锁屏屏保常亮、永不关显示器。
+    /// 本机正在作 Host 投影时应传 false（息屏会让对端看到黑画面）。
+    /// </param>
     public static IdleInhibitMode Evaluate(
         bool hasLivePeer,
         bool blockScreenSaver,
         bool releaseWhenAllIdle,
         int activeIdleSeconds,
         IReadOnlyList<IdleParticipant> participants,
-        bool keepAliveWithoutPeer = false)
+        bool keepAliveWithoutPeer = false,
+        bool localLocked = false)
     {
         // 既没有对端链路、也没有中继注册需要维持：本机可以正常睡眠
         if (!hasLivePeer && !keepAliveWithoutPeer)
             return IdleInhibitMode.Off;
+
+        // 本机已锁屏且设置允许全组空闲时息屏：只保活、不放亮（睡眠仍被拦住）
+        if (localLocked && releaseWhenAllIdle)
+            return IdleInhibitMode.SystemOnly;
 
         // 关闭「阻止其他机器屏保」时仍需保活连接，否则对端睡着后无法远程唤醒
         if (!blockScreenSaver)

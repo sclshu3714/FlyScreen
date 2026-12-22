@@ -18,8 +18,9 @@ public class IdleBlockPolicyTests
         bool release = true,
         int threshold = 120,
         bool hasPeer = true,
-        bool keepAliveWithoutPeer = false)
-        => IdleBlockPolicy.Evaluate(hasPeer, block, release, threshold, participants, keepAliveWithoutPeer);
+        bool keepAliveWithoutPeer = false,
+        bool localLocked = false)
+        => IdleBlockPolicy.Evaluate(hasPeer, block, release, threshold, participants, keepAliveWithoutPeer, localLocked);
 
     [Fact]
     public void No_live_peer_never_inhibits()
@@ -97,6 +98,30 @@ public class IdleBlockPolicyTests
             IdleInhibitMode.SystemOnly,
             Evaluate([Self(TimeSpan.FromMinutes(30)), Peer(null, locked: null)]));
     }
+
+    // —— 锁屏机不被「组内另一台在用」拖住：投影结束后锁屏屏保必须能正常息屏 ——
+
+    [Fact]
+    public void Locked_self_allows_display_off_even_when_a_peer_is_busy()
+        => Assert.Equal(
+            IdleInhibitMode.SystemOnly,
+            Evaluate([Self(TimeSpan.Zero, locked: true), Peer(TimeSpan.FromSeconds(5))], localLocked: true));
+
+    [Fact]
+    public void Locked_self_keeps_display_on_when_release_disabled()
+        => Assert.Equal(
+            IdleInhibitMode.SystemAndDisplay,
+            Evaluate(
+                [Self(TimeSpan.Zero, locked: true), Peer(TimeSpan.FromSeconds(5))],
+                release: false,
+                localLocked: true));
+
+    [Fact]
+    public void Unlocked_self_still_holds_display_when_a_peer_is_busy()
+        // 未锁屏的本机 = 用户还在机器前，组内有人在用时仍保亮（功能语义不变）
+        => Assert.Equal(
+            IdleInhibitMode.SystemAndDisplay,
+            Evaluate([Self(TimeSpan.Zero), Peer(TimeSpan.FromSeconds(5))], localLocked: false));
 
     [Theory]
     [InlineData(120, 119, true)]

@@ -171,7 +171,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         var idleSource = new FlyScreen.Helpers.WindowsIdleSource();
         ScreenSaverBlock = new ScreenSaverBlockService(
             Settings, Connections, FlyScreen.Helpers.WindowsIdleInhibit.SetMode,
-            () => FlyScreen.LockInput.LockScreenSession.IsLocked, idleSource);
+            () => FlyScreen.LockInput.LockScreenSession.IsLocked, idleSource,
+            isProjectingHost: () => ScreenExtend.Role == ScreenExtendRole.Host);
         ActivityBeacon = new ActivityBeaconService(
             Connections, idleSource, () => FlyScreen.LockInput.LockScreenSession.IsLocked);
 #else

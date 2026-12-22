@@ -131,7 +131,8 @@ public sealed class AppHost : IAsyncDisposable
         Input.PrefetchRemoteFilesForLikelyPaste = () => Clipboard.PrefetchForLikelyPaste();
         var idleSource = new WindowsIdleSource();
         ScreenSaverBlock = new ScreenSaverBlockService(
-            Settings, Connections, WindowsIdleInhibit.SetMode, () => LockScreenSession.IsLocked, idleSource);
+            Settings, Connections, WindowsIdleInhibit.SetMode, () => LockScreenSession.IsLocked, idleSource,
+            isProjectingHost: () => ScreenExtend.Role == ScreenExtendRole.Host);
         ActivityBeacon = new ActivityBeaconService(Connections, idleSource, () => LockScreenSession.IsLocked);
         _behaviorSync = new BehaviorSyncHelper(Settings, Connections);
         _behaviorSync.StatusMessage += PublishStatus;

@@ -8,6 +8,7 @@ namespace FlyScreen.Services;
 /// 「阻止其他机器屏保」聚合策略：
 /// 有存活对端且组内**至少一台机器正在被使用**时，全组阻止屏保 / 息屏；
 /// 全组都离开（或已锁屏）时只放行息屏与屏保，**始终阻止睡眠**，保证连接一直在。
+/// 本机已锁屏即视为用户离开本机，不再被组内其他机器拖成长亮（本机正在作 Host 投影时除外）。
 /// 关闭本项时仍阻止空闲睡眠，保证对端可随时远程唤醒解锁。
 /// 判定本身是纯函数（<see cref="IdleBlockPolicy"/>），本类只负责采样、定时与落地。
 /// </summary>
@@ -23,6 +24,7 @@ public sealed class ScreenSaverBlockService : IDisposable
     private readonly ConnectionManager _connections;
     private readonly Action<IdleInhibitMode> _setMode;
     private readonly Func<bool>? _isLocallyLocked;
+    private readonly Func<bool>? _isProjectingHost;
     private readonly ILocalIdleSource _idleSource;
     private readonly Timer? _timer;
     private readonly object _gate = new();
@@ -35,12 +37,14 @@ public sealed class ScreenSaverBlockService : IDisposable
         Action<IdleInhibitMode> setMode,
         Func<bool>? isLocallyLocked = null,
         ILocalIdleSource? idleSource = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null,
+        Func<bool>? isProjectingHost = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _connections = connections ?? throw new ArgumentNullException(nameof(connections));
         _setMode = setMode ?? throw new ArgumentNullException(nameof(setMode));
         _isLocallyLocked = isLocallyLocked;
+        _isProjectingHost = isProjectingHost;
         _idleSource = idleSource ?? NullIdleSource.Instance;
 
         _connections.PeerLinkChanged += OnPeerLinkChanged;
@@ -90,10 +94,14 @@ public sealed class ScreenSaverBlockService : IDisposable
     private IdleInhibitMode ComputeMode()
     {
         var peers = SafeLivePeerNames();
+        var localLocked = SafeLocalLocked();
+        // 本机已锁屏但仍在本机作 Host 出流时不算「已离开」：显示器一关，部分显卡的桌面复制会黑屏，
+        // 对端立刻看不到画面（屏保投影会失效）。会话结束即恢复正常判定。
+        var lockCountsAsLeft = localLocked && !SafeIsProjectingHost();
 
         var participants = new List<IdleParticipant>(peers.Count + 1)
         {
-            new(true, SafeLocalLocked(), SafeLocalIdle(), false)
+            new(true, localLocked, SafeLocalIdle(), false)
         };
 
         foreach (var peer in peers)
@@ -105,7 +113,14 @@ public sealed class ScreenSaverBlockService : IDisposable
             _settings.ReleaseWhenAllIdle,
             _settings.IdleActiveSeconds,
             participants,
-            NeedsKeepAliveWithoutPeer());
+            NeedsKeepAliveWithoutPeer(),
+            lockCountsAsLeft);
+    }
+
+    private bool SafeIsProjectingHost()
+    {
+        try { return _isProjectingHost?.Invoke() == true; }
+        catch { return false; }
     }
 
     /// <summary>
