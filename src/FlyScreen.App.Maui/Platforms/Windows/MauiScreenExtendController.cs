@@ -759,7 +759,6 @@ public sealed class MauiScreenExtendSinkWindow
     private double _fsDragStartY;
     private double _fsToolbarOriginX;
     private double _fsToolbarOriginY;
-    private string _latencyTip = "";
 
     // ── Tab 信号状态面板（悬停/点击信号图标） ──
     private Microsoft.UI.Xaml.Controls.Canvas _statusLayer = null!;
@@ -937,7 +936,6 @@ public sealed class MauiScreenExtendSinkWindow
         _contentHost.Children.Add(_waiting);
         _contentHost.PointerMoved += (_, _) => _cursorIdle.NotifyLocalMouseMoved();
 
-        _latencyTip = FlyScreen.Helpers.Localization.Loc.T("Proj.LatencyTipWait");
         _fsGripBtn = new Microsoft.UI.Xaml.Controls.Button
         {
             Content = WinUiThemeIcon.Create(IconCodes.Menu, HexBrush("#C8C8CE"), 14),
@@ -949,7 +947,7 @@ public sealed class MauiScreenExtendSinkWindow
             FontSize = 11,
             Padding = new Microsoft.UI.Xaml.Thickness(0)
         };
-        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_fsGripBtn, _latencyTip);
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_fsGripBtn, null);
         _fsGripBtn.IsHitTestVisible = false;
 
         _fsToolbarExtra = new Microsoft.UI.Xaml.Controls.StackPanel
@@ -1718,7 +1716,8 @@ public sealed class MauiScreenExtendSinkWindow
             $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteCpuPercent ?? -1)}";
         _statusMem.Text =
             $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.MemoryPercent())} / {ProjectionLinkText.Percent(stats?.RemoteMemPercent ?? -1)}";
-        _statusGpu.Text = "— / —";
+        _statusGpu.Text =
+            $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.GpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteGpuPercent ?? -1)}";
 
         UpdateStatusSpark(stats?.Kbps ?? 0);
         PositionStatusPanel();
@@ -1874,27 +1873,10 @@ public sealed class MauiScreenExtendSinkWindow
             NameText = nameText,
             LatencyTip = FlyScreen.Helpers.Localization.Loc.T("Proj.LatencyTipWait")
         };
-        SetLatencyToolTip(tabBorder, state.LatencyTip);
+        // 信号悬停已有状态面板，不再额外弹「延迟 xx ms」气泡
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(tabBorder, null);
         DrawSignalOn(signalPanel, ref state.LastSignal, new ProjectionLatency.Signal(0, 0));
         return state;
-    }
-
-    /// <summary>Tab 延迟 tip（对齐 WPF TabBorder.ToolTip）；显式 ToolTip 便于 Placement。</summary>
-    private static void SetLatencyToolTip(Microsoft.UI.Xaml.FrameworkElement target, string tip)
-    {
-        // 收帧会高频更新：只改 Content，避免悬停中反复 SetToolTip 把气泡关掉
-        if (Microsoft.UI.Xaml.Controls.ToolTipService.GetToolTip(target) is Microsoft.UI.Xaml.Controls.ToolTip existing)
-        {
-            existing.Content = tip;
-            return;
-        }
-
-        var tt = new Microsoft.UI.Xaml.Controls.ToolTip
-        {
-            Content = tip,
-            Placement = Microsoft.UI.Xaml.Controls.Primitives.PlacementMode.Bottom
-        };
-        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(target, tt);
     }
 
     private void SetActiveTab(string peer)
@@ -3124,16 +3106,18 @@ public sealed class MauiScreenExtendSinkWindow
     private void ApplyLatencyTipForTab(SinkTabState tab, string tip)
     {
         tab.LatencyTip = tip;
-        SetLatencyToolTip(tab.TabBorder, tip);
+        // 悬停提示由状态面板承担，Tab 不再挂「延迟 xx ms」气泡（收帧高频调用，非空才清）
+        if (Microsoft.UI.Xaml.Controls.ToolTipService.GetToolTip(tab.TabBorder) != null)
+            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(tab.TabBorder, null);
         if (string.Equals(tab.Peer, _activePeer, StringComparison.OrdinalIgnoreCase))
             ApplyActiveLatencyTip();
     }
 
     private void ApplyActiveLatencyTip()
     {
-        var tab = FindTab(_activePeer);
-        _latencyTip = tab?.LatencyTip ?? FlyScreen.Helpers.Localization.Loc.T("Proj.LatencyTipWait");
-        SetLatencyToolTip(_fsGripBtn, _latencyTip);
+        // 全屏手柄同样不再挂延迟气泡
+        if (_fsGripBtn != null)
+            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_fsGripBtn, null);
     }
 
     private void ResetFsToolbarToTopCenter()

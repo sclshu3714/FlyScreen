@@ -276,7 +276,8 @@ public partial class ScreenExtendSinkWindow : Window
             NameText = nameText,
             LatencyTip = Loc.T("Proj.LatencyTipWait")
         };
-        ToolTip.SetTip(tabBorder, state.LatencyTip);
+        // 信号悬停已有状态面板，不再额外弹「延迟 xx ms」气泡
+        ToolTip.SetTip(tabBorder, null);
         DrawSignalOn(signalCanvas, ref state.LastSignal, new ProjectionLatency.Signal(0, 0));
         return state;
     }
@@ -1534,17 +1535,17 @@ public partial class ScreenExtendSinkWindow : Window
     private void ApplyLatencyTipForTab(SinkTabState tab, string tip)
     {
         tab.LatencyTip = tip;
-        ToolTip.SetTip(tab.TabBorder, tip);
+        // 悬停提示由状态面板承担，Tab 不再挂「延迟 xx ms」气泡（收帧高频调用，非空才清）
+        if (ToolTip.GetTip(tab.TabBorder) != null) ToolTip.SetTip(tab.TabBorder, null);
         if (string.Equals(tab.Peer, _activePeer, StringComparison.OrdinalIgnoreCase))
             ApplyActiveLatencyTip();
     }
 
     private void ApplyActiveLatencyTip()
     {
-        var tab = FindTab(_activePeer);
-        var tip = tab?.LatencyTip ?? Loc.T("Proj.LatencyTipWait");
+        // 全屏手柄同样不再挂延迟气泡
         if (FsGripBtn != null)
-            ToolTip.SetTip(FsGripBtn, tip);
+            ToolTip.SetTip(FsGripBtn, null);
     }
 
     private void AttachStatusTriggers(Control hit, string peer)
@@ -1669,7 +1670,8 @@ public partial class ScreenExtendSinkWindow : Window
             $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteCpuPercent ?? -1)}";
         TabStatusMem.Text =
             $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.MemoryPercent())} / {ProjectionLinkText.Percent(stats?.RemoteMemPercent ?? -1)}";
-        TabStatusGpu.Text = "— / —";
+        TabStatusGpu.Text =
+            $"{ProjectionLinkText.Percent(FlyScreen.Services.Diagnostics.SystemLoad.GpuPercent())} / {ProjectionLinkText.Percent(stats?.RemoteGpuPercent ?? -1)}";
 
         UpdateStatusSpark(stats?.Kbps ?? 0);
         PositionStatusPanel();

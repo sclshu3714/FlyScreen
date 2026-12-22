@@ -331,13 +331,12 @@ public static class DeviceInventoryBuilder
                 continue;
 
             string address;
-            if (serviceConfigured
-                && TryFindRelayDevice(name, endpoints, out var relayDev)
-                && relayDev != null)
+            if (serviceConfigured)
             {
-                address = FormatRelayDeviceAddress(relayDev, endpoints);
-                if (address == "—" && !IsUnusableDisplayHost(peer.Ip) && !IsEndpointHost(peer.Ip, endpoints))
-                    address = FormatPeerAddress(peer.Ip, peer.TcpPort);
+                // 信令/中继快照里的候选地址，是对端自己上报的网卡列表，不是它与本机实际连通的地址：
+                // 两台机器各自的路由器都用 192.168.31.0/24 时，那个「同网段」候选其实跨站不通。
+                // 这里一律不猜，只等下方用链路实测地址覆盖；没有实测就显示「—」。
+                address = "—";
             }
             else if ((IsUnusableDisplayHost(peer.Ip) || IsEndpointHost(peer.Ip, endpoints))
                      && (IsUnusableDisplayHost(peer.ObservedIp) || IsEndpointHost(peer.ObservedIp, endpoints)))
@@ -369,7 +368,7 @@ public static class DeviceInventoryBuilder
             var path = new PeerPath(peer.Ip, peer.ObservedIp, peer.TcpPort, peer.Origin, peer);
             var addressSource = !string.IsNullOrWhiteSpace(LiveHostOf(paths, pathKeyId, name))
                 ? DeviceAddressSource.Link
-                : DeviceAddressSource.SelfReported;
+                : (address == "—" ? DeviceAddressSource.Unknown : DeviceAddressSource.SelfReported);
             DeviceInventoryItem item;
             if (remoteConfigured)
             {
@@ -416,11 +415,35 @@ public static class DeviceInventoryBuilder
                 if (MatchesRemoteEndpointName(key, endpoints)) continue;
                 // 有设备 Id 按 Id 去重：同名同 IP 的两台机器是两条独立记录；旧端无 Id 才按名字
                 var devId = (d.Id ?? "").Trim().ToLowerInvariant();
-                if (devId.Length > 0 ? listedDeviceIds.Contains(devId) : listedNames.Contains(key))
+                if (devId.Length > 0 && listedDeviceIds.Contains(devId))
+                    continue;
+                // 同名行已由上面的服务/远程循环建过（那一刻可能还没拿到设备 Id）：
+                // 把 Id 补给它、复用同一行，否则同一台机器会多出一条周期闪现的重复行。
+                var sameName = list.Find(i =>
+                    !i.IsLocalMachine
+                    && string.Equals(i.Name, key, StringComparison.OrdinalIgnoreCase)
+                    && (i.DeviceId.Length == 0
+                        || devId.Length == 0
+                        || string.Equals(i.DeviceId, devId, StringComparison.OrdinalIgnoreCase)));
+                if (sameName != null)
+                {
+                    if (devId.Length > 0 && sameName.DeviceId.Length == 0)
+                    {
+                        sameName.DeviceId = devId;
+                        sameName.Id = "dev:" + devId;
+                        listedDeviceIds.Add(devId);
+                        listedPathKeys.Add("dev:" + devId);
+                    }
+
+                    continue;
+                }
+
+                if (devId.Length == 0 && listedNames.Contains(key))
                     continue;
 
                 var liveHost = paths.LivePeerAddresses.GetValueOrDefault(key);
-                var address = WithLiveHost(liveHost, FormatRelayDeviceAddress(d, endpoints));
+                // 候选地址来自中继快照里对端自报的网卡，不代表与本站可达；没有链路实测就留空
+                var address = WithLiveHost(liveHost, "—");
                 if (IsEndpointHost(address, endpoints))
                     address = "—";
                 var addressSource = !string.IsNullOrWhiteSpace(liveHost)
@@ -538,9 +561,25 @@ public static class DeviceInventoryBuilder
         foreach (var item in list)
         {
             var name = (item.Name ?? "").Trim();
-            item.NameHint = name.Length > 0 && counts[name] > 1
-                ? AddressHost(item.Address)
-                : "";
+            if (name.Length == 0 || counts[name] <= 1)
+            {
+                item.NameHint = "";
+                continue;
+            }
+
+            // 有地址就标地址；没有地址（经中继、与本机尚无直连）时退回设备 Id / MAC 前缀，
+            // 否则同名两台只靠名称完全无法区分。
+            var hint = AddressHost(item.Address);
+            if (hint.Length == 0)
+            {
+                var id = (item.DeviceId ?? "").Trim();
+                if (id.Length >= 8)
+                    hint = "#" + id[..8];
+                else if (item.Macs is { Count: > 0 } && !string.IsNullOrWhiteSpace(item.Macs[0]))
+                    hint = item.Macs[0].Trim().ToUpperInvariant();
+            }
+
+            item.NameHint = hint;
         }
     }
 

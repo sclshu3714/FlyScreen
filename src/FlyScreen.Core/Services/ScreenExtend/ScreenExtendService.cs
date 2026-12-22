@@ -46,6 +46,8 @@ public sealed class ScreenExtendService : IDisposable
         public double RemoteCpuPercent = -1;
         /// <summary>对端 Host 上报的内存占用率（-1=未上报）。</summary>
         public double RemoteMemPercent = -1;
+        /// <summary>对端 Host 上报的 GPU 占用率（-1=未上报/对端无计数器）。</summary>
+        public double RemoteGpuPercent = -1;
     }
 
     /// <summary>操作机透明中继：上游 Host ↔ 本机 ↔ 下游 Sink（不全屏、不采集）。</summary>
@@ -290,6 +292,7 @@ public sealed class ScreenExtendService : IDisposable
                 AudioSync: s.AudioSync,
                 RemoteCpuPercent: s.RemoteCpuPercent,
                 RemoteMemPercent: s.RemoteMemPercent,
+                RemoteGpuPercent: s.RemoteGpuPercent,
                 IsRelay: !string.IsNullOrWhiteSpace(s.SourceHostPeer));
             return true;
         }
@@ -2432,7 +2435,8 @@ public sealed class ScreenExtendService : IDisposable
         RemoteControlAllowed = _hostRemoteControlAllowed,
         PrivacyHostShield = _hostPrivacyShield,
         CpuPercent = FlyScreen.Services.Diagnostics.SystemLoad.CpuPercent(),
-        MemPercent = FlyScreen.Services.Diagnostics.SystemLoad.MemoryPercent()
+        MemPercent = FlyScreen.Services.Diagnostics.SystemLoad.MemoryPercent(),
+        GpuPercent = FlyScreen.Services.Diagnostics.SystemLoad.GpuPercent()
     };
 
     private static ScreenExtendSessionStatePayload SnapshotSinkState_NoLock(SinkSession s) => new()
@@ -2859,6 +2863,7 @@ public sealed class ScreenExtendService : IDisposable
             s.PrivacyHostShield = state.PrivacyHostShield;
             if (state.CpuPercent >= 0) s.RemoteCpuPercent = state.CpuPercent;
             if (state.MemPercent >= 0) s.RemoteMemPercent = state.MemPercent;
+            if (state.GpuPercent >= 0) s.RemoteGpuPercent = state.GpuPercent;
 
             SyncPublic_NoLock();
         }

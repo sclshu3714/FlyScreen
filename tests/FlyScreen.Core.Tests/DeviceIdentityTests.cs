@@ -90,7 +90,9 @@ public sealed class DeviceIdentityTests : IDisposable
         Assert.Equal(2, wuxuezhi.Count);
         Assert.Equal(2, wuxuezhi.Select(r => r.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.Equal(2, wuxuezhi.Select(r => r.DeviceId).Distinct(StringComparer.OrdinalIgnoreCase).Count());
-        Assert.All(wuxuezhi, r => Assert.Equal("192.168.31.114:15155", r.Address));
+        // 候选地址是对端自报的网卡，不是与本机连通的地址：没有链路实测就显示「—」，
+        // 两个站点都用 192.168.31.0/24 时更不能把这个「同网段」候选当成可达 IP。
+        Assert.All(wuxuezhi, r => Assert.Equal("—", r.Address));
     }
 
     [Fact]
@@ -158,7 +160,7 @@ public sealed class DeviceIdentityTests : IDisposable
     }
 
     [Fact]
-    public void Service_row_without_measured_link_is_marked_self_reported()
+    public void Service_row_without_measured_link_shows_no_address()
     {
         var rows = Build(
             [],
@@ -172,9 +174,40 @@ public sealed class DeviceIdentityTests : IDisposable
             })]);
 
         var row = Assert.Single(rows, r => r.Name == "OFFICE-PC");
-        Assert.Equal("192.168.31.200:15155", row.Address);
-        Assert.Equal(DeviceAddressSource.SelfReported, row.AddressSource);
-        Assert.True(row.AddressUnverified);
+        Assert.Equal("—", row.Address);
+        Assert.Equal(DeviceAddressSource.Unknown, row.AddressSource);
+        Assert.False(row.AddressUnverified);
+    }
+
+    [Fact]
+    public void Relay_peer_and_service_snapshot_for_same_device_is_one_row()
+    {
+        // 经信令中继在线、但本机与它没有直连：peers 快照里一条（当时还没有设备 Id），
+        // 中继设备列表里一条（带设备 Id）。必须合成同一行，否则会出现「一条常驻、一条闪现」。
+        const string id = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        var rows = Build(
+            [new DiscoveredPeer
+            {
+                MachineName = "WUXUEZHI",
+                Ip = "192.168.31.114",
+                ObservedIp = "192.168.31.114",
+                TcpPort = 15155,
+                Origin = DiscoveryOrigin.Service
+            }],
+            Ctx(),
+            [ServiceWith(new RelayDiscoveredDevice
+            {
+                Id = id,
+                Name = "WUXUEZHI",
+                Online = true,
+                CandidateAddresses = ["192.168.31.114:15155"]
+            })]);
+
+        var row = Assert.Single(rows, r => r.Name == "WUXUEZHI");
+        Assert.Equal("dev:" + id, row.Id);
+        Assert.Equal(id, row.DeviceId);
+        Assert.Equal("—", row.Address);
+        Assert.Equal(DeviceInventoryItem.KindService, row.Kind);
     }
 
     [Fact]
@@ -289,5 +322,83 @@ public sealed class DeviceIdentityTests : IDisposable
         var byId = ledger.Entries.ToDictionary(e => e.DeviceId, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("192.168.31.114:15155", byId["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].Address);
         Assert.Equal("10.10.1.16:15155", byId["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"].Address);
+    }
+
+    [Fact]
+    public void Ledger_drops_self_reported_address_once_link_is_gone()
+    {
+        // 曾经只有对端自报的候选地址（可能是它选错的虚拟网卡/同网段巧合）；
+        // 本次确认没有实测链路时必须清掉，否则离线历史行会继续把错 IP 当设备地址。
+        var ledger = new DeviceLedger(_ledgerPath);
+        ledger.MergeInto(
+        [
+            new DeviceInventoryItem
+            {
+                Id = "dev:ffffffffffffffffffffffffffffffff",
+                DeviceId = "ffffffffffffffffffffffffffffffff",
+                Name = "OFFICE-PC",
+                Kind = DeviceInventoryItem.KindService,
+                Address = "192.168.31.200:15155",
+                AddressSource = DeviceAddressSource.SelfReported,
+                StatusText = "在线",
+                IsOnline = true
+            }
+        ]);
+        Assert.Equal("192.168.31.200:15155", ledger.Entries[0].Address);
+
+        ledger.MergeInto(
+        [
+            new DeviceInventoryItem
+            {
+                Id = "dev:ffffffffffffffffffffffffffffffff",
+                DeviceId = "ffffffffffffffffffffffffffffffff",
+                Name = "OFFICE-PC",
+                Kind = DeviceInventoryItem.KindService,
+                Address = "—",
+                AddressSource = DeviceAddressSource.Unknown,
+                StatusText = "在线",
+                IsOnline = true
+            }
+        ]);
+
+        Assert.Equal("—", ledger.Entries[0].Address);
+        Assert.Equal(DeviceAddressSource.Unknown, ledger.Entries[0].AddressSource);
+    }
+
+    [Fact]
+    public void Ledger_keeps_measured_address_when_link_is_temporarily_lost()
+    {
+        // 实测过的地址（Link）是真实的，只是暂时没连上：离线历史行仍可参考，不能被清掉
+        var ledger = new DeviceLedger(_ledgerPath);
+        ledger.MergeInto(
+        [
+            new DeviceInventoryItem
+            {
+                Id = "dev:99999999999999999999999999999999",
+                DeviceId = "99999999999999999999999999999999",
+                Name = "DESKTOP-KQPS38S",
+                Kind = DeviceInventoryItem.KindLocal,
+                Address = "10.10.1.16:15155",
+                AddressSource = DeviceAddressSource.Link,
+                StatusText = "在线",
+                IsOnline = true
+            }
+        ]);
+        ledger.MergeInto(
+        [
+            new DeviceInventoryItem
+            {
+                Id = "dev:99999999999999999999999999999999",
+                DeviceId = "99999999999999999999999999999999",
+                Name = "DESKTOP-KQPS38S",
+                Kind = DeviceInventoryItem.KindLocal,
+                Address = "—",
+                AddressSource = DeviceAddressSource.Unknown,
+                StatusText = "在线",
+                IsOnline = true
+            }
+        ]);
+
+        Assert.Equal("10.10.1.16:15155", ledger.Entries[0].Address);
     }
 }

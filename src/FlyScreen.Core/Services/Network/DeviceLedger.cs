@@ -150,7 +150,18 @@ public sealed class DeviceLedger
                     entry.Kind = item.Kind;
                     changed = true;
                 }
-                if (!string.IsNullOrWhiteSpace(item.Address) && item.Address != "—"
+                if (item.Address == "—" && item.AddressSource == DeviceAddressSource.Unknown
+                    && entry.Address is { Length: > 0 } and not "—"
+                    && entry.AddressSource >= DeviceAddressSource.SelfReported)
+                {
+                    // 本次已确认该设备与本机没有实测链路：以前按对端自报候选记下的地址不可信，
+                    // 不能继续留在列表里当「设备 IP」（两个站点同网段时会指向根本不通的地址）。
+                    // 曾经实测过（Link / 节点实测）的地址保留，离线历史行仍可参考。
+                    entry.Address = "—";
+                    entry.AddressSource = DeviceAddressSource.Unknown;
+                    changed = true;
+                }
+                else if (!string.IsNullOrWhiteSpace(item.Address) && item.Address != "—"
                     && entry.Address != item.Address)
                 {
                     entry.Address = item.Address;

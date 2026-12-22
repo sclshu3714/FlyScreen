@@ -1160,6 +1160,8 @@ public sealed class ScreenExtendSessionStatePayload
     public double CpuPercent { get; set; } = -1;
     /// <summary>Host 本机内存占用率（0–100）；旧端不填 = -1（未知）。</summary>
     public double MemPercent { get; set; } = -1;
+    /// <summary>Host 本机 GPU 占用率（0–100）；旧端不填或无计数器 = -1（未知）。</summary>
+    public double GpuPercent { get; set; } = -1;
 }
 
 /// <summary>

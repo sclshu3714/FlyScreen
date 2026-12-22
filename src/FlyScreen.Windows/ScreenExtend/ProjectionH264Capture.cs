@@ -25,6 +25,14 @@ public sealed class ProjectionH264Capture : IDisposable
     private long _nextHelperCaptureMs;
     private bool _disposed;
 
+    // 静止画面保活：DXGI 只在屏幕更新时给帧，静止时会连续返回 null，
+    // 接收端就会出现「0 KB/s、0 fps、延迟不再更新」的假断流。缓存上一编码帧按 10fps 重发。
+    private const int KeepAliveIntervalMs = 100;
+    private byte[]? _lastH264;
+    private int _lastW;
+    private int _lastH;
+    private long _nextKeepAliveMs;
+
     public static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(6, 2);
 
     public static int SuggestBitrate(int width, int height, int fps, int jpegQualityTier)
@@ -118,9 +126,23 @@ public sealed class ProjectionH264Capture : IDisposable
                 _targetBitrate = bitrate;
         }
 
-        var frame = _dxgi.TryCapture(Math.Clamp(1000 / fps, 1, 32));
+        // 只等一小段：静止画面下 DXGI 会等满超时，等太久会把循环吃满、动态画面也上不去帧率
+        var frame = _dxgi.TryCapture(Math.Clamp(1000 / fps, 1, 12));
         if (frame == null)
+        {
+            // 屏幕静止（或本帧超时）：用上一编码帧按 ≤10fps 保活重发，时间戳取当前，
+            // 这样接收端帧率/速率不归零、端到端延迟持续有采样，画面也不会被判成断流。
+            var nowTick = Environment.TickCount64;
+            if (_dxgi.IsOpen && _encoder.IsOpen
+                && _lastH264 is { Length: > 0 } && nowTick >= _nextKeepAliveMs)
+            {
+                _nextKeepAliveMs = nowTick + KeepAliveIntervalMs;
+                return new EncodedFrame(_lastH264, _lastW, _lastH, ScreenExtendVideoCodec.H264,
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            }
+
             return null;
+        }
 
         var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         byte[] bgra;
@@ -147,6 +169,10 @@ public sealed class ProjectionH264Capture : IDisposable
             return null;
 
         AdaptBitrate(annexB.Length, fps);
+        _lastH264 = annexB;
+        _lastW = w;
+        _lastH = h;
+        _nextKeepAliveMs = Environment.TickCount64 + KeepAliveIntervalMs;
         return new EncodedFrame(annexB, w, h, ScreenExtendVideoCodec.H264, capturedAt);
     }
 
