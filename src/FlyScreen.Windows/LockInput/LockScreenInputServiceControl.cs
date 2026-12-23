@@ -85,6 +85,10 @@ public static class LockScreenInputServiceControl
                 return false;
             }
 
+            // 组件已改落 ProgramData（服务要能读、用户态也要能写），旧安装仍指向 %APPDATA%：
+            // 先记住旧路径，配置完成后再决定是否需要重启服务换 exe
+            var previousBinPath = CurrentImagePath();
+
             if (!IsServiceInstalled())
             {
                 if (!CreateService(exe))
@@ -100,8 +104,14 @@ public static class LockScreenInputServiceControl
                     RunSc($"config {LockScreenInputProtocol.ServiceName} binPath= \"{binInner}\"");
                 }
                 catch { /* ignore */ }
+
                 ApplyServiceIdentity();
+                ApplyFailureActions();
             }
+
+            // 旧路径仍在跑：停掉，让后面的 StartService 用新路径起来（否则新代码要等下次重启才生效）
+            if (!previousBinPath.Contains(exe.Trim('"'), StringComparison.OrdinalIgnoreCase))
+                StopServiceOnly();
 
             if (!StartService())
             {
@@ -180,6 +190,7 @@ public static class LockScreenInputServiceControl
                 var binInner = hasSpace ? $"\\\"{exe}\\\" --service" : $"{exe} --service";
                 RunSc($"config {LockScreenInputProtocol.ServiceName} binPath= \"{binInner}\"");
                 ApplyServiceIdentity();
+                ApplyFailureActions();
             }
 
             if (!StartService())
@@ -472,6 +483,7 @@ public static class LockScreenInputServiceControl
         }
 
         ApplyServiceIdentity();
+        ApplyFailureActions();
         return true;
     }
 
@@ -488,6 +500,38 @@ public static class LockScreenInputServiceControl
                 $"\"{LockScreenInputProtocol.ServiceDescription}\"");
         }
         catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// 失败恢复：服务崩溃后由 SCM 自动重启（5s/10s/30s，日重置计数）。
+    /// 不配这个，守护崩一次就躺到下次开机——「重启后一定起得来」靠它兜底。
+    /// </summary>
+    public static void ApplyFailureActions()
+    {
+        if (!IsServiceInstalled()) return;
+        try
+        {
+            var (ok, output) = RunSc(
+                $"failure {LockScreenInputProtocol.ServiceName} reset= 86400 " +
+                "actions= restart/5000/restart/10000/restart/30000");
+            if (!ok)
+                AppLog.Warn($"玄鸟·守护：设置失败恢复策略失败 → {output.Trim()}");
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>服务当前登记的 ImagePath（用于判断是否还在跑旧目录的组件）。</summary>
+    private static string CurrentImagePath()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(ServiceRegistryPath);
+            return (key?.GetValue("ImagePath") as string ?? "").Trim();
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     private static bool StartService()

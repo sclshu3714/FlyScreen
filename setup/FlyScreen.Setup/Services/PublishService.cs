@@ -1154,7 +1154,7 @@ public sealed class PublishService
         return env;
     }
 
-    /// <summary>Android 打包前提示可用物理内存，避免用户拿到看不懂的 IL1012 / NETSDK1144。</summary>
+    /// <summary>Android 打包前提示内存，避免用户拿到看不懂的 IL1012 / NETSDK1144。</summary>
     private static void WarnIfLowMemoryForAndroid(Action<string> log)
     {
         const long warnBelowMb = 3072;
@@ -1164,10 +1164,13 @@ public sealed class PublishService
             if (!GlobalMemoryStatusEx(ref status)) return;
 
             var availableMb = (long)(status.ullAvailPhys / (1024UL * 1024UL));
-            if (availableMb >= warnBelowMb) return;
+            // ILLink 申请的是提交内存：物理不够会换页，提交上限到了才是硬失败
+            var commitAvailMb = (long)(status.ullAvailPageFile / (1024UL * 1024UL));
+            if (availableMb >= warnBelowMb && commitAvailMb >= warnBelowMb) return;
 
-            log($"可用物理内存仅 {availableMb} MB，Android 三 ABI 裁剪通常需要 3 GB 以上；"
-                + "建议先关掉 VS / 浏览器等大程序再打包，否则容易报 ILLink Out of memory。");
+            log($"可用物理内存 {availableMb} MB、提交余量 {commitAvailMb} MB；"
+                + "Android 单 ABI 裁剪约需 2–3 GB 提交内存。"
+                + "建议先关掉 VS / 浏览器等大程序，或把页面文件调大，否则会报 ILLink Out of memory。");
         }
         catch
         {

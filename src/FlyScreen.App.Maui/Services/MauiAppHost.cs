@@ -331,9 +331,15 @@ public sealed class MauiAppHost : IAsyncDisposable
         };
 
         // 对齐 Win App：按设置同步开机自启（关闭则再清一次残留任务）
+        // 启动期只做 EnsureRegistered：不得按「当前 exe」重写登记，否则 WPF / MAUI 互相抢自启；
+        // 要把自启指到当前版本，必须由用户在界面上主动开关（走 SetAutoStartEnabled）。
         if (_platform.SupportsAutoStart)
         {
+#if WINDOWS
+            FlyScreen.Helpers.AutoStartHelper.EnsureRegistered(Settings.AutoStart);
+#else
             _platform.SetAutoStartEnabled(Settings.AutoStart);
+#endif
             var actual = _platform.GetAutoStartEnabled();
             if (Settings.AutoStart != actual)
             {

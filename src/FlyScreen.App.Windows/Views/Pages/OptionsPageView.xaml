@@ -46,7 +46,7 @@
                 <StackPanel x:Name="BehColumn" x:FieldModifier="public" Grid.Column="1" Margin="5,0">
                     <ui:TextBlock x:Name="BehTitleText" x:FieldModifier="public" Text="行为" FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <ui:CheckBox x:Name="AutoStartCheck" x:FieldModifier="public" Content="开机自动启动并连接"
-              ToolTip="登录后约 15 秒以管理员权限启动（任务计划程序）。因需提权，不能用普通启动项。"/>
+              ToolTip="开机即由「玄鸟·守护」服务启动并监听（登录前就在线，可远程查看登录界面）；登录后自动切换为你自己的实例。"/>
                     <ui:CheckBox x:Name="BlockSaverCheck" x:FieldModifier="public" Content="阻止其他机器屏保"
               ToolTip="有已连接电脑时阻止空闲睡眠和休眠；组内有一台电脑正在被使用时全组阻止屏保和息屏；全组都离开后按下一项放行系统电源策略。"/>
                     <ui:CheckBox x:Name="ReleaseAllIdleCheck" x:FieldModifier="public" Content="无人使用时允许息屏" Margin="20,0,0,2"

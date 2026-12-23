@@ -2,31 +2,40 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Principal;
 using System.Text;
+using FlyScreen.LockInput;
 using FlyScreen.Services;
 using Microsoft.Win32;
 
 namespace FlyScreen.Helpers;
 
 /// <summary>
-/// 开机自启：使用「任务计划程序 + 最高权限」。
-/// 本程序清单为 requireAdministrator，写入注册表 Run 会在登录时被 UAC 静默拦截，无法启动。
+/// 开机自启（两段式）：
+/// <list type="number">
+/// <item>登录前：登记到 <see cref="GuardRuntimeState.SetPrelogonLaunch"/>（ProgramData），
+/// 由「玄鸟·守护」服务（LocalSystem，随开机启动）把主程序以 <c>--prelogon</c> 拉进控制台会话，
+/// 保证没人登录、刚重启时也已在线。</item>
+/// <item>登录后：由登录触发的计划任务以「最高权限」拉起用户身份实例（<c>--autostart</c>），守护随即让位。
+/// 这一步不能省：本程序清单是 requireAdministrator，服务的 CreateProcessAsUser 只能拿到普通令牌，
+/// 直接拉会失败，必须经任务计划程序取到提权令牌。</item>
+/// </list>
 /// </summary>
 public static class AutoStartHelper
 {
     public const string AutostartArg = "--autostart";
+    public const string PrelogonArg = "--prelogon";
 
     private const string TaskName = "FlyScreen Autostart";
     private const string LegacyRunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string LegacyValueName = "FlyScreen";
 
+    private static bool _legacyMigrated;
+
     public static bool IsEnabled()
     {
         try
         {
-            if (HasLegacyRunKey()) return true;
-            if (!TaskExists()) return false;
-            // 已禁用的任务不算开启（删除失败时会走 /DISABLE 兜底）
-            return !IsTaskDisabled();
+            MigrateLegacyOnce();
+            return GuardRuntimeState.TryReadPrelogonLaunch(out var enabled, out _) && enabled;
         }
         catch
         {
@@ -36,17 +45,86 @@ public static class AutoStartHelper
 
     public static bool SetEnabled(bool enabled) => TrySetEnabled(enabled, out _);
 
-    /// <summary>设置开机自启；失败时通过 <paramref name="error"/> 返回真实原因（schtasks 原话），供界面与日志定位。</summary>
+    /// <summary>
+    /// 启动期一致性检查（不抢占登记）：
+    /// 登记只有一份（prelogon.launch + 计划任务），而 WPF / MAUI 两个桌面版本每次启动都会走到这里。
+    /// 若启动期无条件按「当前进程 exe」重写，最后启动的那个版本就会把另一个版本的自启抢走
+    /// （表现为「在 WPF 里开了开机自启，重启后起来的是 MAUI」）。
+    /// 规则：已启用且登记的 exe 还在 → 一个字都不改；只有登记缺失、被关掉、或 exe 已不存在时才补登记为当前程序。
+    /// 用户主动切换开关仍走 <see cref="TrySetEnabled"/>，那里才允许把登记改成当前程序。
+    /// </summary>
+    public static bool EnsureRegistered(bool enabled)
+    {
+        try
+        {
+            MigrateLegacyOnce();
+
+            var registered = GuardRuntimeState.TryReadPrelogonLaunch(out var on, out var exe) && on;
+            if (!enabled)
+            {
+                // 设置里已关：真正落盘关掉（含清残留任务），否则下次开机又被拉起
+                return registered ? TrySetEnabled(false, out _) : true;
+            }
+
+            if (registered && !string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
+                return true;
+
+            return TrySetEnabled(true, out _);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 由「玄鸟·守护」在用户登录时立即触发一次登录任务。
+    /// 计划任务的 LogonTrigger 只在「任务已存在」之后的登录才会触发；服务先于任务创建、
+    /// 或用户先登录后建任务时，就会漏掉本次登录（表现为界面一直是 SYSTEM 的登录前实例）。
+    /// </summary>
+    public static bool RunLogonTaskNow(out string detail)
+    {
+        detail = "";
+        try
+        {
+            if (!TaskExists())
+            {
+                detail = "登录任务不存在";
+                return false;
+            }
+
+            var (ok, output) = RunSchTasks($"/Run /TN \"{TaskName}\"");
+            detail = Describe(ok, output);
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            detail = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>设置开机自启；失败时通过 <paramref name="error"/> 返回真实原因，供界面与日志定位。</summary>
     public static bool TrySetEnabled(bool enabled, out string error)
     {
         error = "";
+
+        // 登录前实例（SYSTEM）同样接受开关改动：--data-root 已把它指向用户自己的配置，
+        // 界面上点开关的人就是用户本人。这里若"静默返回成功"，会变成点了没反应却报失败。
+        // 权限上不成问题：SYSTEM 对 ProgramData\FlyScreen\guard 有完全控制。
         try
         {
-            // 始终清掉无效的 Run 项，避免用户以为已自启
+            // 旧版 HKCU Run 项一律清掉：既无效，也会让用户误以为已自启
             RemoveLegacyRunKey();
+            _legacyMigrated = true;
 
             if (!enabled)
-                return DisableAndDeleteTask(out error);
+            {
+                GuardRuntimeState.SetPrelogonLaunch(false, null);
+                DisableAndDeleteTask(out _);
+                AppLog.Info("开机自启：已关闭（登录前托管 + 登录后启动项）");
+                return true;
+            }
 
             var exe = ResolveExecutablePath();
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
@@ -56,19 +134,23 @@ public static class AutoStartHelper
                 return false;
             }
 
-            // 任务已正确指向当前 exe 时跳过删建，避免启动/应用时反复 schtasks 卡住 UI/钩子
-            if (IsEnabled() && TaskRunsExecutable(exe))
+            // ① 登录前：交给守护服务（服务以 SYSTEM 读取同一份 ProgramData 状态）
+            GuardRuntimeState.SetPrelogonLaunch(true, exe);
+            AppLog.Info($"开机自启：登录前托管已登记 → {exe} {PrelogonArg}");
+
+            // ② 登录后：用户身份实例。已指向当前 exe 且启用时跳过删建，避免反复 schtasks 卡 UI/钩子
+            if (TaskRunsExecutable(exe) && !IsTaskDisabled())
                 return true;
 
             if (CreateElevatedLogonTask(exe, out var createError))
             {
-                AppLog.Info($"开机自启：已创建计划任务「{TaskName}」→ {exe} {AutostartArg}");
+                AppLog.Info($"开机自启：登录后启动项已就绪「{TaskName}」→ {exe} {AutostartArg}");
                 return true;
             }
 
-            error = createError;
-            AppLog.Error($"开机自启：创建计划任务失败 → {createError}");
-            return false;
+            // 启动项失败不推翻登录前托管：守护在没有用户实例时会继续托管，这里只记录真实原因
+            AppLog.Warn($"开机自启：登录后启动项创建失败（{createError}），暂由守护持续托管");
+            return true;
         }
         catch (Exception ex)
         {
@@ -78,13 +160,54 @@ public static class AutoStartHelper
         }
     }
 
+    /// <summary>是否由自启/登录前托管发起的静默启动（两者的界面行为一致：隐藏到托盘）。</summary>
     public static bool IsAutostartLaunch(IEnumerable<string>? args)
         => args != null && args.Any(a =>
-            string.Equals(a, AutostartArg, StringComparison.OrdinalIgnoreCase));
+            string.Equals(a, AutostartArg, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a, PrelogonArg, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>是否为守护服务在登录前拉起（用于日志/状态文案）。</summary>
+    public static bool IsPrelogonLaunch(IEnumerable<string>? args)
+        => args != null && args.Any(a =>
+            string.Equals(a, PrelogonArg, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// 建登录触发任务：先按 XML（可控延迟/最高权限）创建；XML 被拒（编码、策略、项模板差异）时
-    /// 退回纯命令行形式，两者都是 schtasks，不引入额外依赖。
+    /// 老版本只写计划任务、没有 ProgramData 登记：首次读取时把「任务存在」迁成登录前托管，
+    /// 否则升级后用户会被静默关掉自启。
+    /// </summary>
+    private static void MigrateLegacyOnce()
+    {
+        if (_legacyMigrated)
+            return;
+
+        _legacyMigrated = true;
+
+        try
+        {
+            if (File.Exists(Path.Combine(GuardRuntimeState.GuardDirectory, "prelogon.launch")))
+                return;
+
+            var legacy = !string.IsNullOrWhiteSpace(ReadLegacyRunKey()) || TaskExists();
+            if (!legacy)
+                return;
+
+            var exe = ResolveExecutablePath();
+            if (string.IsNullOrWhiteSpace(exe))
+                return;
+
+            GuardRuntimeState.SetPrelogonLaunch(true, exe);
+            RemoveLegacyRunKey();
+            AppLog.Info($"开机自启：已从旧版启动项迁移为守护托管 → {exe}");
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
+    /// <summary>
+    /// 建登录触发任务（登录后的用户身份实例）：先按 XML（可控延迟/最高权限）创建；
+    /// XML 被拒（编码、策略、项模板差异）时退回纯命令行形式，两者都是 schtasks，不引入额外依赖。
     /// </summary>
     private static bool CreateElevatedLogonTask(string exePath, out string error)
     {
@@ -102,7 +225,7 @@ public static class AutoStartHelper
             DisableAndDeleteTask(out _);
 
             var (ok, output) = RunSchTasks($"/Create /TN \"{TaskName}\" /XML \"{xmlPath}\" /F");
-            if (ok && IsEnabled())
+            if (ok && TaskRunsExecutable(exePath))
                 return true;
 
             var xmlError = Describe(ok, output);
@@ -110,8 +233,8 @@ public static class AutoStartHelper
 
             var (ok2, output2) = RunSchTasks(
                 $"/Create /TN \"{TaskName}\" /TR \"\\\"{exePath}\\\" {AutostartArg}\" "
-                + "/SC ONLOGON /RL HIGHEST /DELAY 0000:15 /F");
-            if (ok2 && IsEnabled())
+                + "/SC ONLOGON /RL HIGHEST /DELAY 0000:03 /F");
+            if (ok2 && TaskRunsExecutable(exePath))
                 return true;
 
             error = $"{xmlError}；命令行方式：{Describe(ok2, output2)}";
@@ -144,18 +267,18 @@ public static class AutoStartHelper
         var userId = Esc(CurrentUserName());
         var hasUser = userId.Length > 0;
 
-        // 登录后延迟数秒，等网卡/桌面就绪，便于自动连接对端
+        // 延迟 3 秒：等桌面/shell 就绪即可；登录前那段时间已由守护托管，无需再等 15 秒
         return $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
               <RegistrationInfo>
-                <Description>玄鸟开机自动启动并连接</Description>
+                <Description>玄鸟登录后启动并连接（登录前由玄鸟·守护托管）</Description>
               </RegistrationInfo>
               <Triggers>
                 <LogonTrigger>
                   <Enabled>true</Enabled>
                   {(hasUser ? $"<UserId>{userId}</UserId>" : "")}
-                  <Delay>PT15S</Delay>
+                  <Delay>PT3S</Delay>
                 </LogonTrigger>
               </Triggers>
               <Principals>
@@ -311,16 +434,16 @@ public static class AutoStartHelper
            || output.Contains("ERROR: The system cannot find", StringComparison.OrdinalIgnoreCase)
            || output.Contains("系统找不到指定的文件", StringComparison.Ordinal);
 
-    private static bool HasLegacyRunKey()
+    private static string ReadLegacyRunKey()
     {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(LegacyRunKeyPath, writable: false);
-            return !string.IsNullOrWhiteSpace(key?.GetValue(LegacyValueName) as string);
+            return key?.GetValue(LegacyValueName) as string ?? "";
         }
         catch
         {
-            return false;
+            return "";
         }
     }
 

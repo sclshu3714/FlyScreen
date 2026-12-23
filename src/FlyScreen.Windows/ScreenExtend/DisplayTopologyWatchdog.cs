@@ -159,7 +159,9 @@ public static class DisplayTopologyWatchdog
             }
             catch { /* fall through */ }
 
-            var dir = Path.Combine(FlyScreenDataPaths.Root, "guard");
+            // 与服务的守护组件同目录（ProgramData）：避免 %APPDATA% 再留一份 50MB 副本，
+            // 也避免用户态与服务各跑一个不同版本的守护
+            var dir = FlyScreen.LockInput.GuardRuntimeState.GuardDirectory;
             Directory.CreateDirectory(dir);
             var dest = Path.Combine(dir, GuardExeName);
             var stampPath = Path.Combine(dir, "guard.sha256");

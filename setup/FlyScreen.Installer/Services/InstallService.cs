@@ -638,12 +638,13 @@ public sealed class InstallService
             RunSc($"delete {serviceName}");
             Thread.Sleep(400);
 
-            // 固化到 AppData，避免安装目录被占用时无法更新
-            var appDataGuard = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            // 固化到 ProgramData：服务以 SYSTEM 运行、主程序也要读同一份守护组件与状态，
+            // 用 %APPDATA% 会与服务看到的 systemprofile 目录不一致
+            var guardRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                 "FlyScreen", "guard");
-            Directory.CreateDirectory(appDataGuard);
-            var dest = Path.Combine(appDataGuard, "FlyScreen.Guard.exe");
+            Directory.CreateDirectory(guardRoot);
+            var dest = Path.Combine(guardRoot, "FlyScreen.Guard.exe");
             try { File.Copy(guardExe, dest, overwrite: true); }
             catch
             {

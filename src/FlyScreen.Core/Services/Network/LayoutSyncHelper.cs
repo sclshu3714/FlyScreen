@@ -15,6 +15,8 @@ public sealed class LayoutSyncHelper
     private readonly ConnectionManager _connections;
     private int _applyingRemoteLayout;
     private readonly ConcurrentDictionary<string, long> _lastSendToPeerTick = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, int> _peerPushRetry = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxPeerPushRetries = 6;
     // 按来源单调的修订号：各机器时钟不同，跨机比较会误丢包
     private readonly ConcurrentDictionary<string, long> _lastIncomingRevision = new(StringComparer.OrdinalIgnoreCase);
     private string? _lastBroadcastFingerprint;
@@ -61,7 +63,6 @@ public sealed class LayoutSyncHelper
             return;
         }
 
-        _lastBroadcastFingerprint = fingerprint;
         _settings.LayoutRevision = NextRevision();
         _settings.EnsureLocalMachineSlot();
         _settings.Save();
@@ -78,6 +79,11 @@ public sealed class LayoutSyncHelper
             if (await _connections.SendToAsync(peer, MessageType.LayoutSync, payload).ConfigureAwait(false))
                 sent++;
         }
+
+        // 只有真有对端收到才算「已同步」：否则记了指纹后，用户再点应用只会得到
+        // 「电脑布局未变化，跳过同步」，这一次布局永远补不过去（链路刚恢复时尤其明显）
+        if (sent > 0)
+            _lastBroadcastFingerprint = fingerprint;
 
         StatusMessage?.Invoke(sent == 0
             ? "布局已保存（无已连接且在布局中的对端可同步）"
@@ -99,7 +105,15 @@ public sealed class LayoutSyncHelper
     {
         if (Volatile.Read(ref _applyingRemoteLayout) != 0) return;
         if (_settings.LayoutRevision <= 0) return;
-        if (!ShouldSyncWithPeer(peer)) return;
+        if (!ShouldSyncWithPeer(peer))
+        {
+            // 链路刚建立时对端 Caps / 可达性可能还没落地，这里直接放弃就等于这次布局推送
+            // 彻底丢了（之后只有改布局内容才会再触发）。短期退避重试几次。
+            RetryPeerPushLater(peer);
+            return;
+        }
+
+        _peerPushRetry.TryRemove(peer, out _);
 
         // 防抖：出入站各触发一次 PeerLinkChanged 时不要连发
         var now = Environment.TickCount64;
@@ -110,6 +124,23 @@ public sealed class LayoutSyncHelper
         // 新链路推送权威布局（Replace）：避免对端旧 Merge 把已移除机器加回来
         var payload = MessageCodec.JsonBytes(BuildPayloadForPeer(LayoutSyncModes.Replace, peer));
         await _connections.SendToAsync(peer, MessageType.LayoutSync, payload).ConfigureAwait(false);
+    }
+
+    /// <summary>对端 Caps/可达性尚未就绪时的短期退避重试（次数有限，避免无边界自旋）。</summary>
+    private void RetryPeerPushLater(string peer)
+    {
+        var n = _peerPushRetry.AddOrUpdate(peer, 1, (_, old) => old + 1);
+        if (n > MaxPeerPushRetries)
+        {
+            _peerPushRetry.TryRemove(peer, out _);
+            return;
+        }
+
+        _ = Task.Delay(600).ContinueWith(
+            _ => SendToPeerAsync(peer),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     /// <summary>
@@ -254,7 +285,6 @@ public sealed class LayoutSyncHelper
             return;
 
         var needRebroadcastMerge = false;
-        var kicked = false;
         var slotsChanged = false;
         string? status = null;
 
@@ -271,6 +301,13 @@ public sealed class LayoutSyncHelper
             if (mode == LayoutSyncModes.Merge)
             {
                 if (accepted.Count == 0)
+                    return;
+
+                // 并集包只负责「把新设备加进来」，不携带顺序权威：
+                // 发送方按互通性裁剪后会把第三方裁成空位，若照它重排，位置调整会被对端的
+                // 裁剪包洗回去（表现就是「改了位置过一会儿又跳回原来的格子」）。
+                // 顺序调整走 Replace（用户在界面上显式拖动的那一端为准）。
+                if (LayoutSlotMerge.SameSet(_settings.MachineSlots, remoteSlots))
                     return;
 
                 if (!LayoutSlotMerge.TryMerge(_settings.MachineSlots, accepted, out _))
@@ -301,22 +338,21 @@ public sealed class LayoutSyncHelper
             }
             else
             {
-                // Replace：对端视角的权威布局（含绝对格位）
+                // Replace：对端视角的权威布局（含绝对格位）。
+                // 底线：格位上有谁是本机用户的决定，任何同步都不得自动移除设备。
                 var local = LocalPeerIdentity.MachineName;
                 if (!LayoutSlotMerge.ContainsName(remoteSlots, local))
                 {
-                    ApplyKickedSolo(local);
-                    kicked = true;
-                    slotsChanged = true;
-                    status = $"已从布局中移除 ← {DisplayName(sync, peer)}";
+                    // 对端布局里没有本机：只说明这次同步不成立，本机布局一个字都不改
+                    status = $"{DisplayName(sync, peer)} 的布局中没有本机，已忽略本次布局（本机设备不会被自动移除）";
                 }
                 else
                 {
-                    // 不通且不在本次同步集合中的陈旧项可清掉；已连通的其它布局成员补进空位
+                    // 只按对端顺序重排 + 把对端带来的设备补进空位；本机已有设备一律保留
                     var ordered = LayoutSlotMerge.ApplyAbsoluteOrder(
                         _settings.MachineSlots,
                         remoteSlots,
-                        keepIfNotInRemote: n => IsLocalName(n) || _connections.IsPeerReachable(n));
+                        keepIfNotInRemote: _ => true);
 
                     if (LayoutSlotMerge.SameSlots(ordered, _settings.MachineSlots))
                         return;
@@ -338,14 +374,6 @@ public sealed class LayoutSyncHelper
         if (!string.IsNullOrEmpty(status))
             StatusMessage?.Invoke(status);
 
-        if (kicked)
-        {
-            try { KickedFromLayout?.Invoke(); } catch { /* ignore */ }
-            try { LayoutSyncedFromPeer?.Invoke(DisplayName(sync, peer)); } catch { /* ignore */ }
-            _ = DropLinksQuietAsync();
-            return;
-        }
-
         if (slotsChanged)
         {
             try { LayoutSyncedFromPeer?.Invoke(DisplayName(sync!, peer)); } catch { /* ignore */ }
@@ -362,27 +390,12 @@ public sealed class LayoutSyncHelper
         var rejector = string.IsNullOrWhiteSpace(sync.SourceMachine) ? peer : sync.SourceMachine;
         if (IsLocalName(rejector)) return;
         if (!LayoutSlotMerge.ContainsName(_settings.MachineSlots, rejector)) return;
-        if (Interlocked.CompareExchange(ref _applyingRemoteLayout, 1, 0) != 0) return;
 
-        try
-        {
-            // 回滚自己那次添加：只把被拒机器所在格位清空，其余格位不动
-            var slots = LayoutSlotMerge.PadTo4(_settings.MachineSlots)
-                .Select(n => string.Equals(n, rejector, StringComparison.OrdinalIgnoreCase) ? "" : n)
-                .ToList();
-            ApplySlots(slots, sync);
-            _settings.LayoutRevision = NextRevision();
-            _settings.Save();
-            StatusMessage?.Invoke($"添加 {rejector} 失败：合并后将超过 {LayoutSlotMerge.MaxSlots} 台，已回滚");
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _applyingRemoteLayout, 0);
-        }
-
-        try { LayoutSyncedFromPeer?.Invoke(rejector); } catch { /* ignore */ }
-        _ = _connections.DropPeerAsync(rejector);
-        _ = BroadcastReplaceAsync();
+        // 合并被拒（会超过 4 台）只提示，不自动清空该设备的格位：
+        // 从布局里删设备只能由用户主动「移除」来完成，任何同步路径都不许代替用户做决定。
+        StatusMessage?.Invoke(
+            $"{rejector} 合并布局被拒绝（对方布局满 {LayoutSlotMerge.MaxSlots} 台），本机布局保持不变");
+        AppLog.Warn($"布局合并被拒绝（{rejector}）：本机布局保持不变，未做自动移除");
     }
 
     private async Task SendMergeRejectAsync(string peer)
@@ -412,30 +425,10 @@ public sealed class LayoutSyncHelper
         }
     }
 
-    private void ApplyKickedSolo(string local)
-    {
-        ApplySlots([local, "", "", ""]);
-        _settings.LayoutRevision = NextRevision();
-        _settings.Save();
-    }
-
     /// <summary>本机修订号单调递增：绝不低于已达成值，且随时钟推进。</summary>
     private long NextRevision() => Math.Max(
         _settings.LayoutRevision + 1,
         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-
-    private async Task DropLinksQuietAsync()
-    {
-        try
-        {
-            await _connections.DropAllPeerLinksAsync().ConfigureAwait(false);
-            StatusMessage?.Invoke("已断开与布局中其他电脑的连接");
-        }
-        catch
-        {
-            // ignore
-        }
-    }
 
     private void OnPeerLinkChanged(string name, bool outbound, bool inbound)
     {

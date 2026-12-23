@@ -914,8 +914,10 @@ public partial class TransferPageView : Grid
         }
 
         // 同名两台各按设备 Id 各占一格；没有设备 Id 的旧端才退回按名字判重
+        // 只统计有名字的格子：空位残留身份（历史脏数据）不算，否则会「提示已在布局中但看不见」
         var peerId = FlyScreen.Services.Network.PeerId.For(deviceId, name);
-        if (Host!.PageBasic.Slots.Any(s => string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
+        if (Host!.PageBasic.Slots.Any(s => !string.IsNullOrWhiteSpace(s.Name)
+                                           && string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
             || (!FlyScreen.Services.Network.PeerId.IsDeviceKey(peerId)
                 && Host!.PageBasic.Slots.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))))
         {

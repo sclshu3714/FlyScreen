@@ -214,7 +214,9 @@ public partial class OptionsPageView : ScrollView
         var newSet = new HashSet<string>(
             LayoutSlotMerge.NonEmptyNames(newSlots), StringComparer.OrdinalIgnoreCase);
         var removedAny = prevSet.Any(n => !newSet.Contains(n));
-        var layoutMerge = !removedAny && newSet.Count >= prevSet.Count;
+        // 只有「真的新增了设备」才走并集合并；仅调整格位是可互换的权威位置信息，走替换同步，
+        // 否则对端按并集包里的空位重排，位置会跳回原处
+        var layoutMerge = !removedAny && newSet.Count > prevSet.Count;
 
         var wantAutoStart = AutoStartCheck.IsChecked == true;
         using (var batch = Host!._host.Settings.BeginBatchSave())
@@ -304,7 +306,7 @@ public partial class OptionsPageView : ScrollView
             && Host!._host.Platform.GetAutoStartEnabled() != wantAutoStart)
         {
             Host!.StatusLabel.Text = wantAutoStart
-                ? "开机自启设置失败（需权限创建计划任务）"
+                ? "开机自启设置失败（需权限登记玄鸟·守护托管）"
                 : "关闭开机自启失败";
         }
         else

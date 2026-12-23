@@ -580,7 +580,7 @@ public partial class MainWindow : FluentWindow
                 : $"关闭开机自启失败{reason}";
         }
         else if (wantAutoStart)
-            StatusText.Text = "已启用开机自启（登录后约 15 秒以管理员启动）";
+            StatusText.Text = "已启用：开机由玄鸟·守护启动（登录前在线），登录后切换为你自己的实例";
     }
     private void ReloadEndpointListFromSettings()
     {
@@ -3926,7 +3926,10 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
         }
 
         var peerId = PeerId.For(peer.DeviceId, peer.MachineName);
-        if (_slots.Any(s => string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
+        // 只把「有名字的格子」算作已在布局：空位上残留的身份列（历史脏数据）不算，
+        // 否则会提示「已在布局中」却看不到任何设备
+        if (_slots.Any(s => !string.IsNullOrWhiteSpace(s.Name)
+                            && string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
             || (!PeerId.IsDeviceKey(peerId)
                 && _slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase))))
         {

@@ -11,6 +11,9 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 第一件事：--data-root 必须早于 CrashGuard / 日志 / 设置的任何一次落盘
+        DataRootArgument.TryApply(e.Args);
+
         // 全局崩溃护栏：尽早挂上，UI/任务未处理异常落盘且尽量不退出
         CrashGuard.Install("WinWpf");
 
@@ -69,10 +72,11 @@ public partial class App : System.Windows.Application
         };
 
         // 后台同步开机自启，勿阻塞启动（否则会拖住主窗 Loaded / 键鼠钩子，表现为「不能穿边」）
+        // 只用 EnsureRegistered：启动期不得把登记改写成当前版本 exe，否则会和 MAUI 版互相抢自启。
         var autoStart = AppHost.Instance.Settings.AutoStart;
         _ = System.Threading.Tasks.Task.Run(() =>
         {
-            try { AutoStartHelper.SetEnabled(autoStart); }
+            try { AutoStartHelper.EnsureRegistered(autoStart); }
             catch { /* ignore */ }
         });
 

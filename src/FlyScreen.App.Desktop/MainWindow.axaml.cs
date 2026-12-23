@@ -3581,7 +3581,9 @@ public partial class MainWindow : Window
         }
 
         var peerId = PeerId.For(peer.DeviceId, peer.MachineName);
-        if (_slots.Any(s => string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
+        // 只把有名字的格子算作已在布局：空位残留身份会让提示与画面不一致
+        if (_slots.Any(s => !string.IsNullOrWhiteSpace(s.Name)
+                            && string.Equals(s.DeviceId, peerId, StringComparison.OrdinalIgnoreCase))
             || (!PeerId.IsDeviceKey(peerId)
                 && _slots.Any(s => string.Equals(s.Name, peer.MachineName, StringComparison.OrdinalIgnoreCase))))
         {

@@ -26,15 +26,31 @@ internal static class SessionAgent
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
                 return;
 
-            var sessionId = WTSGetActiveConsoleSessionId();
-            if (sessionId == 0xFFFFFFFF)
-                return;
-
-            if (!TryLaunchSystemInSession(exe, "--session-agent", sessionId, out var proc) || proc == null)
+            if (!TryLaunchInConsoleSession(exe, "--session-agent", out var proc) || proc == null)
                 return;
 
             _agent = proc;
         }
+    }
+
+    /// <summary>当前活动控制台会话；尚未建立时返回 0xFFFFFFFF。</summary>
+    internal static uint ActiveConsoleSessionId() => WTSGetActiveConsoleSessionId();
+
+    /// <summary>
+    /// 以服务自身（SYSTEM）令牌把任意程序拉进活动控制台会话。
+    /// 登录前控制台会话是登录界面（winlogon/LogonUI），同样可用；会话未就绪返回 false，由调用方下次重试。
+    /// </summary>
+    internal static bool TryLaunchInConsoleSession(string exe, string args, out Process? process)
+    {
+        process = null;
+        if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+            return false;
+
+        var sessionId = WTSGetActiveConsoleSessionId();
+        if (sessionId == 0xFFFFFFFF)
+            return false;
+
+        return TryLaunchSystemInSession(exe, args, sessionId, out process);
     }
 
     public static void Stop()

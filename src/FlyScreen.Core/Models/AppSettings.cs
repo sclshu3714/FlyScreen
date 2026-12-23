@@ -321,6 +321,13 @@ public sealed class AppSettings
         while (MachineSlotIds.Count > MachineSlots.Count)
             MachineSlotIds.RemoveAt(MachineSlotIds.Count - 1);
 
+        // 空位上的身份列一律清空：残留的身份会让「看不见的格子」参与判重/建链
+        for (var i = 0; i < MachineSlots.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(MachineSlots[i]))
+                MachineSlotIds[i] = "";
+        }
+
         var local = FlyScreen.Services.Network.LocalPeerIdentity.MachineName;
         var localId = FlyScreen.Services.Network.LocalPeerIdentity.DeviceId;
         if (string.IsNullOrWhiteSpace(localId)) return;
@@ -342,6 +349,11 @@ public sealed class AppSettings
     {
         if (index < 0 || index >= MachineSlots.Count) return "";
         var name = (MachineSlots[index] ?? "").Trim();
+
+        // 空位一律没有身份。历史上出现过「名字被布局同步清空、身份列残留」的脏数据，
+        // 会让一个看不见的格子参与判重，添加设备时误报「已在布局中」。
+        if (name.Length == 0) return "";
+
         var id = index < MachineSlotIds.Count ? (MachineSlotIds[index] ?? "").Trim() : "";
         return id.Length > 0 ? id : name;
     }

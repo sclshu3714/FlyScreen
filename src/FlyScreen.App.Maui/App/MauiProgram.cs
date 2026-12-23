@@ -12,6 +12,10 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
+        // 第一件事：--data-root 必须早于 CrashGuard / 日志 / 设置的任何一次落盘
+        // （登录前宿主以 SYSTEM 运行时，用它指向最后登录用户的配置目录）
+        DataRootArgument.TryApply(Environment.GetCommandLineArgs());
+
         // 全局崩溃护栏：尽早挂上（各平台共用）
 #if ANDROID
         CrashGuard.Install("MauiAndroid");

@@ -43,8 +43,10 @@ public sealed class BehaviorSyncHelper
         var fingerprint = Fingerprint(payload);
         if (string.Equals(fingerprint, _lastBroadcastFingerprint, StringComparison.Ordinal))
         {
-            // 一个字段都没变：不升修订、不写盘、不惊动整组
-            StatusMessage?.Invoke("功能与行为未变化，跳过同步");
+            // 一个字段都没变：不升修订、不写盘、不惊动整组。
+            // 只记日志不上状态栏——否则会盖掉刚刚成功的「布局已同步」提示，
+            // 让人以为布局没同步（实际是这句后写的消息更晚到达状态栏）。
+            AppLog.Info("功能与行为未变化，跳过同步");
             return;
         }
 

@@ -173,6 +173,33 @@ public static class FlyScreenDataPaths
     }
 
     /// <summary>
+    /// 仅覆盖数据根（桌面 <c>--data-root</c> 用，典型场景：登录前宿主以 SYSTEM 运行，
+    /// 需要读/写「最后登录用户」的那份配置）。
+    /// <para>
+    /// 与 <see cref="SetRoot"/> 的区别：不做 Android 那套 Root 内私有布局，<b>Tools 仍固定在程序目录</b>
+    /// （否则插件会去 <c>&lt;root&gt;\Tools</c> 找不到）。
+    /// </para>
+    /// </summary>
+    public static void SetDataRoot(string? absolutePath)
+    {
+        if (string.IsNullOrWhiteSpace(absolutePath))
+        {
+            _rootOverride = null;
+            _toolsRootOverride = null;
+            return;
+        }
+
+        var path = Path.GetFullPath(absolutePath.Trim());
+        Directory.CreateDirectory(path);
+        _rootOverride = path;
+
+        // 显式钉住 Tools：抵消 HasOverride 时「Root/Tools」的移动端语义
+        _toolsRootOverride ??= Path.Combine(
+            AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            "Tools");
+    }
+
+    /// <summary>
     /// 覆盖数据根。传 null 恢复默认。成功时会创建目录。
     /// </summary>
     public static void SetRoot(string? absolutePath)
