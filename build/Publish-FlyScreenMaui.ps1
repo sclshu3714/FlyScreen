@@ -151,13 +151,25 @@ if ($want.Android) {
     $androidOut = Join-Path $OutRoot 'maui-android'
     if (Test-Path -LiteralPath $androidOut) { Remove-Item -LiteralPath $androidOut -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $androidOut | Out-Null
-    Invoke-DotNetPublish -Label 'MAUI-Android' -PublishArgs @(
-        'publish', $proj,
-        '-c', $Configuration,
-        '-f', 'net10.0-android',
-        '-p:AndroidPackageFormat=apk',
-        '-o', $androidOut
-    )
+    # 三个 ABI 各裁一遍（android-arm / android-arm64 / android-x64）。并行 inner build + Server GC
+    # 会把 16GB 机器的可用内存吃光，报 "IL1012 Fatal error in IL Linker / Out of memory" → NETSDK1144。
+    # 串行 + 关 Server GC：构建慢一些，但不会 OOM。
+    $prevGcServer = $env:DOTNET_gcServer
+    $env:DOTNET_gcServer = '0'
+    try {
+        Invoke-DotNetPublish -Label 'MAUI-Android' -PublishArgs @(
+            'publish', $proj,
+            '-c', $Configuration,
+            '-f', 'net10.0-android',
+            '-p:AndroidPackageFormat=apk',
+            '-m:1',
+            '-o', $androidOut
+        )
+    }
+    finally {
+        if ($null -eq $prevGcServer) { Remove-Item Env:DOTNET_gcServer -ErrorAction SilentlyContinue }
+        else { $env:DOTNET_gcServer = $prevGcServer }
+    }
 
     # SDK 签完常删 *-Signed.apk（只留 .idsig）；发布后再强制补回
     $ensureScript = Join-Path $RepoRoot 'build\Ensure-MauiSignedApk.ps1'

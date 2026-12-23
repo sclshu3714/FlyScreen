@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using FlyScreen.Setup.Models;
 
@@ -1059,6 +1060,23 @@ public sealed class PublishService
         if (!string.IsNullOrWhiteSpace(target.ExtraArgs))
             args.Add(target.ExtraArgs);
 
+        // APK 的 Release 要按 ABI 各裁一遍（obj 下 android-arm / android-arm64 / android-x64），
+        // 并行 inner build + Server GC 会把 16GB 机器的可用内存吃光，表现为
+        // "IL1012: Fatal error in IL Linker / Out of memory" → NETSDK1144（优化程序集大小失败）。
+        // 这里只对 APK 串行化并关掉 Server GC：构建慢一些，但不会再 OOM。
+        var isApk = target.Kind == "Apk";
+        if (isApk)
+        {
+            args.Add("-m:1");
+            // csproj 声明 RuntimeIdentifiers=android-arm;android-arm64;android-x64，
+            // 只给 RuntimeIdentifier 不会收敛列表：publish 仍按 3 个 ABI 各裁一遍（实测 3 次 IL Linker）。
+            // 界面选定了 ABI 时把列表一起收敛成同一个，裁剪量降到 1/3，内存与耗时同降。
+            var androidRid = ReadAndroidRid(target.ExtraArgs);
+            if (!string.IsNullOrWhiteSpace(androidRid))
+                args.Add($"-p:RuntimeIdentifiers={androidRid}");
+            WarnIfLowMemoryForAndroid(log);
+        }
+
         // 仅 Windows 电脑端可打入 VddOffline；Mac / Linux / 手机端忽略该选项
         if (target.SupportsVddOffline)
         {
@@ -1098,12 +1116,82 @@ public sealed class PublishService
         AppendVersionMsBuildProps(args, options, log);
 
         log($"dotnet publish → {target.Id} ({configuration}, 无 PDB, job={_jobId})");
-        var exit = await _runner.RunAsync("dotnet", string.Join(' ', args), _repoRoot, log, ct, _jobEnv)
+        var exit = await _runner.RunAsync("dotnet", string.Join(' ', args), _repoRoot, log, ct, WithBuildEnv(isApk))
             .ConfigureAwait(false);
         if (exit == 0 && target.SupportsVddOffline && !options.IncludeVddOffline)
             StripVddOfflineFromDir(outputDir, log);
         return exit;
     }
+
+    /// <summary>从 APK 目标的 ExtraArgs 里取已选 ABI（<c>-p:RuntimeIdentifier=android-arm64</c>）。</summary>
+    private static string? ReadAndroidRid(string? extraArgs)
+    {
+        if (string.IsNullOrWhiteSpace(extraArgs)) return null;
+
+        const string key = "RuntimeIdentifier=";
+        var index = extraArgs.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) return null;
+
+        var start = index + key.Length;
+        var end = extraArgs.IndexOfAny([' ', '\t', '"'], start);
+        var value = (end < 0 ? extraArgs[start..] : extraArgs[start..end]).Trim('"', ' ');
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>
+    /// dotnet 子进程环境：APK 构建关掉 Server GC。
+    /// ILLink / Android 打包会按逻辑核数预分配 GC 堆，16 核机器上光堆预留就能上 GB，
+    /// 叠加 3 个 ABI 的 inner build 后本机可用内存被吃光 → ILLink "Out of memory"。
+    /// </summary>
+    private IReadOnlyDictionary<string, string>? WithBuildEnv(bool gcWorkstation)
+    {
+        if (!gcWorkstation) return _jobEnv;
+
+        var env = _jobEnv != null
+            ? new Dictionary<string, string>(_jobEnv, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        env["DOTNET_gcServer"] = "0";
+        return env;
+    }
+
+    /// <summary>Android 打包前提示可用物理内存，避免用户拿到看不懂的 IL1012 / NETSDK1144。</summary>
+    private static void WarnIfLowMemoryForAndroid(Action<string> log)
+    {
+        const long warnBelowMb = 3072;
+        try
+        {
+            var status = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+            if (!GlobalMemoryStatusEx(ref status)) return;
+
+            var availableMb = (long)(status.ullAvailPhys / (1024UL * 1024UL));
+            if (availableMb >= warnBelowMb) return;
+
+            log($"可用物理内存仅 {availableMb} MB，Android 三 ABI 裁剪通常需要 3 GB 以上；"
+                + "建议先关掉 VS / 浏览器等大程序再打包，否则容易报 ILLink Out of memory。");
+        }
+        catch
+        {
+            // 只是提示，取不到就算了
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MemoryStatusEx
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
 
     private static void StripVddOfflineFromDir(string dir, Action<string> log)
     {
