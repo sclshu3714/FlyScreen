@@ -11,20 +11,30 @@ namespace FlyScreen.Guard;
 /// 登录前宿主：开机（服务启动）后把主程序以 <c>--prelogon</c> 拉进控制台会话，
 /// 保证「无人登录 / 刚重启」时端口已监听、画面可推登录界面。
 /// <para>
-/// 三态仲裁：未登录 → 保证 prelogon 实例在跑；用户登录 → 交回用户身份实例（登录触发的计划任务）；
-/// 注销/切换用户 → 重新拉起 prelogon。同一会话内只允许一份实例，避免抢监听端口。
+/// 全程单实例：开机拉起后 <b>登录、注销、切换用户都不切换进程</b>，网络连接自始至终不重建
+/// （切换必然导致远程连接断开，已明确不接受）。主程序自己感知登录状态并把界面/托盘放到用户桌面。
+/// 同一会话内只允许一份实例，避免抢监听端口。
 /// </para>
 /// </summary>
 internal static class PrelogonHost
 {
     public const string PrelogonArg = "--prelogon";
 
-    /// <summary>登录后留给用户身份实例启动的静默窗口（秒）：期间不再抢拉起 prelogon。</summary>
-    private const long LogonGraceMs = 30_000;
+    /// <summary>实例启动后多久内退出视为「启动即崩」，允许重试（超过则视为用户主动退出）。</summary>
+    private const long StartupCrashWindowMs = 20_000;
 
     private static readonly object Gate = new();
     private static Process? _child;
-    private static long _suppressUntilTick;
+
+    /// <summary>本班次是否已经启动过（用户主动退出后不复活，直到注销/切换用户或下次开机）。</summary>
+    private static bool _started;
+
+    /// <summary>
+    /// 本次运行期间「不自动启动程序」（安装器在完成页取消勾选「启动」时写入的 skiponce）。
+    /// 与 <see cref="_started"/> 无关：只拦自动拉起，用户手动启动后立即解除。
+    /// </summary>
+    private static bool _skipAutoLaunch;
+    private static long _startedAtTick;
     private static string _lastNote = "";
 
     /// <summary>周期调用（2 秒一次）：读取登记 → 判断是否该由服务托管 → 拉起/让位。</summary>
@@ -40,42 +50,29 @@ internal static class PrelogonHost
     }
 
     /// <summary>
-    /// 用户登录：先让出监听端口（用户身份实例随后要抢同一个端口，不能并存），
-    /// 再主动触发一次登录任务补上被错过的 LogonTrigger；
-    /// 若用户实例始终没起来，宽限期过后 Tick 会重新接管，界面不会没人撑。
+    /// 用户登录：<b>不再切换实例</b>。已经由守护在登录前拉起的那个进程继续服务，
+    /// 网络连接不重建，所以远程连接不会断；界面/托盘由主程序自己感知登录后接管。
     /// </summary>
     public static void OnLogon()
     {
         lock (Gate)
         {
-            StopCore();
-            _suppressUntilTick = Environment.TickCount64 + LogonGraceMs;
-            TriggerUserInstance();
-        }
-    }
-
-    /// <summary>通知计划任务立刻跑一次登录后实例（服务以 SYSTEM 身份有权限触发）。</summary>
-    private static void TriggerUserInstance()
-    {
-        try
-        {
-            if (AutoStartHelper.RunLogonTaskNow(out var detail))
-                Note("已触发登录后实例（计划任务已启动）");
+            if (IsAlive(_child))
+                Note("用户已登录：继续由同一实例服务（不切换进程，连接不断）");
             else
-                Note($"触发登录后实例未成功：{detail}");
-        }
-        catch (Exception ex)
-        {
-            Note($"触发登录后实例异常：{ex.Message}");
+                TickCore();
         }
     }
 
-    /// <summary>注销/断开：解除静默，立刻回到 prelogon 托管。</summary>
+    /// <summary>
+    /// 注销/断开：<b>不再复活</b>已被用户主动退出的实例。
+    /// 语义只有两个恢复点：用户主动启动程序，或下次开机（服务重启）；
+    /// 注销不算「这次不算数」，否则用户刚退出就会被重新拉起。
+    /// </summary>
     public static void OnLogoff()
     {
         lock (Gate)
         {
-            _suppressUntilTick = 0;
             TickCore();
         }
     }
@@ -94,21 +91,57 @@ internal static class PrelogonHost
         if (session == 0xFFFFFFFF)
             return; // 控制台会话尚未建立（刚开机），下次再试
 
-        // 会话里已有「不是本服务拉起」的实例（登录后的用户身份实例、或上一次服务留下的 prelogon）：
-        // 一律让位，绝不抢同一份监听端口。
-        if (IsForeignInstanceRunning(session, exe))
+        // 安装器要求本次不要「自动拉起」（安装完成页取消勾选「启动」）：只抑制自动启动，
+        // 不抑制守护本身——服务照常履职；用户随后自己启动程序即恢复监护。
+        if (GuardRuntimeState.TryConsumePrelogonSkipOnce(session))
         {
-            StopCore();
+            _skipAutoLaunch = true;
+            Note("安装器要求本次不自动启动：守护继续运行，等用户手动启动后恢复监护");
+        }
+
+        if (_skipAutoLaunch)
+        {
+            if (!IsForeignInstanceRunning(session, exe))
+                return; // 用户还没启动程序：守护不代为拉起
+
+            // 用户手动启动了程序：结束「本次不自动启动」，之后按常规监护（不抢端口、不重复拉起）。
+            // _started 记为本班次已有实例在服务：用户主动退出后不复活，异常退出由 AppRelaunchWatch 拉起。
+            _skipAutoLaunch = false;
+            _started = true;
+            Note("用户已手动启动：守护恢复监护（主动退出不复活，异常退出由 appwatch 拉起）");
             return;
         }
 
-        if (Environment.TickCount64 < _suppressUntilTick)
-            return; // 刚登录，给用户身份实例留出启动时间
-
+        // 本服务拉起的实例还活着：什么都不做。登录与否都继续用它，绝不重启换人。
         if (IsAlive(_child))
             return;
 
-        StopCore();
+        // 已经退出：分清「启动即崩」和「用户主动退出」
+        if (_child != null)
+        {
+            var lived = Environment.TickCount64 - _startedAtTick;
+            StopCore();
+            if (lived >= StartupCrashWindowMs)
+            {
+                // 跑了一段时间才退出 = 用户在托盘里退出了程序。本班次不再复活，
+                // 直到注销/切换用户（届时需要无人值守在线）或下次开机。
+                _started = true;
+                Note("实例已由用户退出，本次登录期间不再自动拉起");
+                return;
+            }
+
+            Note("实例启动后很快退出（疑似启动失败），稍后重试");
+            _started = false;
+        }
+
+        // 本次班次已经启动过（用户退出过），不复活
+        if (_started)
+            return;
+
+        // 会话里已有同一程序的其它实例（用户手动双击，单实例互斥会把它并回常驻实例）：
+        // 不抢端口，也不另起一份。
+        if (IsForeignInstanceRunning(session, exe))
+            return;
 
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
@@ -126,6 +159,8 @@ internal static class PrelogonHost
         if (SessionAgent.TryLaunchInConsoleSession(exe, args, out var proc) && proc != null)
         {
             _child = proc;
+            _started = true;
+            _startedAtTick = Environment.TickCount64;
             Note(string.IsNullOrWhiteSpace(dataRoot)
                 ? $"已登录前拉起（未找到用户配置，用默认根）：{exe} {PrelogonArg}（pid {proc.Id}）"
                 : $"已登录前拉起（配置根 {dataRoot}）：{exe}（pid {proc.Id}）");
@@ -158,6 +193,9 @@ internal static class PrelogonHost
     /// <summary>放开对本服务拉起的实例的监护：不杀进程，只是不再由守护重启它。</summary>
     private static void DetachCore(string note)
     {
+        // 关闭自启后重新打开时要能再次拉起
+        _started = false;
+
         if (_child == null)
             return;
 
@@ -170,6 +208,13 @@ internal static class PrelogonHost
     {
         try { return p != null && !p.HasExited; }
         catch { return false; }
+    }
+
+    /// <summary>主程序启动参数（不含 <see cref="PrelogonArg"/>）：数据根指向最后登录用户的配置根。</summary>
+    internal static string BuildAppArgs()
+    {
+        var dataRoot = ResolveLastLoggedOnDataRoot();
+        return string.IsNullOrWhiteSpace(dataRoot) ? "" : $"--data-root \"{dataRoot}\"";
     }
 
     /// <summary>

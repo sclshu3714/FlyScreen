@@ -347,6 +347,20 @@ public sealed class MauiAppHost : IAsyncDisposable
                 Settings.Save();
             }
         }
+
+#if WINDOWS
+        // 登录前（守护在登录界面阶段拉起）就已经在跑：登录后不换进程、不重连，
+        // 只把托盘图标重新挂到用户桌面上
+        if (!FlyScreen.Helpers.ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
+        {
+            FlyScreen.Helpers.ConsoleSessionWatcher.WhenLoggedOn(() =>
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    _platform.RefreshTrayAfterLogon();
+                    FlyScreen.Services.AppLog.Info("用户已登录：界面继续以同一进程在线（未切换实例）");
+                }));
+        }
+#endif
     }
 
     private static (string Platform, string DeviceClass, ProgramHostKind HostKind, string[] Caps) DetectIdentity()

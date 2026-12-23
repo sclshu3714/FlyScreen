@@ -225,8 +225,7 @@ internal sealed class PageNavigator
         if (_owner.PageNetwork.NicHintText != null) _owner.PageNetwork.NicHintText.Text = Loc.T("Net.NicHint");
         // 连接配置页内文案由页视图模型负责（View 只绑定）
         _owner._connConfigVm.RefreshLocalized();
-        _owner.PageNetwork.DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
-        _owner.PageNetwork.DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
+        _owner.PageNetwork.ApplyDevicePageChrome();
         if (_owner.PageNetwork.RefreshDiscoveryBtn != null)
             _owner.PageNetwork.RefreshDiscoveryBtn.Header = Loc.T("Net.RefreshDiscovery");
         if (_owner.PageNetwork.DevFilterAll != null) _owner.PageNetwork.DevFilterAll.Header = Loc.T("Net.Filter.All");

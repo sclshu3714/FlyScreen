@@ -9,4 +9,9 @@
     <Description>玄鸟工具插件契约：IToolModule / UI 桥（工具 DLL 与宿主共用）</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- 工具模块的 DPAPI 用户态访问（SYSTEM 托管进程里借用登录用户令牌） -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
+  </ItemGroup>
+
 </Project>

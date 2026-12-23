@@ -131,17 +131,14 @@ public sealed class CredentialStore
     [SupportedOSPlatform("windows")]
     private static byte[] ProtectDpapi(byte[] data)
     {
-#pragma warning disable CA1416 // 已在 OperatingSystem.IsWindows() 分支内调用
-        return ProtectedData.Protect(data, optionalEntropy: null, DataProtectionScope.CurrentUser);
-#pragma warning restore CA1416
+        // 经 UserDpapi：守护以 SYSTEM 在登录前拉起的同一实例也能用用户本人的密钥
+        return FlyScreen.ToolSdk.Security.UserDpapi.Protect(data);
     }
 
     [SupportedOSPlatform("windows")]
     private static byte[] UnprotectDpapi(byte[] data)
     {
-#pragma warning disable CA1416
-        return ProtectedData.Unprotect(data, optionalEntropy: null, DataProtectionScope.CurrentUser);
-#pragma warning restore CA1416
+        return FlyScreen.ToolSdk.Security.UserDpapi.Unprotect(data);
     }
 
     private byte[] ProtectAes(byte[] data)

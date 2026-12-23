@@ -1,5 +1,6 @@
 using FlyScreen.AppMaui.Services;
 using FlyScreen.Models;
+using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Win32Clipboard;
 #if WINDOWS
@@ -239,39 +240,61 @@ public sealed class MauiTextClipboardMonitor : IDisposable
         }
     }
 
-    private static async Task<IReadOnlyList<string>?> TryGetLocalFilePathsAsync()
+    private async Task<IReadOnlyList<string>?> TryGetLocalFilePathsAsync()
     {
 #if WINDOWS
+        // 优先与「文本」同一条通道：UI 线程 + WinRT，登录前由守护以 SYSTEM 令牌拉起的实例同样可读。
+        // Win32 CF_HDROP 仅作兜底（SYSTEM 令牌下常拿不到 Explorer 复制的文件列表）。
+        var winrt = await TryReadStorageItemsOnUiAsync().ConfigureAwait(false);
+        if (winrt is { Count: > 0 }) return winrt;
+
         var win32 = Win32FileClipboard.TryReadPaths();
         if (win32 is { Count: > 0 }) return win32;
 
-        try
-        {
-            var content = WinClipboard.GetContent();
-            if (content == null || !content.Contains(WinDataFormats.StorageItems))
-                return null;
-
-            var items = await content.GetStorageItemsAsync();
-            var paths = new List<string>();
-            foreach (var item in items)
-            {
-                if (item is StorageFile file && !string.IsNullOrWhiteSpace(file.Path))
-                    paths.Add(file.Path);
-                else if (item is StorageFolder folder && !string.IsNullOrWhiteSpace(folder.Path))
-                    paths.Add(folder.Path);
-            }
-
-            return paths.Count > 0 ? paths : null;
-        }
-        catch
-        {
-            return null;
-        }
+        if (Win32FileClipboard.IsHDropAvailable())
+            AppLog.Warn("剪贴板含文件格式，但 WinRT 与 CF_HDROP 均未取到路径");
+        return null;
 #else
         await Task.CompletedTask;
         return null;
 #endif
     }
+
+#if WINDOWS
+    private static async Task<IReadOnlyList<string>?> TryReadStorageItemsOnUiAsync()
+    {
+        try
+        {
+            return await MainThread.InvokeOnMainThreadAsync(async () =>
+            {
+                var content = WinClipboard.GetContent();
+                if (content == null || !content.Contains(WinDataFormats.StorageItems))
+                    return (IReadOnlyList<string>?)null;
+
+                var items = await content.GetStorageItemsAsync();
+                var paths = new List<string>();
+                foreach (var item in items)
+                {
+                    var path = item switch
+                    {
+                        StorageFile file => file.Path,
+                        StorageFolder folder => folder.Path,
+                        _ => null
+                    };
+                    if (!string.IsNullOrWhiteSpace(path))
+                        paths.Add(path!);
+                }
+
+                return paths.Count > 0 ? paths : null;
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("WinRT 读取剪贴板文件失败：" + ex.Message);
+            return null;
+        }
+    }
+#endif
 
     private async Task ArmInlineAsync()
     {

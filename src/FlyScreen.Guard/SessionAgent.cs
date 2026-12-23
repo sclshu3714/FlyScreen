@@ -26,7 +26,11 @@ internal static class SessionAgent
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
                 return;
 
-            if (!TryLaunchInConsoleSession(exe, "--session-agent", out var proc) || proc == null)
+            // 本助手要在 winlogon 桌面上做键鼠注入，必须 SYSTEM：不走用户令牌分支。
+            var sessionId = WTSGetActiveConsoleSessionId();
+            if (sessionId == 0xFFFFFFFF)
+                return;
+            if (!TryLaunchSystemInSession(exe, "--session-agent", sessionId, out var proc) || proc == null)
                 return;
 
             _agent = proc;
@@ -37,8 +41,11 @@ internal static class SessionAgent
     internal static uint ActiveConsoleSessionId() => WTSGetActiveConsoleSessionId();
 
     /// <summary>
-    /// 以服务自身（SYSTEM）令牌把任意程序拉进活动控制台会话。
-    /// 登录前控制台会话是登录界面（winlogon/LogonUI），同样可用；会话未就绪返回 false，由调用方下次重试。
+    /// 把任意程序拉进活动控制台会话：<b>优先用该会话登录用户的令牌</b>，
+    /// 拿不到（登录前 / 无人登录）再回退服务自身（SYSTEM）令牌。
+    /// 用户令牌下主程序才具备用户态能力（用户剪贴板、用户 DPAPI、用户配置文件），
+    /// 登录后却用 SYSTEM 拉起会表现为「复制文件剪贴板读不到」这类权限类故障。
+    /// 登录前控制台会话是登录界面（winlogon/LogonUI），此时无用户令牌，走 SYSTEM；会话未就绪返回 false 由调用方重试。
     /// </summary>
     internal static bool TryLaunchInConsoleSession(string exe, string args, out Process? process)
     {
@@ -50,7 +57,37 @@ internal static class SessionAgent
         if (sessionId == 0xFFFFFFFF)
             return false;
 
-        return TryLaunchSystemInSession(exe, args, sessionId, out process);
+        return TryLaunchUserInSession(exe, args, sessionId, out process)
+               || TryLaunchSystemInSession(exe, args, sessionId, out process);
+    }
+
+    /// <summary>
+    /// 用该会话登录用户的令牌拉起：<c>WTSQueryUserToken</c> → <c>DuplicateTokenEx(TokenPrimary)</c> → <c>CreateProcessAsUser</c>。
+    /// 需要 SeTcbPrivilege（LocalSystem 具备）；未登录会话返回 false。
+    /// </summary>
+    private static bool TryLaunchUserInSession(string exe, string args, uint sessionId, out Process? process)
+    {
+        process = null;
+        if (!WTSQueryUserToken(sessionId, out var userToken) || userToken == IntPtr.Zero)
+            return false;
+
+        var primary = IntPtr.Zero;
+        try
+        {
+            if (!DuplicateTokenEx(userToken, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary))
+                return false;
+
+            return CreateProcessInSession(primary, exe, args, out process);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (primary != IntPtr.Zero) CloseHandle(primary);
+            CloseHandle(userToken);
+        }
     }
 
     public static void Stop()
@@ -88,39 +125,7 @@ internal static class SessionAgent
             if (!SetTokenInformation(primary, TokenSessionIdClass, ref sessionId, sizeof(uint)))
                 return false;
 
-            var si = new STARTUPINFO
-            {
-                cb = Marshal.SizeOf<STARTUPINFO>(),
-                lpDesktop = "winsta0\\default"
-            };
-            var cmd = $"\"{exe}\" {args}";
-            if (!CreateProcessAsUser(
-                    primary,
-                    null,
-                    cmd,
-                    IntPtr.Zero,
-                    IntPtr.Zero,
-                    false,
-                    CreateUnicodeEnvironment | CreateNewProcessGroup | CreateNoWindow,
-                    IntPtr.Zero,
-                    Path.GetDirectoryName(exe),
-                    ref si,
-                    out var pi))
-                return false;
-
-            CloseHandle(pi.hThread);
-            try
-            {
-                process = Process.GetProcessById(pi.dwProcessId);
-            }
-            catch
-            {
-                CloseHandle(pi.hProcess);
-                return false;
-            }
-
-            CloseHandle(pi.hProcess);
-            return true;
+            return CreateProcessInSession(primary, exe, args, out process);
         }
         catch
         {
@@ -131,6 +136,45 @@ internal static class SessionAgent
             if (selfToken != IntPtr.Zero) CloseHandle(selfToken);
             if (primary != IntPtr.Zero) CloseHandle(primary);
         }
+    }
+
+    /// <summary>以给定主令牌在该令牌所属会话的默认桌面上创建进程。</summary>
+    private static bool CreateProcessInSession(IntPtr token, string exe, string args, out Process? process)
+    {
+        process = null;
+        var si = new STARTUPINFO
+        {
+            cb = Marshal.SizeOf<STARTUPINFO>(),
+            lpDesktop = "winsta0\\default"
+        };
+        var cmd = $"\"{exe}\" {args}";
+        if (!CreateProcessAsUser(
+                token,
+                null,
+                cmd,
+                IntPtr.Zero,
+                IntPtr.Zero,
+                false,
+                CreateUnicodeEnvironment | CreateNewProcessGroup | CreateNoWindow,
+                IntPtr.Zero,
+                Path.GetDirectoryName(exe),
+                ref si,
+                out var pi))
+            return false;
+
+        CloseHandle(pi.hThread);
+        try
+        {
+            process = Process.GetProcessById(pi.dwProcessId);
+        }
+        catch
+        {
+            CloseHandle(pi.hProcess);
+            return false;
+        }
+
+        CloseHandle(pi.hProcess);
+        return true;
     }
 
     private const uint TokenDuplicate = 0x0002;
@@ -173,6 +217,9 @@ internal static class SessionAgent
 
     [DllImport("kernel32.dll")]
     private static extern uint WTSGetActiveConsoleSessionId();
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    private static extern bool WTSQueryUserToken(uint sessionId, out IntPtr tokenHandle);
 
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool CreateProcessAsUser(

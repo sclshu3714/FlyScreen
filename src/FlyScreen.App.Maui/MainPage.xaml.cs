@@ -2,6 +2,7 @@ using FlyScreen.AppMaui.Helpers;
 using FlyScreen.AppMaui.Host;
 using FlyScreen.AppMaui.Services;
 using FlyScreen.AppMaui.ViewModels;
+using FlyScreen.AppMaui.Views.Controls;
 using FlyScreen.AppMaui.Views.Pages;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
@@ -22,7 +23,9 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     internal readonly MauiAppHost _host;
     internal ObservableCollection<DiscoveredPeer> _discovery = [];
     internal readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
-    internal string _networkSubPage = "conn";
+    /// <summary>历史设备页的行（全部发现过、已合并去重）。</summary>
+    internal readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
+    internal string _networkSubPage = "conn"; // conn | devices | history
     internal int _discoveryRefreshQueued;
     internal readonly FlyBreadcrumbBar _networkBreadcrumb = new();
     /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
@@ -105,7 +108,64 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         Loaded += PageTransfer.OnLoaded;
         SizeChanged += PageTransfer.OnPageSizeChanged;
         Unloaded += OnUnloaded;
+#if ANDROID
+        TrayBubbleMenu.HandlerChanged += (_, _) => ArmPhoneBubbleMenu();
+        Loaded += (_, _) => ArmPhoneBubbleMenu();
+#endif
     }
+
+#if ANDROID
+    private PhoneTrayBubble? _phoneTray;
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        ArmPhoneBubbleMenu();
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        DisarmPhoneBubbleMenu();
+    }
+
+    /// <summary>
+    /// 挂上「空白处长按」识别：回调坐标以本菜单控件的 dip 为准（和点击位置重合）。
+    /// </summary>
+    internal void ArmPhoneBubbleMenu()
+    {
+        // 菜单控件还没摸到平台 View 时退回页面根 View（两者铺满同一区域）
+        var view = TrayBubbleMenu.Handler?.PlatformView as global::Android.Views.View
+                   ?? Handler?.PlatformView as global::Android.Views.View;
+        if (view == null) return;
+        Platforms.Android.AndroidBubbleLongPressHub.Arm(view, ShowPhoneBubbleMenu, ActivatePhoneBubbleMenu);
+    }
+
+    internal void DisarmPhoneBubbleMenu()
+        => Platforms.Android.AndroidBubbleLongPressHub.Arm(null, null);
+
+    private void ShowPhoneBubbleMenu(double x, double y)
+    {
+        if (!_pageAlive) return;
+
+        // 投影 / 对话框等模态页在上面时，不弹全局菜单
+        var nav = Shell.Current?.Navigation ?? Navigation;
+        if (nav?.ModalStack.Count > 0) return;
+
+        try
+        {
+            _phoneTray ??= new PhoneTrayBubble(TrayBubbleMenu, () => PhoneTrayMenu.Build(_host, this));
+            // 手指还在按着：先不吃触摸，抬手后再接管（见 PhoneTrayBubble.Open 注释）
+            _phoneTray.Open(x, y, interactive: false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"气泡托盘菜单打开失败：{ex.Message}");
+        }
+    }
+
+    private void ActivatePhoneBubbleMenu() => _phoneTray?.Activate();
+#endif
 
 
     internal void OnUnloaded(object? sender, EventArgs e)

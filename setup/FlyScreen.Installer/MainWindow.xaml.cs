@@ -371,7 +371,11 @@ public partial class MainWindow : Window
             if (wasRunning)
             {
                 ApplyProgress(ProgressReport.Create(100, "正在重新启动…"));
+                // 安装时程序在运行 → 安装完自动启动：先起程序（用户身份），再起守护，
+                // 守护见同会话已有实例就不会再拉一份（PrelogonHost.TickCore）。
                 InstallService.Launch(installDir, _manifest.ExeName);
+                WaitForAppStarted(installDir);
+                InstallService.StartGuardService();
                 Close();
                 return;
             }
@@ -415,6 +419,10 @@ public partial class MainWindow : Window
         {
             if (!_finished)
                 SetBusy(false);
+            // 升级时守护已被停掉；安装没走到「完成」分支（失败/取消）就把它拉回来，
+            // 否则要等到下次开机才恢复自启。
+            if (!_finished)
+                InstallService.StartGuardService();
             _installCts?.Dispose();
             _installCts = null;
         }
@@ -452,9 +460,44 @@ public partial class MainWindow : Window
 
     private void Finish_Click(object sender, RoutedEventArgs e)
     {
-        if (LaunchFinishBox.IsChecked == true && !string.IsNullOrWhiteSpace(_finishedInstallDir))
+        if (!_finished || string.IsNullOrWhiteSpace(_finishedInstallDir))
+        {
+            Close();
+            return;
+        }
+
+        var launch = LaunchFinishBox.IsChecked == true;
+        if (launch)
+        {
+            // 用户选择启动：先起程序（用户身份），再起守护（守护见同会话已有实例不会重复拉起）。
             InstallService.Launch(_finishedInstallDir, _manifest.ExeName);
+            WaitForAppStarted(_finishedInstallDir);
+        }
+        else
+        {
+            // 用户选择不启动：守护本次也不许拉起，直到用户主动启动程序或下次开机。
+            InstallService.WriteGuardSkipOnce();
+        }
+
+        InstallService.StartGuardService();
         Close();
+    }
+
+    /// <summary>等主程序进程出现（最多 4 秒）：用于「先起程序、再起守护」的顺序。</summary>
+    private void WaitForAppStarted(string installDir)
+    {
+        var deadline = Environment.TickCount64 + 4000;
+        while (Environment.TickCount64 < deadline)
+        {
+            try
+            {
+                if (InstallProbe.DetectRunning(installDir, _manifest.ExeName).IsRunning)
+                    return;
+            }
+            catch { /* ignore */ }
+
+            Thread.Sleep(200);
+        }
     }
 
     private void UpdateInstallEnabled()

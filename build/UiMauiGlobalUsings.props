@@ -24,6 +24,8 @@
     <Using Include="FlyScreen.Ui.Maui.Controls.Card" Alias="UiCard" />
     <Using Include="FlyScreen.Ui.Maui.Controls.InfoBar" Alias="UiInfoBar" />
     <Using Include="FlyScreen.Ui.Maui.Controls.SymbolIcon" Alias="UiSymbolIcon" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.BubbleMenu" Alias="UiBubbleMenu" />
+    <Using Include="FlyScreen.Ui.Maui.Controls.BubbleMenuItem" Alias="UiBubbleMenuItem" />
     <Using Include="FlyScreen.Ui.Navigation.PathBreadcrumbItem" Alias="UiPathBreadcrumbItem" />
   </ItemGroup>
 </Project>

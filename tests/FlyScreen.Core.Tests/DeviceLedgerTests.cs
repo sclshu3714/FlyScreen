@@ -17,7 +17,8 @@ public sealed class DeviceLedgerTests : IDisposable
         string name,
         int kind = DeviceInventoryItem.KindService,
         string? mac = null,
-        string[]? macs = null)
+        string[]? macs = null,
+        bool slotOnly = false)
         => new()
         {
             Id = id,
@@ -26,6 +27,7 @@ public sealed class DeviceLedgerTests : IDisposable
             Address = "192.168.31.50:15155",
             StatusText = "在线",
             IsOnline = true,
+            IsSlotOnly = slotOnly,
             Macs = macs is { Length: > 0 } ? [.. macs] : mac is null ? [] : [mac]
         };
 
@@ -272,6 +274,69 @@ public sealed class DeviceLedgerTests : IDisposable
         Assert.Equal(3, three.WakeActionColumnSpan);
         Assert.Equal(3, three.SecondaryActionColumn);
         Assert.Equal(3, three.SecondaryActionColumnSpan);
+    }
+
+    /// <summary>
+    /// 历史设备页：发现过的一台一条（跨发现路径已合并），在线与否按本次实时发现判定；
+    /// 在线那台不给删除（删了下一轮又入库），离线那台可删除、可唤醒。
+    /// </summary>
+    [Fact]
+    public void History_ListsEveryDiscoveredDeviceOnce_OnlineMarkedAndNotDeletable()
+    {
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+        ledger.MergeInto([Live("svc-dev:ep2:dev2", "PC-B", mac: "12-34-56-78-90-AB")]);
+        Assert.Equal(2, ledger.Count);
+
+        // PC-A 仍在线（同一台机器换了发现路径：设备 Id 相同）
+        var live = new List<DeviceInventoryItem> { Live("lan:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF") };
+        var rows = ledger.History(live);
+
+        Assert.Equal(2, rows.Count);
+        var a = Assert.Single(rows, r => r.Name == "PC-A");
+        Assert.True(a.IsHistorical);
+        Assert.True(a.IsOnline);
+        Assert.False(a.WakeVisible);
+        Assert.Equal("", a.SecondaryActionText);
+
+        var b = Assert.Single(rows, r => r.Name == "PC-B");
+        Assert.True(b.IsHistorical);
+        Assert.False(b.IsOnline);
+        Assert.Equal("12-34-56-78-90-AB", string.Join("|", b.Macs));
+        Assert.True(b.CanWake);
+        Assert.Equal("删除", b.SecondaryActionText);
+        // 在线的排前面
+        Assert.Equal("PC-A", rows[0].Name);
+    }
+
+    [Fact]
+    public void History_CollapsesLegacyDuplicatesOfSameMachine()
+    {
+        // 旧版本按发现路径各记一条（同机器名、同 MAC、无设备 Id）：历史页只许出现一行
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("lan:PC-A", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+        ledger.MergeInto([Live("relay:PC-A", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+        ledger.MergeInto([Live("svc:PC-A", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+
+        var rows = ledger.History();
+        Assert.Single(rows);
+        Assert.Equal("PC-A", rows[0].Name);
+    }
+
+    /// <summary>
+    /// 台账按机器各存各的：只是布局槽位占位（名字从对端同步来的、本机没发现也没连上）的行不进台账，
+    /// 否则每台电脑的历史里都会冒出别的电脑发现/配置的设备。
+    /// </summary>
+    [Fact]
+    public void MergeInto_SkipsSlotOnlyPlaceholderRows()
+    {
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("local:PC-A", "PC-A", mac: "AA-BB-CC-DD-EE-FF", slotOnly: true)]);
+        Assert.Equal(0, ledger.Count);
+
+        ledger.MergeInto([Live("local:PC-A", "PC-A", mac: "AA-BB-CC-DD-EE-FF")]);
+        Assert.Equal(1, ledger.Count);
+        Assert.Single(ledger.History());
     }
 
     public void Dispose()

@@ -747,14 +747,16 @@ public partial class NetworkPageView : Grid
             _ => (int?)null
         };
 
-        // 内容未变则跳过 Clear/Add，避免闪烁与点击落空；WinUI 勿反复替换 ItemsSource
+        // 设备管理只列本机发现的数据（台账离线行归「历史设备」，布局槽位占位不是本机发现，也不列）
+        var liveItems = items.Where(i => !i.IsHistorical && !i.IsSlotOnly).ToList();
         var filtered = filter is int kind
-            ? items.Where(i => i.Kind == kind).ToList()
-            : items;
+            ? liveItems.Where(i => i.Kind == kind).ToList()
+            : liveItems;
         DeviceInventoryItem.ReplaceIfChanged(Host!._deviceInventory, filtered);
-        if (!ReferenceEquals(BindableLayout.GetItemsSource(Host!.PageNetwork.DeviceInventoryList), Host!._deviceInventory))
-            BindableLayout.SetItemsSource(Host!.PageNetwork.DeviceInventoryList, Host!._deviceInventory);
+        // 历史设备：整本台账（已合并去重），在线与否按本次实时发现判定
+        DeviceInventoryItem.ReplaceIfChanged(Host!._deviceHistory, DeviceLedger.Current.History(liveItems));
         // BindableLayout 重建行后按当前档位收窄列
+        ApplyDeviceListSource();
         Dispatcher.Dispatch(Host!.PageBasic.ApplyDeviceListColumns);
 
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -783,6 +785,8 @@ public partial class NetworkPageView : Grid
                 Host!.PageNetwork.ShowNetworkSubPage("conn");
             else if (seg.Id == "devices")
                 Host!.PageNetwork.ShowNetworkSubPage("devices");
+            else if (seg.Id == "history")
+                Host!.PageNetwork.ShowNetworkSubPage("history");
         };
         Host!._networkBreadcrumbWired = true;
     }
@@ -790,26 +794,58 @@ public partial class NetworkPageView : Grid
     internal void RefreshNetworkBreadcrumb()
     {
         Host!.PageNetwork.EnsureNetworkBreadcrumb();
-        var onDevices = Host!._networkSubPage == "devices";
+        var page = Host!._networkSubPage;
+        var onDevices = page == "devices";
+        var onHistory = page == "history";
         Host!._networkBreadcrumb.SetItems(
         [
             new BreadcrumbSegment { Id = "network", Title = Loc.T("Nav.Network"), IsActive = false, IsClickable = true },
-            new BreadcrumbSegment { Id = "conn", Title = Loc.T("Net.ConnConfigTitle"), IsActive = !onDevices, IsClickable = true },
-            new BreadcrumbSegment { Id = "devices", Title = Loc.T("Net.DeviceMgmtTitle"), IsActive = onDevices, IsClickable = true }
+            new BreadcrumbSegment { Id = "conn", Title = Loc.T("Net.ConnConfigTitle"), IsActive = page == "conn", IsClickable = true },
+            new BreadcrumbSegment { Id = "devices", Title = Loc.T("Net.DeviceMgmtTitle"), IsActive = onDevices, IsClickable = true },
+            new BreadcrumbSegment { Id = "history", Title = Loc.T("Net.DeviceHistoryTitle"), IsActive = onHistory, IsClickable = true }
         ]);
     }
 
     internal void ShowNetworkSubPage(string page)
     {
-        Host!._networkSubPage = page == "devices" ? "devices" : "conn";
+        Host!._networkSubPage = page is "devices" or "history" ? page : "conn";
+        var onDevicePanel = Host!._networkSubPage is "devices" or "history";
+        var onHistory = Host!._networkSubPage == "history";
         if (Host!.PageNetwork.PanelConnConfig != null)
             Host!.PageNetwork.PanelConnConfig.IsVisible = Host!._networkSubPage == "conn";
         if (Host!.PageNetwork.PanelDeviceMgmt != null)
-            Host!.PageNetwork.PanelDeviceMgmt.IsVisible = Host!._networkSubPage == "devices";
+            Host!.PageNetwork.PanelDeviceMgmt.IsVisible = onDevicePanel;
+        // 历史设备不分本地/远程/服务，隐藏过滤胶囊；标题与说明跟着子页走
+        ApplyDevicePageChrome();
+        ApplyDeviceListSource();
         Host!.PageNetwork.RefreshNetworkBreadcrumb();
         // 先切面板再排队刷清单，避免网卡枚举堵在点击同步路径上
-        if (Host!._networkSubPage == "devices")
+        if (onDevicePanel)
             Host!.PageNetwork.QueueDiscoveryRefresh();
+    }
+
+    /// <summary>设备管理 / 历史设备共用一个面板：标题、说明与过滤胶囊按当前子页切换。</summary>
+    internal void ApplyDevicePageChrome()
+    {
+        var onHistory = Host!._networkSubPage == "history";
+        if (Host!.PageNetwork.DeviceFilterToolBar != null)
+            Host!.PageNetwork.DeviceFilterToolBar.IsVisible = !onHistory;
+        if (Host!.PageNetwork.DeviceToolbarDivider != null)
+            Host!.PageNetwork.DeviceToolbarDivider.IsVisible = !onHistory;
+        if (Host!.PageNetwork.DiscoveryTitleText != null)
+            Host!.PageNetwork.DiscoveryTitleText.Text = Loc.T(onHistory ? "Net.DeviceHistoryTitle" : "Net.DeviceMgmtTitle");
+        if (Host!.PageNetwork.DiscoveryHintText != null)
+            Host!.PageNetwork.DiscoveryHintText.Text = Loc.T(onHistory ? "Net.DeviceHistoryHint" : "Net.DeviceMgmtHint");
+    }
+
+    /// <summary>设备管理列表绑定实时发现，历史设备页绑定整本台账。</summary>
+    internal void ApplyDeviceListSource()
+    {
+        var list = Host!.PageNetwork.DeviceInventoryList;
+        if (list == null) return;
+        var source = Host!._networkSubPage == "history" ? Host!._deviceHistory : Host!._deviceInventory;
+        if (!ReferenceEquals(BindableLayout.GetItemsSource(list), source))
+            BindableLayout.SetItemsSource(list, source);
     }
 
     internal void DevFilter_Clicked(object? sender, EventArgs e)

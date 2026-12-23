@@ -105,6 +105,26 @@ public sealed class MauiTrayService : IDisposable
         _added = true;
     }
 
+    /// <summary>
+    /// 重新挂一次托盘图标（窗口与回调不动）：登录前拉起时图标挂在登录界面的外壳上，
+    /// 用户登录后外壳重建，必须再 Shell_NotifyIcon(Add) 一次才会出现在用户任务栏。
+    /// </summary>
+    public void Refresh()
+    {
+        if (_hwnd == IntPtr.Zero)
+            return;
+
+        if (_added)
+        {
+            var del = BuildData("");
+            Shell_NotifyIcon(NimDelete, ref del);
+            _added = false;
+        }
+
+        var data = BuildData(Loc.T("Tray.Tip"));
+        _added = Shell_NotifyIcon(NimAdd, ref data);
+    }
+
     public void Dispose()
     {
         if (_added && _hwnd != IntPtr.Zero)

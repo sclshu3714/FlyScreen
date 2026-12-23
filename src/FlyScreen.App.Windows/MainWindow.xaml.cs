@@ -47,7 +47,9 @@ public partial class MainWindow : FluentWindow
     private DispatcherTimer? _slotStatusTimer;
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
-    private string _networkSubPage = "conn"; // conn | devices
+    /// <summary>历史设备页的行（全部发现过、已合并去重）。</summary>
+    private readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
+    private string _networkSubPage = "conn"; // conn | devices | history
     private readonly Controls.FlyBreadcrumbBar _networkBreadcrumb = new();
     private readonly Controls.FlyBreadcrumbBar _toolsBreadcrumb = new();
     private bool _toolsBreadcrumbWired;
@@ -2106,8 +2108,7 @@ internal void LayoutSegTwo_Click(object sender, RoutedEventArgs e) => SetLayoutS
         if (PageNetwork.ConnColOp != null) PageNetwork.ConnColOp.Text = Loc.T("Net.Col.Action");
         if (PageNetwork.ConnRelayNodeText != null) PageNetwork.ConnRelayNodeText.Text = Loc.T("Net.RelayNode");
         if (PageNetwork.AddEndpointBtn != null) PageNetwork.AddEndpointBtn.ToolTip = Loc.T("Net.AddEndpoint");
-        PageNetwork.DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
-        PageNetwork.DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
+        ApplyDevicePageChrome();
         PageNetwork.RefreshDiscoveryBtn.ToolTip = Loc.T("Net.RefreshDiscovery");
         PageNetwork.RefreshDiscoveryBtn.Content = Loc.T("Net.RefreshDiscovery");
         if (PageNetwork.DevFilterAll != null) PageNetwork.DevFilterAll.Content = Loc.T("Net.Filter.All");
@@ -3174,7 +3175,9 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
     private void RefreshNetworkBreadcrumb()
     {
         if (_networkBreadcrumb == null) return;
-        var onDevices = _networkSubPage == "devices";
+        var page = _networkSubPage;
+        var onDevices = page == "devices";
+        var onHistory = page == "history";
         _networkBreadcrumb.SetItems(
         [
             new BreadcrumbSegment
@@ -3188,7 +3191,7 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
             {
                 Id = "conn",
                 Title = Loc.T("Net.ConnConfigTitle"),
-                IsActive = !onDevices,
+                IsActive = page == "conn",
                 IsClickable = true
             },
             new BreadcrumbSegment
@@ -3196,6 +3199,13 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
                 Id = "devices",
                 Title = Loc.T("Net.DeviceMgmtTitle"),
                 IsActive = onDevices,
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "history",
+                Title = Loc.T("Net.DeviceHistoryTitle"),
+                IsActive = onHistory,
                 IsClickable = true
             }
         ]);
@@ -3206,21 +3216,50 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
         var seg = e.Segment;
         if (seg.Id is "network" or "conn")
             ShowNetworkSubPage("conn");
-        else if (seg.Id == "devices")
-            ShowNetworkSubPage("devices");
+        else if (seg.Id is "devices" or "history")
+            ShowNetworkSubPage(seg.Id);
     }
 
     private void ShowNetworkSubPage(string page)
     {
-        _networkSubPage = page == "devices" ? "devices" : "conn";
+        _networkSubPage = page is "devices" or "history" ? page : "conn";
+        var onDevicePanel = _networkSubPage is "devices" or "history";
+        var onHistory = _networkSubPage == "history";
         if (PageNetwork.PanelConnConfig != null)
             PageNetwork.PanelConnConfig.Visibility = _networkSubPage == "conn" ? Visibility.Visible : Visibility.Collapsed;
         if (PageNetwork.PanelDeviceMgmt != null)
-            PageNetwork.PanelDeviceMgmt.Visibility = _networkSubPage == "devices" ? Visibility.Visible : Visibility.Collapsed;
+            PageNetwork.PanelDeviceMgmt.Visibility = onDevicePanel ? Visibility.Visible : Visibility.Collapsed;
+        // 历史设备不分本地/远程/服务：隐藏过滤胶囊与它前面的分隔线；标题、说明跟着子页走
+        ApplyDevicePageChrome();
+        ApplyDeviceListSource();
         RefreshNetworkBreadcrumb();
         // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
-        if (_networkSubPage == "devices")
+        if (onDevicePanel)
             QueueDiscoveryRefresh();
+    }
+
+    /// <summary>设备管理 / 历史设备共用一个面板：标题、说明与过滤胶囊按当前子页切换。</summary>
+    private void ApplyDevicePageChrome()
+    {
+        var onHistory = _networkSubPage == "history";
+        if (PageNetwork?.DevFilterSeg != null)
+            PageNetwork.DevFilterSeg.Visibility = onHistory ? Visibility.Collapsed : Visibility.Visible;
+        if (PageNetwork?.DeviceToolbarDivider != null)
+            PageNetwork.DeviceToolbarDivider.Visibility = onHistory ? Visibility.Collapsed : Visibility.Visible;
+        if (PageNetwork?.DiscoveryTitleText != null)
+            PageNetwork.DiscoveryTitleText.Text = Loc.T(onHistory ? "Net.DeviceHistoryTitle" : "Net.DeviceMgmtTitle");
+        if (PageNetwork?.DiscoveryHintText != null)
+            PageNetwork.DiscoveryHintText.Text = Loc.T(onHistory ? "Net.DeviceHistoryHint" : "Net.DeviceMgmtHint");
+    }
+
+    /// <summary>设备管理列表绑定实时发现，历史设备页绑定整本台账。</summary>
+    private void ApplyDeviceListSource()
+    {
+        var list = PageNetwork?.DeviceInventoryList;
+        if (list == null) return;
+        var source = _networkSubPage == "history" ? _deviceHistory : _deviceInventory;
+        if (!ReferenceEquals(list.ItemsSource, source))
+            list.ItemsSource = source;
     }
 internal void DevFilter_Click(object sender, RoutedEventArgs e)
     {
@@ -4311,6 +4350,11 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
             Hide();
         }
 
+        // 登录前（守护在登录界面阶段拉起）就已经在跑：登录后不换进程、不重连，
+        // 只需要把托盘挂到用户桌面上
+        if (!ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
+            ConsoleSessionWatcher.WhenLoggedOn(() => Dispatcher.BeginInvoke(new Action(RebuildTrayAfterLogon)));
+
         if (_host.Settings.CheckUpdatesOnStartup)
             _ = CheckUpdatesOnStartupQuietAsync();
 
@@ -4363,6 +4407,32 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
         Show();
         WindowState = WindowState.Normal;
         Activate();
+    }
+
+    /// <summary>
+    /// 登录前由守护拉起的同一份实例：托盘图标挂在登录界面的外壳上，用户登录后不会自动出现。
+    /// 重建一次托盘即可（进程不换、连接不断），主窗仍留在托盘里等用户点开。
+    /// </summary>
+    private void RebuildTrayAfterLogon()
+    {
+        try
+        {
+            if (_tray != null)
+            {
+                _tray.Visible = false;
+                _tray.Dispose();
+                _tray = null;
+            }
+            _trayIcon?.Dispose();
+            _trayIcon = null;
+        }
+        catch
+        {
+            // 旧图标清理失败不影响重建
+        }
+
+        InitTray();
+        AppLog.Info("用户已登录：托盘已重建，程序仍以同一进程在线");
     }
 
     private void ShowTrayContextMenu()
@@ -5058,11 +5128,15 @@ internal async void RefreshDiscovery_Click(object sender, RoutedEventArgs e)
             _ => (int?)null
         };
 
+        // 设备管理只列本机发现的数据（台账离线行归「历史设备」，布局槽位占位不是本机发现，也不列）
         var filtered = filter is int kind
-            ? items.Where(i => i.Kind == kind).ToList()
-            : items;
+            ? items.Where(i => !i.IsHistorical && !i.IsSlotOnly && i.Kind == kind).ToList()
+            : items.Where(i => !i.IsHistorical && !i.IsSlotOnly).ToList();
 
         DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
+        // 历史设备：本机台账（已合并去重），在线与否按本次实时发现判定
+        DeviceInventoryItem.ReplaceIfChanged(_deviceHistory, DeviceLedger.Current.History(filtered));
+        ApplyDeviceListSource();
 
         // 兼容：旧 PageNetwork.DiscoveryList 仍可被其它路径引用（已折叠）
         if (PageNetwork.DiscoveryList != null)

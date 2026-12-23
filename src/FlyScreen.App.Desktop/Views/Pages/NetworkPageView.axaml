@@ -155,7 +155,7 @@
       <StackPanel Margin="0,0,0,4">
         <ui:TextBlock x:Name="DiscoveryTitleText" x:FieldModifier="public" Text="设备管理" FontWeight="SemiBold" FontSize="15"/>
         <ui:TextBlock x:Name="DiscoveryHintText" x:FieldModifier="public"
-                   Text="设备管理 = 实时发现 + 历史台账：发现过的设备一直保留，实时发现只刷新在线/连通状态；离线才显示唤醒（需对端自检通过并告知 MAC，未告知时置灰）；删除后再次发现会重新入库。布局最多 4 台。"
+                   Text="只列本机当前发现的设备：局域网发现、中继节点发现、信令中继服务发现、中继节点 + 信令服务发现，能发现即可连接。布局里有、但本机还没发现的电脑不在这里（去「电脑布局」看）；发现过的去「历史设备」。布局最多 4 台。"
                    Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
       </StackPanel>
       <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" VerticalAlignment="Center">
@@ -167,7 +167,7 @@
           </ui:Button.Icon>
         </ui:Button>
         <!-- 分隔线：刷新发现 与 过滤 分区 -->
-        <Border Width="1" Height="18" Background="{DynamicResource Line}" VerticalAlignment="Center" Margin="6,0"/>
+        <Border x:Name="DeviceToolbarDivider" x:FieldModifier="public" Width="1" Height="18" Background="{DynamicResource Line}" VerticalAlignment="Center" Margin="6,0"/>
         <ui:ButtonGroup x:Name="DevFilterSeg" x:FieldModifier="public" VerticalAlignment="Center"
                             HorizontalAlignment="Left" Orientation="Horizontal" Spacing="8">
           <ui:ButtonGroup.Items>

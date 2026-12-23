@@ -87,6 +87,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
     private SettingsSnapshot? _settingsBaseline;
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
+    /// <summary>历史设备页的行（全部发现过、已合并去重）。</summary>
+    private readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
     private string _networkSubPage = "conn";
     private int _discoveryRefreshQueued;
     private readonly FlyBreadcrumbBar _networkBreadcrumb = new();
@@ -1120,10 +1122,14 @@ public partial class MainWindow : Window
             _ => (int?)null
         };
 
+        // 设备管理只列本机发现的数据（台账离线行归「历史设备」，布局槽位占位不是本机发现，也不列）
         var filtered = filter is int kind
-            ? items.Where(i => i.Kind == kind).ToList()
-            : items;
+            ? items.Where(i => !i.IsHistorical && !i.IsSlotOnly && i.Kind == kind).ToList()
+            : items.Where(i => !i.IsHistorical && !i.IsSlotOnly).ToList();
         DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
+        // 历史设备：本机台账（已合并去重），在线与否按本次实时发现判定
+        DeviceInventoryItem.ReplaceIfChanged(_deviceHistory, DeviceLedger.Current.History(filtered));
+        ApplyDeviceListSource();
 
         if (PageNetwork.DiscoveryList != null)
             PageNetwork.DiscoveryList.ItemsSource = UnusedDiscoveredPeers();
@@ -1192,8 +1198,7 @@ public partial class MainWindow : Window
         if (PageNetwork.ConnColOp != null) PageNetwork.ConnColOp.Text = Loc.T("Net.Col.Action");
         if (PageNetwork.ConnRelayNodeText != null) PageNetwork.ConnRelayNodeText.Text = Loc.T("Net.RelayNode");
         if (PageNetwork.AddEndpointBtn != null) ToolTip.SetTip(PageNetwork.AddEndpointBtn, Loc.T("Net.AddEndpoint"));
-        if (PageNetwork.DiscoveryTitleText != null) PageNetwork.DiscoveryTitleText.Text = Loc.T("Net.DeviceMgmtTitle");
-        if (PageNetwork.DiscoveryHintText != null) PageNetwork.DiscoveryHintText.Text = Loc.T("Net.DeviceMgmtHint");
+        if (PageNetwork.DiscoveryTitleText != null) ApplyDevicePageChrome();
         if (PageNetwork.RefreshDiscoveryBtn != null) ToolTip.SetTip(PageNetwork.RefreshDiscoveryBtn, Loc.T("Net.RefreshDiscovery"));
         if (PageNetwork.RefreshDiscoveryBtn != null) PageNetwork.RefreshDiscoveryBtn.Content = Loc.T("Net.RefreshDiscovery");
         if (PageNetwork.DevFilterAll != null) PageNetwork.DevFilterAll.Content = Loc.T("Net.Filter.All");
@@ -3053,7 +3058,9 @@ public partial class MainWindow : Window
 
     private void RefreshNetworkBreadcrumb()
     {
-        var onDevices = _networkSubPage == "devices";
+        var page = _networkSubPage;
+        var onDevices = page == "devices";
+        var onHistory = page == "history";
         _networkBreadcrumb.SetItems(
         [
             new BreadcrumbSegment
@@ -3067,7 +3074,7 @@ public partial class MainWindow : Window
             {
                 Id = "conn",
                 Title = Loc.T("Net.ConnConfigTitle"),
-                IsActive = !onDevices,
+                IsActive = page == "conn",
                 IsClickable = true
             },
             new BreadcrumbSegment
@@ -3075,6 +3082,13 @@ public partial class MainWindow : Window
                 Id = "devices",
                 Title = Loc.T("Net.DeviceMgmtTitle"),
                 IsActive = onDevices,
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "history",
+                Title = Loc.T("Net.DeviceHistoryTitle"),
+                IsActive = onHistory,
                 IsClickable = true
             }
         ]);
@@ -3084,21 +3098,50 @@ public partial class MainWindow : Window
     {
         if (seg.Id is "network" or "conn")
             ShowNetworkSubPage("conn");
-        else if (seg.Id == "devices")
-            ShowNetworkSubPage("devices");
+        else if (seg.Id is "devices" or "history")
+            ShowNetworkSubPage(seg.Id);
     }
 
     private void ShowNetworkSubPage(string page)
     {
-        _networkSubPage = page == "devices" ? "devices" : "conn";
+        _networkSubPage = page is "devices" or "history" ? page : "conn";
+        var onDevicePanel = _networkSubPage is "devices" or "history";
+        var onHistory = _networkSubPage == "history";
         if (PageNetwork.PanelConnConfig != null)
             PageNetwork.PanelConnConfig.IsVisible = _networkSubPage == "conn";
         if (PageNetwork.PanelDeviceMgmt != null)
-            PageNetwork.PanelDeviceMgmt.IsVisible = _networkSubPage == "devices";
+            PageNetwork.PanelDeviceMgmt.IsVisible = onDevicePanel;
+        // 历史设备不分本地/远程/服务：隐藏过滤胶囊与它前面的分隔线；标题、说明跟着子页走
+        ApplyDevicePageChrome();
+        ApplyDeviceListSource();
         RefreshNetworkBreadcrumb();
         // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
-        if (_networkSubPage == "devices")
+        if (onDevicePanel)
             QueueDiscoveryRefresh();
+    }
+
+    /// <summary>设备管理 / 历史设备共用一个面板：标题、说明与过滤胶囊按当前子页切换。</summary>
+    private void ApplyDevicePageChrome()
+    {
+        var onHistory = _networkSubPage == "history";
+        if (PageNetwork?.DevFilterSeg != null)
+            PageNetwork.DevFilterSeg.IsVisible = !onHistory;
+        if (PageNetwork?.DeviceToolbarDivider != null)
+            PageNetwork.DeviceToolbarDivider.IsVisible = !onHistory;
+        if (PageNetwork?.DiscoveryTitleText != null)
+            PageNetwork.DiscoveryTitleText.Text = Loc.T(onHistory ? "Net.DeviceHistoryTitle" : "Net.DeviceMgmtTitle");
+        if (PageNetwork?.DiscoveryHintText != null)
+            PageNetwork.DiscoveryHintText.Text = Loc.T(onHistory ? "Net.DeviceHistoryHint" : "Net.DeviceMgmtHint");
+    }
+
+    /// <summary>设备管理列表绑定实时发现，历史设备页绑定整本台账。</summary>
+    private void ApplyDeviceListSource()
+    {
+        var list = PageNetwork?.DeviceInventoryList;
+        if (list == null) return;
+        var source = _networkSubPage == "history" ? _deviceHistory : _deviceInventory;
+        if (!ReferenceEquals(list.ItemsSource, source))
+            list.ItemsSource = source;
     }
 
     internal void DevFilter_Click(object? sender, RoutedEventArgs e)

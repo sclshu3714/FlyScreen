@@ -154,6 +154,12 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
 
     public DiscoveredPeer? Peer { get; set; }
 
+    /// <summary>
+    /// 只是布局槽位占位：名字来自（可能从对端同步来的）电脑布局，本机既没发现它、
+    /// 也没有任何链路/服务/绑定证据。这种行不是「本机发现的数据」，不进台账、不在设备管理里显示。
+    /// </summary>
+    public bool IsSlotOnly { get; set; }
+
     /// <summary>已知 MAC（信令服务下发的网卡快照 / 历史台账）；唤醒优先用它。</summary>
     public List<string> Macs { get; set; } = [];
 
@@ -236,8 +242,9 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     {
         get
         {
-            // 台账里的离线设备：只提供「删除台账」，下次再被发现会重新入库
-            if (IsHistorical) return "删除";
+            // 台账里的离线设备：只提供「删除台账」，下次再被发现会重新入库。
+            // 历史页里当前仍在线的一台不提供删除（删了下一轮发现又会入库，等于按钮无效）。
+            if (IsHistorical) return IsOnline ? "" : "删除";
             if (Kind == KindLocal && LayoutSlotIndex >= 0 && !IsLocalMachine)
                 return "移除";
             // 设备管理直接投影不再走布局绑定；旧绑定仍可「解除」
@@ -389,6 +396,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         AddressSource = other.AddressSource;
         RttMs = other.RttMs;
         Peer = other.Peer;
+        IsSlotOnly = other.IsSlotOnly;
         NotifyActions();
     }
 

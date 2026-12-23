@@ -1,16 +1,18 @@
 #if ANDROID
 using Android.Graphics;
+using Android.OS;
 using Android.Views;
 using Android.Widget;
+using FlyScreen.AppMaui.Services;
+using FlyScreen.AppMaui.Views.Controls;
 using FlyScreen.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.Ui.Icons;
 using Microsoft.Maui.Devices;
 using AView = Android.Views.View;
 using MotionEventArgs = Android.Views.View.TouchEventArgs;
 using MAbsoluteLayout = Microsoft.Maui.Controls.AbsoluteLayout;
-
-using FlyScreen.AppMaui.Views.Controls;
 
 namespace FlyScreen.AppMaui.Platforms.Android;
 
@@ -33,33 +35,11 @@ public sealed class AndroidProjectionSinkPage : ContentPage
     private readonly BoxView _touchPad; // 全屏触摸层，保证一定能接到事件
     private readonly Label _waiting;
     private readonly Label _hint;
-    private readonly Border _bubble;
-    private readonly Border _subSmart;
-    private readonly Border _subReset;
-    private readonly Border _subKeyboard;
+    private readonly UiBubbleMenu _bubbleMenu;
+    private readonly PhoneTrayBubble _trayBubble;
     private readonly PhoneImeEntry _kbEntry;
     private readonly VerticalStackLayout _kbStrip;
     private readonly ScreenExtendReverseMoveGate _gate = new();
-
-    private const double BubbleSize = 54;
-    private const double SubBubbleSize = 46;
-    private const double BubbleMargin = 10;
-    private const double SubGap = 8;
-
-    private bool _bubbleOpen;
-    private bool _bubbleMoved;
-    private bool _bubblePlaced;
-    private bool _bubbleTouchBound;
-    private double _bubbleX;
-    private double _bubbleY;
-    private double _dragOriginX;
-    private double _dragOriginY;
-    private float _pressRawX;
-    private float _pressRawY;
-    private long _lastBubbleTapTick;
-    private AView? _bubbleTouchView;
-    private const double TapSlopDip = 8;
-    private const double EdgeSnapDistance = 44;
 
     private bool _keyboardOpen;
     private readonly SemaphoreSlim _keyLock = new(1, 1);
@@ -141,20 +121,18 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             Margin = new Thickness(0, 0, 0, 56),
             InputTransparent = true
         };
-        _bubble = CreateBubble("≡", BubbleSize, 22);
-        _subSmart = CreateBubble("智", SubBubbleSize, 14);
-        _subReset = CreateBubble("1:1", SubBubbleSize, 12);
-        _subKeyboard = CreateBubble("⌨", SubBubbleSize, 18);
-        _bubble.IsVisible = true;
-        _bubble.ZIndex = 41;   // 压在子气泡之上
-
-        // 原生触摸：点击与拖动在同一条事件流里判定，不依赖 MAUI 手势系统
-        _bubble.HandlerChanged += (_, _) => BindBubbleTouch();
-        _bubble.Loaded += (_, _) => BindBubbleTouch();
-
-        AddTap(_subSmart, () => { CloseBubbleMenu(); _ = ShowSmartMenuAsync(); });
-        AddTap(_subReset, () => { CloseBubbleMenu(); ResetView(); });
-        AddTap(_subKeyboard, () => { CloseBubbleMenu(); _ = SetKeyboardOpenAsync(!_keyboardOpen); });
+        _bubbleMenu = new UiBubbleMenu
+        {
+            ZIndex = 60,
+            MenuStyle = FlyScreen.Ui.BubbleMenu.BubbleMenuStyle.Detached,
+            PositionMode = FlyScreen.Ui.BubbleMenu.BubbleMenuPositionMode.Fixed,
+            ShowMainButton = false,
+            LongPressDuration = 0,
+            ItemDiameter = 46,
+            RingRadius = 100,
+            InputTransparent = true
+        };
+        _trayBubble = new PhoneTrayBubble(_bubbleMenu, BuildBubbleMenuItems);
 
         _kbEntry = new PhoneImeEntry
         {
@@ -204,18 +182,12 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         layer.Children.Add(_waiting);
         layer.Children.Add(_hint);
         layer.Children.Add(_kbStrip);
-        layer.Children.Add(_subSmart);
-        layer.Children.Add(_subReset);
-        layer.Children.Add(_subKeyboard);
-        layer.Children.Add(_bubble);
+        layer.Children.Add(_bubbleMenu);
 
         SizeChanged += (_, _) =>
         {
             ClampTranslation();
             ApplyViewTransform();
-            EnsureBubblePlaced();
-            ClampBubble();
-            UpdateBubbleLayout();
         };
 
         Content = layer;
@@ -237,8 +209,8 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         MainThread.BeginInvokeOnMainThread(() =>
         {
             _hint.Text = _service.CanSendReverseInput
-                ? "单指远程控制 · 双指缩放/平移 · 气泡菜单"
-                : "双指缩放/平移（远程控制未开启）";
+                ? "单指远程控制 · 双指缩放/平移 · 长按气泡菜单"
+                : "双指缩放/平移（远程控制未开启）· 长按气泡菜单";
 
             // 远程控制被关掉时仍开着键盘：输入已经发不出去，直接收起
             if (!_service.CanSendReverseInput && _keyboardOpen)
@@ -447,14 +419,21 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             return;
         }
 
-        // 键盘态：不再把触点当鼠标，避免打字时把电脑光标拖走
-        if (_keyboardOpen)
+        var ev = e.Event;
+        if (ev == null)
         {
             e.Handled = true;
             return;
         }
 
-        var ev = e.Event;
+        // 键盘态：不再把触点当鼠标，避免打字时把电脑光标拖走；仍保留长按出菜单
+        if (_keyboardOpen)
+        {
+            TrackKeyboardModeLongPress(ev);
+            e.Handled = true;
+            return;
+        }
+
         // 始终交给缩放检测器
         _scaleDetector?.OnTouchEvent(ev);
 
@@ -472,12 +451,16 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                 _downY = ev.GetY(0);
                 _lastMidX = _downX / dens;
                 _lastMidY = _downY / dens;
+                // 长按画面出气泡菜单；移动/多指会取消
+                _longPressFired = false;
+                ArmLongPress(_downX, _downY);
                 // 按下即移动远程指针到触点
                 if (_service.CanSendReverseInput)
                     SendRemoteAtScreen(ev.GetX(0) / dens, ev.GetY(0) / dens);
                 break;
 
             case MotionEventActions.PointerDown:
+                CancelLongPress();
                 if (count >= 2)
                 {
                     _twoFinger = true;
@@ -513,6 +496,7 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                     var y = ev.GetY(0);
                     if (Math.Abs(x - _downX) > TapSlopPx || Math.Abs(y - _downY) > TapSlopPx)
                         _moved = true;
+                    if (_moved) CancelLongPress();
                     if (_service.CanSendReverseInput)
                         SendRemoteAtScreen(x / dens, y / dens);
                     else if (_viewScale > MinScale + 0.02f)
@@ -550,16 +534,20 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                 break;
 
             case MotionEventActions.Up:
-                if (!_twoFinger && !_moved && _service.CanSendReverseInput)
+                CancelLongPress();
+                if (!_twoFinger && !_moved && !_longPressFired && _service.CanSendReverseInput)
                 {
                     // 单击：按下已 Move，再补一次点击
                     SendRemoteClick(_lastNx, _lastNy);
                 }
+                _longPressFired = false;
                 _twoFinger = false;
                 _activePointerId = -1;
                 break;
 
             case MotionEventActions.Cancel:
+                CancelLongPress();
+                _longPressFired = false;
                 _twoFinger = false;
                 _activePointerId = -1;
                 break;
@@ -857,9 +845,9 @@ public sealed class AndroidProjectionSinkPage : ContentPage
             _ = SetKeyboardOpenAsync(false);
             return true;
         }
-        if (_bubbleOpen)
+        if (_trayBubble.IsOpen)
         {
-            CloseBubbleMenu();
+            _trayBubble.Close();
             return true;
         }
         _ = CloseAsync();
@@ -889,11 +877,8 @@ public sealed class AndroidProjectionSinkPage : ContentPage
                 _touchView.Touch -= OnNativeTouch;
             _touchView = null;
             _scaleDetector = null;
-
-            if (_bubbleTouchView != null)
-                _bubbleTouchView.Touch -= OnBubbleTouch;
-            _bubbleTouchView = null;
-            _bubbleTouchBound = false;
+            CancelLongPress();
+            _trayBubble.Close();
         }
         catch { /* ignore */ }
 
@@ -926,252 +911,91 @@ public sealed class AndroidProjectionSinkPage : ContentPage
         Alt
     }
 
-    // ── 气泡菜单 ────────────────────────────────────────────────
+    // ── 气泡托盘菜单（长按画面唤起） ──────────────────────────
 
-    private static Border CreateBubble(string text, double size, double fontSize)
-        => new()
+    private const int LongPressMs = 480;
+
+    private Java.Lang.Runnable? _longPressRunnable;
+    private bool _longPressFired;
+
+    /// <summary>长按投影画面：全局托盘项 + 投影窗体内的「键盘 / 还原 / 智能」。</summary>
+    private void ShowBubbleMenu(double x, double y)
+    {
+        try
         {
-            WidthRequest = size,
-            HeightRequest = size,
-            HorizontalOptions = LayoutOptions.Start,
-            VerticalOptions = LayoutOptions.Start,
-            StrokeThickness = 1,
-            Stroke = Microsoft.Maui.Graphics.Color.FromRgba(255, 255, 255, 0.28),
-            BackgroundColor = Microsoft.Maui.Graphics.Color.FromRgba(0, 0, 0, 0.58),
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+            _trayBubble.Open(x, y, interactive: true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"投影气泡菜单打开失败：{ex.Message}");
+        }
+    }
+
+    private IReadOnlyList<UiBubbleMenuItem> BuildBubbleMenuItems()
+    {
+        var items = new List<UiBubbleMenuItem>
+        {
+            new()
             {
-                CornerRadius = new CornerRadius(size / 2)
+                Icon = Symbol.Keyboard,
+                ToolTip = _keyboardOpen ? "键盘（收起）" : "键盘",
+                Tag = new Action(() => _ = SetKeyboardOpenAsync(!_keyboardOpen))
             },
-            Padding = 0,
-            IsVisible = false,
-            InputTransparent = false,
-            ZIndex = 40,
-            Content = new Label
-            {
-                Text = text,
-                TextColor = Colors.White,
-                FontSize = fontSize,
-                HorizontalTextAlignment = Microsoft.Maui.TextAlignment.Center,
-                VerticalTextAlignment = Microsoft.Maui.TextAlignment.Center,
-                InputTransparent = true
-            }
+            new() { Icon = Symbol.WindowRestore, ToolTip = "还原 1:1", Tag = new Action(ResetView) },
+            new() { Icon = Symbol.Settings, ToolTip = "智能", Tag = new Action(() => _ = ShowSmartMenuAsync()) }
         };
 
-    private static void AddTap(Microsoft.Maui.Controls.View view, Action action)
-    {
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += (_, _) => action();
-        view.GestureRecognizers.Add(tap);
+        items.AddRange(PhoneTrayMenu.Build(MauiAppHost.EnsureCreated(), this));
+        return items;
     }
 
-    /// <summary>气泡可活动的区域（页面 dip 尺寸）。</summary>
-    private (double W, double H) BubbleArea()
-        => (Math.Max(1, Width), Math.Max(1, Height));
-
-    private void EnsureBubblePlaced()
+    /// <summary>按住不动 <see cref="LongPressMs"/> 弹菜单；移动/多指/抬手都取消。</summary>
+    private void ArmLongPress(float xPx, float yPx)
     {
-        if (_bubblePlaced) return;
-        var (w, h) = BubbleArea();
-        if (w < 2 || h < 2) return;
-        _bubblePlaced = true;
-
-        var nx = Microsoft.Maui.Storage.Preferences.Get("proj.bubble.nx", -1.0);
-        var ny = Microsoft.Maui.Storage.Preferences.Get("proj.bubble.ny", -1.0);
-        if (nx < 0 || ny < 0)
-        {
-            _bubbleX = w - BubbleSize - BubbleMargin;
-            _bubbleY = Math.Max(BubbleMargin, h - BubbleSize - 96);
-        }
-        else
-        {
-            _bubbleX = nx * w;
-            _bubbleY = ny * h;
-        }
-
-        ClampBubble();
-        UpdateBubbleLayout();
-    }
-
-    private void ClampBubble()
-    {
-        var (w, h) = BubbleArea();
-        _bubbleX = Math.Clamp(_bubbleX, BubbleMargin, Math.Max(BubbleMargin, w - BubbleSize - BubbleMargin));
-        _bubbleY = Math.Clamp(_bubbleY, BubbleMargin, Math.Max(BubbleMargin, h - BubbleSize - BubbleMargin));
-    }
-
-    /// <summary>只改 TranslationX/Y：不触发测量/布局，拖动时不会闪。</summary>
-    private void UpdateBubbleLayout()
-    {
-        _bubble.TranslationX = _bubbleX;
-        _bubble.TranslationY = _bubbleY;
-
-        var show = _bubbleOpen;
-        _subSmart.IsVisible = show;
-        _subReset.IsVisible = show;
-        _subKeyboard.IsVisible = show;
-        if (!show) return;
-
-        var (_, h) = BubbleArea();
-        // 上方空间不够就往下弹
-        var up = _bubbleY > (3 * SubBubbleSize + 3 * SubGap + BubbleMargin);
-        var dir = up ? -1d : 1d;
-        var cx = _bubbleX + (BubbleSize - SubBubbleSize) / 2;
-        var y0 = up ? _bubbleY - SubGap - SubBubbleSize : _bubbleY + BubbleSize + SubGap;
-
-        PlaceSub(_subSmart, cx, y0, h);
-        PlaceSub(_subReset, cx, y0 + dir * (SubBubbleSize + SubGap), h);
-        PlaceSub(_subKeyboard, cx, y0 + 2 * dir * (SubBubbleSize + SubGap), h);
-    }
-
-    private void PlaceSub(Microsoft.Maui.Controls.View view, double x, double y, double h)
-    {
-        view.TranslationX = x;
-        view.TranslationY = Math.Clamp(y, BubbleMargin, Math.Max(BubbleMargin, h - SubBubbleSize - BubbleMargin));
-    }
-
-    private void BindBubbleTouch()
-    {
-        if (_bubble.Handler?.PlatformView is not AView view) return;
-        if (_bubbleTouchBound && ReferenceEquals(view, _bubbleTouchView)) return;
-
-        if (_bubbleTouchView != null)
-            _bubbleTouchView.Touch -= OnBubbleTouch;
-
-        _bubbleTouchView = view;
-        view.Clickable = true;
-        view.Focusable = false;
-        view.Touch += OnBubbleTouch;
-        _bubbleTouchBound = true;
-    }
-
-    /// <summary>
-    /// 用 RawX/RawY（屏幕坐标）算位移：气泡自身在移动，用相对坐标会自激抖动。
-    /// 位移小于 <see cref="TapSlopDip"/> 视为点击。
-    /// </summary>
-    private void OnBubbleTouch(object? sender, MotionEventArgs e)
-    {
-        var ev = e.Event;
-        if (_closing || ev == null)
-        {
-            e.Handled = true;
-            return;
-        }
+        CancelLongPress();
 
         var dens = Density();
+        var x = xPx / dens;
+        var y = yPx / dens;
+        _longPressRunnable = new Java.Lang.Runnable(() =>
+        {
+            _longPressRunnable = null;
+            if (_closing) return;
+            _longPressFired = true;
+            ShowBubbleMenu(x, y);
+        });
+        _touchView?.PostDelayed(_longPressRunnable, LongPressMs);
+    }
 
+    private void CancelLongPress()
+    {
+        var runnable = _longPressRunnable;
+        _longPressRunnable = null;
+        if (runnable == null) return;
+        try { _touchView?.RemoveCallbacks(runnable); } catch { /* ignore */ }
+    }
+
+    /// <summary>键盘态下只识别长按（出气泡菜单），不发送任何远程输入。</summary>
+    private void TrackKeyboardModeLongPress(MotionEvent ev)
+    {
         switch (ev.ActionMasked)
         {
             case MotionEventActions.Down:
-                EnsureBubblePlaced();
-                _pressRawX = ev.RawX;
-                _pressRawY = ev.RawY;
-                _dragOriginX = _bubbleX;
-                _dragOriginY = _bubbleY;
-                _bubbleMoved = false;
-                break;
-
-            case MotionEventActions.PointerDown:
-                _bubbleMoved = true;   // 多指一律按拖动处理
+                _downX = ev.GetX(0);
+                _downY = ev.GetY(0);
+                _longPressFired = false;
+                ArmLongPress(_downX, _downY);
                 break;
 
             case MotionEventActions.Move:
-                if (_bubbleMoved && ev.PointerCount > 1) break;
-                var dx = (ev.RawX - _pressRawX) / dens;
-                var dy = (ev.RawY - _pressRawY) / dens;
-                if (!_bubbleMoved && (Math.Abs(dx) < TapSlopDip && Math.Abs(dy) < TapSlopDip))
-                    break;
-
-                _bubbleMoved = true;
-                if (_bubbleOpen) CloseBubbleMenu();   // 拖动时先收起子气泡
-                _bubbleX = _dragOriginX + dx;
-                _bubbleY = _dragOriginY + dy;
-                ClampBubble();
-                UpdateBubbleLayout();
+                if (Math.Abs(ev.GetX(0) - _downX) > TapSlopPx || Math.Abs(ev.GetY(0) - _downY) > TapSlopPx)
+                    CancelLongPress();
                 break;
 
-            case MotionEventActions.PointerUp:
-                // 抬掉一根手指后重设基准，避免剩余手指拖动时气泡跳一下
-                _pressRawX = ev.RawX;
-                _pressRawY = ev.RawY;
-                _dragOriginX = _bubbleX;
-                _dragOriginY = _bubbleY;
-                break;
-
-            case MotionEventActions.Up:
-            case MotionEventActions.Cancel:
-                if (_bubbleMoved)
-                {
-                    SaveBubblePos();
-                    _ = SnapBubbleToEdgeAsync();
-                }
-                else if (ev.ActionMasked == MotionEventActions.Up)
-                {
-                    ToggleBubble();
-                }
-                _bubbleMoved = false;
+            default:
+                CancelLongPress();
                 break;
         }
-
-        e.Handled = true;
-    }
-
-    private void ToggleBubble()
-    {
-        var now = Environment.TickCount64;
-        if (now - _lastBubbleTapTick < 220) return;   // 双发兜底
-        _lastBubbleTapTick = now;
-        _bubbleOpen = !_bubbleOpen;
-        UpdateBubbleLayout();
-    }
-
-    private void CloseBubbleMenu()
-    {
-        if (!_bubbleOpen) return;
-        _bubbleOpen = false;
-        UpdateBubbleLayout();
-    }
-
-    /// <summary>只有离边缘够近才吸附；在屏幕中间松手就停在原地。</summary>
-    private async Task SnapBubbleToEdgeAsync()
-    {
-        var (w, h) = BubbleArea();
-        double? targetX = null;
-        if (_bubbleX <= EdgeSnapDistance) targetX = BubbleMargin;
-        else if (_bubbleX >= w - BubbleSize - EdgeSnapDistance)
-            targetX = Math.Max(BubbleMargin, w - BubbleSize - BubbleMargin);
-
-        if (targetX is not { } to || Math.Abs(to - _bubbleX) < 0.5)
-        {
-            SaveBubblePos();
-            return;
-        }
-
-        var from = _bubbleX;
-        try
-        {
-            var done = new TaskCompletionSource<bool>();
-            new Animation(v =>
-            {
-                _bubbleX = v;
-                _bubble.TranslationX = v;   // 只动这一个属性
-            }, from, to, Easing.CubicOut)
-                .Commit(this, "projBubbleSnap", 16, 150, finished: (_, _) => done.TrySetResult(true));
-            await done.Task.ConfigureAwait(true);
-        }
-        catch { /* ignore */ }
-        SaveBubblePos();
-    }
-
-    private void SaveBubblePos()
-    {
-        try
-        {
-            var (w, h) = BubbleArea();
-            
-            Microsoft.Maui.Storage.Preferences.Set("proj.bubble.nx", _bubbleX / w);
-            Microsoft.Maui.Storage.Preferences.Set("proj.bubble.ny", _bubbleY / h);
-        }
-        catch { /* ignore */ }
     }
 
     // ── 键盘 ────────────────────────────────────────────────────

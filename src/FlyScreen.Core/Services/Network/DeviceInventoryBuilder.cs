@@ -234,7 +234,10 @@ public static class DeviceInventoryBuilder
                 Macs = peer?.Macs is { Count: > 0 } peerMacs
                     ? [.. peerMacs]
                     : [],
-                Peer = peer
+                Peer = peer,
+                // 布局同步会把别人电脑的布局带到本机：只有名字、本机没发现、也没连上（槽位未通）的槽位
+                // 只是占位，不是本机发现的数据（不进台账、不在设备管理里列出）
+                IsSlotOnly = !isLocal && peer == null && !online
             });
             listedNames.Add(name);
         }

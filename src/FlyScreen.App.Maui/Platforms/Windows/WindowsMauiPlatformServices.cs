@@ -186,6 +186,20 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
     public bool SetAutoStartEnabled(bool enabled)
         => AutoStartHelper.SetEnabled(enabled);
 
+    /// <summary>登录后重挂托盘（登录前实例的图标挂在登录界面外壳上，登录后要重新加一次）。</summary>
+    public void RefreshTrayAfterLogon()
+    {
+        try
+        {
+            _tray?.Refresh();
+            AppLog.Info("用户已登录：托盘图标已重新挂载（同一进程，连接未重建）");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"登录后重挂托盘失败：{ex.Message}");
+        }
+    }
+
     public void EnsureTray(
         Action showMain,
         Action? reconnect = null,

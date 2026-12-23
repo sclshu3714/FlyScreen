@@ -58,6 +58,18 @@ public class MainActivity : MauiAppCompatActivity
         }, 1500);
     }
 
+    /// <summary>手机端「空白处长按」识别（气泡托盘入口）：只窥探；长按成立后吞掉该手势的剩余事件。</summary>
+    public override bool DispatchTouchEvent(global::Android.Views.MotionEvent? ev)
+    {
+        try
+        {
+            if (AndroidBubbleLongPressHub.OnDispatch(ev)) return true;
+        }
+        catch { /* ignore */ }
+
+        return base.DispatchTouchEvent(ev);
+    }
+
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);

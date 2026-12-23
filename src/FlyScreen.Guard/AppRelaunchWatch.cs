@@ -54,16 +54,10 @@ internal static class AppRelaunchWatch
         if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
             return;
 
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = exePath,
-                WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
-                UseShellExecute = true
-            });
-        }
-        catch { /* ignore */ }
+        // 必须经会话代理拉起：服务直接 Process.Start 会落到 Session 0（用户看不见、也没有用户态能力）。
+        // 会话代理内部优先用登录用户令牌，登录前才回退 SYSTEM。
+        if (!SessionAgent.TryLaunchInConsoleSession(exePath, PrelogonHost.BuildAppArgs(), out _))
+            return;
 
         // 避免连环拉起：清 Arm，等主程序重新 Arm
         GuardRuntimeState.ClearAppWatchArm();

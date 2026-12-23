@@ -139,10 +139,10 @@ internal sealed class DeviceKeyStore
     {
         if (OperatingSystem.IsWindows())
         {
-            return ProtectedData.Protect(
+            // 经 UserDpapi：守护以 SYSTEM 在登录前拉起的同一实例也能用用户本人的密钥
+            return FlyScreen.ToolSdk.Security.UserDpapi.Protect(
                 key,
-                optionalEntropy: Encoding.UTF8.GetBytes(vaultId),
-                scope: DataProtectionScope.CurrentUser);
+                entropy: Encoding.UTF8.GetBytes(vaultId));
         }
 
         return key.ToArray();
@@ -152,10 +152,9 @@ internal sealed class DeviceKeyStore
     {
         if (OperatingSystem.IsWindows())
         {
-            return ProtectedData.Unprotect(
+            return FlyScreen.ToolSdk.Security.UserDpapi.Unprotect(
                 blob,
-                optionalEntropy: Encoding.UTF8.GetBytes(vaultId),
-                scope: DataProtectionScope.CurrentUser);
+                entropy: Encoding.UTF8.GetBytes(vaultId));
         }
 
         return blob.ToArray();

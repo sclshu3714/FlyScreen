@@ -39,6 +39,39 @@ public static class GuardRuntimeState
     private static string CapabilityPath => Path.Combine(GuardDirectory, "lockinput.capability");
     private static string ArmPath => Path.Combine(GuardDirectory, "appwatch.arm");
     private static string PrelogonPath => Path.Combine(GuardDirectory, "prelogon.launch");
+    private static string SkipOncePath => Path.Combine(GuardDirectory, "prelogon.skiponce");
+
+    /// <summary>
+    /// 安装器写入：本次控制台会话不要由守护拉起（用户在安装完成页选择「不启动」）。
+    /// 只影响这一次，下次开机/下次登录自启照旧。
+    /// </summary>
+    public static void WritePrelogonSkipOnce(uint sessionId)
+    {
+        try
+        {
+            Directory.CreateDirectory(GuardDirectory);
+            File.WriteAllText(SkipOncePath, sessionId.ToString(), Encoding.UTF8);
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>读取并消费「本次会话不拉起」标记；标记属于其它会话时作废并放行。</summary>
+    public static bool TryConsumePrelogonSkipOnce(uint sessionId)
+    {
+        try
+        {
+            if (!File.Exists(SkipOncePath))
+                return false;
+
+            var text = File.ReadAllText(SkipOncePath).Trim();
+            try { File.Delete(SkipOncePath); } catch { /* ignore */ }
+            return !uint.TryParse(text, out var target) || target == sessionId;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static void SetLockInputCapability(bool enabled)
     {

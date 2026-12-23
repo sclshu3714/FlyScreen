@@ -79,6 +79,9 @@ public sealed class DeviceLedger
             foreach (var item in live)
             {
                 if (item.IsLocalMachine || string.IsNullOrWhiteSpace(item.Id)) continue;
+                // 只是（可能从对端同步来的）布局槽位占位、本机没发现也没连上：不是本机发现的数据，不入台账。
+                // 台账按机器各存各的：每台电脑只记自己发现过的设备，绝不共享别台的发现结果。
+                if (item.IsSlotOnly) continue;
 
                 var devId = (item.DeviceId ?? "").Trim().ToLowerInvariant();
                 var entry = entries.FirstOrDefault(e =>
@@ -312,6 +315,79 @@ public sealed class DeviceLedger
     {
         get { lock (_gate) return LoadLocked().Count; }
     }
+
+    /// <summary>
+    /// 历史设备页：全部发现过的设备（含当前仍在线的一台一条，不重复）。
+    /// 行一律 <c>IsHistorical=true</c>（只给删除 / 唤醒，不给投影与移出布局），
+    /// 当前仍在实时发现里的标 <c>IsOnline=true</c>（在线的不显示唤醒）。
+    /// </summary>
+    /// <param name="live">本次实时发现的清单，仅用于判定在线；可为空。</param>
+    public List<DeviceInventoryItem> History(IReadOnlyList<DeviceInventoryItem>? live = null)
+    {
+        live ??= [];
+        var liveIds = new HashSet<string>(
+            live.Where(i => !string.IsNullOrWhiteSpace(i.Id)).Select(i => i.Id),
+            StringComparer.Ordinal);
+        var liveDeviceIds = new HashSet<string>(
+            live.Select(i => (i.DeviceId ?? "").Trim().ToLowerInvariant()).Where(id => id.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+        var liveNames = new HashSet<string>(
+            live.Where(i => !string.IsNullOrWhiteSpace(i.Name)).Select(i => i.Name.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var rows = new List<DeviceInventoryItem>();
+        lock (_gate)
+        {
+            var entries = LoadLocked();
+            // 旧版本按发现路径各记一条，展示前必须收敛，绝不能出现重复的两行
+            if (NormalizeByIdentity(entries))
+                SaveLocked(entries);
+
+            foreach (var entry in entries)
+            {
+                if (entry is null || string.IsNullOrWhiteSpace(entry.Id)) continue;
+                var devId = (entry.DeviceId ?? "").Trim().ToLowerInvariant();
+                var name = (entry.Name ?? "").Trim();
+                // 有设备 Id 的按设备 Id 认（同名两台机器各算一台）；无 Id 的旧条目才退化为按 Id/名字认
+                var online = devId.Length > 0
+                    ? liveDeviceIds.Contains(devId) || liveIds.Contains(entry.Id)
+                    : liveIds.Contains(entry.Id) || (name.Length > 0 && liveNames.Contains(name));
+                // 设备 Id 缺失/换过（旧端、重装）时按「同名 + MAC 相交」认同一台：同名不同 MAC 是另一台机器
+                if (!online && name.Length > 0 && liveNames.Contains(name)
+                    && live.Any(l => string.Equals((l.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)
+                                     && HasSharedMac(entry, l)))
+                    online = true;
+
+                rows.Add(new DeviceInventoryItem
+                {
+                    Id = entry.Id,
+                    Name = entry.Name ?? "",
+                    DeviceId = devId,
+                    Kind = entry.Kind,
+                    Address = string.IsNullOrWhiteSpace(entry.Address) ? "—" : entry.Address,
+                    AddressSource = entry.AddressSource,
+                    EndpointId = entry.EndpointId,
+                    Macs = [.. entry.Macs],
+                    IsHistorical = true,
+                    IsOnline = online,
+                    LastSeenUtc = entry.LastSeenUtc,
+                    StatusText = online ? FormatOnlineHistoryStatus(entry.LastSeenUtc) : FormatOfflineStatus(entry.LastSeenUtc)
+                });
+            }
+        }
+
+        // 在线的排前面，其次按最近在线时间倒序
+        return rows
+            .OrderByDescending(r => r.IsOnline)
+            .ThenByDescending(r => r.LastSeenUtc)
+            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static string FormatOnlineHistoryStatus(DateTime lastSeenUtc)
+        => lastSeenUtc == default
+            ? "在线"
+            : $"在线 · 最近发现 {lastSeenUtc.ToLocalTime():MM-dd HH:mm}";
 
     /// <summary>台账归并优先级：服务优先，其次本地，最后远程（数值越小越优先）。</summary>
     private static int KindRank(int kind) => kind switch
