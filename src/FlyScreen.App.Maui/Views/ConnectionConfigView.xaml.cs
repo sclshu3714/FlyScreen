@@ -13,9 +13,8 @@ public partial class ConnectionConfigView : ContentView
     public ConnectionConfigView()
     {
         InitializeComponent();
-        // 控件库 Button：软底外观用强调色图标（对齐 WPF BlueSoft + Blue）
+        // 「添加」是工具条按钮（控件库 Button），软底外观用强调色图标
         AddEndpointBtn.Icon = MauiAppIcons.CreateThemedIcon(IconCodes.Add, "Blue", 16);
-        RefreshNicsBtn.Icon = MauiAppIcons.CreateThemedIcon(IconCodes.Refresh, "Blue", 16);
     }
 
     public ConnectionConfigViewModel? ViewModel => BindingContext as ConnectionConfigViewModel;
@@ -56,9 +55,8 @@ public partial class ConnectionConfigView : ContentView
         NicTitleText.FontSize = dense ? 12 : 14;
         NicTitleText.HorizontalOptions = dense ? LayoutOptions.Fill : LayoutOptions.Center;
 
-        RefreshNicsBtn.WidthRequest = opW;
-        RefreshNicsBtn.MinimumWidthRequest = dense ? opW : 28;
-        RefreshNicsBtn.HeightRequest = dense ? btn : 28;
+        // 刷新本机网卡：与「设备管理」的单操作按钮一致，通栏一颗、32 高、6 圆角
+        RefreshNicsBtn.HeightRequest = dense ? btn : 32;
 
         if (AddEndpointBtn != null) AddEndpointBtn.HeightRequest = dense ? 34 : 30;
         if (RelayHit != null) RelayHit.HeightRequest = dense ? 34 : 30;
@@ -132,9 +130,10 @@ public partial class ConnectionConfigView : ContentView
                     }
                     else
                     {
+                        // 桌面档与「设备管理」一致：32 高、6 圆角、两颗各占半格
                         opBtn.ClearValue(VisualElement.WidthRequestProperty);
-                        opBtn.HeightRequest = 28;
-                        opBtn.MinimumWidthRequest = 28;
+                        opBtn.HeightRequest = 32;
+                        opBtn.MinimumWidthRequest = 32;
                     }
                 }
             }
