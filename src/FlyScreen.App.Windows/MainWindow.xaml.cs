@@ -50,15 +50,26 @@ public partial class MainWindow : FluentWindow
     /// <summary>历史设备页的行（全部发现过、已合并去重）。</summary>
     private readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
     private string _networkSubPage = "conn"; // conn | devices | history
-    private readonly Controls.FlyBreadcrumbBar _networkBreadcrumb = new() { ChipWidthChars = 4, ShowIdleStroke = false };
-    private readonly Controls.FlyBreadcrumbBar _toolsBreadcrumb = new() { ChipWidthChars = 4, ShowIdleStroke = false };
+    private readonly Controls.FlyBreadcrumbBar _networkBreadcrumb = CreateBreadcrumb();
+    private readonly Controls.FlyBreadcrumbBar _toolsBreadcrumb = CreateBreadcrumb();
     private bool _toolsBreadcrumbWired;
     /// <summary>帮助页内的胶囊导航（帮助 / 日志 / 关于），日志与关于已并入帮助页。</summary>
-    private readonly Controls.FlyBreadcrumbBar _helpBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    private readonly Controls.FlyBreadcrumbBar _helpBreadcrumb = CreateBreadcrumb();
     private bool _helpBreadcrumbWired;
     private string _helpSubPage = "help"; // help | log | about
     /// <summary>设置页内的胶囊导航（设置 / 高级 / 安全），高级与安全已并入设置页。</summary>
-    private readonly Controls.FlyBreadcrumbBar _settingsBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    private readonly Controls.FlyBreadcrumbBar _settingsBreadcrumb = CreateBreadcrumb();
+
+    /// <summary>胶囊导航统一外观：无边框外形、※ 自定义分隔、激活项底部短线、落 4 字宽。</summary>
+    private static Controls.FlyBreadcrumbBar CreateBreadcrumb() => new()
+    {
+        ChipShape = FlyScreen.Ui.Navigation.CapsuleChipShape.Borderless,
+        Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Custom,
+        SeparatorText = "※",
+        SeparatorSpacing = 8,
+        ChipWidthChars = 4,
+        ShowIdleStroke = false
+    };
     private bool _settingsBreadcrumbWired;
     private string _settingsSubPage = "advanced"; // advanced | secure
     /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>

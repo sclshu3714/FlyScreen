@@ -1337,7 +1337,7 @@ public partial class ToolsPageView : Grid
             ToolService.Instance.Shortcuts.TryAppend(toolId);
         RefreshToolsShortcuts();
     }
-    internal readonly FlyBreadcrumbBar _toolsBreadcrumb = new() { ChipWidthChars = 4, ShowIdleStroke = false };
+    internal readonly FlyBreadcrumbBar _toolsBreadcrumb = FlyScreen.AppMaui.MainPage.CreateBreadcrumb();
     internal bool _toolsBreadcrumbWired;
     internal string? _toolsWorkspaceContentToolId;
     internal bool _toolUiBridgeRegistered;

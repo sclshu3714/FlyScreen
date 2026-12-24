@@ -28,13 +28,24 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     internal readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
     internal string _networkSubPage = "conn"; // conn | devices | history
     internal int _discoveryRefreshQueued;
-    internal readonly FlyBreadcrumbBar _networkBreadcrumb = new() { ChipWidthChars = 4, ShowIdleStroke = false };
+    internal readonly FlyBreadcrumbBar _networkBreadcrumb = CreateBreadcrumb();
     /// <summary>帮助页内的胶囊导航（帮助 / 日志 / 关于），日志与关于已并入帮助页。</summary>
-    internal readonly FlyBreadcrumbBar _helpBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    internal readonly FlyBreadcrumbBar _helpBreadcrumb = CreateBreadcrumb();
     internal string _helpSubPage = "help"; // help | log | about
     internal bool _helpBreadcrumbWired;
     /// <summary>设置页内的胶囊导航（高级 / 安全），两页已并入设置页。</summary>
-    internal readonly FlyBreadcrumbBar _settingsBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    internal readonly FlyBreadcrumbBar _settingsBreadcrumb = CreateBreadcrumb();
+
+    /// <summary>胶囊导航统一外观：无边框外形、※ 自定义分隔、激活项底部短线、落 4 字宽。</summary>
+    internal static FlyBreadcrumbBar CreateBreadcrumb() => new()
+    {
+        ChipShape = FlyScreen.Ui.Navigation.CapsuleChipShape.Borderless,
+        Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Custom,
+        SeparatorText = "※",
+        SeparatorSpacing = 8,
+        ChipWidthChars = 4,
+        ShowIdleStroke = false
+    };
     internal string _settingsSubPage = "advanced"; // advanced | secure
     internal bool _settingsBreadcrumbWired;
     /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
