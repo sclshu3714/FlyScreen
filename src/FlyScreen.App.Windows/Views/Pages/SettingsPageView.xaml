@@ -1,0 +1,18 @@
+<Grid x:Class="FlyScreen.Views.Pages.SettingsPageView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Visibility="Collapsed">
+
+        <!-- 设置页内含胶囊导航「设置 > 高级 > 安全」；高级页、安全页由 MainWindow 运行时挂入 -->
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel x:Name="SettingsBreadcrumbHost" x:FieldModifier="public" Orientation="Horizontal" Margin="0,0,0,10"/>
+
+        <Grid Grid.Row="1">
+            <ContentControl x:Name="SettingsAdvancedHost" x:FieldModifier="public" Visibility="Collapsed"/>
+            <ContentControl x:Name="SettingsSecureHost" x:FieldModifier="public" Visibility="Collapsed"/>
+        </Grid>
+</Grid>

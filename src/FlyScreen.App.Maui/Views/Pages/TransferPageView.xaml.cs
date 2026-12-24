@@ -94,7 +94,7 @@ public partial class TransferPageView : Grid
         Host!._hostWired = true;
         Host!._pageAlive = true;
 
-        Host!._onStatusMessage = msg => RunOnUi(() => Host!.StatusLabel.Text = msg);
+        Host!._onStatusMessage = msg => RunOnUi(() => Host!.StatusMarquee.Text = msg);
         Host!._onProjectionNotice = msg => RunOnUi(async () =>
         {
             try { await Host!.ShowAlertAsync("投影", msg, "确定"); }
@@ -102,7 +102,7 @@ public partial class TransferPageView : Grid
         });
         Host!._onAppLogChanged = () => RunOnUi(() =>
         {
-            if (Host!.PageLog.IsVisible && Host!.PageLog.IsLogLiveMode())
+            if (Host!.IsHelpLogActive && Host!.PageLog.IsLogLiveMode())
                 Host!.PageLog.RefreshLogPageLive();
         });
         Host!._onLayoutSynced = _ => RunOnUi(() =>
@@ -123,12 +123,12 @@ public partial class TransferPageView : Grid
             Host!.PageNetwork.RefreshSlotBoundRemotes();
             Host!.PageBasic.RebuildMatrix();
             Host!.PageNetwork.RefreshDiscovery();
-            Host!.StatusLabel.Text = $"已同步远程投影关联 ← {from}";
+            Host!.StatusMarquee.Text = $"已同步远程投影关联 ← {from}";
         });
         Host!._onSecurityKeySynced = from => RunOnUi(() =>
         {
             Host!.PageSecurity.KeyEntry.Password = Host!._host.Settings.SecurityKey ?? "";
-            Host!.StatusLabel.Text = $"已同步安全密钥 ← {from}";
+            Host!.StatusMarquee.Text = $"已同步安全密钥 ← {from}";
         });
         Host!._onPeersUpdated = _ => RunOnUi(Host!.PageNetwork.QueueDiscoveryRefresh);
         Host!._onConnectionEndpointsChanged = () => RunOnUi(() =>
@@ -222,7 +222,9 @@ public partial class TransferPageView : Grid
 
     internal async Task OpenMessagesAsync()
     {
-        await Navigation.PushModalAsync(new NavigationPage(new AppMessagePage(Host!._host)));
+        // 消息中心是遮罩弹层页（MauiDialogShell 居中卡片），不要再包 NavigationPage，
+        // 否则会变成整窗带标题栏的普通页面。
+        await Navigation.PushModalAsync(new AppMessagePage(Host!._host));
         RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
 #if WINDOWS
         Platforms.Windows.MauiProjectionTitleBar.RefreshMessageBadge(AppMessageInbox.Shared.UnreadCount);
@@ -498,16 +500,16 @@ public partial class TransferPageView : Grid
         try
         {
             await Host!._host.StartAsync();
-            Host!.StatusLabel.Text = Loc.T("Status.Listening", $"{Host!._host.Connections.BindIp}:{Host!._host.Settings.TcpPort}");
+            Host!.StatusMarquee.Text = Loc.T("Status.Listening", $"{Host!._host.Connections.BindIp}:{Host!._host.Settings.TcpPort}");
         }
         catch (System.Net.Sockets.SocketException ex)
         {
-            Host!.StatusLabel.Text =
+            Host!.StatusMarquee.Text =
                 $"网络启动失败（{ex.SocketErrorCode}）。端口可能被占用：请退出同机其它玄鸟，或更换 TCP/发现端口后点「应用」。";
         }
         catch (Exception ex)
         {
-            Host!.StatusLabel.Text = $"网络启动失败：{ex.Message}";
+            Host!.StatusMarquee.Text = $"网络启动失败：{ex.Message}";
         }
 
         // 对齐 Win：启动即挂托盘；--autostart 时隐藏主窗（后台已连接）
@@ -517,7 +519,7 @@ public partial class TransferPageView : Grid
 #if WINDOWS
             if (FlyScreen.Helpers.AutoStartHelper.IsAutostartLaunch(Environment.GetCommandLineArgs()))
             {
-                Host!.StatusLabel.Text =
+                Host!.StatusMarquee.Text =
                     Loc.T("Status.AutoStarted", $"{Host!._host.Connections.BindIp}:{Host!._host.Settings.TcpPort}");
                 Host!._host.Platform.HideToBackground(
                     showMain: () => { },
@@ -667,13 +669,13 @@ public partial class TransferPageView : Grid
                 if (status != PermissionStatus.Granted)
                     status = await Permissions.RequestAsync<Permissions.PostNotifications>();
                 if (status != PermissionStatus.Granted)
-                    Host!.StatusLabel.Text = "未授予通知权限：系统可能不显示保活通知";
+                    Host!.StatusMarquee.Text = "未授予通知权限：系统可能不显示保活通知";
             }
             catch { /* ignore */ }
         }
 
         Platforms.Android.AndroidProgramWakeLock.RefreshNotificationInject(want);
-        Host!.StatusLabel.Text = want
+        Host!.StatusMarquee.Text = want
             ? "已开启通知注入：有子程序运行时将显示前台通知"
             : "已关闭通知注入：不再使用通知保活";
 #elif IOS && !MACCATALYST
@@ -681,11 +683,11 @@ public partial class TransferPageView : Grid
         {
             var granted = await Platforms.iOS.IosProgramNotifyHelper.RequestPermissionAsync();
             if (!granted)
-                Host!.StatusLabel.Text = "未授予通知权限：系统可能不显示运行通知";
+                Host!.StatusMarquee.Text = "未授予通知权限：系统可能不显示运行通知";
         }
 
         Platforms.iOS.IosProgramNotifyHelper.RefreshNotificationInject(want);
-        Host!.StatusLabel.Text = want
+        Host!.StatusMarquee.Text = want
             ? "已开启通知注入：有子程序运行时将显示本地通知"
             : "已关闭通知注入：不再显示运行通知";
 #else
@@ -850,7 +852,7 @@ public partial class TransferPageView : Grid
         {
             Host!.Nav.ShowPage(2);
             Host!.PageNetwork.ShowNetworkSubPage("devices");
-            Host!.StatusLabel.Text = "暂无新发现的电脑，请先刷新发现";
+            Host!.StatusMarquee.Text = "暂无新发现的电脑，请先刷新发现";
             return;
         }
 
@@ -862,7 +864,7 @@ public partial class TransferPageView : Grid
     {
         if (Host!.PageBasic.Selected == null || !Host!.PageBasic.Selected.CanRemove)
         {
-            Host!.StatusLabel.Text = "请先选中一台可移除的对端电脑";
+            Host!.StatusMarquee.Text = "请先选中一台可移除的对端电脑";
             return;
         }
 
@@ -884,7 +886,7 @@ public partial class TransferPageView : Grid
             Host!._host.Connections.ClearLayoutJoin(name);
         Host!.PageBasic.RebuildMatrix();
         Host!.PageNetwork.RefreshDiscovery();
-        Host!.StatusLabel.Text = string.IsNullOrWhiteSpace(name) ? "已移除" : $"已移除 {name}";
+        Host!.StatusMarquee.Text = string.IsNullOrWhiteSpace(name) ? "已移除" : $"已移除 {name}";
         if (!string.IsNullOrWhiteSpace(name))
             _ = RemovePeerAndSyncAsync(name);
     }
@@ -909,7 +911,7 @@ public partial class TransferPageView : Grid
     {
         if (Host!._host.Connections.IsLayoutIneligiblePeer(name))
         {
-            Host!.StatusLabel.Text = $"{name} 是远程设备，不能加入电脑布局；请在设备管理中投影";
+            Host!.StatusMarquee.Text = $"{name} 是远程设备，不能加入电脑布局；请在设备管理中投影";
             return;
         }
 
@@ -921,14 +923,14 @@ public partial class TransferPageView : Grid
             || (!FlyScreen.Services.Network.PeerId.IsDeviceKey(peerId)
                 && Host!.PageBasic.Slots.Any(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))))
         {
-            Host!.StatusLabel.Text = $"{name} 已在布局中";
+            Host!.StatusMarquee.Text = $"{name} 已在布局中";
             return;
         }
 
         var empty = Host!.PageBasic.Slots.FirstOrDefault(s => s.IsEmpty);
         if (empty == null)
         {
-            Host!.StatusLabel.Text = "没有空的机器槽位，请先移除一台电脑。";
+            Host!.StatusMarquee.Text = "没有空的机器槽位，请先移除一台电脑。";
             return;
         }
 
@@ -942,7 +944,7 @@ public partial class TransferPageView : Grid
         PersistSlotsFromUi();
         Host!._host.Connections.ArmLayoutJoin(name);
         Host!.PageBasic.RebuildMatrix();
-        Host!.StatusLabel.Text = $"已添加 {name}，正在连接";
+        Host!.StatusMarquee.Text = $"已添加 {name}，正在连接";
         Host!.PageNetwork.RefreshDiscovery();
         Host!.Nav.ShowPage(0);
         _ = ConnectAddedPeerAsync();
@@ -1029,21 +1031,21 @@ public partial class TransferPageView : Grid
     {
         if (!Host!._host.Transfers.HasRemotePendingFiles)
         {
-            Host!.StatusLabel.Text = Loc.T("Xfer.NoPendingClipboard");
+            Host!.StatusMarquee.Text = Loc.T("Xfer.NoPendingClipboard");
             return;
         }
 
-        Host!.StatusLabel.Text = Loc.T("Xfer.ReceivingClipboard");
+        Host!.StatusMarquee.Text = Loc.T("Xfer.ReceivingClipboard");
         try
         {
             var files = await Host!._host.Transfers.PullRemoteFilesForPasteAsync().ConfigureAwait(true);
-            Host!.StatusLabel.Text = files is { Count: > 0 }
+            Host!.StatusMarquee.Text = files is { Count: > 0 }
                 ? string.Format(Loc.T("Xfer.ReceivedClipboard"), files.Count)
                 : Loc.T("Xfer.ReceiveClipboardFail");
         }
         catch (Exception ex)
         {
-            Host!.StatusLabel.Text = ex.Message;
+            Host!.StatusMarquee.Text = ex.Message;
         }
     }
 
@@ -1076,7 +1078,7 @@ public partial class TransferPageView : Grid
     internal void RevealTransferPath(TransferItem item)
     {
         if (!FlyScreen.Helpers.PathReveal.TryReveal(item.FullPath, out var error))
-            Host!.StatusLabel.Text = string.IsNullOrWhiteSpace(error) ? "无法打开所在文件夹" : error;
+            Host!.StatusMarquee.Text = string.IsNullOrWhiteSpace(error) ? "无法打开所在文件夹" : error;
     }
 
     internal async void DeleteTransfer_Clicked(object? sender, EventArgs e)

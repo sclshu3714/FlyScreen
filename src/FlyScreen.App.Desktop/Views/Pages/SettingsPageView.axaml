@@ -1,0 +1,13 @@
+<Grid x:Class="FlyScreen.DesktopUi.Views.Pages.SettingsPageView"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        IsVisible="False" RowDefinitions="Auto,*">
+
+<!-- 设置页内含胶囊导航「设置 > 高级 > 安全」；高级页、安全页由 MainWindow 运行时挂入 -->
+<StackPanel x:Name="SettingsBreadcrumbHost" x:FieldModifier="public" Orientation="Horizontal" Margin="0,0,0,10"/>
+
+<Grid Grid.Row="1">
+  <ContentControl x:Name="SettingsAdvancedHost" x:FieldModifier="public" IsVisible="False"/>
+  <ContentControl x:Name="SettingsSecureHost" x:FieldModifier="public" IsVisible="False"/>
+</Grid>
+</Grid>

@@ -50,9 +50,17 @@ public partial class MainWindow : FluentWindow
     /// <summary>历史设备页的行（全部发现过、已合并去重）。</summary>
     private readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
     private string _networkSubPage = "conn"; // conn | devices | history
-    private readonly Controls.FlyBreadcrumbBar _networkBreadcrumb = new();
-    private readonly Controls.FlyBreadcrumbBar _toolsBreadcrumb = new();
+    private readonly Controls.FlyBreadcrumbBar _networkBreadcrumb = new() { ChipWidthChars = 4, ShowIdleStroke = false };
+    private readonly Controls.FlyBreadcrumbBar _toolsBreadcrumb = new() { ChipWidthChars = 4, ShowIdleStroke = false };
     private bool _toolsBreadcrumbWired;
+    /// <summary>帮助页内的胶囊导航（帮助 / 日志 / 关于），日志与关于已并入帮助页。</summary>
+    private readonly Controls.FlyBreadcrumbBar _helpBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    private bool _helpBreadcrumbWired;
+    private string _helpSubPage = "help"; // help | log | about
+    /// <summary>设置页内的胶囊导航（设置 / 高级 / 安全），高级与安全已并入设置页。</summary>
+    private readonly Controls.FlyBreadcrumbBar _settingsBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    private bool _settingsBreadcrumbWired;
+    private string _settingsSubPage = "advanced"; // advanced | secure
     /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
     private string? _toolsWorkspaceContentToolId;
     private int _discoveryRefreshQueued;
@@ -91,6 +99,10 @@ public partial class MainWindow : FluentWindow
     public MainWindow()
     {
         InitializeComponent();
+        // 日志、关于并进帮助页：由页内胶囊导航切换，侧栏不再单列
+        MountHelpSubPages();
+        // 高级、安全并进设置页：由页内胶囊导航切换，侧栏不再单列
+        MountSettingsSubPages();
         ToolIconImageFactory.ClearCache();
         ToolIconRegistry.EnsureFromLoadedAssemblies();
         ApplyWindowIcon();
@@ -2038,8 +2050,12 @@ internal void LayoutSegTwo_Click(object sender, RoutedEventArgs e) => SetLayoutS
         PageHelp.HelpDocBtn.Content = Loc.T("Help.ShowDoc");
         RefreshHelpToolbarLabels();
         RefreshAboutPage();
+        RefreshHelpBreadcrumb();
+        RefreshSettingsBreadcrumb();
         if (PageHelp.Visibility == Visibility.Visible)
-            ShowHelpDocument();
+            PageHelp.ShowHelpSubPage(_helpSubPage);
+        if (PageSettings.Visibility == Visibility.Visible)
+            PageSettings.ShowSettingsSubPage(_settingsSubPage);
         ApplyBtn.Content = Loc.T("Btn.Apply");
         HideTrayBtn.Content = Loc.T("Btn.HideTray");
         ExitBtn.Content = Loc.T("Btn.Exit");
@@ -2378,7 +2394,7 @@ internal void OptionsFeatGrid_SizeChanged(object sender, SizeChangedEventArgs e)
 
     private void ApplyOptionsFeatPlacement(double width)
     {
-        if (!IsLoaded || width <= 1 || PageOptions.FeatColumn == null || PageOptions.BehColumn == null || PageOptions.EdgeCrossColumn == null)
+        if (!IsLoaded || width <= 1 || PageOptions.FeatCard == null || PageOptions.BehCard == null || PageOptions.EdgeCrossCard == null)
             return;
         var stacked = width < 640;
         if (stacked == _optionsFeatStacked
@@ -2395,18 +2411,18 @@ internal void OptionsFeatGrid_SizeChanged(object sender, SizeChangedEventArgs e)
             PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(PageOptions.FeatColumn, 0);
-            Grid.SetColumn(PageOptions.FeatColumn, 0);
-            Grid.SetColumnSpan(PageOptions.FeatColumn, 1);
-            Grid.SetRow(PageOptions.BehColumn, 1);
-            Grid.SetColumn(PageOptions.BehColumn, 0);
-            Grid.SetColumnSpan(PageOptions.BehColumn, 1);
-            Grid.SetRow(PageOptions.EdgeCrossColumn, 2);
-            Grid.SetColumn(PageOptions.EdgeCrossColumn, 0);
-            Grid.SetColumnSpan(PageOptions.EdgeCrossColumn, 1);
-            PageOptions.FeatColumn.Margin = new Thickness(0, 0, 0, 12);
-            PageOptions.BehColumn.Margin = new Thickness(0, 0, 0, 12);
-            PageOptions.EdgeCrossColumn.Margin = new Thickness(0, 0, 0, 8);
+            Grid.SetRow(PageOptions.FeatCard, 0);
+            Grid.SetColumn(PageOptions.FeatCard, 0);
+            Grid.SetColumnSpan(PageOptions.FeatCard, 1);
+            Grid.SetRow(PageOptions.BehCard, 1);
+            Grid.SetColumn(PageOptions.BehCard, 0);
+            Grid.SetColumnSpan(PageOptions.BehCard, 1);
+            Grid.SetRow(PageOptions.EdgeCrossCard, 2);
+            Grid.SetColumn(PageOptions.EdgeCrossCard, 0);
+            Grid.SetColumnSpan(PageOptions.EdgeCrossCard, 1);
+            PageOptions.FeatCard.Margin = new Thickness(0, 0, 0, 10);
+            PageOptions.BehCard.Margin = new Thickness(0, 0, 0, 10);
+            PageOptions.EdgeCrossCard.Margin = new Thickness(0, 0, 0, 12);
         }
         else
         {
@@ -2414,18 +2430,18 @@ internal void OptionsFeatGrid_SizeChanged(object sender, SizeChangedEventArgs e)
             PageOptions.OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             PageOptions.OptionsFeatGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             PageOptions.OptionsFeatGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(PageOptions.FeatColumn, 0);
-            Grid.SetColumn(PageOptions.FeatColumn, 0);
-            Grid.SetColumnSpan(PageOptions.FeatColumn, 1);
-            Grid.SetRow(PageOptions.BehColumn, 0);
-            Grid.SetColumn(PageOptions.BehColumn, 1);
-            Grid.SetColumnSpan(PageOptions.BehColumn, 1);
-            Grid.SetRow(PageOptions.EdgeCrossColumn, 0);
-            Grid.SetColumn(PageOptions.EdgeCrossColumn, 2);
-            Grid.SetColumnSpan(PageOptions.EdgeCrossColumn, 1);
-            PageOptions.FeatColumn.Margin = new Thickness(0, 0, 10, 0);
-            PageOptions.BehColumn.Margin = new Thickness(5, 0, 5, 0);
-            PageOptions.EdgeCrossColumn.Margin = new Thickness(10, 0, 0, 0);
+            Grid.SetRow(PageOptions.FeatCard, 0);
+            Grid.SetColumn(PageOptions.FeatCard, 0);
+            Grid.SetColumnSpan(PageOptions.FeatCard, 1);
+            Grid.SetRow(PageOptions.BehCard, 0);
+            Grid.SetColumn(PageOptions.BehCard, 1);
+            Grid.SetColumnSpan(PageOptions.BehCard, 1);
+            Grid.SetRow(PageOptions.EdgeCrossCard, 0);
+            Grid.SetColumn(PageOptions.EdgeCrossCard, 2);
+            Grid.SetColumnSpan(PageOptions.EdgeCrossCard, 1);
+            PageOptions.FeatCard.Margin = new Thickness(0, 0, 5, 12);
+            PageOptions.BehCard.Margin = new Thickness(5, 0, 5, 12);
+            PageOptions.EdgeCrossCard.Margin = new Thickness(5, 0, 0, 12);
         }
     }
     private void ShellNav_SearchQueryChanged(object sender, FlyScreen.Ui.Controls.GalleryNavSearchRoutedEventArgs e)
@@ -2439,20 +2455,20 @@ internal void OptionsFeatGrid_SizeChanged(object sender, SizeChangedEventArgs e)
             ShowPage(2);
         else if (q.Contains("文件") || q.Contains("传输") || q.Contains("共享") || q.Contains("剪贴"))
             ShowPage(3);
-        else if (q.Contains("快捷") || q.Contains("高级") || q.Contains("选项"))
-            ShowPage(1);
+        else if (q.Contains("快捷") || q.Contains("高级") || q.Contains("选项") || q.Contains("主题"))
+            ShowSettingsPage("advanced");
         else if (q.Contains("密钥") || q.Contains("安全"))
-            ShowPage(4);
+            ShowSettingsPage("secure");
         else if (q.Contains("程序") || q.Contains("脚本") || q.Contains("python"))
             ShowPage(8);
         else if (q.Contains("工具") || q.Contains("共享设备") || q.Contains("摄像头") || q.Contains("麦克风") || q.Contains("扬声器"))
             ShowPage(9);
         else if (q.Contains("日志") || q.Contains("错误"))
-            ShowPage(7);
+            ShowHelpPage("log");
         else if (q.Contains("关于") || q.Contains("版本"))
-            ShowPage(5);
+            ShowHelpPage("about");
         else if (q.Contains("帮助") || q.Contains("更新") || q.Contains("诊断") || q.Contains("修复"))
-            ShowPage(6);
+            ShowHelpPage("help");
         else if (q.Contains("布局") || q.Contains("基础"))
             ShowPage(0);
     }
@@ -3473,7 +3489,7 @@ internal void LogFilter_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!_logFilterReady) return;
         _logPageFromLatest = 0;
-        if (IsLoaded && PageLog.Visibility == Visibility.Visible)
+        if (IsLoaded && IsLogPageActive)
             RefreshLogPage();
     }
 internal void LogPrev_Click(object sender, RoutedEventArgs e)
@@ -3809,7 +3825,7 @@ internal void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArg
         return false;
     }
 
-    private static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools"];
+    private static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools", "Settings"];
 
     /// <summary>构建左侧 GalleryNav 条目（库控件，支持 Fluent/Expanded/Compact）。</summary>
     private void BuildNavItems()
@@ -3821,12 +3837,11 @@ internal void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArg
         ShellNav.Items.Add(GalleryNavEntry.Create("Basic", Loc.T("Nav.Basic"), Symbol.Home));
         ShellNav.Items.Add(GalleryNavEntry.Create("Network", Loc.T("Nav.Network"), Symbol.Network));
         ShellNav.Items.Add(GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Security", Loc.T("Nav.Security"), Symbol.Security));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Advanced", Loc.T("Nav.Advanced"), Symbol.Advanced));
         ShellNav.Items.Add(GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
         ShellNav.Items.Add(GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
-        ShellNav.Items.Add(GalleryNavEntry.Create("Log", Loc.T("Nav.Log"), Symbol.Log, footer: true));
-        ShellNav.Items.Add(GalleryNavEntry.Create("About", Loc.T("Btn.About"), Symbol.About, footer: true));
+        // 高级、安全已并入设置页（设置 > 高级 > 安全），侧栏只留「设置」，放在帮助上方
+        ShellNav.Items.Add(GalleryNavEntry.Create("Settings", Loc.T("Nav.Settings"), Symbol.Settings, footer: true));
+        // 日志、关于已并入帮助页（帮助 > 日志 > 关于），侧栏不再单列
         ShellNav.Items.Add(GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));
 
         if (string.IsNullOrEmpty(current) || Array.IndexOf(NavOrder, current) < 0)
@@ -3838,6 +3853,12 @@ internal void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArg
     {
         if (!IsLoaded) return;
         if (e.Entry.CyclesLayout) return;
+        // 侧栏「帮助」总是先回到帮助文本子页
+        if (string.Equals(e.Entry.Key, "Help", StringComparison.Ordinal))
+            _helpSubPage = "help";
+        // 侧栏「设置」默认进高级子页
+        if (string.Equals(e.Entry.Key, "Settings", StringComparison.Ordinal))
+            _settingsSubPage = "advanced";
 
         var index = Array.IndexOf(NavOrder, e.Entry.Key);
         if (index >= 0 && !_syncingNav)
@@ -3846,14 +3867,35 @@ internal void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArg
 
     private void ShowPage(int index)
     {
+        // 日志(7)、关于(5) 已并入帮助页：统一落到帮助页，用页内胶囊导航切子页
+        var wantsProgramLog = index == 7;
+        if (index == 5)
+        {
+            _helpSubPage = "about";
+            index = 6;
+        }
+        else if (index == 7)
+        {
+            _helpSubPage = "log";
+            index = 6;
+        }
+        // 高级(1)、安全(4) 已并入设置页：统一落到设置页，用页内胶囊导航切子页
+        else if (index == 1)
+        {
+            _settingsSubPage = "advanced";
+            index = 10;
+        }
+        else if (index == 4)
+        {
+            _settingsSubPage = "secure";
+            index = 10;
+        }
+
         PageBasic.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PageOptions.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
         PageNetwork.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         PageTransfer.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
-        PageSecurity.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
-        PageAbout.Visibility = index == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PageSettings.Visibility = index == 10 ? Visibility.Visible : Visibility.Collapsed;
         PageHelp.Visibility = index == 6 ? Visibility.Visible : Visibility.Collapsed;
-        PageLog.Visibility = index == 7 ? Visibility.Visible : Visibility.Collapsed;
         PagePrograms.Visibility = index == 8 ? Visibility.Visible : Visibility.Collapsed;
         PageTools.Visibility = index == 9 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -3867,13 +3909,14 @@ internal void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArg
 
         if (index == 3)
             Dispatcher.BeginInvoke(FitTransferListColumns, System.Windows.Threading.DispatcherPriority.Loaded);
-        else if (index == 5)
-            RefreshAboutPage();
         else if (index == 6)
-            ShowHelpDocument();
+            PageHelp.ShowHelpSubPage(_helpSubPage);
+        else if (index == 10)
+            PageSettings.ShowSettingsSubPage(_settingsSubPage);
         else if (index == 9)
             RefreshToolsPage();
-        else if (index == 7)
+
+        if (wantsProgramLog)
         {
             if (!_openProgramLog)
             {
@@ -3881,14 +3924,176 @@ internal void Matrix_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArg
                 _logProgramName = null;
             }
             _openProgramLog = false;
-            RefreshLogHint();
-            RefreshLogPage();
         }
-        else if (index == 8)
+        if (index == 8)
         {
             RefreshProgramsPage();
         }
     }
+
+    /// <summary>把「高级」「安全」两个页面挂进设置页的胶囊导航宿主（设置 &gt; 高级 &gt; 安全）。</summary>
+    private void MountSettingsSubPages()
+    {
+        // 子页自身的可见性由设置页宿主控制，这里先放开，避免仍被 XAML 的 Collapsed 挡住
+        PageOptions.Visibility = Visibility.Visible;
+        PageSecurity.Visibility = Visibility.Visible;
+        PageRoot.Children.Remove(PageOptions);
+        PageRoot.Children.Remove(PageSecurity);
+        PageSettings.MountSettingsSubPages(PageOptions, PageSecurity);
+    }
+
+    /// <summary>打开设置页并切到指定子页（advanced | secure）。</summary>
+    private void ShowSettingsPage(string subPage)
+    {
+        _settingsSubPage = subPage is "secure" ? "secure" : "advanced";
+        ShowPage(10);
+    }
+
+    private void EnsureSettingsBreadcrumb()
+    {
+        if (_settingsBreadcrumbWired || PageSettings.SettingsBreadcrumbHost == null) return;
+
+        PageSettings.SettingsBreadcrumbHost.Children.Clear();
+        PageSettings.SettingsBreadcrumbHost.Children.Add(_settingsBreadcrumb);
+        _settingsBreadcrumb.SegmentClicked += (_, e) =>
+        {
+            var id = e.Segment.Id;
+            ShowSettingsPage(id is "secure" ? "secure" : "advanced");
+        };
+        _settingsBreadcrumbWired = true;
+    }
+
+    private void RefreshSettingsBreadcrumb()
+    {
+        EnsureSettingsBreadcrumb();
+        if (!_settingsBreadcrumbWired) return;
+
+        var page = _settingsSubPage;
+        _settingsBreadcrumb.SetItems(
+        [
+            new BreadcrumbSegment
+            {
+                Id = "settings",
+                Title = Loc.T("Nav.Settings"),
+                IsActive = false,
+                IsClickable = false
+            },
+            new BreadcrumbSegment
+            {
+                Id = "advanced",
+                Title = Loc.T("Nav.Advanced"),
+                IsActive = page == "advanced",
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "secure",
+                Title = Loc.T("Nav.Security"),
+                IsActive = page == "secure",
+                IsClickable = true
+            }
+        ]);
+    }
+
+    /// <summary>设置页切换子页后由页视图回调：刷新面包屑与子页内容。</summary>
+    internal void OnSettingsSubPageShown(string subPage)
+    {
+        RefreshSettingsBreadcrumb();
+        if (subPage == "secure")
+        {
+            PageSecurity.SecurityKeyBox.IsRevealed = false;
+        }
+    }
+
+    /// <summary>当前是否停在设置页的「高级」子页。</summary>
+    private bool IsSettingsAdvancedActive => PageSettings.Visibility == Visibility.Visible && _settingsSubPage == "advanced";
+
+    /// <summary>把「日志」「关于」两个页面挂进帮助页的胶囊导航宿主（帮助 &gt; 日志 &gt; 关于）。</summary>
+    private void MountHelpSubPages()
+    {
+        // 子页自身的可见性由帮助页宿主控制，这里先放开，避免仍被 XAML 的 Collapsed 挡住
+        PageLog.Visibility = Visibility.Visible;
+        PageAbout.Visibility = Visibility.Visible;
+        PageRoot.Children.Remove(PageLog);
+        PageRoot.Children.Remove(PageAbout);
+        PageHelp.MountHelpSubPages(PageLog, PageAbout);
+    }
+
+    /// <summary>当前是否停在帮助页的「日志」子页（决定日志实时刷新/筛选是否重载列表）。</summary>
+    private bool IsLogPageActive => PageHelp.Visibility == Visibility.Visible && _helpSubPage == "log";
+
+    private void EnsureHelpBreadcrumb()
+    {
+        if (_helpBreadcrumbWired || PageHelp.HelpBreadcrumbHost == null) return;
+
+        PageHelp.HelpBreadcrumbHost.Children.Clear();
+        PageHelp.HelpBreadcrumbHost.Children.Add(_helpBreadcrumb);
+        _helpBreadcrumb.SegmentClicked += (_, e) =>
+        {
+            var id = e.Segment.Id;
+            ShowHelpPage(id is "log" or "about" ? id : "help");
+        };
+        _helpBreadcrumbWired = true;
+    }
+
+    private void RefreshHelpBreadcrumb()
+    {
+        EnsureHelpBreadcrumb();
+        if (!_helpBreadcrumbWired) return;
+
+        var page = _helpSubPage;
+        _helpBreadcrumb.SetItems(
+        [
+            new BreadcrumbSegment
+            {
+                Id = "help",
+                Title = Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""),
+                IsActive = page == "help",
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "log",
+                Title = Loc.T("Nav.Log"),
+                IsActive = page == "log",
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "about",
+                Title = Loc.T("Btn.About"),
+                IsActive = page == "about",
+                IsClickable = true
+            }
+        ]);
+    }
+
+    /// <summary>打开帮助页并切到指定子页（help | log | about）。</summary>
+    private void ShowHelpPage(string subPage)
+    {
+        _helpSubPage = subPage is "log" or "about" ? subPage : "help";
+        ShowPage(6);
+    }
+
+    /// <summary>帮助页切换子页后由页视图回调：刷新面包屑与子页内容。</summary>
+    internal void OnHelpSubPageShown(string subPage)
+    {
+        RefreshHelpBreadcrumb();
+        if (subPage == "log")
+        {
+            RefreshLogHint();
+            RefreshLogPage();
+        }
+        else if (subPage == "about")
+        {
+            RefreshAboutPage();
+        }
+        else
+        {
+            ShowHelpDocument();
+        }
+    }
+
 internal void SlotCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         var slot = FindSlotFromElement(sender as DependencyObject);
@@ -4308,7 +4513,7 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
         AppLog.Changed += () => Dispatcher.Invoke(() =>
         {
             // 仅在「实时」页增量追加，避免整表重绑闪烁回顶
-            if (PageLog.Visibility == Visibility.Visible && IsLogLiveMode())
+            if (IsLogPageActive && IsLogLiveMode())
                 RefreshLogPageLive();
         });
         PageLog.LogList.ItemsSource = _logItems;

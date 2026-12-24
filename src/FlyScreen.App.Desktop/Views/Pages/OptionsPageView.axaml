@@ -9,13 +9,14 @@
         xmlns:helpers="using:FlyScreen.DesktopUi.Helpers"
         xmlns:local="using:FlyScreen.DesktopUi"
         xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
-        IsVisible="False" RowDefinitions="Auto,Auto">
+        IsVisible="False" RowDefinitions="Auto,Auto" Margin="0,0,12,0">
 
-<Border Classes="card" Margin="0,0,0,12">
-  <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*"
-        VerticalAlignment="Top"
-        SizeChanged="OptionsFeatGrid_SizeChanged">
-    <StackPanel x:Name="FeatColumn" x:FieldModifier="public" Margin="0,0,8,0" Spacing="2">
+<!-- 功能 / 行为 / 穿边：三张独立卡片；宽屏三列，窄屏由 OptionsFeatGrid_SizeChanged 改为单列堆叠 -->
+<Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*" RowDefinitions="Auto"
+      VerticalAlignment="Top"
+      SizeChanged="OptionsFeatGrid_SizeChanged">
+  <Border x:Name="FeatCard" x:FieldModifier="public" Classes="card" Margin="0,0,4,12">
+    <StackPanel x:Name="FeatColumn" x:FieldModifier="public" Spacing="2">
       <ui:TextBlock x:Name="FeatTitleText" x:FieldModifier="public" Text="功能" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <ui:CheckBox x:Name="WrapMouseCheck" x:FieldModifier="public" Content="环形鼠标（首尾相连）"/>
       <ui:CheckBox x:Name="ShareClipboardCheck" x:FieldModifier="public" Content="共享剪贴板"/>
@@ -25,7 +26,9 @@
       <ui:CheckBox x:Name="SameSubnetCheck" x:FieldModifier="public" Content="仅同网段连接"/>
       <ui:CheckBox x:Name="ShowStatusCheck" x:FieldModifier="public" Content="显示状态消息"/>
     </StackPanel>
-    <StackPanel x:Name="BehColumn" x:FieldModifier="public" Grid.Column="1" Margin="4,0" Spacing="2">
+  </Border>
+  <Border x:Name="BehCard" x:FieldModifier="public" Grid.Column="1" Classes="card" Margin="4,0,4,12">
+    <StackPanel x:Name="BehColumn" x:FieldModifier="public" Spacing="2">
       <ui:TextBlock x:Name="BehTitleText" x:FieldModifier="public" Text="行为" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <ui:CheckBox x:Name="AutoStartCheck" x:FieldModifier="public" Content="开机自动启动并连接"/>
       <ui:CheckBox x:Name="BlockSaverCheck" x:FieldModifier="public" Content="阻止其他机器屏保"/>
@@ -41,7 +44,9 @@
       <ui:CheckBox x:Name="BlockCornerCheck" x:FieldModifier="public" Content="屏幕四角阻挡切换"/>
       <ui:CheckBox x:Name="EasyMouseCheck" x:FieldModifier="public" Content="轻松鼠标（移出边缘切换）"/>
     </StackPanel>
-    <StackPanel x:Name="EdgeCrossColumn" x:FieldModifier="public" Grid.Column="2" Margin="8,0,0,0" Spacing="2">
+  </Border>
+  <Border x:Name="EdgeCrossCard" x:FieldModifier="public" Grid.Column="2" Classes="card" Margin="4,0,0,12">
+    <StackPanel x:Name="EdgeCrossColumn" x:FieldModifier="public" Spacing="2">
       <ui:TextBlock x:Name="EdgeCrossTitleText" x:FieldModifier="public" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <RadioButton x:Name="EdgeCrossBarrierRadio" x:FieldModifier="public" Content="无障碍" GroupName="EdgeCross"
                    IsCheckedChanged="EdgeCrossMode_Changed" Click="EdgeCrossMode_Changed"/>
@@ -54,8 +59,8 @@
       <ui:TextBlock x:Name="EdgeCrossTipText" x:FieldModifier="public" Text="" TextWrapping="Wrap"
                  Foreground="{DynamicResource Muted}" FontSize="12"/>
     </StackPanel>
-  </Grid>
-</Border>
+  </Border>
+</Grid>
 <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto">
   <Border Classes="card">
     <StackPanel>

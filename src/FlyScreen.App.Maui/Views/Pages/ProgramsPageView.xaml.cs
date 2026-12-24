@@ -461,7 +461,7 @@ public partial class ProgramsPageView : Grid
             Grid.SetRow(Host!.PageOptions.HotkeyLockEntry, 3);
             Grid.SetColumn(Host!.PageOptions.HotkeyLockEntry, 1);
 
-            if (Host!.PageOptions.OptionsFeatGrid != null && Host!.PageOptions.FeatColumn != null && Host!.PageOptions.BehColumn != null && Host!.PageOptions.EdgeCrossColumn != null)
+            if (Host!.PageOptions.OptionsFeatGrid != null && Host!.PageOptions.FeatCard != null && Host!.PageOptions.BehCard != null && Host!.PageOptions.EdgeCrossCard != null)
             {
                 Host!.PageOptions.OptionsFeatGrid.ColumnDefinitions = new ColumnDefinitionCollection
                 {
@@ -473,17 +473,17 @@ public partial class ProgramsPageView : Grid
                     new(GridLength.Auto),
                     new(GridLength.Auto)
                 };
-                Host!.PageOptions.OptionsFeatGrid.RowSpacing = 12;
+                Host!.PageOptions.OptionsFeatGrid.RowSpacing = 10;
                 Host!.PageOptions.OptionsFeatGrid.ColumnSpacing = 0;
-                Grid.SetRow(Host!.PageOptions.FeatColumn, 0);
-                Grid.SetColumn(Host!.PageOptions.FeatColumn, 0);
-                Grid.SetColumnSpan(Host!.PageOptions.FeatColumn, 1);
-                Grid.SetRow(Host!.PageOptions.BehColumn, 1);
-                Grid.SetColumn(Host!.PageOptions.BehColumn, 0);
-                Grid.SetColumnSpan(Host!.PageOptions.BehColumn, 1);
-                Grid.SetRow(Host!.PageOptions.EdgeCrossColumn, 2);
-                Grid.SetColumn(Host!.PageOptions.EdgeCrossColumn, 0);
-                Grid.SetColumnSpan(Host!.PageOptions.EdgeCrossColumn, 1);
+                Grid.SetRow(Host!.PageOptions.FeatCard, 0);
+                Grid.SetColumn(Host!.PageOptions.FeatCard, 0);
+                Grid.SetColumnSpan(Host!.PageOptions.FeatCard, 1);
+                Grid.SetRow(Host!.PageOptions.BehCard, 1);
+                Grid.SetColumn(Host!.PageOptions.BehCard, 0);
+                Grid.SetColumnSpan(Host!.PageOptions.BehCard, 1);
+                Grid.SetRow(Host!.PageOptions.EdgeCrossCard, 2);
+                Grid.SetColumn(Host!.PageOptions.EdgeCrossCard, 0);
+                Grid.SetColumnSpan(Host!.PageOptions.EdgeCrossCard, 1);
             }
         }
         else
@@ -535,7 +535,7 @@ public partial class ProgramsPageView : Grid
             Grid.SetRow(Host!.PageOptions.HotkeyLockEntry, 1);
             Grid.SetColumn(Host!.PageOptions.HotkeyLockEntry, 4);
 
-            if (Host!.PageOptions.OptionsFeatGrid != null && Host!.PageOptions.FeatColumn != null && Host!.PageOptions.BehColumn != null && Host!.PageOptions.EdgeCrossColumn != null)
+            if (Host!.PageOptions.OptionsFeatGrid != null && Host!.PageOptions.FeatCard != null && Host!.PageOptions.BehCard != null && Host!.PageOptions.EdgeCrossCard != null)
             {
                 Host!.PageOptions.OptionsFeatGrid.ColumnDefinitions = new ColumnDefinitionCollection
                 {
@@ -548,16 +548,16 @@ public partial class ProgramsPageView : Grid
                     new(GridLength.Auto)
                 };
                 Host!.PageOptions.OptionsFeatGrid.RowSpacing = 10;
-                Host!.PageOptions.OptionsFeatGrid.ColumnSpacing = 12;
-                Grid.SetRow(Host!.PageOptions.FeatColumn, 0);
-                Grid.SetColumn(Host!.PageOptions.FeatColumn, 0);
-                Grid.SetColumnSpan(Host!.PageOptions.FeatColumn, 1);
-                Grid.SetRow(Host!.PageOptions.BehColumn, 0);
-                Grid.SetColumn(Host!.PageOptions.BehColumn, 1);
-                Grid.SetColumnSpan(Host!.PageOptions.BehColumn, 1);
-                Grid.SetRow(Host!.PageOptions.EdgeCrossColumn, 0);
-                Grid.SetColumn(Host!.PageOptions.EdgeCrossColumn, 2);
-                Grid.SetColumnSpan(Host!.PageOptions.EdgeCrossColumn, 1);
+                Host!.PageOptions.OptionsFeatGrid.ColumnSpacing = 10;
+                Grid.SetRow(Host!.PageOptions.FeatCard, 0);
+                Grid.SetColumn(Host!.PageOptions.FeatCard, 0);
+                Grid.SetColumnSpan(Host!.PageOptions.FeatCard, 1);
+                Grid.SetRow(Host!.PageOptions.BehCard, 0);
+                Grid.SetColumn(Host!.PageOptions.BehCard, 1);
+                Grid.SetColumnSpan(Host!.PageOptions.BehCard, 1);
+                Grid.SetRow(Host!.PageOptions.EdgeCrossCard, 0);
+                Grid.SetColumn(Host!.PageOptions.EdgeCrossCard, 2);
+                Grid.SetColumnSpan(Host!.PageOptions.EdgeCrossCard, 1);
             }
         }
     }

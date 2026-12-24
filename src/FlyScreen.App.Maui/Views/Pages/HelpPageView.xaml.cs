@@ -17,6 +17,57 @@ public partial class HelpPageView : Grid
         InitializeComponent();
     }
     private MainPage? Host => this.FindMainPage();
+
+    // ---- 帮助页内的胶囊导航子页（帮助 / 日志 / 关于）----
+    private bool _subPagesMounted;
+
+    internal string HelpSubPage { get; private set; } = "help";
+
+    /// <summary>把日志、关于两个页视图挂进本页宿主（各只挂一次）。</summary>
+    internal void MountHelpSubPages(View logPage, View aboutPage)
+    {
+        if (_subPagesMounted) return;
+        // 子页自身的 IsVisible 由宿主 ContentView 统一控制，这里先放开，避免挂进来仍被 XAML 的 IsVisible=False 挡住
+        logPage.IsVisible = true;
+        aboutPage.IsVisible = true;
+        HelpLogHost.Content = logPage;
+        HelpAboutHost.Content = aboutPage;
+        _subPagesMounted = true;
+        ApplyHelpSubPageChrome();
+    }
+
+    /// <summary>切换帮助页内的子页：help（帮助文本）/ log（日志）/ about（关于）。</summary>
+    internal void ShowHelpSubPage(string page)
+    {
+        HelpSubPage = page is "log" or "about" ? page : "help";
+        ApplyHelpSubPageChrome();
+
+        var host = Host;
+        if (host == null) return;
+
+        host.RefreshHelpBreadcrumb();
+        if (HelpSubPage == "log")
+        {
+            host.PageLog.RefreshLogHint();
+            host.PageLog.RefreshLogPage();
+        }
+        else if (HelpSubPage == "about")
+        {
+            host.PageAbout.RefreshAboutPage();
+        }
+        else
+        {
+            ShowHelpDocument();
+        }
+    }
+
+    private void ApplyHelpSubPageChrome()
+    {
+        HelpDocPanel.IsVisible = HelpSubPage == "help";
+        HelpLogHost.IsVisible = HelpSubPage == "log";
+        HelpAboutHost.IsVisible = HelpSubPage == "about";
+    }
+
     internal void ShowHelpDocument()
     {
         HelpUpdateProgressBar.IsVisible = false;

@@ -59,7 +59,10 @@
 
             <!-- 主内容：宽屏左侧留白给固定侧栏；窄屏全宽 -->
             <Grid x:Name="MainPane" x:FieldModifier="public" Grid.Row="1" Padding="16" RowDefinitions="*,Auto">
-                <Grid Grid.Row="0">
+                <!-- 页面滚动容器：高度充足时内容正好铺满（不出滚动条），低于阈值时按阈值高度出滚动条 -->
+                <ScrollView x:Name="PageScroll" x:FieldModifier="public" Grid.Row="0" Orientation="Vertical"
+                            VerticalScrollBarVisibility="Never">
+                <Grid x:Name="PageHost" x:FieldModifier="public" RowDefinitions="*">
                     <!-- ===== 安全（独立页）：生成密钥在标题工具栏，输入框窄屏不被挤裁 ===== -->
                     <pages:SecurityPageView x:Name="PageSecurity" x:FieldModifier="public" IsVisible="False" />
 
@@ -89,7 +92,11 @@
 
                     <!-- ===== 帮助：工具栏 + 内容区 ===== -->
                     <pages:HelpPageView x:Name="PageHelp" x:FieldModifier="public" IsVisible="False" />
+
+                    <!-- ===== 设置：胶囊导航（高级 / 安全），两个原子页运行时挂入 ===== -->
+                    <pages:SettingsPageView x:Name="PageSettings" x:FieldModifier="public" IsVisible="False" />
                 </Grid>
+                </ScrollView>
 
                 <!-- 底部：右侧按钮始终单行；左侧状态吃剩余宽度并截断 -->
                 <Grid x:Name="FooterBar" x:FieldModifier="public" Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
@@ -97,9 +104,11 @@
                         <ui:TextBlock x:Name="PlatformLabel" x:FieldModifier="public" TextColor="{DynamicResource Muted}" FontSize="10"
                            LineBreakMode="TailTruncation" MaxLines="1"
                            HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
-                        <ui:TextBlock x:Name="StatusLabel" x:FieldModifier="public" Text="就绪" TextColor="{DynamicResource Muted}" FontSize="10"
-                           LineBreakMode="TailTruncation" MaxLines="1"
-                           HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <!-- 状态消息：用控件库「滚动块」呈现，宽度不够时循环滚动，不再截断 -->
+                        <ui:MarqueeBlock x:Name="StatusMarquee" x:FieldModifier="public" Text="就绪"
+                           TextColor="{DynamicResource Muted}" FontSize="10"
+                           ShowBorder="False" CornerRadius="0" Background="Transparent" Speed="40"
+                           HorizontalOptions="Fill" />
                     </VerticalStackLayout>
                     <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center"
                                        HorizontalOptions="End">

@@ -443,7 +443,7 @@ public partial class LogPageView : Grid
     {
         if (!_logFilterReady) return;
         _logPageFromLatest = 0;
-        if (IsVisible)
+        if (Host?.IsHelpLogActive == true)
             RefreshLogPage();
     }
 

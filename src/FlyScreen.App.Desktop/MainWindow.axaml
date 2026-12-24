@@ -469,7 +469,7 @@
       <Grid Grid.Row="0">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                     BringIntoViewOnFocusChange="False">
-        <Panel MinHeight="420">
+        <Panel x:Name="PageRoot" MinHeight="420">
           <!-- 安全（独立页）：生成密钥在标题工具栏，输入框窄屏不被挤裁 -->
           <pages:SecurityPageView x:Name="PageSecurity" IsVisible="False" />
 
@@ -496,6 +496,9 @@
 
           <!-- 帮助：工具栏 + 内容区 -->
           <pages:HelpPageView x:Name="PageHelp" IsVisible="False" />
+
+          <!-- ===== 设置（胶囊导航：高级 / 安全） ===== -->
+          <pages:SettingsPageView x:Name="PageSettings" IsVisible="False" />
         </Panel>
       </ScrollViewer>
 
@@ -503,7 +506,7 @@
           <pages:ToolsPageView x:Name="PageTools" IsVisible="False" />
       </Grid>
 
-      <!-- 底部：先 Dock 右侧按钮（始终单行），左侧状态吃剩余宽度并截断 -->
+      <!-- 底部：先 Dock 右侧按钮（始终单行），左侧状态吃剩余宽度 -->
       <DockPanel Grid.Row="1" Margin="0,12,0,0" LastChildFill="True" MinHeight="40">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8"
                         VerticalAlignment="Center" HorizontalAlignment="Right">
@@ -515,11 +518,17 @@
           <ui:TextBlock x:Name="PlatformStatusText" Foreground="{DynamicResource Muted}" FontSize="10"
                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                      HorizontalAlignment="Stretch" TextAlignment="Left"/>
-          <ui:TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="10"
-                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                     HorizontalAlignment="Stretch" TextAlignment="Left"
-                     ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                     Text="就绪"/>
+          <!-- 状态消息：用控件库「滚动块」呈现，宽度不够时循环滚动，不再截断 -->
+          <ui:MarqueeBlock x:Name="StatusMarquee" ShowBorder="False" CornerRadius="0" Background="Transparent"
+                     Speed="40" HorizontalAlignment="Stretch" ClipToBounds="True">
+            <ui:MarqueeBlock.Content>
+            <ui:TextBlock x:Name="StatusText" Foreground="{DynamicResource Muted}" FontSize="10"
+                       TextWrapping="NoWrap"
+                       HorizontalAlignment="Left" TextAlignment="Left"
+                       ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                       Text="就绪"/>
+            </ui:MarqueeBlock.Content>
+          </ui:MarqueeBlock>
         </StackPanel>
       </DockPanel>
     </Grid>

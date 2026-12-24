@@ -142,8 +142,10 @@ internal sealed class PageNavigator
         _owner.PageHelp.HelpDocBtn.Text = Loc.T("Help.ShowDoc");
         _owner.PageHelp.RefreshHelpToolbarLabels();
         _owner.PageAbout.RefreshAboutPage();
+        _owner.RefreshHelpBreadcrumb();
+        _owner.RefreshSettingsBreadcrumb();
         if (_owner.PageHelp.IsVisible)
-            _owner.PageHelp.ShowHelpDocument();
+            _owner.PageHelp.ShowHelpSubPage(_owner._helpSubPage);
         _owner.ApplyBtn.Text = Loc.T("Btn.Apply");
         _owner.ExitBtn.Text = Loc.T("Btn.Exit");
         _owner.TrayBtn.Text = _owner._host.Platform.SupportsTray ? Loc.T("Btn.HideTray") : "后台运行";
@@ -303,17 +305,39 @@ internal sealed class PageNavigator
     }
     internal void ShowPage(int index)
     {
+        // 日志(7)、关于(5) 已并入帮助页：统一落到帮助页，用页内胶囊导航切子页
+        var wantsProgramLog = index == 7;
+        if (index == 5)
+        {
+            _owner._helpSubPage = "about";
+            index = 6;
+        }
+        else if (index == 7)
+        {
+            _owner._helpSubPage = "log";
+            index = 6;
+        }
+        else if (index == 1)
+        {
+            // 高级已并入设置页
+            _owner._settingsSubPage = "advanced";
+            index = 10;
+        }
+        else if (index == 4)
+        {
+            // 安全已并入设置页
+            _owner._settingsSubPage = "secure";
+            index = 10;
+        }
+
         _owner._pageIndex = index;
         _owner.PageBasic.IsVisible = index == 0;
-        _owner.PageOptions.IsVisible = index == 1;
         _owner.PageNetwork.IsVisible = index == 2;
         _owner.PageTransfer.IsVisible = index == 3;
-        _owner.PageSecurity.IsVisible = index == 4;
-        _owner.PageAbout.IsVisible = index == 5;
         _owner.PageHelp.IsVisible = index == 6;
-        _owner.PageLog.IsVisible = index == 7;
         _owner.PagePrograms.IsVisible = index == 8;
         _owner.PageTools.IsVisible = index == 9;
+        _owner.PageSettings.IsVisible = index == 10;
         if (index == 3)
         {
             _owner.PageBasic.ApplyXferToolbarLabels(_owner._compactLayout || _owner.Width > 0 && _owner.Width < 640);
@@ -326,43 +350,20 @@ internal sealed class PageNavigator
         }
         catch { /* ignore */ }
         // 首次显示高级页时 Android RadioButton 可能仍是 Material 深色底，显式刷一遍
-        if (index == 1)
+        if (index == 10)
+            _owner.PageSettings.ShowSettingsSubPage(_owner._settingsSubPage);
+
+        if (wantsProgramLog && !_owner._openProgramLog)
         {
-            _owner.PageOptions.RefreshOptionsRadioChrome();
-            _owner.PageTransfer.SyncA11yInjectCheck();
-            _owner.PageOptions.EnsureOptionsScrollPolicy();
-            _owner.PageOptions.RelayoutOptionsPage();
-            _owner.Dispatcher.Dispatch(() =>
-            {
-                _owner.PageOptions.RelayoutOptionsPage();
-                _owner.PageOptions.UpdateOptionsScrollPolicy();
-                _owner.PageOptions.ScrollOptionsToTop();
-            });
-            // 焦点落到页内控件时 WinUI 会把滚动位置带到该控件，延迟再归零两次
-            foreach (var ms in new[] { 200, 450 })
-            {
-                var delay = ms;
-                _owner.Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(delay), () =>
-                {
-                    if (_owner.PageOptions.IsVisible) _owner.PageOptions.ScrollOptionsToTop();
-                });
-            }
+            // 从程序页跳「看日志」到某程序：保留记录的 programId；普通进日志页则清空过滤
+            _owner.PageLog._logProgramId = null;
+            _owner.PageLog._logProgramName = null;
         }
-        if (index == 5)
-            _owner.PageAbout.RefreshAboutPage();
-        else if (index == 6)
-            _owner.PageHelp.ShowHelpDocument();
-        else if (index == 7)
-        {
-            if (!_owner._openProgramLog)
-            {
-                _owner.PageLog._logProgramId = null;
-                _owner.PageLog._logProgramName = null;
-            }
+        if (wantsProgramLog)
             _owner._openProgramLog = false;
-            _owner.PageLog.RefreshLogHint();
-            _owner.PageLog.RefreshLogPage();
-        }
+
+        if (index == 6)
+            _owner.PageHelp.ShowHelpSubPage(_owner._helpSubPage);
         else if (index == 8)
             _owner.PageLog.RefreshProgramsPage();
         else if (index == 9)
@@ -386,16 +387,16 @@ internal sealed class PageNavigator
         if (string.IsNullOrEmpty(q)) return;
         if (q.Contains("传输") || q.Contains("文件") || q.Contains("共享")) ShowPage(3);
         else if (q.Contains("网络") || q.Contains("发现") || q.Contains("网卡") || q.Contains("端口")) ShowPage(2);
-        else if (q.Contains("高级") || q.Contains("热键") || q.Contains("选项") || q.Contains("主题")) ShowPage(1);
-        else if (q.Contains("密钥") || q.Contains("安全")) ShowPage(4);
+        else if (q.Contains("高级") || q.Contains("热键") || q.Contains("选项") || q.Contains("主题")) ShowSettingsPage("advanced");
+        else if (q.Contains("密钥") || q.Contains("安全")) ShowSettingsPage("secure");
         else if (q.Contains("程序") || q.Contains("脚本") || q.Contains("python")) ShowPage(8);
         else if (q.Contains("工具") || q.Contains("共享设备") || q.Contains("摄像头") || q.Contains("麦克风") || q.Contains("扬声器")) ShowPage(9);
-        else if (q.Contains("日志") || q.Contains("错误")) ShowPage(7);
-        else if (q.Contains("关于") || q.Contains("版本")) ShowPage(5);
-        else if (q.Contains("帮助") || q.Contains("更新") || q.Contains("诊断") || q.Contains("修复")) ShowPage(6);
+        else if (q.Contains("日志") || q.Contains("错误")) ShowHelpPage("log");
+        else if (q.Contains("关于") || q.Contains("版本")) ShowHelpPage("about");
+        else if (q.Contains("帮助") || q.Contains("更新") || q.Contains("诊断") || q.Contains("修复")) ShowHelpPage("help");
         else if (q.Contains("布局") || q.Contains("基础")) ShowPage(0);
     }
-    internal static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools"];
+    internal static readonly string[] NavOrder = ["Basic", "Advanced", "Network", "Share", "Security", "About", "Help", "Log", "Programs", "Tools", "Settings"];
     /// <summary>构建左侧 GalleryNav 条目（控件库，支持 Fluent/Expanded/Compact）。</summary>
     internal void BuildNavItems()
     {
@@ -405,12 +406,11 @@ internal sealed class PageNavigator
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Basic", Loc.T("Nav.Basic"), Symbol.Home));
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Network", Loc.T("Nav.Network"), Symbol.Network));
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
-        _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Security", Loc.T("Nav.Security"), Symbol.Security));
-        _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Advanced", Loc.T("Nav.Advanced"), Symbol.Advanced));
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
-        _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Log", Loc.T("Nav.Log"), Symbol.Log, footer: true));
-        _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("About", Loc.T("Btn.About"), Symbol.About, footer: true));
+        // 高级、安全已并入设置页（设置 > 高级 > 安全），侧栏只留「设置」，放在帮助上方
+        _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Settings", Loc.T("Nav.Settings"), Symbol.Settings, footer: true));
+        // 日志、关于已并入帮助页（帮助 > 日志 > 关于），侧栏不再单列
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));
         if (string.IsNullOrEmpty(current) || Array.IndexOf(NavOrder, current) < 0)
             current = "Basic";
@@ -419,9 +419,29 @@ internal sealed class PageNavigator
     internal void ShellNav_ItemInvoked(object? sender, FlyScreen.Ui.Navigation.GalleryNavItemEventArgs e)
     {
         if (e.Entry.CyclesLayout) return;
+        // 侧栏「帮助」总是先回到帮助文本子页
+        if (string.Equals(e.Entry.Key, "Help", StringComparison.Ordinal))
+            _owner._helpSubPage = "help";
+        // 侧栏「设置」默认进高级子页
+        if (string.Equals(e.Entry.Key, "Settings", StringComparison.Ordinal))
+            _owner._settingsSubPage = "advanced";
         var index = Array.IndexOf(NavOrder, e.Entry.Key);
         if (index >= 0)
             ShowPage(index);
+    }
+
+    /// <summary>打开设置页并切到指定子页（advanced | secure）。</summary>
+    internal void ShowSettingsPage(string subPage)
+    {
+        _owner._settingsSubPage = subPage is "secure" ? "secure" : "advanced";
+        ShowPage(10);
+    }
+
+    /// <summary>打开帮助页并切到指定子页（help | log | about）。</summary>
+    internal void ShowHelpPage(string subPage)
+    {
+        _owner._helpSubPage = subPage is "log" or "about" ? subPage : "help";
+        ShowPage(6);
     }
     internal void Nav_Clicked(object? sender, EventArgs e)
     {
@@ -429,13 +449,14 @@ internal sealed class PageNavigator
         switch (key)
         {
             case "basic": ShowPage(0); break;
-            case "advanced": ShowPage(1); break;
+            case "advanced": ShowSettingsPage("advanced"); break;
             case "network": ShowPage(2); break;
             case "share": ShowPage(3); break;
-            case "security": ShowPage(4); break;
-            case "about": ShowPage(5); break;
-            case "help": ShowPage(6); break;
-            case "log": ShowPage(7); break;
+            case "security": ShowSettingsPage("secure"); break;
+            case "settings": ShowSettingsPage(_owner._settingsSubPage); break;
+            case "about": ShowHelpPage("about"); break;
+            case "help": ShowHelpPage("help"); break;
+            case "log": ShowHelpPage("log"); break;
             case "programs": ShowPage(8); break;
             case "tools": ShowPage(9); break;
         }

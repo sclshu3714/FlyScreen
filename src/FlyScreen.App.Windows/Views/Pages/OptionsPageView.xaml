@@ -14,10 +14,9 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <ui:Card Margin="0,0,0,12">
-            <!-- 宽屏三列；窄屏由 OptionsFeatGrid_SizeChanged 改为单列堆叠；* 行撑满剩余高度 -->
-            <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" SizeChanged="OptionsFeatGrid_SizeChanged"
-                  VerticalAlignment="Top">
+        <!-- 功能 / 行为 / 穿边：三张独立卡片；宽屏三列，窄屏由 OptionsFeatGrid_SizeChanged 改为单列堆叠 -->
+        <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" SizeChanged="OptionsFeatGrid_SizeChanged"
+              VerticalAlignment="Top">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
@@ -26,7 +25,8 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <StackPanel x:Name="FeatColumn" x:FieldModifier="public" Margin="0,0,10,0">
+                <ui:Card x:Name="FeatCard" x:FieldModifier="public" Margin="0,0,5,12">
+                <StackPanel x:Name="FeatColumn" x:FieldModifier="public">
                     <ui:TextBlock x:Name="FeatTitleText" x:FieldModifier="public" Text="功能" FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <ui:CheckBox x:Name="WrapMouseCheck" x:FieldModifier="public" Content="环形鼠标（首尾相连）"
               ToolTip="布局最左与最右（或最上与最下）首尾相连：鼠标从一侧移出可绕到另一侧有电脑的槽位。仅相邻槽位有电脑时才会切换。"/>
@@ -43,7 +43,9 @@
                     <ui:CheckBox x:Name="ShowStatusCheck" x:FieldModifier="public" Content="显示状态消息"
               ToolTip="在窗口底部显示连接、传输等状态提示信息。"/>
                 </StackPanel>
-                <StackPanel x:Name="BehColumn" x:FieldModifier="public" Grid.Column="1" Margin="5,0">
+                </ui:Card>
+                <ui:Card x:Name="BehCard" x:FieldModifier="public" Grid.Column="1" Margin="5,0,5,12">
+                <StackPanel x:Name="BehColumn" x:FieldModifier="public">
                     <ui:TextBlock x:Name="BehTitleText" x:FieldModifier="public" Text="行为" FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <ui:CheckBox x:Name="AutoStartCheck" x:FieldModifier="public" Content="开机自动启动并连接"
               ToolTip="开机即由「玄鸟·守护」服务启动并监听（登录前就在线，可远程查看登录界面）；登录后自动切换为你自己的实例。"/>
@@ -65,7 +67,9 @@
                     <ui:CheckBox x:Name="EasyMouseCheck" x:FieldModifier="public" Content="轻松鼠标（移出边缘切换）"
               ToolTip="启用后，将鼠标移出屏幕边缘即可切换到布局中相邻的电脑。"/>
                 </StackPanel>
-                <StackPanel x:Name="EdgeCrossColumn" x:FieldModifier="public" Grid.Column="2" Margin="10,0,0,0">
+                </ui:Card>
+                <ui:Card x:Name="EdgeCrossCard" x:FieldModifier="public" Grid.Column="2" Margin="5,0,0,12">
+                <StackPanel x:Name="EdgeCrossColumn" x:FieldModifier="public">
                     <ui:TextBlock x:Name="EdgeCrossTitleText" x:FieldModifier="public" Text="穿边模式" FontWeight="SemiBold" Margin="0,0,0,8"/>
                     <RadioButton x:Name="EdgeCrossBarrierRadio" x:FieldModifier="public" Content="无障碍" GroupName="EdgeCross"
                                  Margin="0,0,0,4" Checked="EdgeCrossMode_Changed"/>
@@ -78,8 +82,8 @@
                     <ui:TextBlock x:Name="EdgeCrossTipText" x:FieldModifier="public" Text="" TextWrapping="Wrap"
                                Foreground="{DynamicResource Muted}" FontSize="12"/>
                 </StackPanel>
+                </ui:Card>
             </Grid>
-        </ui:Card>
         <!-- 自上而下：键盘快捷键（全宽）→ 游戏设置（全宽）→ 系统设置（窄卡，左对齐） -->
         <Grid Grid.Row="1">
             <Grid.RowDefinitions>

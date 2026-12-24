@@ -15,6 +15,7 @@ using FlyScreen.Services.ScreenExtend;
 using FlyScreen.Ui.Icons;
 using System.Collections.ObjectModel;
 using MauiUiProfile = FlyScreen.AppMaui.Helpers.MauiUiProfile;
+using BreadcrumbSegment = FlyScreen.Ui.Navigation.CapsuleBreadcrumbSegment;
 
 namespace FlyScreen.AppMaui;
 
@@ -27,7 +28,15 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     internal readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
     internal string _networkSubPage = "conn"; // conn | devices | history
     internal int _discoveryRefreshQueued;
-    internal readonly FlyBreadcrumbBar _networkBreadcrumb = new();
+    internal readonly FlyBreadcrumbBar _networkBreadcrumb = new() { ChipWidthChars = 4, ShowIdleStroke = false };
+    /// <summary>帮助页内的胶囊导航（帮助 / 日志 / 关于），日志与关于已并入帮助页。</summary>
+    internal readonly FlyBreadcrumbBar _helpBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    internal string _helpSubPage = "help"; // help | log | about
+    internal bool _helpBreadcrumbWired;
+    /// <summary>设置页内的胶囊导航（高级 / 安全），两页已并入设置页。</summary>
+    internal readonly FlyBreadcrumbBar _settingsBreadcrumb = new() { Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Dot, ChipWidthChars = 4, ShowIdleStroke = false };
+    internal string _settingsSubPage = "advanced"; // advanced | secure
+    internal bool _settingsBreadcrumbWired;
     /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
     internal bool _networkBreadcrumbWired;
     internal int _pageIndex;
@@ -104,9 +113,16 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
             DeviceInfo.Platform == DevicePlatform.Android
             && (DeviceInfo.Idiom == DeviceIdiom.Phone || DeviceInfo.Idiom == DeviceIdiom.Tablet);
         PageOptions.AutoStartCheck.IsEnabled = _host.Platform.SupportsAutoStart;
+        // 日志、关于并进帮助页：由页内胶囊导航切换，侧栏不再单列
+        MountHelpSubPages();
+        // 高级、安全并进设置页：由页内胶囊导航切换，侧栏不再单列
+        MountSettingsSubPages();
         ShellNav.ItemInvoked += Nav.ShellNav_ItemInvoked;
         Loaded += PageTransfer.OnLoaded;
         SizeChanged += PageTransfer.OnPageSizeChanged;
+        // 内容区高度自适应：高度充足时铺满，不足时按阈值出滚动条（横屏/小窗）
+        PageScroll.SizeChanged += (_, _) => ApplyPageContentHeight();
+        Loaded += (_, _) => ApplyPageContentHeight();
         Unloaded += OnUnloaded;
 #if ANDROID
         TrayBubbleMenu.HandlerChanged += (_, _) => ArmPhoneBubbleMenu();
@@ -114,9 +130,181 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
 #endif
     }
 
+    /// <summary>
+    /// 页面内容区最低可读高度（dip）。可视高度低于它时（手机横屏、小窗）按此高度撑开内容并显示滚动条；
+    /// 高于它时内容高度正好等于可视高度——不出滚动条，页面内控件按星号行自动填满。
+    /// </summary>
+    internal const double PageContentMinHeight = 420;
+
+    /// <summary>把「日志」「关于」两个页面挂进帮助页的胶囊导航宿主（帮助 &gt; 日志 &gt; 关于）。</summary>
+    private void MountHelpSubPages()
+    {
+        PageHost.Children.Remove(PageLog);
+        PageHost.Children.Remove(PageAbout);
+        PageHelp.MountHelpSubPages(PageLog, PageAbout);
+    }
+
+    /// <summary>把「高级」「安全」两个页面挂进设置页的胶囊导航宿主（设置 &gt; 高级 &gt; 安全）。</summary>
+    private void MountSettingsSubPages()
+    {
+        PageHost.Children.Remove(PageOptions);
+        PageHost.Children.Remove(PageSecurity);
+        PageSettings.MountSettingsSubPages(PageOptions, PageSecurity);
+    }
+
+    internal void EnsureSettingsBreadcrumb()
+    {
+        if (_settingsBreadcrumbWired || PageSettings.SettingsBreadcrumbHost == null)
+            return;
+
+        PageSettings.SettingsBreadcrumbHost.Children.Clear();
+        PageSettings.SettingsBreadcrumbHost.Children.Add(_settingsBreadcrumb);
+        _settingsBreadcrumb.SegmentClicked += (_, e) =>
+        {
+            var id = e.Segment.Id;
+            Nav.ShowSettingsPage(id is "secure" ? "secure" : "advanced");
+        };
+        _settingsBreadcrumbWired = true;
+    }
+
+    internal void RefreshSettingsBreadcrumb()
+    {
+        EnsureSettingsBreadcrumb();
+        if (!_settingsBreadcrumbWired)
+            return;
+
+        var page = _settingsSubPage;
+        _settingsBreadcrumb.SetItems(
+        [
+            new BreadcrumbSegment
+            {
+                Id = "settings",
+                Title = Loc.T("Nav.Settings"),
+                IsActive = false,
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "advanced",
+                Title = Loc.T("Nav.Advanced"),
+                IsActive = page == "advanced",
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "secure",
+                Title = Loc.T("Nav.Security"),
+                IsActive = page == "secure",
+                IsClickable = true
+            }
+        ]);
+    }
+
+    /// <summary>设置页切换子页后由页视图回调：刷新面包屑与子页内容。</summary>
+    internal void OnSettingsSubPageShown(string subPage)
+    {
+        RefreshSettingsBreadcrumb();
+        if (subPage == "secure")
+        {
+            PageSecurity.KeyEntry.IsRevealed = false;
+            return;
+        }
+
+        // 高级页：首次显示刷一遍 Android 单选底，再补布局与滚动归零
+        PageOptions.RefreshOptionsRadioChrome();
+        PageTransfer.SyncA11yInjectCheck();
+        PageOptions.EnsureOptionsScrollPolicy();
+        PageOptions.RelayoutOptionsPage();
+        Dispatcher.Dispatch(() =>
+        {
+            PageOptions.RelayoutOptionsPage();
+            PageOptions.UpdateOptionsScrollPolicy();
+            PageOptions.ScrollOptionsToTop();
+        });
+        foreach (var ms in new[] { 200, 450 })
+        {
+            var delay = ms;
+            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(delay), () =>
+            {
+                if (IsSettingsAdvancedActive) PageOptions.ScrollOptionsToTop();
+            });
+        }
+    }
+
+    /// <summary>当前是否停在设置页的「高级」子页。</summary>
+    internal bool IsSettingsAdvancedActive => PageSettings.IsVisible && _settingsSubPage == "advanced";
+
+    /// <summary>当前是否停在帮助页的「日志」子页（决定日志实时刷新是否追加）。</summary>
+    internal bool IsHelpLogActive => PageHelp.IsVisible && _helpSubPage == "log";
+
+    internal void EnsureHelpBreadcrumb()    {
+        if (_helpBreadcrumbWired || PageHelp.HelpBreadcrumbHost == null)
+            return;
+
+        PageHelp.HelpBreadcrumbHost.Children.Clear();
+        PageHelp.HelpBreadcrumbHost.Children.Add(_helpBreadcrumb);
+        _helpBreadcrumb.SegmentClicked += (_, e) =>
+        {
+            var id = e.Segment.Id;
+            Nav.ShowHelpPage(id is "log" or "about" ? id : "help");
+        };
+        _helpBreadcrumbWired = true;
+    }
+
+    internal void RefreshHelpBreadcrumb()
+    {
+        EnsureHelpBreadcrumb();
+        if (!_helpBreadcrumbWired)
+            return;
+
+        var page = _helpSubPage;
+        _helpBreadcrumb.SetItems(
+        [
+            new BreadcrumbSegment
+            {
+                Id = "help",
+                Title = Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""),
+                IsActive = page == "help",
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "log",
+                Title = Loc.T("Nav.Log"),
+                IsActive = page == "log",
+                IsClickable = true
+            },
+            new BreadcrumbSegment
+            {
+                Id = "about",
+                Title = Loc.T("Btn.About"),
+                IsActive = page == "about",
+                IsClickable = true
+            }
+        ]);
+    }
+
+    internal void ApplyPageContentHeight()
+    {
+        var avail = PageScroll?.Height ?? 0;
+        if (avail <= 1)
+            return;
+
+        var compact = avail < PageContentMinHeight;
+        var target = compact ? PageContentMinHeight : avail;
+        if (Math.Abs(PageHost.HeightRequest - target) > 0.5)
+            PageHost.HeightRequest = target;
+
+        var bar = compact ? ScrollBarVisibility.Always : ScrollBarVisibility.Never;
+        if (PageScroll.VerticalScrollBarVisibility != bar)
+            PageScroll.VerticalScrollBarVisibility = bar;
+
+        if (!compact && PageScroll.ScrollY > 0.5)
+            _ = PageScroll.ScrollToAsync(0, 0, false);
+    }
+
 #if ANDROID
     private PhoneTrayBubble? _phoneTray;
-
     protected override void OnAppearing()
     {
         base.OnAppearing();
@@ -291,7 +479,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         try { _host.Connections.RefreshDiscoveryProbeHosts(); } catch { /* ignore */ }
     }
 
-    void IConnectionConfigHost.SetStatus(string text) => StatusLabel.Text = text;
+    void IConnectionConfigHost.SetStatus(string text) => StatusMarquee.Text = text;
 
     void IConnectionConfigHost.Post(Action action) => Dispatcher.Dispatch(action);
 
@@ -310,7 +498,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     internal Task<string?> ActionSheetAsync(string title, string cancel, params string[] buttons) =>
         DisplayActionSheetAsync(title, cancel, null, buttons);
 
-    internal void SetStatusText(string text) => StatusLabel.Text = text;
+    internal void SetStatusText(string text) => StatusMarquee.Text = text;
 
     internal Task<bool> ConfirmAsync(string title, string message, string accept, string cancel) =>
         DisplayAlertAsync(title, message, accept, cancel);
@@ -389,7 +577,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
             if (!ok)
             {
                 await _host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
+                StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
             }
         };
     }

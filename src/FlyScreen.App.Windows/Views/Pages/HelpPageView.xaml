@@ -8,43 +8,62 @@
         xmlns:system="clr-namespace:System;assembly=System.Runtime"
         Visibility="Collapsed">
 
+        <!-- 帮助页内含胶囊导航「帮助 > 日志 > 关于」；日志页、关于页由 MainWindow 运行时挂入 -->
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <ui:Card Padding="12,10" Margin="0,0,0,10">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Appearance="Secondary" Content="帮助文本" Margin="0,0,8,0"
-            Click="HelpDoc_Click"/>
-                    <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Appearance="SoftPrimary" Content="检查更新" Margin="0,0,8,0"
-            Click="HelpUpdate_Click"/>
-                    <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Appearance="SoftCaution" Content="问题检查" Margin="0,0,8,0"
-            Click="HelpDiag_Click"/>
-                    <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Appearance="SoftPrimary" Content="唤醒检查" Margin="0,0,8,0"
-            Click="HelpWolCheckFix_Click"
-            ToolTip="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"/>
-                    <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Appearance="SoftCaution" Content="重置服务"
-            Click="HelpResetService_Click"
-            ToolTip="重新安装并启动「玄鸟·守护」"/>
-                </StackPanel>
-                <ui:ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" Height="10" Minimum="0" Maximum="100"
-               Margin="0,10,0,0" Visibility="Collapsed"
-               Background="{DynamicResource ControlBorder}" Foreground="{DynamicResource Blue}"/>
-            </StackPanel>
-        </ui:Card>
-        <ui:Card Grid.Row="1" Padding="4">
-            <RichTextBox x:Name="HelpRich" x:FieldModifier="public"
-             IsReadOnly="True"
-             IsDocumentEnabled="True"
-             IsUndoEnabled="False"
-             BorderThickness="0"
-             Background="Transparent"
-             Foreground="{DynamicResource Text}"
-             VerticalScrollBarVisibility="Auto"
-             HorizontalScrollBarVisibility="Disabled"
-             Padding="12,10"
-             Focusable="True"/>
-        </ui:Card>
+
+        <StackPanel x:Name="HelpBreadcrumbHost" x:FieldModifier="public" Orientation="Horizontal" Margin="0,0,0,10"/>
+
+        <Grid Grid.Row="1">
+            <!-- 帮助文本（默认子页） -->
+            <Grid x:Name="HelpDocPanel" x:FieldModifier="public">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <ui:Card Padding="12,10" Margin="0,0,0,10">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Appearance="Secondary" Content="帮助文本" Margin="0,0,8,0"
+                    Click="HelpDoc_Click"/>
+                            <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Appearance="SoftPrimary" Content="检查更新" Margin="0,0,8,0"
+                    Click="HelpUpdate_Click"/>
+                            <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Appearance="SoftCaution" Content="问题检查" Margin="0,0,8,0"
+                    Click="HelpDiag_Click"/>
+                            <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Appearance="SoftPrimary" Content="唤醒检查" Margin="0,0,8,0"
+                    Click="HelpWolCheckFix_Click"
+                    ToolTip="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"/>
+                            <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Appearance="SoftCaution" Content="重置服务"
+                    Click="HelpResetService_Click"
+                    ToolTip="重新安装并启动「玄鸟·守护」"/>
+                        </StackPanel>
+                        <ui:ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" Height="10" Minimum="0" Maximum="100"
+                       Margin="0,10,0,0" Visibility="Collapsed"
+                       Background="{DynamicResource ControlBorder}" Foreground="{DynamicResource Blue}"/>
+                    </StackPanel>
+                </ui:Card>
+                <ui:Card Grid.Row="1" Padding="4">
+                    <RichTextBox x:Name="HelpRich" x:FieldModifier="public"
+                     IsReadOnly="True"
+                     IsDocumentEnabled="True"
+                     IsUndoEnabled="False"
+                     BorderThickness="0"
+                     Background="Transparent"
+                     Foreground="{DynamicResource Text}"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Disabled"
+                     Padding="12,10"
+                     Focusable="True"/>
+                </ui:Card>
+            </Grid>
+
+            <!-- 日志子页：LogPageView 由 MainWindow 运行时挂入 -->
+            <ContentControl x:Name="HelpLogHost" x:FieldModifier="public" Visibility="Collapsed"/>
+
+            <!-- 关于子页：AboutPageView 由 MainWindow 运行时挂入 -->
+            <ContentControl x:Name="HelpAboutHost" x:FieldModifier="public" Visibility="Collapsed"/>
+        </Grid>
 
 </Grid>

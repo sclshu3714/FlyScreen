@@ -136,13 +136,13 @@ public partial class NetworkPageView : Grid
             await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
             ClearDeviceProjectRemoteAlias(remote);
             Host!.PageNetwork.RefreshDiscovery();
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectStopped"), remote);
             return;
         }
 
         if (Host!._host.ScreenExtend.IsRelaying)
         {
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectFail"), "本机正在中继投影，请先结束");
             Host!.PageNetwork.RefreshDiscovery();
             return;
         }
@@ -163,7 +163,7 @@ public partial class NetworkPageView : Grid
             targets = BuildTargets(true);
         if (targets.Count == 0)
         {
-            Host!.StatusLabel.Text = "无可达接收端";
+            Host!.StatusMarquee.Text = "无可达接收端";
             return;
         }
 
@@ -186,7 +186,7 @@ public partial class NetworkPageView : Grid
             Host!._host.Connections, remote, sink, choice.OperatorRelay);
         if (route.Kind == ProjectionRouteKind.None)
         {
-            Host!.StatusLabel.Text = "所选接收端当前不可达";
+            Host!.StatusMarquee.Text = "所选接收端当前不可达";
             return;
         }
         var relayPeer = route.Kind == ProjectionRouteKind.ViaOperatorRelay
@@ -195,14 +195,14 @@ public partial class NetworkPageView : Grid
 
         try
         {
-            Host!.StatusLabel.Text = Loc.T("Remote.Projecting") + " · " + remote;
+            Host!.StatusMarquee.Text = Loc.T("Remote.Projecting") + " · " + remote;
             await Host!._host.Connections.EnsureAdHocPeerAsync(remote).ConfigureAwait(true);
             var st = Host!._host.Connections.GetPeerStatus(remote);
             if (!st.AnyAlive && !st.Bidirectional
                 && string.IsNullOrWhiteSpace(Host!._host.Connections.FindRelayNodeForServicePeer(remote)))
             {
                 await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
-                Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
+                Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
                 return;
             }
 
@@ -221,27 +221,27 @@ public partial class NetworkPageView : Grid
             {
                 await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
                 ClearDeviceProjectRemoteAlias(remote);
-                Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
+                Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 Host!.PageNetwork.RefreshDiscovery();
                 return;
             }
 
             _deviceMgmtProjectRemotes.Add(remote);
             Host!.PageNetwork.RefreshDiscovery();
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TaskCanceledException)
         {
             await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
             ClearDeviceProjectRemoteAlias(remote);
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectFail"), "操作超时或已取消");
             Host!.PageNetwork.RefreshDiscovery();
         }
         catch (Exception ex)
         {
             await Host!._host.Connections.ReleaseAdHocPeerAsync(remote).ConfigureAwait(true);
             ClearDeviceProjectRemoteAlias(remote);
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectFail"), ex.Message);
             Host!.PageNetwork.RefreshDiscovery();
         }
     }
@@ -262,7 +262,7 @@ public partial class NetworkPageView : Grid
         Host!.PageNetwork.RefreshDiscovery();
         _ = Host!._host.Connections.RefreshConfiguredPeersAsync();
         _ = Host!._host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
-        Host!.StatusLabel.Text = string.Format(Loc.T("Net.UnbindDone"), item.Name);
+        Host!.StatusMarquee.Text = string.Format(Loc.T("Net.UnbindDone"), item.Name);
     }
 
     internal void RefreshSlotBoundRemotes()
@@ -299,7 +299,7 @@ public partial class NetworkPageView : Grid
     {
         if (slot.ActiveRemoteIsProjecting)
         {
-            Host!.StatusLabel.Text = Loc.T("Remote.SwitchNeedStop");
+            Host!.StatusMarquee.Text = Loc.T("Remote.SwitchNeedStop");
             return;
         }
 
@@ -327,7 +327,7 @@ public partial class NetworkPageView : Grid
         var pick = pool[idx];
         if (!RemoteBindingHelper.SetActive(Host!._host.Settings, slot.Name, pick.RemoteId))
         {
-            Host!.StatusLabel.Text = Loc.T("Remote.SwitchNeedStop");
+            Host!.StatusMarquee.Text = Loc.T("Remote.SwitchNeedStop");
             return;
         }
 
@@ -335,7 +335,7 @@ public partial class NetworkPageView : Grid
         RefreshSlotBoundRemotes();
         Host!.PageBasic.RebuildMatrix();
         _ = Host!._host.BroadcastRemoteBindingSyncAsync();
-        Host!.StatusLabel.Text = string.Format(Loc.T("Remote.Switched"), pick.RemoteName);
+        Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.Switched"), pick.RemoteName);
     }
 
     internal async Task PromptRebindRemoteAsync(MachineSlot slot)
@@ -350,7 +350,7 @@ public partial class NetworkPageView : Grid
         var targets = RemoteBindingHelper.ListLayoutTargets(Host!.PageBasic.Slots);
         if (targets.Count == 0)
         {
-            Host!.StatusLabel.Text = Loc.T("Net.BindNoLayout");
+            Host!.StatusMarquee.Text = Loc.T("Net.BindNoLayout");
             return;
         }
 
@@ -375,7 +375,7 @@ public partial class NetworkPageView : Grid
         Host!.PageNetwork.RefreshDiscovery();
         _ = Host!._host.Connections.RefreshConfiguredPeersAsync();
         _ = Host!._host.BroadcastRemoteBindingSyncAsync("远程投影关联已同步到布局内电脑");
-        Host!.StatusLabel.Text = string.Format(Loc.T("Remote.Rebound"), binding.RemoteName, selected.Label);
+        Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.Rebound"), binding.RemoteName, selected.Label);
     }
 
     internal async Task StartRemoteProjectAsync(MachineSlot slot)
@@ -389,7 +389,7 @@ public partial class NetworkPageView : Grid
         var st = Host!._host.Connections.GetPeerStatus(remote);
         if (!st.AnyAlive && !st.Bidirectional)
         {
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectNeedPeer"), remote);
             return;
         }
 
@@ -414,7 +414,7 @@ public partial class NetworkPageView : Grid
                 privacyHostShieldStyle: remembered.PrivacyHostShieldStyle).ConfigureAwait(true);
             if (!ok)
             {
-                Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
+                Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectFail"), err ?? "");
                 return;
             }
 
@@ -423,11 +423,11 @@ public partial class NetworkPageView : Grid
             RefreshSlotBoundRemotes();
             Host!.PageBasic.RebuildMatrix();
             _ = Host!._host.BroadcastRemoteBindingSyncAsync();
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectStarted"), remote, sink);
         }
         catch (Exception ex)
         {
-            Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectFail"),
+            Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectFail"),
                 ex is OperationCanceledException or TaskCanceledException ? "操作超时或已取消" : ex.Message);
         }
     }
@@ -457,7 +457,7 @@ public partial class NetworkPageView : Grid
         RefreshSlotBoundRemotes();
         Host!.PageBasic.RebuildMatrix();
         _ = Host!._host.BroadcastRemoteBindingSyncAsync();
-        Host!.StatusLabel.Text = string.Format(Loc.T("Remote.ProjectStopped"), binding.RemoteName);
+        Host!.StatusMarquee.Text = string.Format(Loc.T("Remote.ProjectStopped"), binding.RemoteName);
     }
 
     internal int ReadUiTcpPort()
@@ -482,21 +482,21 @@ public partial class NetworkPageView : Grid
         if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
 
         if (updateStatusBar)
-            Host!.StatusLabel.Text = Loc.T("Net.WakeSending");
+            Host!.StatusMarquee.Text = Loc.T("Net.WakeSending");
 
         try
         {
             var result = await Host!._host.Connections.WakeEndpointAsync(ep.Id, deviceName).ConfigureAwait(true);
             ep.LastError = result.Ok ? "" : result.Message;
             if (updateStatusBar)
-                Host!.StatusLabel.Text = result.Message;
+                Host!.StatusMarquee.Text = result.Message;
             AppLog.Info($"唤醒：{ep.Address} → {result.Message}（{result.Sent} 包）");
         }
         catch (Exception ex)
         {
             ep.LastError = ex.Message;
             if (updateStatusBar)
-                Host!.StatusLabel.Text = "唤醒失败：" + ex.Message;
+                Host!.StatusMarquee.Text = "唤醒失败：" + ex.Message;
             AppLog.Warn($"唤醒异常：{ep.Address} · {ex}");
         }
     }
@@ -504,16 +504,16 @@ public partial class NetworkPageView : Grid
     /// <summary>唤醒设备管理里的一行（含历史台账离线行）。</summary>
     internal async Task WakeInventoryDeviceAsync(DeviceInventoryItem item)
     {
-        Host!.StatusLabel.Text = Loc.T("Net.WakeSending");
+        Host!.StatusMarquee.Text = Loc.T("Net.WakeSending");
         try
         {
             var result = await Host!._host.Connections.WakeInventoryDeviceAsync(item).ConfigureAwait(true);
-            Host!.StatusLabel.Text = result.Message;
+            Host!.StatusMarquee.Text = result.Message;
             AppLog.Info($"唤醒设备：{item.Name} · {item.Address} → {result.Message}（{result.Sent} 包）");
         }
         catch (Exception ex)
         {
-            Host!.StatusLabel.Text = "唤醒失败：" + ex.Message;
+            Host!.StatusMarquee.Text = "唤醒失败：" + ex.Message;
             AppLog.Warn($"唤醒设备异常：{item.Name} · {ex}");
         }
     }
@@ -522,7 +522,7 @@ public partial class NetworkPageView : Grid
     {        if (ep.Kind == ConnectionEndpoint.KindDisabled) return;
 
         if (updateStatusBar)
-            Host!.StatusLabel.Text = Loc.T("Net.TestingEndpoint");
+            Host!.StatusMarquee.Text = Loc.T("Net.TestingEndpoint");
 
         bool ok;
         string message;
@@ -562,7 +562,7 @@ public partial class NetworkPageView : Grid
             var prefix = Loc.T(ok
                 ? (isRelay ? "Net.RegisterOk" : "Net.TestOk")
                 : (isRelay ? "Net.RegisterFail" : "Net.TestFail"));
-            Host!.StatusLabel.Text = $"{prefix}: {message}";
+            Host!.StatusMarquee.Text = $"{prefix}: {message}";
             AppLog.Info(isRelay
                 ? $"中继注册{(ok ? "成功" : "失败")} · {ep.Address} · {message}"
                 : $"远程探测{(ok ? "成功" : "失败")} · {ep.Address} · {message}");
@@ -594,7 +594,7 @@ public partial class NetworkPageView : Grid
         if (!item.CanWake)
         {
             // 未告知可唤醒：提示到对端做一次「唤醒检查与修复」
-            Host!.StatusLabel.Text = item.Macs.Count > 0
+            Host!.StatusMarquee.Text = item.Macs.Count > 0
                 ? Loc.T("Net.WakeNoMac")
                 : Loc.T("Net.WakeNotAnnounced");
             return;
@@ -658,7 +658,7 @@ public partial class NetworkPageView : Grid
                         Host!.PageBasic.Slots[item.LayoutSlotIndex].IsSelected = true;
                         Host!.PageBasic.Selected = Host!.PageBasic.Slots[item.LayoutSlotIndex];
                     }
-                    Host!.StatusLabel.Text = string.Format(Loc.T("Net.LocatedSlot"), item.LayoutPositionLabel);
+                    Host!.StatusMarquee.Text = string.Format(Loc.T("Net.LocatedSlot"), item.LayoutPositionLabel);
                 }
                 else if (item.Peer != null)
                     Host!.PageTransfer.TryAddPeer(item.Peer.MachineName, item.DeviceId, item.Peer.Ip);
@@ -678,7 +678,7 @@ public partial class NetworkPageView : Grid
             // 删除台账：本次移除；之后再被发现会重新入库
             if (DeviceLedger.Current.Forget(item.Id))
             {
-                Host!.StatusLabel.Text = string.Format(Loc.T("Net.LedgerDeleted"), item.Name);
+                Host!.StatusMarquee.Text = string.Format(Loc.T("Net.LedgerDeleted"), item.Name);
                 Host!.PageNetwork.RefreshDiscovery();
             }
             return;
@@ -697,15 +697,15 @@ public partial class NetworkPageView : Grid
     internal void RefreshListeningStatusLabel()
     {
         var endpoint = $"{Host!._host.Connections.BindIp}:{Host!._host.Settings.TcpPort}";
-        var text = Host!.StatusLabel.Text ?? "";
+        var text = Host!.StatusMarquee.Text ?? "";
         if (text.Contains(endpoint, StringComparison.Ordinal)
             || text.Contains(Host!._host.Connections.BindIp, StringComparison.Ordinal))
-            Host!.StatusLabel.Text = Loc.T("Status.Listening", endpoint);
+            Host!.StatusMarquee.Text = Loc.T("Status.Listening", endpoint);
     }
 
     internal async void RefreshDiscovery_Clicked(object? sender, EventArgs e)
     {
-        Host!.StatusLabel.Text = Loc.T("Net.RefreshDiscovery");
+        Host!.StatusMarquee.Text = Loc.T("Net.RefreshDiscovery");
         try
         {
             await RevalidateEndpointsAsync().ConfigureAwait(true);
@@ -717,7 +717,7 @@ public partial class NetworkPageView : Grid
         }
 
         Host!.PageNetwork.RefreshDiscovery();
-        Host!.StatusLabel.Text = Loc.T("Net.DeviceMgmtTitle") + " · " + Loc.T("Net.RefreshDiscovery");
+        Host!.StatusMarquee.Text = Loc.T("Net.DeviceMgmtTitle") + " · " + Loc.T("Net.RefreshDiscovery");
     }
 
     internal void RefreshDiscovery()

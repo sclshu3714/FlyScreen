@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- 自动按页拆分自 MainPage.xaml：本文件只描述该页结构，逻辑在同名 .xaml.cs / 页视图模型 -->
+<!-- 帮助页内含胶囊导航「帮助 > 日志 > 关于」；日志页、关于页由 MainPage 挂进本页宿主 -->
 <Grid x:Class="FlyScreen.AppMaui.Views.Pages.HelpPageView"
              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
@@ -19,29 +20,42 @@
         <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
     </Grid.Resources>
 
-        <Border Style="{StaticResource Card}" Padding="12,10">
-            <VerticalStackLayout Spacing="10">
-                <HorizontalStackLayout Spacing="8">
-                    <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Text="帮助文本" Appearance="Secondary"
-                           Clicked="HelpDoc_Clicked" />
-                    <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Text="检查更新" Appearance="SoftPrimary"
-                           Clicked="HelpUpdate_Clicked" />
-                    <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Text="问题检查" Appearance="SoftCaution"
-                           Clicked="HelpDiag_Clicked" />
-                    <!-- 唤醒检查/重置服务都是电脑端能力：默认隐藏，Windows 由 PageNavigator 打开 -->
-                    <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Text="唤醒检查" Appearance="SoftPrimary"
-                           ToolTipProperties.Text="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"
-                           Clicked="HelpWolCheckFix_Clicked" IsVisible="False" />
-                    <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Text="重置服务" Appearance="SoftCaution"
-                           Clicked="HelpResetService_Clicked" IsVisible="False" />
-                </HorizontalStackLayout>
-                <ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" HeightRequest="10" Progress="0" IsVisible="False" />
-            </VerticalStackLayout>
-        </Border>
-        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
-            <ScrollView>
-                <VerticalStackLayout x:Name="HelpContent" x:FieldModifier="public" Padding="12,10" Spacing="8" />
-            </ScrollView>
-        </Border>
+    <HorizontalStackLayout x:Name="HelpBreadcrumbHost" x:FieldModifier="public" Grid.Row="0" />
+
+    <Grid Grid.Row="1">
+        <!-- 帮助文本（默认子页） -->
+        <Grid x:Name="HelpDocPanel" x:FieldModifier="public" RowDefinitions="Auto,*" RowSpacing="10">
+            <Border Style="{StaticResource Card}" Padding="12,10">
+                <VerticalStackLayout Spacing="10">
+                    <HorizontalStackLayout Spacing="8">
+                        <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Text="帮助文本" Appearance="Secondary"
+                               Clicked="HelpDoc_Clicked" />
+                        <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Text="检查更新" Appearance="SoftPrimary"
+                               Clicked="HelpUpdate_Clicked" />
+                        <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Text="问题检查" Appearance="SoftCaution"
+                               Clicked="HelpDiag_Clicked" />
+                        <!-- 唤醒检查/重置服务都是电脑端能力：默认隐藏，Windows 由 PageNavigator 打开 -->
+                        <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Text="唤醒检查" Appearance="SoftPrimary"
+                               ToolTipProperties.Text="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"
+                               Clicked="HelpWolCheckFix_Clicked" IsVisible="False" />
+                        <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Text="重置服务" Appearance="SoftCaution"
+                               Clicked="HelpResetService_Clicked" IsVisible="False" />
+                    </HorizontalStackLayout>
+                    <ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" HeightRequest="10" Progress="0" IsVisible="False" />
+                </VerticalStackLayout>
+            </Border>
+            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
+                <ScrollView>
+                    <VerticalStackLayout x:Name="HelpContent" x:FieldModifier="public" Padding="12,10" Spacing="8" />
+                </ScrollView>
+            </Border>
+        </Grid>
+
+        <!-- 日志子页：LogPageView 由 MainPage 运行时挂入 -->
+        <ContentView x:Name="HelpLogHost" x:FieldModifier="public" IsVisible="False" />
+
+        <!-- 关于子页：AboutPageView 由 MainPage 运行时挂入 -->
+        <ContentView x:Name="HelpAboutHost" x:FieldModifier="public" IsVisible="False" />
+    </Grid>
 
 </Grid>

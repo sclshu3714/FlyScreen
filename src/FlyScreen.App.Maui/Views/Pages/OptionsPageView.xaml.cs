@@ -170,7 +170,7 @@ public partial class OptionsPageView : ScrollView
                 Host!._host.Settings.PreferredLocalIp ?? "",
                 prevKey);
         }
-        Host!.StatusLabel.Text = msg;
+        Host!.StatusMarquee.Text = msg;
     }
 
     internal async void Apply_Clicked(object? sender, EventArgs e)
@@ -264,7 +264,7 @@ public partial class OptionsPageView : ScrollView
         var change = snapshot.Diff(Host!._host.Settings);
         if (change == SettingsChange.None)
         {
-            Host!.StatusLabel.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
+            Host!.StatusMarquee.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
             return;
         }
 
@@ -305,12 +305,12 @@ public partial class OptionsPageView : ScrollView
         if (Host!._host.Platform.SupportsAutoStart
             && Host!._host.Platform.GetAutoStartEnabled() != wantAutoStart)
         {
-            Host!.StatusLabel.Text = wantAutoStart
+            Host!.StatusMarquee.Text = wantAutoStart
                 ? "开机自启设置失败（需权限登记玄鸟·守护托管）"
                 : "关闭开机自启失败";
         }
         else
-            Host!.StatusLabel.Text = Loc.T("Sys.Applied");
+            Host!.StatusMarquee.Text = Loc.T("Sys.Applied");
 
         if (change.Has(SettingsChange.Behavior))
             await Host!._host.BroadcastBehaviorSyncAsync();
@@ -568,7 +568,7 @@ public partial class OptionsPageView : ScrollView
             FlyScreen.Services.Input.GameModeStatus.ProcessName);
         if (name.Length == 0)
         {
-            Host!.StatusLabel.Text = Loc.T("GameMode.List.NoProgram");
+            Host!.StatusMarquee.Text = Loc.T("GameMode.List.NoProgram");
             return;
         }
 
@@ -585,7 +585,7 @@ public partial class OptionsPageView : ScrollView
         settings.Save();
         _ = Services!.BroadcastBehaviorSyncAsync();
 
-        Host!.StatusLabel.Text = string.Format(Loc.T("GameMode.List.Added"), name);
+        Host!.StatusMarquee.Text = string.Format(Loc.T("GameMode.List.Added"), name);
         RefreshGameModeStateUi();
     }
 
@@ -775,16 +775,16 @@ public partial class OptionsPageView : ScrollView
     {
         if (Host!._host.Connections.NeedsListenRebind())
         {
-            Host!.StatusLabel.Text = "网卡/端口已变化，正在重新绑定…";
+            Host!.StatusMarquee.Text = "网卡/端口已变化，正在重新绑定…";
             await Host!._host.RestartNetworkingAsync();
-            Host!.StatusLabel.Text = "已重新绑定端口并连接";
+            Host!.StatusMarquee.Text = "已重新绑定端口并连接";
             return;
         }
 
         // 已双向连接的对端保持不动，只补未连接/单向连接的那几台
-        Host!.StatusLabel.Text = "正在刷新连接…";
+        Host!.StatusMarquee.Text = "正在刷新连接…";
         var result = await Host!._host.Connections.ReconnectNowAsync();
-        Host!.StatusLabel.Text = result.Total == 0
+        Host!.StatusMarquee.Text = result.Total == 0
             ? "布局中没有需要连接的电脑"
             : result.Retried == 0
                 ? $"全部已连接（{result.Skipped} 台），无需重连"
@@ -795,26 +795,26 @@ public partial class OptionsPageView : ScrollView
     {
         if (Host!.PageBasic.Selected == null || Host!.PageBasic.Selected.IsEmpty)
         {
-            Host!.StatusLabel.Text = "请先在布局中选中要控制的电脑";
+            Host!.StatusMarquee.Text = "请先在布局中选中要控制的电脑";
             return;
         }
 
         if (Host!.PageBasic.Selected.IsLocal)
         {
-            Host!.StatusLabel.Text = "请选择一台非本机的电脑再打开触控板";
+            Host!.StatusMarquee.Text = "请选择一台非本机的电脑再打开触控板";
             return;
         }
 
         var peer = (Host!.PageBasic.Selected.Name ?? "").Trim();
         if (string.IsNullOrEmpty(peer))
         {
-            Host!.StatusLabel.Text = "所选槽位无效";
+            Host!.StatusMarquee.Text = "所选槽位无效";
             return;
         }
 
         if (!Host!._host.Connections.GetPeerStatus(peer).AnyAlive)
         {
-            Host!.StatusLabel.Text = $"「{peer}」未连接，请先点「刷新」或检查密钥/网络";
+            Host!.StatusMarquee.Text = $"「{peer}」未连接，请先点「刷新」或检查密钥/网络";
             return;
         }
 
@@ -828,7 +828,7 @@ public partial class OptionsPageView : ScrollView
         }
         catch (Exception ex)
         {
-            Host!.StatusLabel.Text = $"打开触控板失败：{ex.Message}";
+            Host!.StatusMarquee.Text = $"打开触控板失败：{ex.Message}";
         }
         finally
         {

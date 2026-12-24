@@ -11,25 +11,39 @@
         xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
         IsVisible="False" RowDefinitions="Auto,*" MinHeight="420">
 
-<Border Classes="card" Padding="12,10" Margin="0,0,0,10">
-  <StackPanel Spacing="10">
-    <StackPanel Orientation="Horizontal" Spacing="8">
-        <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Classes="normal" Content="帮助文本" Click="HelpDoc_Click"/>
-        <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click"/>
-        <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click"/>
-        <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Classes="softBlue" Content="唤醒检查" Click="HelpWolCheckFix_Click" ToolTip.Tip="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"/>
-        <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Classes="softWarn" Content="重置服务"
-                   Click="HelpResetService_Click"/>
-    </StackPanel>
-    <ui:ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" Height="10" Minimum="0" Maximum="100"
-                 IsVisible="False" Foreground="{DynamicResource Blue}"/>
-  </StackPanel>
-</Border>
-<Border Grid.Row="1" Classes="card" Padding="4">
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
-                Padding="12,10">
-    <StackPanel x:Name="HelpContent" x:FieldModifier="public" Spacing="0"/>
-  </ScrollViewer>
-</Border>
+<!-- 帮助页内含胶囊导航「帮助 > 日志 > 关于」；日志页、关于页由 MainWindow 运行时挂入 -->
+<StackPanel x:Name="HelpBreadcrumbHost" x:FieldModifier="public" Orientation="Horizontal" Margin="0,0,0,10"/>
+
+<Grid Grid.Row="1">
+  <!-- 帮助文本（默认子页） -->
+  <Grid x:Name="HelpDocPanel" x:FieldModifier="public" RowDefinitions="Auto,*">
+    <Border Classes="card" Padding="12,10" Margin="0,0,0,10">
+      <StackPanel Spacing="10">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <ui:Button x:Name="HelpDocBtn" x:FieldModifier="public" Classes="normal" Content="帮助文本" Click="HelpDoc_Click"/>
+            <ui:Button x:Name="HelpUpdateBtn" x:FieldModifier="public" Classes="softBlue" Content="检查更新" Click="HelpUpdate_Click"/>
+            <ui:Button x:Name="HelpDiagBtn" x:FieldModifier="public" Classes="softWarn" Content="问题检查" Click="HelpDiag_Click"/>
+            <ui:Button x:Name="HelpWolCheckFixBtn" x:FieldModifier="public" Classes="softBlue" Content="唤醒检查" Click="HelpWolCheckFix_Click" ToolTip.Tip="检查本机唤醒能力，有问题才修复；通过后自动通知其他设备"/>
+            <ui:Button x:Name="HelpResetServiceBtn" x:FieldModifier="public" Classes="softWarn" Content="重置服务"
+                       Click="HelpResetService_Click"/>
+        </StackPanel>
+        <ui:ProgressBar x:Name="HelpUpdateProgressBar" x:FieldModifier="public" Height="10" Minimum="0" Maximum="100"
+                     IsVisible="False" Foreground="{DynamicResource Blue}"/>
+      </StackPanel>
+    </Border>
+    <Border Grid.Row="1" Classes="card" Padding="4">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                    Padding="12,10">
+        <StackPanel x:Name="HelpContent" x:FieldModifier="public" Spacing="0"/>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+
+  <!-- 日志子页：LogPageView 由 MainWindow 运行时挂入 -->
+  <ContentControl x:Name="HelpLogHost" x:FieldModifier="public" IsVisible="False"/>
+
+  <!-- 关于子页：AboutPageView 由 MainWindow 运行时挂入 -->
+  <ContentControl x:Name="HelpAboutHost" x:FieldModifier="public" IsVisible="False"/>
+</Grid>
 
 </Grid>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- 设置页：顶部胶囊导航「设置 > 高级 > 安全」，高级页/安全页由 MainPage 运行时挂入 -->
+<Grid x:Class="FlyScreen.AppMaui.Views.Pages.SettingsPageView"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
+
+    <HorizontalStackLayout x:Name="SettingsBreadcrumbHost" x:FieldModifier="public" Grid.Row="0" />
+
+    <Grid Grid.Row="1">
+        <!-- 高级选项 -->
+        <ContentView x:Name="SettingsAdvancedHost" x:FieldModifier="public" IsVisible="False" />
+
+        <!-- 安全 -->
+        <ContentView x:Name="SettingsSecureHost" x:FieldModifier="public" IsVisible="False" />
+    </Grid>
+
+</Grid>

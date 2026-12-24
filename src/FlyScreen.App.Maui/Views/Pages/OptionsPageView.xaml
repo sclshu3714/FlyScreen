@@ -20,11 +20,12 @@
         <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
     </ScrollView.Resources>
 
-        <Grid x:Name="OptionsContentRoot" x:FieldModifier="public" RowDefinitions="Auto,Auto" RowSpacing="8" Padding="0,0,0,4">
-            <Border Style="{StaticResource Card}" Padding="12,8">
-                <!-- 宽屏三列；窄屏由 ApplyOptionsPlacement 改为单列堆叠 -->
-                <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto"
-                  ColumnSpacing="12" RowSpacing="8" VerticalOptions="Start">
+        <!-- 右侧留 14px 给滚动条，滚动条只占用留白，不压在卡片上 -->
+        <Grid x:Name="OptionsContentRoot" x:FieldModifier="public" RowDefinitions="Auto,Auto" RowSpacing="8" Padding="0,0,14,4">
+            <!-- 功能 / 行为 / 穿边：三张独立卡片；宽屏三列，窄屏由 ApplyOptionsPlacement 改为单列堆叠 -->
+            <Grid x:Name="OptionsFeatGrid" x:FieldModifier="public" ColumnDefinitions="*,*,*" RowDefinitions="Auto"
+                  ColumnSpacing="10" RowSpacing="10" VerticalOptions="Start">
+                <Border x:Name="FeatCard" x:FieldModifier="public" Style="{StaticResource Card}" Padding="12,8">
                     <VerticalStackLayout x:Name="FeatColumn" x:FieldModifier="public" Spacing="0">
                         <ui:TextBlock x:Name="FeatTitleText" x:FieldModifier="public" Text="功能" FontAttributes="Bold" Margin="0,0,0,4" />
                         <!-- Spacing=8；列勿锁死 20px（会裁掉勾选图标） -->
@@ -57,7 +58,9 @@
                             <ui:TextBlock x:Name="ShowStatusLabel" x:FieldModifier="public" Text="显示状态消息" VerticalOptions="Center" FontSize="13" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
-                    <VerticalStackLayout x:Name="BehColumn" x:FieldModifier="public" Grid.Column="1" Spacing="0">
+                </Border>
+                <Border x:Name="BehCard" x:FieldModifier="public" Grid.Column="1" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout x:Name="BehColumn" x:FieldModifier="public" Spacing="0">
                         <ui:TextBlock x:Name="BehTitleText" x:FieldModifier="public" Text="行为" FontAttributes="Bold" Margin="0,0,0,4" />
                         <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
                             <CheckBox x:Name="AutoStartCheck" x:FieldModifier="public" VerticalOptions="Center" />
@@ -119,7 +122,9 @@
                             </VerticalStackLayout>
                         </Grid>
                     </VerticalStackLayout>
-                    <VerticalStackLayout x:Name="EdgeCrossColumn" x:FieldModifier="public" Grid.Column="2" Spacing="0"
+                </Border>
+                <Border x:Name="EdgeCrossCard" x:FieldModifier="public" Grid.Column="2" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout x:Name="EdgeCrossColumn" x:FieldModifier="public" Spacing="0"
                                      HorizontalOptions="Fill">
                         <ui:TextBlock x:Name="EdgeCrossTitleText" x:FieldModifier="public" Text="穿边模式" FontAttributes="Bold" Margin="0,0,0,4" />
                         <!-- 独立列内纵向排列，避免窄列横排挤换行 -->
@@ -156,8 +161,8 @@
                            FontSize="11" LineBreakMode="WordWrap" MaxLines="8"
                            HorizontalOptions="Start" VerticalOptions="Start" />
                     </VerticalStackLayout>
-                </Grid>
-            </Border>
+                </Border>
+            </Grid>
 
             <!-- 自上而下：键盘快捷键（全宽）→ 游戏设置（全宽）→ 系统设置（窄卡，左对齐） -->
             <Grid x:Name="OptionsBottomGrid" x:FieldModifier="public" Grid.Row="1" ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">

@@ -1,92 +1,65 @@
-﻿using System.Collections.ObjectModel;
-using FlyScreen.AppMaui.Services;
+﻿using FlyScreen.AppMaui.Services;
 using FlyScreen.Services.Messaging;
 
 namespace FlyScreen.AppMaui.Views.Dialogs;
 
-/// <summary>消息中心：投影功能申请列表。</summary>
+/// <summary>消息中心：投影功能申请列表（统一 MauiDialogShell 居中卡片，与其他弹窗一致）。</summary>
 public sealed class AppMessagePage : ContentPage
 {
     private readonly MauiAppHost _host;
-    private readonly ObservableCollection<AppMessageItem> _items = [];
-    private readonly CollectionView _list;
+    private readonly VerticalStackLayout _items = new() { Spacing = 10 };
     private readonly Label _empty;
+    private readonly ScrollView _scroll;
+    private readonly MauiDialogShell _shell = new()
+    {
+        SizeMode = MauiDialogSize.Fixed,
+        IdealWidth = 620,
+        IdealHeight = 480,
+        ShowClose = true
+    };
 
     public AppMessagePage(MauiAppHost host)
     {
         _host = host;
         Title = "消息";
-        ToolbarItems.Add(new ToolbarItem("关闭", null, async () =>
-        {
-            try { await Navigation.PopModalAsync(); } catch { /* ignore */ }
-        }));
-        _list = new CollectionView
-        {
-            ItemsSource = _items,
-            ItemTemplate = new DataTemplate(() =>
-            {
-                var title = new Label { FontAttributes = FontAttributes.Bold, FontSize = 14 };
-                title.SetBinding(Label.TextProperty, nameof(AppMessageItem.Title));
-                var body = new Label { FontSize = 13, LineBreakMode = LineBreakMode.WordWrap };
-                body.SetBinding(Label.TextProperty, nameof(AppMessageItem.Body));
-                var time = new Label { FontSize = 11, Opacity = 0.6 };
-                time.SetBinding(Label.TextProperty, nameof(AppMessageItem.CreatedAt));
+        FlyScreen.AppMaui.Helpers.MauiThemeService.PrepareOverlayPage(this);
 
-                var reject = new Button { Text = "拒绝", WidthRequest = 64, HeightRequest = 32 };
-                reject.SetBinding(Button.CommandParameterProperty, ".");
-                reject.Clicked += async (_, e) =>
-                {
-                    if (reject.CommandParameter is AppMessageItem item)
-                        await ResolveAsync(item, false).ConfigureAwait(true);
-                };
-                var accept = new Button { Text = "同意", WidthRequest = 64, HeightRequest = 32 };
-                accept.SetBinding(Button.CommandParameterProperty, ".");
-                accept.Clicked += async (_, e) =>
-                {
-                    if (accept.CommandParameter is AppMessageItem item)
-                        await ResolveAsync(item, true).ConfigureAwait(true);
-                };
+        _shell.Title = Title;
+        _shell.CloseRequested += async (_, _) => await CloseAsync();
 
-                var actions = new HorizontalStackLayout
-                {
-                    Spacing = 8,
-                    Children = { reject, accept }
-                };
-                var row = new Grid
-                {
-                    Padding = new Thickness(12, 10),
-                    ColumnDefinitions = new ColumnDefinitionCollection
-                    {
-                        new(GridLength.Star),
-                        new(GridLength.Auto)
-                    }
-                };
-                var text = new VerticalStackLayout { Spacing = 4, Children = { title, body, time } };
-                row.Add(text);
-                row.Add(actions);
-                Grid.SetColumn(actions, 1);
-                return new Border
-                {
-                    Padding = 0,
-                    StrokeThickness = 0,
-                    Content = row
-                };
-            })
-        };
         _empty = new Label
         {
             Text = "暂无消息",
+            FontSize = 13,
             HorizontalOptions = LayoutOptions.Center,
             VerticalOptions = LayoutOptions.Center,
             IsVisible = false
         };
-        Content = new Grid
+
+        _scroll = new ScrollView
         {
-            Children = { _list, _empty }
+            Padding = new Thickness(20, 16, 20, 8),
+            Content = _items
         };
+
+        _shell.Body = new Grid { Children = { _scroll, _empty } };
+        _shell.Footer = new HorizontalStackLayout
+        {
+            Spacing = 0,
+            HorizontalOptions = LayoutOptions.End,
+            Children = { MakeNormal("关闭", CloseAsync) }
+        };
+
+        Content = _shell;
+
         Reload();
         AppMessageInbox.Shared.Changed += OnChanged;
         Disappearing += (_, _) => AppMessageInbox.Shared.Changed -= OnChanged;
+    }
+
+    private async Task CloseAsync()
+    {
+        try { await Navigation.PopModalAsync(); } catch { /* ignore */ }
     }
 
     private void OnChanged(int _) => MainThread.BeginInvokeOnMainThread(Reload);
@@ -95,10 +68,92 @@ public sealed class AppMessagePage : ContentPage
     {
         _items.Clear();
         foreach (var item in AppMessageInbox.Shared.Snapshot().Where(i => !i.Handled))
-            _items.Add(item);
+            _items.Add(BuildCard(item));
+
         _empty.IsVisible = _items.Count == 0;
-        _list.IsVisible = _items.Count > 0;
+        _scroll.IsVisible = _items.Count > 0;
     }
+
+    private UiCard BuildCard(AppMessageItem item)
+    {
+        var title = new Label
+        {
+            Text = item.Title,
+            FontAttributes = FontAttributes.Bold,
+            FontSize = 14,
+            LineBreakMode = LineBreakMode.WordWrap
+        };
+        var body = new Label
+        {
+            Text = item.Body,
+            FontSize = 13,
+            LineBreakMode = LineBreakMode.WordWrap
+        };
+        var time = new Label
+        {
+            Text = item.CreatedAt.ToLocalTime().ToString("MM-dd HH:mm"),
+            FontSize = 11,
+            Opacity = 0.6
+        };
+
+        var actions = new HorizontalStackLayout
+        {
+            Spacing = 8,
+            VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                MakeNormal("拒绝", () => ResolveAsync(item, false)),
+                MakePrimary("同意", () => ResolveAsync(item, true))
+            }
+        };
+
+        var row = new Grid
+        {
+            Padding = new Thickness(12, 10),
+            ColumnSpacing = 12,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto)
+            }
+        };
+        row.Add(new VerticalStackLayout { Spacing = 4, Children = { title, body, time } });
+        row.Add(actions);
+        Grid.SetColumn(actions, 1);
+
+        return new UiCard { Content = row };
+    }
+
+    private static Button MakeNormal(string text, Func<Task> onClick)
+    {
+        var b = new Button
+        {
+            Text = text,
+            HeightRequest = 32,
+            Padding = new Thickness(12, 0),
+            MinimumWidthRequest = 64
+        };
+        if (TryStyle("DlgNormalBtn") is { } s) b.Style = s;
+        b.Clicked += async (_, _) => await onClick().ConfigureAwait(true);
+        return b;
+    }
+
+    private static Button MakePrimary(string text, Func<Task> onClick)
+    {
+        var b = new Button
+        {
+            Text = text,
+            HeightRequest = 32,
+            Padding = new Thickness(12, 0),
+            MinimumWidthRequest = 64
+        };
+        if (TryStyle("DlgPrimaryBtn") is { } s) b.Style = s;
+        b.Clicked += async (_, _) => await onClick().ConfigureAwait(true);
+        return b;
+    }
+
+    private static Style? TryStyle(string key)
+        => Application.Current?.Resources.TryGetValue(key, out var v) == true && v is Style s ? s : null;
 
     private async Task ResolveAsync(AppMessageItem item, bool accepted)
     {
@@ -116,4 +171,3 @@ public sealed class AppMessagePage : ContentPage
         }
     }
 }
-
