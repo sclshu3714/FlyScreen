@@ -185,6 +185,31 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     public static bool IsConnected => Instance != null;
 
     /// <summary>
+    /// JNI/内存压力到「严重」时的主动降级：放掉截屏缓存与调试覆盖层，
+    /// 停掉不必要的 JNI 活动，避免冲到 GREF 上限后整机卡死。
+    /// </summary>
+    public static void OnJniPressureCritical()
+    {
+        var inst = Instance;
+        if (inst == null) return;
+        // 压力守卫在后台线程回调，视图操作必须回主线程，否则会撞
+        // 「Only the original thread that created a view hierarchy can touch its views」。
+        void Apply()
+        {
+            try { inst.InvalidateShotCache(); } catch { /* ignore */ }
+            try { inst.SetDebugRectViewsVisible(false); } catch { /* ignore */ }
+            try { inst.ClearAllDebugSlots_NoPost(); } catch { /* ignore */ }
+            try { inst.InvalidateDebugOverlayContext(); } catch { /* ignore */ }
+        }
+        try
+        {
+            if (global::Android.OS.Looper.MyLooper() == global::Android.OS.Looper.MainLooper) Apply();
+            else new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!).Post(Apply);
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>
     /// 高级设置勾选：只认服务是否正在运行。系统里开关还在、但服务已停止时为 false。
     /// </summary>
     public static bool IsEnabled => IsConnected;
@@ -201,14 +226,23 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
             if (Instance != null) return true;
             if (!IsListedInSecureSettings()) return false;
 
-            // 从设置返回或进程刚起来时，OnServiceConnected 可能略晚于 UI/脚本；
-            // 3 秒内只等一次，避免每个 Fly.* 调用都各等一遍。
+            // 从设置返回或进程刚起来时，OnServiceConnected 可能略晚于 UI/脚本。
+            // 以前这里 Thread.Sleep(50) × 12（最多 600ms）同步等：Fly.* 高频调用时会把
+            // 调用线程（可能是主线程或线程池线程）整段占住，是卡顿/线程膨胀的来源之一。
+            // 现在只“踢一次后台重绑等待”，立刻返回，由脚本下一拍自己再查。
             var now = System.Environment.TickCount64;
             if (now - Interlocked.Read(ref _readyWaitTick) >= 3000)
             {
                 Interlocked.Exchange(ref _readyWaitTick, now);
-                for (var i = 0; i < 12 && Instance == null; i++)
-                    Thread.Sleep(50);
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        for (var i = 0; i < 20 && Instance == null; i++)
+                            await Task.Delay(50).ConfigureAwait(false);
+                    }
+                    catch { /* ignore */ }
+                });
             }
 
             // 同一警告 30 秒内只记一次：脚本高频调用会把日志刷爆（每条都同步写文件）
@@ -1693,13 +1727,9 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     public bool ContainsVisibleText(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
-        if (!FindFirstNodeByText(text, out var node) || node == null)
-            return false;
-        try { return true; }
-        finally
-        {
-            AndroidA11yNodes.RecycleQuiet(node);
-        }
+        // 走与 ContainsAnyVisibleText 同一套「先活动窗口、带节点预算」的遍历：
+        // 原来的 FindFirstNodeByText 每次都是无限预算全树查找，脚本高频调用时无障碍 IPC 会被打满
+        return ContainsAnyVisibleText([text]);
     }
 
     /// <summary>
@@ -2160,31 +2190,43 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
     }
 
     public bool WaitForText(string text, int timeoutMs, int pollMs)
+        => WaitForTextAsync(text, timeoutMs, pollMs).GetAwaiter().GetResult();
+
+    public bool WaitTextGone(string text, int timeoutMs, int pollMs)
+        => WaitTextGoneAsync(text, timeoutMs, pollMs).GetAwaiter().GetResult();
+
+    /// <summary>异步等待可见文字。超时上限收到 30s，避免一次调用把线程占住两分钟。</summary>
+    public async Task<bool> WaitForTextAsync(string text, int timeoutMs, int pollMs,
+        CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
-        var timeout = Math.Clamp(timeoutMs, 100, 120_000);
-        var poll = Math.Clamp(pollMs, 50, 5000);
+        var timeout = Math.Clamp(timeoutMs, 100, 30_000);
+        var poll = Math.Clamp(pollMs, 120, 2000);
         var end = System.Environment.TickCount64 + timeout;
         while (System.Environment.TickCount64 < end)
         {
+            if (ct.IsCancellationRequested) return false;
             if (ContainsVisibleText(text))
                 return true;
-            Thread.Sleep(poll);
+            await Task.Delay(poll, ct).ConfigureAwait(false);
         }
         return ContainsVisibleText(text);
     }
 
-    public bool WaitTextGone(string text, int timeoutMs, int pollMs)
+    /// <summary>异步等待文字消失；语义同 <see cref="WaitForTextAsync"/>。</summary>
+    public async Task<bool> WaitTextGoneAsync(string text, int timeoutMs, int pollMs,
+        CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(text)) return true;
-        var timeout = Math.Clamp(timeoutMs, 100, 120_000);
-        var poll = Math.Clamp(pollMs, 50, 5000);
+        var timeout = Math.Clamp(timeoutMs, 100, 30_000);
+        var poll = Math.Clamp(pollMs, 120, 2000);
         var end = System.Environment.TickCount64 + timeout;
         while (System.Environment.TickCount64 < end)
         {
+            if (ct.IsCancellationRequested) return false;
             if (!ContainsVisibleText(text))
                 return true;
-            Thread.Sleep(poll);
+            await Task.Delay(poll, ct).ConfigureAwait(false);
         }
         return !ContainsVisibleText(text);
     }
@@ -3466,6 +3508,10 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
         {
             // 空结果那次最贵（要试 3 个角度），窗口放宽；命中时保持短窗口
             var window = string.IsNullOrEmpty(_lastOcrText) ? OcrThrottleEmptyMs : OcrThrottleMs;
+            // JNI/内存压力偏高时把 OCR 节流窗拉到 2 秒：截屏+ML Kit 是进程里最重的 JNI 活动，
+            // 压力高时宁可识别得慢一点，也不要把进程推到 GREF 上限（那会整机点不动）
+            if (AndroidJniPressureGuard.Level != JniPressureLevel.Normal)
+                window = Math.Max(window, 2000);
             if (startedAt - _lastOcrAtMs < window)
                 return _lastOcrText;
         }

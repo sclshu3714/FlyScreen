@@ -65,7 +65,85 @@ public partial class ProgramsPageView : Grid
     }
 
     private void OnProgramItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        => RunOnUi(RebuildProgramRows);
+        => RunOnUi(() => ApplyProgramItemsChange(e));
+
+    /// <summary>
+    /// 集合变化按索引增量增删改，避免每次状态刷新都整表拆建行。
+    /// 整表重建每行都新建 MAUI 视图（主线程数百毫秒 + 新的 Android View/JNI 引用），
+    /// 程序运行期间状态刷新很频繁，重建风暴是长期运行后卡顿的来源之一。
+    /// </summary>
+    private void ApplyProgramItemsChange(System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (ProgListRows == null) return;
+        if (_programItems == null || e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+        {
+            RebuildProgramRows();
+            return;
+        }
+
+        var rows = ProgListRows.Children.OfType<ProgListRowView>().ToList();
+        var delta = e.Action switch
+        {
+            System.Collections.Specialized.NotifyCollectionChangedAction.Add => e.NewItems?.Count ?? 0,
+            System.Collections.Specialized.NotifyCollectionChangedAction.Remove => -(e.OldItems?.Count ?? 0),
+            System.Collections.Specialized.NotifyCollectionChangedAction.Replace => 0,
+            _ => int.MinValue,
+        };
+        if (delta == int.MinValue || rows.Count + delta != _programItems.Count)
+        {
+            RebuildProgramRows();
+            return;
+        }
+
+        const int baseIndex = 1; // 0 号是空态文案，始终保留
+        switch (e.Action)
+        {
+            case System.Collections.Specialized.NotifyCollectionChangedAction.Add:
+            {
+                var items = e.NewItems;
+                if (items == null) break;
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var row = new ProgListRowView { BindingContext = items[i] };
+                    var at = Math.Min(baseIndex + e.NewStartingIndex + i, ProgListRows.Children.Count);
+                    ProgListRows.Children.Insert(Math.Max(at, baseIndex), row);
+                }
+                break;
+            }
+            case System.Collections.Specialized.NotifyCollectionChangedAction.Remove:
+            {
+                var items = e.OldItems;
+                if (items == null) break;
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var at = baseIndex + e.OldStartingIndex;
+                    if (at >= baseIndex && at < ProgListRows.Children.Count)
+                        ProgListRows.Children.RemoveAt(at);
+                }
+                break;
+            }
+            case System.Collections.Specialized.NotifyCollectionChangedAction.Replace:
+            {
+                var items = e.NewItems;
+                if (items == null) break;
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var at = baseIndex + e.NewStartingIndex + i;
+                    if (at >= 0 && at < ProgListRows.Children.Count
+                        && ProgListRows.Children[at] is ProgListRowView row)
+                        row.BindingContext = items[i];
+                }
+                break;
+            }
+            default:
+                RebuildProgramRows();
+                return;
+        }
+
+        ProgEmptyText.IsVisible = _programItems.Count == 0;
+        foreach (var row in ProgListRows.Children.OfType<ProgListRowView>())
+            row.ApplySharedWidths();
+    }
 
     /// <summary>按集合重建全部行（首个子元素是空态文案，始终保留）。</summary>
     private void RebuildProgramRows()

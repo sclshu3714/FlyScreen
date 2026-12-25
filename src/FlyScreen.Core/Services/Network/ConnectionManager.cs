@@ -41,6 +41,8 @@ public sealed class ConnectionManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _bulkBusy = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>维持循环对每个布局对端最近一次主动拨号的时刻（TickCount64），用于节流。</summary>
     private readonly ConcurrentDictionary<string, long> _maintainDialAt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>发现表看到对端后解除「暂停自动拨号」的时刻，限制为每对端 60 秒一次。</summary>
+    private readonly ConcurrentDictionary<string, long> _discoveryResumeAt = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>对端最近一次 ScreenLockState；缺省未知。</summary>
     private readonly ConcurrentDictionary<string, bool> _peerScreenLocked = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>对端最近一次 ActivityState（空闲秒数 + 接收时刻 TickCount64）。</summary>
@@ -51,8 +53,19 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// <summary>布局内对端自动出站最多尝试次数；失败后需点卡片重试或「刷新连接」。</summary>
     public const int MaxOutboundAttempts = 3;
 
-    /// <summary>维持循环对同一对端的最小主动拨号间隔（毫秒）。</summary>
+    /// <summary>维持循环对同一对端的首次主动拨号间隔（毫秒）。</summary>
     public const int MaintainDialIntervalMs = 6000;
+
+    /// <summary>维持循环重拨的最大退避间隔（毫秒）。连续失败按 2 的幂退避到此上限。</summary>
+    public const int MaintainDialMaxBackoffMs = 120_000;
+
+    /// <summary>按连续失败次数计算重拨退避：6s → 12s → 24s → 48s → 96s → 120s 封顶。</summary>
+    private static long BackoffForFailures(int failures)
+    {
+        if (failures <= 1) return MaintainDialIntervalMs;
+        var shift = Math.Min(failures - 1, 5);
+        return Math.Min((long)MaintainDialIntervalMs << shift, MaintainDialMaxBackoffMs);
+    }
 
     public string LocalMachine => LocalPeerIdentity.MachineName;
     public DiscoveryService Discovery => _discovery;
@@ -86,6 +99,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         RelayHub.FilterDiscoveredDevices = FilterServiceDiscoveredDevices;
         _discovery.AttachSettings(settings);
         _discovery.PeerDialRequested += OnPeerDialRequested;
+        _discovery.PeersUpdated += OnDiscoveryPeersUpdated;
         RelayNodeProxy.PeerDevicesChanged += OnRelayNodeProxiedDevicesChanged;
 
         // 中继拓扑上报数据源（网卡/广播域由发现服务提供，对端可达性由本机链路提供）
@@ -1616,6 +1630,9 @@ public sealed class ConnectionManager : IAsyncDisposable
         var key = (peerName ?? "").Trim();
         if (key.Length == 0) return false;
         var now = Environment.TickCount64;
+        // 连续失败越多，允许下一次主动拨号的时间越晚：把「每秒级重拨」压成指数退避，
+        // 避免对端不在线时整天反复拨号（每次拨号都会做一轮 Java 侧网络查询与握手资源申请）。
+        var interval = BackoffForFailures(_outboundFailCount.TryGetValue(key, out var fails) ? fails : 0);
         while (true)
         {
             if (!_maintainDialAt.TryGetValue(key, out var last))
@@ -1623,7 +1640,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 if (_maintainDialAt.TryAdd(key, now)) return true;
                 continue;
             }
-            if (now - last < MaintainDialIntervalMs) return false;
+            if (now - last < interval) return false;
             if (_maintainDialAt.TryUpdate(key, now, last)) return true;
         }
     }
@@ -1640,6 +1657,31 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(peerName)) return;
         _outboundFailCount.TryRemove(peerName.Trim(), out _);
         _outboundPauseAt.TryRemove(peerName.Trim(), out _);
+        _maintainDialAt.TryRemove(peerName.Trim(), out _);
+    }
+
+    /// <summary>
+    /// 网络环境变化（Wi‑Fi 开关/换网/应用回到前台）时恢复所有布局对端的自动拨号。
+    /// 「暂停」只在明确的环境变化或用户操作时解除，不再靠定时冷却自动解除。
+    /// </summary>
+    public void ResumeAllOutboundRetries()
+    {
+        foreach (var peer in ConfiguredPeers())
+            ClearOutboundPause(peer);
+        Interlocked.Exchange(ref _lastDialTick, 0);
+    }
+
+    /// <summary>是否存在已认证的控制面链路（剪贴板/文件同步等旁路功能据此决定是否工作）。</summary>
+    public bool AnyControlAlive
+    {
+        get
+        {
+            foreach (var link in _links.Values)
+            {
+                if (link.ControlAlive) return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>手动重试单个布局对端：清零失败计数后最多再拨 <see cref="MaxOutboundAttempts"/> 次。</summary>
@@ -1914,11 +1956,11 @@ public sealed class ConnectionManager : IAsyncDisposable
                         continue;
                     if (IsOutboundPaused(peer))
                     {
-                        // 冷却 30s 后自动解除暂停再试；对端换网/重开会话时也能自愈，不必等人工点重试
-                        var since = _outboundPauseAt.TryGetValue(peer.Trim(), out var t) ? t : 0;
-                        if (since != 0 && Environment.TickCount64 - since < 30_000)
-                            continue;
-                        ClearOutboundPause(peer);
+                        // 真暂停：连续失败达到上限后不再自动拨，只有
+                        // ①用户点卡片重试/「刷新连接」 ②对端入站握手成功 ③网络变化后恢复监听
+                        // 才会重新尝试。原来这里「冷却 30 秒自动解除」，实测让暂停形同虚设：
+                        // 对端整天不在线时一天要拨 7000+ 次，白烧 CPU 与 JNI 引用。
+                        continue;
                     }
                     // 同一对端的最小拨号间隔：把「链路被对面顶掉 → 立刻重拨」限制到可接受频率，
                     // 避免 2 秒节拍把单次重建放大成持续风暴（内存与 CPU 陡增的主因）。
@@ -2747,13 +2789,70 @@ public sealed class ConnectionManager : IAsyncDisposable
         var ct = _cts?.Token ?? CancellationToken.None;
         if (ct.IsCancellationRequested)
             return;
-        // 对端主动请求拨号：受最小间隔约束后再解除暂停。
-        // 对端若在自激重连，会每 2 秒发一次 DialRequest；不放行时也不要清空失败计数，
-        // 否则「连续失败自动暂停」这道保险会被对端的高频请求一直抵消。
+        // 对端主动请求拨号：受节流约束后再解除暂停。
+        // 对端若在自激重连，会每 2 秒发一次 DialRequest；已暂停时必须直接忽略，
+        // 否则「连续失败自动暂停」会被对端的高频请求一直抵消（重启拨号风暴）。
+        if (IsOutboundPaused(name))
+            return;
         if (!TryClaimMaintainDial(name))
             return;
-        ClearOutboundPause(name);
         _ = EnsureOutboundAsync(name, ct);
+    }
+
+    /// <summary>发现表里看到新对端（每对端最多每 60 秒解除一次暂停），让「暂停」能自愈又不至于变成风暴。</summary>
+    private void OnDiscoveryPeersUpdated(IReadOnlyList<DiscoveredPeer> peers)
+    {
+        try
+        {
+            if (peers == null || peers.Count == 0) return;
+            var configured = ConfiguredPeers().ToList();
+            if (configured.Count == 0) return;
+
+            var now = Environment.TickCount64;
+            foreach (var p in peers)
+            {
+                if (p == null) continue;
+                var name = (p.MachineName ?? "").Trim();
+                var devId = (p.DeviceId ?? "").Trim();
+                string? hit = null;
+                foreach (var peer in configured)
+                {
+                    if (name.Length > 0 && string.Equals(peer, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hit = peer;
+                        break;
+                    }
+                    if (devId.Length > 0
+                        && string.Equals(peer, devId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hit = peer;
+                        break;
+                    }
+                }
+                if (hit == null || !IsOutboundPaused(hit)) continue;
+
+                var key = hit.Trim();
+                var allowed = false;
+                while (true)
+                {
+                    if (!_discoveryResumeAt.TryGetValue(key, out var last))
+                    {
+                        if (_discoveryResumeAt.TryAdd(key, now)) { allowed = true; break; }
+                        continue;
+                    }
+                    if (now - last < 60_000) break;
+                    if (_discoveryResumeAt.TryUpdate(key, now, last)) { allowed = true; break; }
+                }
+                if (!allowed) continue;
+                // 只解除失败暂停，保留拨号节流时刻：恢复后仍按 6s 起步的退避拨号
+                _outboundFailCount.TryRemove(key, out _);
+                _outboundPauseAt.TryRemove(key, out _);
+            }
+        }
+        catch
+        {
+            // 发现回调不能影响拨号主流程
+        }
     }
 
     private async Task AskPeerToDialAsync()

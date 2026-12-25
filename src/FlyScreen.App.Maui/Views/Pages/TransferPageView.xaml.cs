@@ -60,7 +60,87 @@ public partial class TransferPageView : Grid
     }
 
     private void OnTransferItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        => RunOnUi(RebuildTransferRows);
+        => RunOnUi(() => ApplyTransferItemsChange(e));
+
+    /// <summary>
+    /// 集合变化：按 key（集合索引）做增量增删改，避免每次进度刷新都把整表行拆了重建。
+    /// 整表重建每行都要新建 MAUI 视图，主线程单次要几百毫秒到 1 秒，
+    /// 同时会持续新增 Android View（JNI 全局引用），是手机端越用越卡的来源之一。
+    /// 只有 Reset 或行数与集合对不上时才退回整体重建。
+    /// </summary>
+    private void ApplyTransferItemsChange(System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (TransferListRows == null) return;
+        if (_transferItems == null || e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+        {
+            RebuildTransferRows();
+            return;
+        }
+
+        var rows = TransferListRows.Children.OfType<TransferListRowView>().ToList();
+        var delta = e.Action switch
+        {
+            System.Collections.Specialized.NotifyCollectionChangedAction.Add => e.NewItems?.Count ?? 0,
+            System.Collections.Specialized.NotifyCollectionChangedAction.Remove => -(e.OldItems?.Count ?? 0),
+            System.Collections.Specialized.NotifyCollectionChangedAction.Replace => 0,
+            _ => int.MinValue,
+        };
+        if (delta == int.MinValue || rows.Count + delta != _transferItems.Count)
+        {
+            RebuildTransferRows();
+            return;
+        }
+
+        const int baseIndex = 1; // 0 号是空态文案，始终保留
+        switch (e.Action)
+        {
+            case System.Collections.Specialized.NotifyCollectionChangedAction.Add:
+            {
+                var items = e.NewItems;
+                if (items == null) break;
+                for (var i = 0; i < items.Count; i++)
+                {
+                    if (items[i] is not TransferItem item) continue;
+                    var row = new TransferListRowView { BindingContext = item };
+                    var at = Math.Min(baseIndex + e.NewStartingIndex + i, TransferListRows.Children.Count);
+                    TransferListRows.Children.Insert(Math.Max(at, baseIndex), row);
+                }
+                break;
+            }
+            case System.Collections.Specialized.NotifyCollectionChangedAction.Remove:
+            {
+                var items = e.OldItems;
+                if (items == null) break;
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var at = baseIndex + e.OldStartingIndex;
+                    if (at >= baseIndex && at < TransferListRows.Children.Count)
+                        TransferListRows.Children.RemoveAt(at);
+                }
+                break;
+            }
+            case System.Collections.Specialized.NotifyCollectionChangedAction.Replace:
+            {
+                var items = e.NewItems;
+                if (items == null) break;
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var at = baseIndex + e.NewStartingIndex + i;
+                    if (at >= 0 && at < TransferListRows.Children.Count
+                        && TransferListRows.Children[at] is TransferListRowView row)
+                        row.BindingContext = items[i];
+                }
+                break;
+            }
+            default:
+                RebuildTransferRows();
+                return;
+        }
+
+        XferEmptyText.IsVisible = _transferItems.Count == 0;
+        foreach (var row in TransferListRows.Children.OfType<TransferListRowView>())
+            row.ApplySharedWidths();
+    }
 
     /// <summary>按集合重建全部行（首个子元素是空态文案，始终保留）。</summary>
     private void RebuildTransferRows()

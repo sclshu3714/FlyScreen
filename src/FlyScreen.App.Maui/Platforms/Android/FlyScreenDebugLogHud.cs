@@ -72,8 +72,38 @@ public static class FlyScreenDebugLogHud
                     try { _scroll.FullScroll(FocusSearchDirection.Down); } catch { /* ignore */ }
                 });
             }
+            RefreshTitleThrottled();
             // 不在此 Relayout：避免每次日志把窗口拽回默认位置（「一闪而过」）
         });
+    }
+
+    private static string? _programName;
+    private static long _pressureTitleTick;
+
+    /// <summary>标题里带上 JNI/GC 压力摘要（每 5 秒刷新一次），方便长期运行时直接看趋势。</summary>
+    private static void RefreshTitleThrottled()
+    {
+        if (_title == null) return;
+        var now = System.Environment.TickCount64;
+        if (now - _pressureTitleTick < 5000) return;
+        _pressureTitleTick = now;
+        try
+        {
+            var tag = AndroidJniPressureGuard.Level switch
+            {
+                JniPressureLevel.Critical => "JNI严重",
+                JniPressureLevel.Warn => "JNI偏高",
+                _ => "JNI正常",
+            };
+            var baseText = string.IsNullOrEmpty(_programName)
+                ? "调试日志"
+                : $"调试 · {_programName}";
+            var nativeMb = AndroidJniPressureGuard.NativeHeapBytes / (1024 * 1024);
+            var grow = AndroidJniPressureGuard.NativeGrowthMbPerMinute;
+            var nativeText = grow > 0 ? $"native{nativeMb}MB(+{grow:0}/min)" : $"native{nativeMb}MB";
+            _title.Text = $"{baseText} · {tag} GC{AndroidJniPressureGuard.FullGcPerMinute}/min · 堆{AndroidJniPressureGuard.JavaHeapPercent:0}% · {nativeText} · 拖标题移动";
+        }
+        catch { /* ignore */ }
     }
 
     /// <summary>旋转后把浮层夹回可见区域（保留相对位置比例尽量不动）。</summary>
@@ -107,12 +137,14 @@ public static class FlyScreenDebugLogHud
     {
         try
         {
+            _programName = programName;
             if (_added && _root != null)
             {
                 if (_title != null)
-                    _title.Text = string.IsNullOrEmpty(programName)
-                        ? "调试日志 · 拖标题移动"
-                        : $"调试 · {programName} · 拖标题移动";
+                {
+                    _pressureTitleTick = 0;
+                    RefreshTitleThrottled();
+                }
                 return;
             }
 
@@ -177,9 +209,8 @@ public static class FlyScreenDebugLogHud
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
             _title = new TextView(viewCtx);
-            _title.Text = string.IsNullOrEmpty(programName)
-                ? "调试日志 · 拖标题移动"
-                : $"调试 · {programName} · 拖标题移动";
+            _pressureTitleTick = 0;
+            RefreshTitleThrottled();
             _title.SetTextColor(Color.Argb(0xFF, 0xB2, 0xDF, 0xDB));
             _title.TextSize = 12f;
             _title.SetPadding(pad, pad / 2, pad, pad / 2);

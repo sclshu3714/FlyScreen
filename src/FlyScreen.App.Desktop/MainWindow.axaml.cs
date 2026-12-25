@@ -1826,7 +1826,7 @@ public partial class MainWindow : Window
             }
 
             var after = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(after.FormatText());
+            ShowHelpLog(after.FormatText(afterRepair: true));
             StatusText.Text = after.AllOk
                 ? (await AdvertiseWakeAsync().ConfigureAwait(true)
                     ? Loc.T("Help.Wol.FixedAndReady")

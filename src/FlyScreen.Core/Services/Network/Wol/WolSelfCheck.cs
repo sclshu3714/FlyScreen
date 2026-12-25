@@ -1,11 +1,18 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 
 namespace FlyScreen.Services.Network.Wol;
 
 /// <summary>一项唤醒能力检查结果。</summary>
-public sealed record WolCheckItem(string Title, bool Ok, string Detail, bool Fixable);
+public sealed record WolCheckItem(
+    string Title,
+    bool Ok,
+    string Detail,
+    bool Fixable,
+    string? Guide = null,
+    bool AlwaysShowGuide = false);
 
 /// <summary>本机唤醒能力体检报告。</summary>
 public sealed class WolCheckReport
@@ -14,21 +21,45 @@ public sealed class WolCheckReport
 
     public bool AllOk => Items.Count > 0 && Items.All(i => i.Ok);
 
-    /// <summary>有可自动修复项（网卡/快速启动），BIOS 项只能提示用户手改。</summary>
+    /// <summary>有可自动修复项（网卡/快速启动），BIOS、插网线等只能提示用户手改。</summary>
     public bool HasFixable => Items.Any(i => !i.Ok && i.Fixable);
 
-    public string FormatText()
+    /// <summary>
+    /// 生成帮助页报告。
+    /// <paramref name="afterRepair"/> 为 true 时，自动修复后仍失败的项也附上手工步骤。
+    /// </summary>
+    public string FormatText(bool afterRepair = false)
     {
         var sb = new StringBuilder();
         sb.AppendLine(Helpers.Localization.Loc.T("Help.Wol.ReportTitle"));
         sb.AppendLine();
-        foreach (var item in Items)
-            sb.AppendLine($"{(item.Ok ? "✔" : "✘")} {item.Title}：{item.Detail}");
+        sb.AppendLine(Helpers.Localization.Loc.T("Help.Wol.Layers"));
         sb.AppendLine();
+        foreach (var item in Items)
+        {
+            var mark = item.AlwaysShowGuide ? "●" : item.Ok ? "✔" : "✘";
+            sb.AppendLine($"{mark} {item.Title}：{item.Detail}");
+            if (!ShouldShowGuide(item, afterRepair)) continue;
+            sb.AppendLine("    " + Helpers.Localization.Loc.T("Help.Wol.HowTo"));
+            foreach (var line in item.Guide!.Replace("\r\n", "\n").Split('\n'))
+                sb.AppendLine(string.IsNullOrWhiteSpace(line) ? "" : "    " + line);
+            sb.AppendLine();
+        }
+
         sb.AppendLine(AllOk
             ? Helpers.Localization.Loc.T("Help.Wol.AllOk")
-            : Helpers.Localization.Loc.T("Help.Wol.HasProblem"));
+            : afterRepair || !HasFixable
+                ? Helpers.Localization.Loc.T("Help.Wol.NeedManual")
+                : Helpers.Localization.Loc.T("Help.Wol.HasProblem"));
         return sb.ToString();
+    }
+
+    private static bool ShouldShowGuide(WolCheckItem item, bool afterRepair)
+    {
+        if (string.IsNullOrWhiteSpace(item.Guide)) return false;
+        if (item.AlwaysShowGuide) return true;
+        if (item.Ok) return false;
+        return !item.Fixable || afterRepair;
     }
 }
 
@@ -36,9 +67,9 @@ public sealed class WolCheckReport
 public sealed record WolRepairResult(bool Ran, string Message);
 
 /// <summary>
-/// 本机 WOL 自检与修复（仅 Windows 有效）：
-/// 网卡 WakeOnMagicPacket/WakeOnPattern、设备唤醒武装、快速启动、网卡节能断电。
-/// 修复需要管理员权限，用「以管理员运行一次 PowerShell 脚本」完成，不重启应用。
+/// 本机 WOL 自检与修复：Windows 检查有线网卡连接、魔术包/模式/关机唤醒、设备武装、快速启动；
+/// Linux / macOS 走 <see cref="WakeOnLanHelper"/> 读网卡层开关。
+/// BIOS 与插网线只能引导用户手改。Windows 修复用提权 PowerShell，不重启应用。
 /// </summary>
 public static class WolSelfCheck
 {
@@ -47,11 +78,12 @@ public static class WolSelfCheck
 
     /// <summary>
     /// 本机已连接物理网卡的 MAC（规范化 AA-BB-…）。用于向其他设备宣告「可唤醒」。
-    /// 取不到（虚拟网卡 / 移动端无权限）时返回空列表，对端就不给可用唤醒入口。
+    /// 优先有线网卡；取不到时返回空列表，对端就不给可用唤醒入口。
     /// </summary>
     public static List<string> LocalPhysicalMacs()
     {
-        var list = new List<string>();
+        var wired = new List<string>();
+        var other = new List<string>();
         try
         {
             foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
@@ -68,8 +100,13 @@ public static class WolSelfCheck
                 if (raw.All(c => c == '0')) continue;
                 var mac = string.Join("-", Enumerable.Range(0, 6)
                     .Select(i => raw.Substring(i * 2, 2).ToUpperInvariant()));
-                if (!list.Contains(mac, StringComparer.OrdinalIgnoreCase))
-                    list.Add(mac);
+                var bucket = nic.NetworkInterfaceType is
+                    System.Net.NetworkInformation.NetworkInterfaceType.Ethernet or
+                    System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet
+                    ? wired
+                    : other;
+                if (!bucket.Contains(mac, StringComparer.OrdinalIgnoreCase))
+                    bucket.Add(mac);
             }
         }
         catch
@@ -77,86 +114,151 @@ public static class WolSelfCheck
             // 取不到就当作未告知，安全侧
         }
 
-        return list;
+        return wired.Count > 0 ? wired : other;
     }
 
     public static async Task<WolCheckReport> CheckAsync(CancellationToken ct = default)
     {
         var report = new WolCheckReport();
+        if (OperatingSystem.IsLinux())
+            return await CheckLinuxAsync(report, ct).ConfigureAwait(false);
+        if (OperatingSystem.IsMacOS())
+            return await CheckMacAsync(report, ct).ConfigureAwait(false);
         if (!OperatingSystem.IsWindows())
         {
             report.Items.Add(new WolCheckItem(
                 Helpers.Localization.Loc.T("Help.Wol.Platform"), false,
-                Helpers.Localization.Loc.T("Help.Wol.WindowsOnly"), false));
+                Helpers.Localization.Loc.T("Help.Wol.UnsupportedOs"), false,
+                Helpers.Localization.Loc.T("Help.Wol.Guide.UnsupportedOs")));
             return report;
         }
 
-        List<string> upNics;
+        await AddMotherboardItemAsync(report, ct).ConfigureAwait(false);
+
+        List<NicSnap> nics;
         try
         {
-            var (_, stdout, _) = await RunPowerShellAsync(
-                "Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | " +
-                "Select-Object -ExpandProperty Name", ct).ConfigureAwait(false);
-            upNics = SplitLines(stdout);
+            nics = await ListPhysicalAsync(ct).ConfigureAwait(false);
         }
         catch
         {
-            upNics = [];
+            nics = [];
         }
 
-        report.Items.Add(upNics.Count > 0
-            ? new WolCheckItem(Helpers.Localization.Loc.T("Help.Wol.NicOnline"), true,
-                string.Join("、", upNics), false)
-            : new WolCheckItem(Helpers.Localization.Loc.T("Help.Wol.NicOnline"), false,
-                Helpers.Localization.Loc.T("Help.Wol.NicOnlineFail"), false));
+        var wired = nics.Where(n => n.Wired).ToList();
+        var wiredUp = wired.Where(n => n.Up).ToList();
+        var checkNics = wiredUp.Count > 0 ? wiredUp : wired;
+        var nicLabel = checkNics.Count == 0
+            ? ""
+            : string.Join("、", checkNics.Select(NicLabel));
 
-        // —— 每块在连网卡的魔术包唤醒 ——
-        foreach (var nic in upNics)
+        if (wired.Count == 0)
         {
-            var value = await ReadAdvancedAsync(nic, "*WakeOnMagicPacket", ct).ConfigureAwait(false);
             report.Items.Add(new WolCheckItem(
-                $"{Helpers.Localization.Loc.T("Help.Wol.MagicPacket")} · {nic}",
-                value == "1",
+                Helpers.Localization.Loc.T("Help.Wol.NicOnline"), false,
+                Helpers.Localization.Loc.T("Help.Wol.NicNoWired"), false,
+                Helpers.Localization.Loc.T("Help.Wol.Guide.NicNoWired")));
+        }
+        else if (wiredUp.Count == 0)
+        {
+            report.Items.Add(new WolCheckItem(
+                Helpers.Localization.Loc.T("Help.Wol.NicOnline"), false,
+                Helpers.Localization.Loc.T("Help.Wol.NicUnplugged", nicLabel), false,
+                Helpers.Localization.Loc.T("Help.Wol.Guide.NicUnplugged", nicLabel)));
+        }
+        else
+        {
+            report.Items.Add(new WolCheckItem(
+                Helpers.Localization.Loc.T("Help.Wol.NicOnline"), true,
+                string.Join("、", wiredUp.Select(NicLabel)), false));
+        }
+
+        List<NicWolInfo> helperNics = [];
+        try
+        {
+            helperNics = await WakeOnLanHelper.QueryAllNicWolStatusAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 辅助查询失败时仍走下面的高级属性检查
+        }
+
+        // —— 有线网卡是否支持 / 已打开魔术包唤醒 ——
+        foreach (var nic in checkNics)
+        {
+            var info = helperNics.FirstOrDefault(n =>
+                string.Equals(n.Name, nic.Name, StringComparison.OrdinalIgnoreCase));
+            var value = await ReadAdvancedAsync(nic, "*WakeOnMagicPacket", ct).ConfigureAwait(false);
+            var supports = info?.SupportsWol ?? value is not null;
+            report.Items.Add(new WolCheckItem(
+                $"{Helpers.Localization.Loc.T("Help.Wol.NicSupport")} · {nic.Name}",
+                supports,
+                supports
+                    ? Helpers.Localization.Loc.T("Help.Wol.NicSupportOk")
+                    : Helpers.Localization.Loc.T("Help.Wol.NicNoSupport", NicLabel(nic)),
+                false,
+                supports ? null : Helpers.Localization.Loc.T("Help.Wol.Guide.MagicMissing", NicLabel(nic))));
+
+            var magicOk = value == "1";
+            report.Items.Add(new WolCheckItem(
+                $"{Helpers.Localization.Loc.T("Help.Wol.MagicPacket")} · {nic.Name}",
+                magicOk,
                 value switch
                 {
                     "1" => Helpers.Localization.Loc.T("Help.Wol.Enabled"),
                     null => Helpers.Localization.Loc.T("Help.Wol.NotSupported"),
                     _ => Helpers.Localization.Loc.T("Help.Wol.Disabled")
                 },
-                Fixable: value is not null and not "1"));
+                Fixable: value is not null and not "1",
+                Guide: magicOk
+                    ? null
+                    : value is null
+                        ? Helpers.Localization.Loc.T("Help.Wol.Guide.MagicMissing", NicLabel(nic))
+                        : Helpers.Localization.Loc.T("Help.Wol.Guide.MagicOff", NicLabel(nic))));
 
             var pattern = await ReadAdvancedAsync(nic, "*WakeOnPattern", ct).ConfigureAwait(false);
             if (pattern is not null and not "1")
             {
                 report.Items.Add(new WolCheckItem(
-                    $"{Helpers.Localization.Loc.T("Help.Wol.Pattern")} · {nic}",
+                    $"{Helpers.Localization.Loc.T("Help.Wol.Pattern")} · {nic.Name}",
                     false,
                     Helpers.Localization.Loc.T("Help.Wol.Disabled"),
-                    Fixable: true));
+                    Fixable: true,
+                    Guide: Helpers.Localization.Loc.T("Help.Wol.Guide.PatternOff", NicLabel(nic))));
+            }
+
+            var s5 = await ReadAdvancedAsync(nic, "S5WakeOnLan", ct).ConfigureAwait(false);
+            if (s5 is not null and not "1")
+            {
+                report.Items.Add(new WolCheckItem(
+                    $"{Helpers.Localization.Loc.T("Help.Wol.S5Wake")} · {nic.Name}",
+                    false,
+                    Helpers.Localization.Loc.T("Help.Wol.Disabled"),
+                    Fixable: true,
+                    Guide: Helpers.Localization.Loc.T("Help.Wol.Guide.S5Off", NicLabel(nic))));
             }
         }
 
-        // —— Windows 允许该设备唤醒 ——
-        var armed = "";
-        try
+        // —— Windows 允许该设备唤醒（powercfg 列出的是驱动描述名，不是「以太网 / WLAN」） ——
+        if (checkNics.Count > 0)
         {
-            var (_, stdout, _) = await RunPowerShellAsync("powercfg.exe -devicequery wake_armed", ct)
-                .ConfigureAwait(false);
-            armed = stdout;
+            var armed = await QueryDevicesAsync("wake_armed", ct).ConfigureAwait(false);
+            var programmable = await QueryDevicesAsync("wake_programmable", ct).ConfigureAwait(false);
+            var anyArmed = checkNics.Any(n => Listed(armed, n));
+            var anyProgrammable = checkNics.Any(n => Listed(programmable, n) || Listed(armed, n));
+            report.Items.Add(new WolCheckItem(
+                Helpers.Localization.Loc.T("Help.Wol.WakeArmed"),
+                anyArmed,
+                anyArmed
+                    ? Helpers.Localization.Loc.T("Help.Wol.WakeArmedOk", nicLabel)
+                    : anyProgrammable
+                        ? Helpers.Localization.Loc.T("Help.Wol.WakeArmedFail", nicLabel)
+                        : Helpers.Localization.Loc.T("Help.Wol.WakeArmedUnsupported", nicLabel),
+                Fixable: !anyArmed && anyProgrammable,
+                Guide: anyArmed
+                    ? null
+                    : Helpers.Localization.Loc.T("Help.Wol.Guide.WakeArmed", nicLabel)));
         }
-        catch
-        {
-            // 读取失败按未武装处理
-        }
-
-        var anyArmed = upNics.Any(n => armed.Contains(n, StringComparison.OrdinalIgnoreCase));
-        report.Items.Add(new WolCheckItem(
-            Helpers.Localization.Loc.T("Help.Wol.WakeArmed"),
-            anyArmed,
-            anyArmed
-                ? Helpers.Localization.Loc.T("Help.Wol.Enabled")
-                : Helpers.Localization.Loc.T("Help.Wol.WakeArmedFail"),
-            Fixable: !anyArmed));
 
         // —— 快速启动（会跳过网卡初始化，是 WOL 最常见的失败原因） ——
         string? fastStartup = null;
@@ -173,22 +275,145 @@ public static class WolSelfCheck
             // ignore
         }
 
+        var fastOk = fastStartup == "0";
         report.Items.Add(new WolCheckItem(
             Helpers.Localization.Loc.T("Help.Wol.FastStartup"),
-            fastStartup == "0",
+            fastOk,
             fastStartup switch
             {
                 "0" => Helpers.Localization.Loc.T("Help.Wol.FastStartupOff"),
                 "1" => Helpers.Localization.Loc.T("Help.Wol.FastStartupOn"),
                 _ => Helpers.Localization.Loc.T("Help.Wol.Unknown")
             },
-            Fixable: fastStartup != "0"));
+            Fixable: !fastOk,
+            Guide: fastOk ? null : Helpers.Localization.Loc.T("Help.Wol.Guide.FastStartup")));
 
+        var board = await WakeOnLanHelper.GetMotherboardInfoAsync(ct).ConfigureAwait(false);
         report.Items.Add(new WolCheckItem(
             Helpers.Localization.Loc.T("Help.Wol.Bios"), true,
-            Helpers.Localization.Loc.T("Help.Wol.BiosManual"), false));
+            Helpers.Localization.Loc.T("Help.Wol.BiosManual"), false,
+            BuildBiosGuide(board),
+            AlwaysShowGuide: true));
 
         return report;
+    }
+
+    private static async Task AddMotherboardItemAsync(WolCheckReport report, CancellationToken ct)
+    {
+        var board = await WakeOnLanHelper.GetMotherboardInfoAsync(ct).ConfigureAwait(false);
+        var name = board.DisplayName;
+        report.Items.Add(new WolCheckItem(
+            Helpers.Localization.Loc.T("Help.Wol.Board"),
+            true,
+            string.IsNullOrWhiteSpace(name)
+                ? Helpers.Localization.Loc.T("Help.Wol.BoardUnknown")
+                : name,
+            false));
+    }
+
+    private static string BuildBiosGuide(MotherboardInfo board)
+    {
+        var key = WakeOnLanHelper.GuessBiosSetupKey(board);
+        var head = string.IsNullOrWhiteSpace(board.DisplayName)
+            ? Helpers.Localization.Loc.T("Help.Wol.Guide.BiosBoardUnknown")
+            : Helpers.Localization.Loc.T("Help.Wol.Guide.BiosBoard", board.DisplayName, key);
+        return head + "\n" + Helpers.Localization.Loc.T("Help.Wol.Guide.Bios");
+    }
+
+    private static async Task<WolCheckReport> CheckLinuxAsync(WolCheckReport report, CancellationToken ct)
+    {
+        await AddMotherboardItemAsync(report, ct).ConfigureAwait(false);
+        var nics = await WakeOnLanHelper.QueryAllNicWolStatusAsync(ct).ConfigureAwait(false);
+        AddNicLayerItems(report, nics, linux: true);
+        var board = await WakeOnLanHelper.GetMotherboardInfoAsync(ct).ConfigureAwait(false);
+        report.Items.Add(new WolCheckItem(
+            Helpers.Localization.Loc.T("Help.Wol.Bios"), true,
+            Helpers.Localization.Loc.T("Help.Wol.BiosManual"), false,
+            BuildBiosGuide(board),
+            AlwaysShowGuide: true));
+        return report;
+    }
+
+    private static async Task<WolCheckReport> CheckMacAsync(WolCheckReport report, CancellationToken ct)
+    {
+        await AddMotherboardItemAsync(report, ct).ConfigureAwait(false);
+        var nics = await WakeOnLanHelper.QueryAllNicWolStatusAsync(ct).ConfigureAwait(false);
+        AddNicLayerItems(report, nics, linux: false);
+        report.Items.Add(new WolCheckItem(
+            Helpers.Localization.Loc.T("Help.Wol.MacWake"), true,
+            Helpers.Localization.Loc.T("Help.Wol.MacWakeManual"), false,
+            Helpers.Localization.Loc.T("Help.Wol.Guide.MacWake"),
+            AlwaysShowGuide: true));
+        return report;
+    }
+
+    private static void AddNicLayerItems(WolCheckReport report, List<NicWolInfo> nics, bool linux)
+    {
+        var wired = nics.Where(n => n.IsWired).ToList();
+        var wiredUp = wired.Where(n => n.IsUp).ToList();
+        var check = wiredUp.Count > 0 ? wiredUp : wired;
+        var label = check.Count == 0 ? "" : string.Join("、", check.Select(n => n.Label));
+
+        if (wired.Count == 0)
+        {
+            report.Items.Add(new WolCheckItem(
+                Helpers.Localization.Loc.T("Help.Wol.NicOnline"), false,
+                Helpers.Localization.Loc.T("Help.Wol.NicNoWired"), false,
+                Helpers.Localization.Loc.T(linux ? "Help.Wol.Guide.NicNoWired.Linux" : "Help.Wol.Guide.NicNoWired.Mac")));
+        }
+        else if (wiredUp.Count == 0)
+        {
+            report.Items.Add(new WolCheckItem(
+                Helpers.Localization.Loc.T("Help.Wol.NicOnline"), false,
+                Helpers.Localization.Loc.T("Help.Wol.NicUnplugged", label), false,
+                Helpers.Localization.Loc.T(linux ? "Help.Wol.Guide.NicUnplugged.Linux" : "Help.Wol.Guide.NicUnplugged.Mac", label)));
+        }
+        else
+        {
+            report.Items.Add(new WolCheckItem(
+                Helpers.Localization.Loc.T("Help.Wol.NicOnline"), true,
+                string.Join("、", wiredUp.Select(n => n.Label)), false));
+        }
+
+        foreach (var nic in check)
+        {
+            if (!nic.SupportsWol)
+            {
+                var missingTool = linux && nic.RawStatus.Contains("ethtool-missing", StringComparison.OrdinalIgnoreCase);
+                report.Items.Add(new WolCheckItem(
+                    $"{Helpers.Localization.Loc.T("Help.Wol.NicSupport")} · {nic.Name}",
+                    false,
+                    missingTool
+                        ? Helpers.Localization.Loc.T("Help.Wol.EthtoolMissing")
+                        : Helpers.Localization.Loc.T("Help.Wol.NicNoSupport", nic.Label),
+                    false,
+                    missingTool
+                        ? Helpers.Localization.Loc.T("Help.Wol.Guide.EthtoolMissing")
+                        : Helpers.Localization.Loc.T(
+                            linux ? "Help.Wol.Guide.NicNoSupport.Linux" : "Help.Wol.Guide.NicNoSupport.Mac",
+                            nic.Label)));
+                continue;
+            }
+
+            report.Items.Add(new WolCheckItem(
+                $"{Helpers.Localization.Loc.T("Help.Wol.NicSupport")} · {nic.Name}",
+                true,
+                Helpers.Localization.Loc.T("Help.Wol.NicSupportOk"),
+                false));
+
+            report.Items.Add(new WolCheckItem(
+                $"{Helpers.Localization.Loc.T("Help.Wol.MagicPacket")} · {nic.Name}",
+                nic.WolEnabled,
+                nic.WolEnabled
+                    ? Helpers.Localization.Loc.T("Help.Wol.Enabled")
+                    : Helpers.Localization.Loc.T("Help.Wol.Disabled"),
+                Fixable: !nic.WolEnabled,
+                Guide: nic.WolEnabled
+                    ? null
+                    : Helpers.Localization.Loc.T(
+                        linux ? "Help.Wol.Guide.LinuxWolOff" : "Help.Wol.Guide.MacWolOff",
+                        nic.Name)));
+        }
     }
 
     /// <summary>
@@ -197,8 +422,10 @@ public static class WolSelfCheck
     /// </summary>
     public static async Task<WolRepairResult> RepairAsync(CancellationToken ct = default)
     {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            return await RepairUnixAsync(ct).ConfigureAwait(false);
         if (!OperatingSystem.IsWindows())
-            return new WolRepairResult(false, Helpers.Localization.Loc.T("Help.Wol.WindowsOnly"));
+            return new WolRepairResult(false, Helpers.Localization.Loc.T("Help.Wol.UnsupportedOs"));
 
         var script = BuildRepairScript();
         string path;
@@ -242,6 +469,23 @@ public static class WolSelfCheck
         }
     }
 
+    private static async Task<WolRepairResult> RepairUnixAsync(CancellationToken ct)
+    {
+        var result = await WakeOnLanHelper.SetNicWolAsync(null, enable: true, ct).ConfigureAwait(false);
+        if (result.Ok)
+            return new WolRepairResult(true, Helpers.Localization.Loc.T("Help.Wol.FixDone"));
+        if (result.NeedsPrivilege)
+        {
+            return new WolRepairResult(false, Helpers.Localization.Loc.T(
+                OperatingSystem.IsMacOS() ? "Help.Wol.Guide.MacWolOff" : "Help.Wol.Guide.LinuxNeedRoot",
+                OperatingSystem.IsMacOS() ? "en0" : "eth0"));
+        }
+
+        return new WolRepairResult(false, string.IsNullOrWhiteSpace(result.Message)
+            ? Helpers.Localization.Loc.T("Help.Wol.FixStartFail")
+            : result.Message);
+    }
+
     public static string? ReadRepairLog()
     {
         try
@@ -267,12 +511,20 @@ if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -
 "=== $(Get-Date -Format o) ===" | Out-File -FilePath $log -Encoding utf8
 function Log($m) { $m | Out-File -FilePath $log -Append -Encoding utf8 }
 
-$adapters = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })
-if ($adapters.Count -eq 0) { Log '没有已连接的物理网卡' }
+$adapters = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object {
+  $_.MediaType -eq '802.3' -or [int]$_.InterfaceType -eq 6
+})
+if ($adapters.Count -eq 0) {
+  $adapters = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })
+  Log '没有有线网卡，改为处理当前已连接的物理网卡'
+}
+if ($adapters.Count -eq 0) { Log '没有可处理的物理网卡' }
 
 foreach ($a in $adapters) {
-  foreach ($kw in @('*WakeOnMagicPacket','*WakeOnPattern')) {
+  foreach ($kw in @('*WakeOnMagicPacket','*WakeOnPattern','S5WakeOnLan')) {
     try {
+      $prop = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $kw -ErrorAction SilentlyContinue
+      if (-not $prop) { continue }
       Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $kw -RegistryValue 1 -NoRestart -ErrorAction Stop
       Log "OK  $($a.Name) $kw=1"
     } catch { Log "FAIL $($a.Name) $kw : $($_.Exception.Message)" }
@@ -284,11 +536,11 @@ foreach ($a in $adapters) {
   try {
     Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -ErrorAction Stop
     Log "OK  $($a.Name) 关闭节能断电"
-  } catch { Log "FAIL $($a.Name) 关闭节能断电 : $($_.Exception.Message)" }
-  try {
-    powercfg.exe -deviceenablewake "$($a.InterfaceDescription)" | Out-Null
-    Log "OK  $($a.Name) 允许此设备唤醒计算机"
-  } catch { Log "FAIL $($a.Name) 允许此设备唤醒计算机 : $($_.Exception.Message)" }
+  } catch { Log "SKIP $($a.Name) 关闭节能断电 : $($_.Exception.Message)" }
+  $desc = [string]$a.InterfaceDescription
+  powercfg.exe -deviceenablewake "$desc" | Out-Null
+  if ($LASTEXITCODE -eq 0) { Log "OK  $($a.Name) 允许此设备唤醒计算机 ($desc)" }
+  else { Log "FAIL $($a.Name) 允许此设备唤醒计算机 ($desc) exit=$LASTEXITCODE" }
 }
 
 try {
@@ -296,20 +548,145 @@ try {
   Log 'OK  快速启动已关闭'
 } catch { Log "FAIL 关闭快速启动 : $($_.Exception.Message)" }
 
-Log '提示：BIOS/UEFI 里的 Wake on LAN / PCIe 断电唤醒需要手动开启。'
+Log '提示：请确认有线网卡已插上网线。'
+Log '提示：BIOS/UEFI 里的 Wake on LAN / PCIe 断电唤醒需要手动开启；若有 ErP / Deep Sleep 请关闭。'
 Log '提到“网卡驱动不支持该设置”表示该网卡本身没有魔术包唤醒能力。'
 """;
     }
 
-    private static async Task<string?> ReadAdvancedAsync(string nic, string keyword, CancellationToken ct)
+    private sealed record NicSnap(string Name, string Description, string Status, bool Wired)
+    {
+        public bool Up => string.Equals(Status, "Up", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NicLabel(NicSnap nic)
+        => string.IsNullOrWhiteSpace(nic.Description) ||
+           string.Equals(nic.Name, nic.Description, StringComparison.OrdinalIgnoreCase)
+            ? nic.Name
+            : $"{nic.Name}（{nic.Description}）";
+
+    private static bool Listed(string haystack, NicSnap nic)
+    {
+        if (string.IsNullOrWhiteSpace(haystack)) return false;
+        foreach (var line in SplitLines(haystack))
+        {
+            if (line.Equals(nic.Name, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrWhiteSpace(nic.Description) &&
+                line.Equals(nic.Description, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.IsNullOrWhiteSpace(nic.Description) &&
+                line.Contains(nic.Description, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static async Task<List<NicSnap>> ListPhysicalAsync(CancellationToken ct)
+    {
+        var (_, stdout, _) = await RunPowerShellAsync(
+            "Get-NetAdapter -Physical | ForEach-Object { " +
+            "[pscustomobject]@{ Name=$_.Name; InterfaceDescription=$_.InterfaceDescription; " +
+            "Status=$_.Status.ToString(); MediaType=[string]$_.MediaType; InterfaceType=[int]$_.InterfaceType } } | " +
+            "ConvertTo-Json -Compress", ct).ConfigureAwait(false);
+        return ParseAdapters(stdout);
+    }
+
+    private static List<NicSnap> ParseAdapters(string json)
+    {
+        var list = new List<NicSnap>();
+        json = (json ?? "").Trim();
+        if (json.Length == 0) return list;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in doc.RootElement.EnumerateArray())
+                    TryAddAdapter(list, el);
+            }
+            else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                TryAddAdapter(list, doc.RootElement);
+            }
+        }
+        catch
+        {
+            // 解析失败按没有网卡处理
+        }
+
+        return list;
+    }
+
+    private static void TryAddAdapter(List<NicSnap> list, JsonElement el)
+    {
+        var name = ReadJsonString(el, "Name");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var desc = ReadJsonString(el, "InterfaceDescription");
+        var status = ReadJsonString(el, "Status");
+        var media = ReadJsonString(el, "MediaType");
+        var ifType = ReadJsonInt(el, "InterfaceType");
+        var wired = media.Contains("802.3", StringComparison.OrdinalIgnoreCase) || ifType == 6;
+        list.Add(new NicSnap(name, desc, status, wired));
+    }
+
+    private static string ReadJsonString(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var p)) return "";
+        return p.ValueKind switch
+        {
+            JsonValueKind.String => p.GetString() ?? "",
+            JsonValueKind.Number => p.ToString(),
+            JsonValueKind.True => "True",
+            JsonValueKind.False => "False",
+            _ => p.ToString()
+        };
+    }
+
+    private static int ReadJsonInt(JsonElement el, string name)
+    {
+        if (!el.TryGetProperty(name, out var p)) return 0;
+        if (p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var n)) return n;
+        return int.TryParse(p.ToString(), out n) ? n : 0;
+    }
+
+    private static async Task<string> QueryDevicesAsync(string query, CancellationToken ct)
     {
         try
         {
+            var (_, stdout, _) = await RunPowerShellAsync($"powercfg.exe -devicequery {query}", ct)
+                .ConfigureAwait(false);
+            return stdout;
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static async Task<string?> ReadAdvancedAsync(NicSnap nic, string keyword, CancellationToken ct)
+    {
+        try
+        {
+            var name = nic.Name.Replace("'", "''");
+            var desc = nic.Description.Replace("'", "''");
+            var kw = keyword.Replace("'", "''");
             var (_, stdout, _) = await RunPowerShellAsync(
-                $"(Get-NetAdapterAdvancedProperty -Name '{nic.Replace("'", "''")}' " +
-                $"-RegistryKeyword '{keyword}' -ErrorAction SilentlyContinue | " +
-                "Select-Object -First 1 -ExpandProperty RegistryValue)", ct).ConfigureAwait(false);
+                "$adapter = Get-NetAdapter -Name '" + name + "' -ErrorAction SilentlyContinue; " +
+                "if (-not $adapter -and '" + desc + "') { " +
+                "$adapter = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | " +
+                "Where-Object { $_.InterfaceDescription -eq '" + desc + "' } | Select-Object -First 1 }; " +
+                "if (-not $adapter) { return }; " +
+                "$prop = Get-NetAdapterAdvancedProperty -Name $adapter.Name -RegistryKeyword '" + kw + "' " +
+                "-ErrorAction SilentlyContinue | Select-Object -First 1; " +
+                "if (-not $prop) { return }; " +
+                "$v = $prop.RegistryValue; " +
+                "if ($v -is [System.Array]) { $v = @($v)[0] }; " +
+                "[string]$v", ct).ConfigureAwait(false);
             var text = stdout.Trim();
+            if (text.Length == 0) return null;
+            if (text.StartsWith('{') && text.EndsWith('}') && text.Length > 2)
+                text = text[1..^1].Trim();
             return text.Length == 0 ? null : text;
         }
         catch
@@ -329,13 +706,19 @@ Log '提到“网卡驱动不支持该设置”表示该网卡本身没有魔术
         string command,
         CancellationToken ct)
     {
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
+        var wrapped =
+            "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; " +
+            "$OutputEncoding = [Console]::OutputEncoding; " +
+            command;
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(wrapped));
         var psi = new ProcessStartInfo
         {
             FileName = "powershell.exe",
             Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true
         };

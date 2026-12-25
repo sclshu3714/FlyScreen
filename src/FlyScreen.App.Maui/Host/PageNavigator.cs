@@ -78,7 +78,7 @@ internal sealed class PageNavigator
         _owner.PageOptions.DrawCursorCheck.IsChecked = s.DrawMouseCursor;
         _owner.PageOptions.EasyMouseCheck.IsChecked = s.EasyMouse;
 #if WINDOWS
-        // 唤醒检查与修复、重置服务都依赖本机 Windows 唤醒/服务能力，仅电脑端显示
+        // 唤醒检查与修复、重置服务只在电脑端显示；手机不能作为被叫醒的一方
         if (_owner.PageHelp.HelpResetServiceBtn != null)
             _owner.PageHelp.HelpResetServiceBtn.IsVisible = true;
         if (_owner.PageHelp.HelpWolCheckFixBtn != null)

@@ -254,7 +254,7 @@ public partial class HelpPageView : Grid
             }
 
             var after = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(after.FormatText());
+            ShowHelpLog(after.FormatText(afterRepair: true));
             if (!after.AllOk)
             {
                 await SetStatusText(Loc.T("Help.Wol.StillProblem"));

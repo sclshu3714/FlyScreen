@@ -147,6 +147,15 @@ public sealed class BehaviorSyncHelper
         // 严格小于才丢弃：相等视为同一轮，按到达顺序收敛（否则时钟偏差会让两侧永久互丢）
         if (sync.Revision > 0 && sync.Revision < _settings.BehaviorRevision)
             return;
+        // 内容与本地完全一致：只吸收修订号，不再重复「应用 + 落盘 + 通知 UI」。
+        // 对端在重连/重复广播时会连发同内容的多份快照，原来每份都会触发一次
+        // 设置写盘与界面重载（手机端表现为周期性掉帧、主线程被整表重建占住）。
+        if (string.Equals(Fingerprint(sync), Fingerprint(BuildPayload(_settings.BehaviorRevision)), StringComparison.Ordinal))
+        {
+            if (sync.Revision > _settings.BehaviorRevision)
+                _settings.BehaviorRevision = sync.Revision;
+            return;
+        }
         if (Interlocked.CompareExchange(ref _applyingRemote, 1, 0) != 0)
             return;
 

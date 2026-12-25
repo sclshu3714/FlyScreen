@@ -26,6 +26,11 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
     private readonly AndroidScreenExtendHostController _screenExtendHost;
     private readonly AndroidScreenExtendSinkController _screenExtendSink;
     private CancellationTokenSource? _clipCts;
+    /// <summary>剪贴板变化信号：事件驱动 + 低频兜底，替代原来 1.2s 两次主线程读剪贴板。</summary>
+    private readonly SemaphoreSlim _clipSignal = new(0, 1);
+    private global::Android.Content.ClipboardManager? _clipboardManager;
+    private ClipChangedListener? _clipListener;
+    private volatile bool _appForeground = true;
     private string? _lastInlineKey;
     private string? _lastFilesKey;
     private bool _receiving;
@@ -102,6 +107,7 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
     /// <summary>Activity OnPause：退后台时允许电脑控制本机并显示指针。</summary>
     public void NotifyAppBackgrounded()
     {
+        _appForeground = false;
         if (!_remotePointerSuppressed) return;
         _remotePointerSuppressed = false;
         AppLog.Info("已退到后台：允许电脑键鼠穿入并显示指针");
@@ -110,8 +116,14 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
     /// <summary>Activity OnResume：若仍在触控板页，恢复屏蔽。</summary>
     public void NotifyAppForegrounded()
     {
+        _appForeground = true;
         FlyScreenCursorOverlay.InvalidateCanDrawCache();
         ApplySuppressState();
+        // 回到前台＝网络环境可能已变化：解除「暂停自动拨号」，让未连对端重新尝试一次
+        try { MauiAppHost.EnsureCreated().Connections.ResumeAllOutboundRetries(); }
+        catch { /* ignore */ }
+        // 前台才有剪贴板读取权限（Android 10+ 后台读不到），补一次采样
+        try { _clipSignal.Release(); } catch (SemaphoreFullException) { /* already signaled */ }
     }
 
     private void ApplySuppressState()
@@ -353,6 +365,22 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
     public void StartClipboardMonitor()
     {
         _clipCts = new CancellationTokenSource();
+        // 事件驱动：系统剪贴板一变就处理，不再靠 1.2s 轮询（轮询每次都要在主线程往返两次，
+        // 还会在后台白读——Android 10+ 后台根本读不到剪贴板，纯属烧 CPU 与 JNI 引用）
+        try
+        {
+            var ctx = global::Android.App.Application.Context;
+            if (_clipboardManager == null)
+                _clipboardManager = ctx?.GetSystemService(global::Android.Content.Context.ClipboardService)
+                    as global::Android.Content.ClipboardManager;
+            if (_clipboardManager != null && _clipListener == null)
+            {
+                _clipListener = new ClipChangedListener(OnClipboardChanged);
+                _clipboardManager.AddPrimaryClipChangedListener(_clipListener);
+            }
+        }
+        catch { /* 无剪贴板服务时退回轮询兜底 */ }
+
         _ = LoopAsync(_clipCts.Token);
     }
 
@@ -361,6 +389,42 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
         try { _clipCts?.Cancel(); } catch { /* ignore */ }
         _clipCts?.Dispose();
         _clipCts = null;
+        try
+        {
+            if (_clipboardManager != null && _clipListener != null)
+                _clipboardManager.RemovePrimaryClipChangedListener(_clipListener);
+        }
+        catch { /* ignore */ }
+        _clipListener?.Dispose();
+        _clipListener = null;
+        _clipboardManager = null;
+    }
+
+    private void OnClipboardChanged()
+    {
+        // 可能来自 binder 线程：只发信号，真正的读取仍在后台循环里做
+        if (!_settings.ShareClipboard) return;
+        try
+        {
+            if (_clipSignal.CurrentCount == 0) _clipSignal.Release();
+        }
+        catch (SemaphoreFullException) { /* already signaled */ }
+        catch { /* ignore */ }
+    }
+
+    private sealed class ClipChangedListener : Java.Lang.Object,
+        global::Android.Content.ClipboardManager.IOnPrimaryClipChangedListener
+    {
+        private readonly Action _onChanged;
+        public ClipChangedListener(Action onChanged) => _onChanged = onChanged;
+        public void OnPrimaryClipChanged() => _onChanged();
+    }
+
+    /// <summary>是否有已认证链路（没有对端时读剪贴板毫无意义，纯浪费）。</summary>
+    private static bool HasAuthenticatedPeer()
+    {
+        try { return MauiAppHost.EnsureCreated().Connections.AnyControlAlive; }
+        catch { return false; }
     }
 
     public void ArmRemoteClipboardForPaste()
@@ -555,8 +619,17 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
         {
             try
             {
-                await Task.Delay(1200, ct).ConfigureAwait(false);
+                // 事件驱动：剪贴板变化立刻处理；15 秒兜底一次（链路刚建立、系统漏发事件）
+                await _clipSignal.WaitAsync(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) break;
+                // 连续多次变化时合并成一次读取，避免复制大图时反复解析
+                await Task.Delay(150, ct).ConfigureAwait(false);
+
                 if (!_settings.ShareClipboard || _clipSink.IsSuppressed) continue;
+                // 无对端不读：读剪贴板要回主线程碰 ClipboardManager，每次都会造一批 Java 对象
+                if (!HasAuthenticatedPeer()) continue;
+                // Android 10+ 只有前台应用能读剪贴板，后台读永远是空，别空转
+                if (!_appForeground) continue;
 
                 if (_settings.TransferFile)
                 {

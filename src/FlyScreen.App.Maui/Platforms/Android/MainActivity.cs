@@ -51,6 +51,17 @@ public class MainActivity : MauiAppCompatActivity
 
         // 首次运行：通知注入默认开启 + 通知/悬浮窗/无障碍一次性引导
         AndroidPhoneSetup.EnsureNotificationInjectDefault();
+        // JNI/内存压力守卫：长期运行后 JNI 引用逼近上限会让整机点不动，这里监控并在严重时主动降级
+        AndroidJniPressureGuard.EnsureStarted();
+        AndroidJniPressureGuard.LevelChanged += level =>
+        {
+            try
+            {
+                if (level == JniPressureLevel.Critical)
+                    FlyScreenInputAccessibilityService.OnJniPressureCritical();
+            }
+            catch { /* ignore */ }
+        };
         new global::Android.OS.Handler(global::Android.OS.Looper.MainLooper!).PostDelayed(() =>
         {
             var page = Microsoft.Maui.Controls.Application.Current?.Windows.FirstOrDefault()?.Page;

@@ -1610,10 +1610,12 @@ public partial class LayoutPageView : Grid
         if (_matrixTouchSlot != null)
             return;
 
-        // 仅在卡片可见内容变化时重建（另有 30 秒兜底，防止漏掉未纳入快照的状态）
+        // 仅在卡片可见内容变化时重建。兜底周期由 30 秒放宽到 5 分钟：
+        // 整表重建要拆/建一批 MAUI 视图，手机端单次要 1 秒级主线程时间，
+        // 每分钟两次纯属白烧；可见字段都已在快照里逐项比对，兜底只防漏项。
         var snapshot = BuildMatrixSnapshot();
         if (snapshot == _matrixSnapshot
-            && System.Environment.TickCount64 - _matrixRebuiltAt < 30_000)
+            && System.Environment.TickCount64 - _matrixRebuiltAt < 300_000)
             return;
 
         RebuildMatrix();
