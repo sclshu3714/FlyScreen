@@ -658,6 +658,9 @@ public sealed class InstallService
                 "DisplayName= \"玄鸟·守护\"";
             RunSc(create);
             RunSc($"description {serviceName} \"玄鸟·守护：锁屏/UAC 控制增强、扩展拓扑收拢、主程序异常退出拉起\"");
+            // 必须是 auto 而非 delayed-auto：开机后登录界面出现前就要把主程序拉起来。
+            RunSc($"config {serviceName} start= auto");
+            RunSc($"failure {serviceName} reset= 86400 actions= restart/5000/restart/10000/restart/30000");
             // 不在这里 start：安装期间由安装器决定是否启动程序，守护不得抢跑。
             // 收尾由 <see cref="StartGuardService"/> 在「程序已起（或用户选择不启动）」之后调用。
             Report(progress, 97, "玄鸟·守护服务已安装");
@@ -678,10 +681,42 @@ public sealed class InstallService
         {
             if (!GuardServiceExists("FlyScreenGuard"))
                 return;
+            RunSc("config FlyScreenGuard start= auto");
             RunSc("start FlyScreenGuard");
         }
         catch { /* 服务起不来不影响安装结果，下次开机仍会自启 */ }
     }
+
+    /// <summary>安装一开始就停守护，避免解压/关进程期间被拉起主程序。</summary>
+    public static void StopGuardServices()
+        => StopGuardServicesForUpgrade(progress: null, CancellationToken.None);
+
+    public static void WriteInstallHold()
+    {
+        try
+        {
+            var dir = GuardStateDir();
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "install.hold"), Environment.ProcessId.ToString());
+        }
+        catch { /* ignore */ }
+    }
+
+    public static void ClearInstallHold()
+    {
+        try
+        {
+            var path = Path.Combine(GuardStateDir(), "install.hold");
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch { /* ignore */ }
+    }
+
+    private static string GuardStateDir()
+        => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "FlyScreen", "guard");
 
     /// <summary>写入「本次控制台会话不要由守护拉起」标记（用户在安装完成页取消勾选「启动」）。</summary>
     public static void WriteGuardSkipOnce()

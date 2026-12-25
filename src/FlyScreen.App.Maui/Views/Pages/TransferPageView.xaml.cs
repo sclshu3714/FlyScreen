@@ -139,6 +139,12 @@ public partial class TransferPageView : Grid
         Host!._onPeerLinkChanged = (_, _, _) => RunOnUi(Host!.PageBasic.RefreshSlotStatuses);
 
         Host!._host.StatusMessage += Host!._onStatusMessage;
+        // 后台先起网络时，订阅前推送的状态会错过事件；这里回放最近一条，避免状态条空白
+        RunOnUi(() =>
+        {
+            var last = Host!._host.LastStatus;
+            if (!string.IsNullOrWhiteSpace(last)) Host!.StatusMarquee.Text = last;
+        });
         if (Host!._onProjectionNotice != null)
             Host!._host.ProjectionUserNotice += Host!._onProjectionNotice;
         AppLog.Changed += Host!._onAppLogChanged;

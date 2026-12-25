@@ -28,7 +28,7 @@ internal sealed class GuardService : ServiceBase
         base.OnSessionChange(changeDescription);
         try { SyncLockInputAgent(); } catch { /* ignore */ }
 
-        // 登录：让位给用户身份实例；注销/切换用户：立刻接管回 prelogon
+        // 登录/锁屏/屏保都不换进程：已拉起的实例继续对外服务，远程画面可继续。
         try
         {
             switch (changeDescription.Reason)
@@ -51,9 +51,15 @@ internal sealed class GuardService : ServiceBase
     public void StartWork()
     {
         _cts = new CancellationTokenSource();
+        // 先修状态目录权限：否则用户身份的主程序写不进 appwatch.arm（覆盖需管理员权限），
+        // 守护会一直拿旧 pid 判「异常退出」而反复拉起
+        try { GuardRuntimeState.EnsureGuardDirectoryWritable(); } catch { /* ignore */ }
+        // 开机新班次：清掉上一班次残留的主动退出脱管标记，允许本次开机正常拉起
+        try { GuardRuntimeState.ClearDisarm(); } catch { /* ignore */ }
+        try { GuardRuntimeState.ClearCrashMarker(); } catch { /* ignore */ }
         try { SyncLockInputAgent(); } catch { /* ignore */ }
 
-        // 服务启动 = 开机，此刻就把主程序拉进控制台会话（登录前在线）
+        // 服务启动 = 开机，此刻就把主程序拉进控制台会话（登录前在线，锁屏/屏保同样保持）
         try { PrelogonHost.Tick(); } catch { /* ignore */ }
 
         _watchThread = new Thread(() => WatchLoop(_cts.Token))
@@ -68,7 +74,8 @@ internal sealed class GuardService : ServiceBase
     {
         try { _cts?.Cancel(); } catch { /* ignore */ }
         try { _watchThread?.Join(2000); } catch { /* ignore */ }
-        try { PrelogonHost.Stop(); } catch { /* ignore */ }
+        // 停服务（安装/升级/修复）只脱管，绝不杀主程序：安装过程由安装器决定是否结束/拉起
+        try { PrelogonHost.Detach(); } catch { /* ignore */ }
         SessionAgent.Stop();
         _cts?.Dispose();
         _cts = null;

@@ -64,6 +64,13 @@ public sealed class MacAppHost : IAsyncDisposable
 
     public void OfferEdgeFileDrag(IReadOnlyList<string> paths, int exitSide)
     {
+        if (_receivingRemote)
+        {
+            lock (_remoteDragGate)
+                _remoteDragPaths = paths.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray();
+            return;
+        }
+
         IEdgeDragPointer? follow = AccessibilityPermission.IsMacOS
             ? new MacEdgeDragPointer(Injector)
             : null;
@@ -73,6 +80,14 @@ public sealed class MacAppHost : IAsyncDisposable
         }
 
         EdgeDrag.OfferFromEdge(paths, exitSide, follow);
+    }
+
+    private string[] CaptureOfferPaths()
+    {
+        if (OperatingSystem.IsWindows())
+            return WindowsShellDragPaths.CaptureForOffer();
+        lock (_remoteDragGate)
+            return _remoteDragPaths.ToArray();
     }
 
     public string EdgeDropLabel
@@ -130,6 +145,8 @@ public sealed class MacAppHost : IAsyncDisposable
     public event Action<string>? SecurityKeySyncedFromPeer;
 
     private bool _receivingRemote;
+    private readonly object _remoteDragGate = new();
+    private string[] _remoteDragPaths = [];
     private readonly ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -153,6 +170,7 @@ public sealed class MacAppHost : IAsyncDisposable
         Transfers = new FileTransferService(Settings, Connections, NullClipboardApplySink.Instance);
         Transfers.StatusMessage += PublishStatus;
         EdgeDrag = new EdgeFileDragService(Settings, Connections, Transfers, Input.MacDropFolder.Resolve);
+        EdgeDrag.CaptureOfferPaths = CaptureOfferPaths;
         EdgeDrag.StatusMessage += PublishStatus;
         LayoutSync = new LayoutSyncHelper(Settings, Connections);
         LayoutSync.StatusMessage += PublishStatus;
@@ -226,6 +244,7 @@ public sealed class MacAppHost : IAsyncDisposable
                 IsEdgeCrossExcluded = peer => ScreenExtend.IsExcludedFromEdgeCross(peer),
                 ShouldPauseEasyMouseForExtend = () => ScreenExtend.ShouldPauseLocalEasyMouse
             };
+            EdgeDrag.DismissSourceDrag = WindowsEdge.DismissOsDrag;
         }
         ScreenExtend.StatusMessage += PublishStatus;
         ScreenExtend.ShouldAcceptOffer = (_, _) => true;

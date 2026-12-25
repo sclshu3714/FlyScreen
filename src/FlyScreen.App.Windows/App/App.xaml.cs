@@ -63,6 +63,15 @@ public partial class App : System.Windows.Application
 
         AppHost.EnsureCreated();
 
+        // 提前在后台起纯网络（防火墙规则 + TCP 监听 + UDP 发现），不等主窗 Loaded：
+        // 登录前由守护拉起的预登录实例，窗口加载链路可能不走 OnLoaded，网络必须此时就起来；
+        // 幂等，OnLoaded 再次进入 StartAsync 不会重复 Stop+Start。
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try { await AppHost.Instance.StartNetworkAsync(); }
+            catch (Exception ex) { AppLog.Error("预启动网络失败: " + ex.Message); }
+        });
+
         // 软退出兜底：无真屏保护时才 /internal 收回仅电脑屏幕（杀进程无法触发）
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {

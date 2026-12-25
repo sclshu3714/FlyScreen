@@ -33,6 +33,12 @@ public sealed class AppHost : IAsyncDisposable
 
     public event Action<string>? StatusMessage;
 
+    /// <summary>最近一条状态条文案（已按状态条口径截断）。UI 订阅事件后可先回放，避免后台先起网络时事件错过订阅。</summary>
+    public string LastStatus { get; private set; } = "";
+
+    /// <summary>底部第一行平台横幅：平台 · 机型 · 机器名，与 MAUI 端两行状态条对齐。</summary>
+    public string PlatformBanner { get; }
+
     /// <summary>投影冲突/被拒等需弹窗提示。</summary>
     public event Action<string>? ProjectionUserNotice;
     /// <summary>收到对端布局并已写入设置（UI 需刷新矩阵）。</summary>
@@ -57,11 +63,14 @@ public sealed class AppHost : IAsyncDisposable
     public ScreenSaverBlockService ScreenSaverBlock { get; }
     /// <summary>本机使用状态心跳（空闲时长 + 锁屏）广播，供「阻止其他机器屏保」聚合判定。</summary>
     public ActivityBeaconService ActivityBeacon { get; }
+    /// <summary>网络启动幂等位：监听/UDP 发现只起一次，避免 OnLoaded 再次进入时 StopAsync 把刚起的网络重启掉。</summary>
+    private int _networkStarted;
     private AppHost()
     {
         ProgramUiCompatibility.ConfigureLocalHost(ProgramHostKind.WinWpf);
         LocalPeerIdentity.Configure(
             caps: ProgramUiCompatibility.WithProgHost(PeerCaps.DesktopFull, ProgramHostKind.WinWpf));
+        PlatformBanner = $"{LocalPeerIdentity.Platform} · {LocalPeerIdentity.DeviceClass} · {LocalPeerIdentity.MachineName}";
         Settings = AppSettings.Load();
         // 须在 AttachSharedDevices / Bundled 探测打日志之前，否则会按默认 zh-CN 写入
         FlyScreen.Helpers.Localization.Loc.SetCulture(Settings.UiLanguage);
@@ -81,6 +90,12 @@ public sealed class AppHost : IAsyncDisposable
         EdgeDrag.StatusMessage += PublishStatus;
         EdgeDrag.CueChanged += OnEdgeDragCue;
         Input.EdgeFileDrag = EdgeDrag;
+        EdgeDrag.CaptureOfferPaths = WindowsDragPaths.CaptureForOffer;
+        EdgeDrag.DismissSourceDrag = () =>
+        {
+            EdgeFileDragCapture.DismissLocalDrag();
+            EdgeFileDragCapture.Disarm();
+        };
         Clipboard = new ClipboardMonitor(Settings, Transfers);
         ScreenExtend = new ScreenExtendService(Connections);
         EdgeDrag.RejectPeer = peer => ScreenExtend.IsExcludedFromEdgeCross(peer);
@@ -249,8 +264,10 @@ public sealed class AppHost : IAsyncDisposable
     private void PublishStatus(string message)
     {
         AppLog.RecordStatus(message);
+        var text = AppLog.ForStatusBar(message);
+        LastStatus = text;
         if (!Settings.ShowStatusMessages) return;
-        StatusMessage?.Invoke(AppLog.ForStatusBar(message));
+        StatusMessage?.Invoke(text);
     }
 
     private void OnProjectionUserNotice(string message)
@@ -265,8 +282,29 @@ public sealed class AppHost : IAsyncDisposable
         return Instance;
     }
 
+    /// <summary>
+    /// 仅起纯网络（防火墙规则 + TCP 监听 + UDP 发现），不依赖窗口/UI 线程。
+    /// 由 OnStartup 后台调用，保证登录前（预登录实例）网络已起来；幂等，重复调用不重启网络。
+    /// </summary>
+    public async Task StartNetworkAsync()
+    {
+        if (System.Threading.Interlocked.Exchange(ref _networkStarted, 1) == 1)
+            return;
+
+        // 尽早登记崩溃兜底 arm（不依赖 UI 就绪），并清掉上一班次脱管标记
+        try { LockScreenInputHost.ArmAppWatchBestEffort(); } catch { /* ignore */ }
+
+        await EnsureWindowsFirewallAsync().ConfigureAwait(false);
+        await Connections.StartAsync().ConfigureAwait(false);
+        PublishStatus(FlyScreen.Helpers.Localization.Loc.T(
+            "Status.Listening", $"{Connections.BindIp}:{Settings.TcpPort}"));
+    }
+
     public async Task StartAsync()
     {
+        // 网络可能已在 OnStartup 后台先起；这里确保起来即可，不重复 Stop+Start。
+        await StartNetworkAsync().ConfigureAwait(false);
+
         // 上次扩展投影异常退出：补 /internal 收拢仅电脑屏幕
         try
         {
@@ -274,9 +312,6 @@ public sealed class AppHost : IAsyncDisposable
                 .ConfigureAwait(false);
         }
         catch { /* ignore */ }
-
-        await EnsureWindowsFirewallAsync().ConfigureAwait(false);
-        await Connections.StartAsync().ConfigureAwait(false);
 
         LockScreenInputHost.ConnectionsBroadcastPeerInfo = () => Connections.BroadcastLocalPeerInfoAsync();
         LockScreenInputHost.InitializeFromSettings(Settings.LockScreenInputHelper);
@@ -286,8 +321,8 @@ public sealed class AppHost : IAsyncDisposable
         ScreenLockStateBroadcaster.Broadcast(Connections, LockScreenSession.IsLocked);
         ScreenSaverBlock.Refresh();
 
-        // LL 钩子必须装在带消息泵的 UI 线程（对齐 Maui MainThread.BeginInvokeOnMainThread）。
-        // ConfigureAwait(false) 后若在线程池 Start，钩子不回调 → 表现为完全不能穿边。
+        // Input.Start 会拉起独立 STA 泵线程安装 LL 钩子；仍从 UI 线程调用，避免启动序错乱。
+        // 钩子不再挂在 WPF UI 线程上，避免 UI 忙碌时被系统静默卸钩、拖文件穿不过去。
         var easy = Settings.EasyMouse;
         var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         await dispatcher.InvokeAsync(() =>

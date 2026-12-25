@@ -13,6 +13,8 @@ namespace FlyScreen.Helpers;
 public static class ConsoleSessionWatcher
 {
     private static int _watching;
+    private static readonly object _lock = new();
+    private static readonly List<Action> _callbacks = new();
 
     /// <summary>当前进程所在会话是否有已登录的交互用户。</summary>
     public static bool IsCurrentSessionLoggedOn()
@@ -60,7 +62,7 @@ public static class ConsoleSessionWatcher
 
     /// <summary>
     /// 等当前会话出现登录用户后回调一次（已在登录状态则立刻回调）。
-    /// 后台线程每 2 秒探测一次，重复调用只保留第一次注册的回调集合。
+    /// 支持重复注册：多个回调都会在登录后依次触发，不会被后续注册覆盖。
     /// </summary>
     public static void WhenLoggedOn(Action onLoggedOn)
     {
@@ -70,6 +72,11 @@ public static class ConsoleSessionWatcher
         {
             SafeInvoke(onLoggedOn);
             return;
+        }
+
+        lock (_lock)
+        {
+            _callbacks.Add(onLoggedOn);
         }
 
         if (Interlocked.CompareExchange(ref _watching, 1, 0) != 0)
@@ -83,7 +90,15 @@ public static class ConsoleSessionWatcher
                 {
                     if (IsCurrentSessionLoggedOn())
                     {
-                        SafeInvoke(onLoggedOn);
+                        List<Action> pending;
+                        lock (_lock)
+                        {
+                            pending = new List<Action>(_callbacks);
+                            _callbacks.Clear();
+                        }
+
+                        foreach (var cb in pending)
+                            SafeInvoke(cb);
                         return;
                     }
 
@@ -93,6 +108,10 @@ public static class ConsoleSessionWatcher
             catch
             {
                 // 探测失败就放弃，不影响主程序
+                lock (_lock)
+                {
+                    _callbacks.Clear();
+                }
             }
             finally
             {

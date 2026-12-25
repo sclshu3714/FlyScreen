@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
@@ -54,13 +55,26 @@ public sealed class InputRouter : IDisposable
     private const int BriefRemoteMs = 450;
     /// <summary>本机是否为当前活动电脑（显示操作光标的那一台）。</summary>
     private bool _isCursorOwner = true;
-    private Dispatcher? _hookDispatcher;
+    /// <summary>组字浮层必须走 WPF UI 线程；键鼠钩子改到独立泵线程。</summary>
+    private Dispatcher? _uiDispatcher;
     private long _lastCursorOwnerBroadcastTick;
+    private Thread? _hookThread;
+    private int _hookThreadId;
+    /// <summary>OS 线程 ID：PostThreadMessage 只认它。</summary>
+    private int _hookNativeTid;
+    private SynchronizationContext? _hookSync;
+    private long _lastHookEventTick;
+    private readonly ManualResetEventSlim _hookReady = new(false);
+    private readonly ConcurrentQueue<Action> _hookActions = new();
+    private Thread? _watchdog;
+    private readonly ManualResetEventSlim _watchdogExit = new(false);
     private RemoteCompositionHost? _composition;
     private long _edgeFileWaitStart;
     private bool _edgeDragSwallowLeftUp;
     /// <summary>由本机钩子消息维护的左键状态（勿用 GetAsyncKeyState：吞掉 UP 后会粘滞）。</summary>
     private bool _hookLeftDown;
+    /// <summary>被控时注入左键是否仍按下。</summary>
+    private bool _injectedLeftDown;
     private int _edgeStickSide;
     private long _edgeStickTick;
     /// <summary>穿边被拒的诊断节流：同一条原因 1.5 秒内只记一次，避免刷屏。</summary>
@@ -117,16 +131,17 @@ public sealed class InputRouter : IDisposable
 
     public void Start()
     {
-        // LL 钩子回调跑在安装线程；该线程必须有消息泵（须在 WPF UI 线程调用）
+        // WPF UI 忙碌时 LL 钩子会被系统静默卸掉。独立 STA + GetMessage 泵，与 Maui-Win 同套路。
         Stop();
         FlyScreen.Input.LowLevelHooksTimeout.WarnIfTooHigh();
-        _hookDispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        _uiDispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         EnsureCompositionHost();
-        _mouseProc = MouseHookCallback;
-        _keyProc = KeyHookCallback;
-        InstallHooks();
-        ShowLocalCursor();
+        Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
+        SpawnHookThread();
+        if (!_hookReady.Wait(5000))
+            AppLog.Error("WPF 键鼠钩子线程启动超时；穿边可能不可用");
         StartGameModeTimer();
+        StartWatchdog();
     }
 
     public void Stop()
@@ -135,17 +150,120 @@ public sealed class InputRouter : IDisposable
         _controllingRemote = false;
         _gameModeActive = false;
         _lastGameModeState = GameModeState.Idle;
+        StopWatchdog();
         StopGameModeTimer();
         FlushForwardedKeysTo(peerToFlush);
         ShowLocalCursor();
-        if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
-        if (_keyHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyHook);
+        StopHookThread();
+    }
+
+    private void SpawnHookThread()
+    {
+        _hookReady.Reset();
+        var t = new Thread(HookThreadMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Wpf.InputHooks",
+            Priority = ThreadPriority.Highest
+        };
+        t.SetApartmentState(ApartmentState.STA);
+        _hookThread = t;
+        t.Start();
+    }
+
+    private void StopHookThread()
+    {
+        var thread = _hookThread;
+        var tid = _hookNativeTid;
+        SafeUnhook();
+        try
+        {
+            if (tid != 0)
+                NativeMethods.PostThreadMessage(tid, NativeMethods.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        }
+        catch { /* ignore */ }
+
+        if (thread != null && thread.IsAlive && !thread.Join(1500))
+            AppLog.Warn("WPF 键鼠钩子线程未能及时退出");
+
+        _hookThread = null;
+        _hookThreadId = 0;
+        _hookNativeTid = 0;
+        _hookSync = null;
         _mouseHook = IntPtr.Zero;
         _keyHook = IntPtr.Zero;
     }
 
+    private void HookThreadMain()
+    {
+        _hookThreadId = Environment.CurrentManagedThreadId;
+        _hookNativeTid = (int)NativeMethods.GetCurrentThreadId();
+        _hookSync = new HookThreadSynchronizationContext(this);
+        SynchronizationContext.SetSynchronizationContext(_hookSync);
+        try
+        {
+            _mouseProc = MouseHookCallback;
+            _keyProc = KeyHookCallback;
+            InstallHooks();
+            ShowLocalCursor();
+            NativeMethods.PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+            _hookReady.Set();
+
+            while (NativeMethods.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+            {
+                if (msg.message == NativeMethods.WM_APP_HOOK_ACTION)
+                    DrainHookActions();
+                NativeMethods.TranslateMessage(ref msg);
+                NativeMethods.DispatchMessage(ref msg);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("WPF 键鼠钩子线程异常: " + ex.Message);
+        }
+        finally
+        {
+            SafeUnhook();
+            try { NativeMethods.ShowCursor(true); } catch { /* ignore */ }
+            _hookReady.Set();
+        }
+    }
+
+    private void DrainHookActions()
+    {
+        while (_hookActions.TryDequeue(out var action))
+        {
+            try { action(); }
+            catch { /* ignore */ }
+        }
+    }
+
+    private void PostToHookThread(Action action)
+    {
+        _hookActions.Enqueue(action);
+        var tid = _hookNativeTid;
+        if (tid != 0)
+            NativeMethods.PostThreadMessage(tid, NativeMethods.WM_APP_HOOK_ACTION, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private void SafeUnhook()
+    {
+        var mouse = Interlocked.Exchange(ref _mouseHook, IntPtr.Zero);
+        if (mouse != IntPtr.Zero)
+        {
+            try { NativeMethods.UnhookWindowsHookEx(mouse); } catch { /* ignore */ }
+        }
+
+        var key = Interlocked.Exchange(ref _keyHook, IntPtr.Zero);
+        if (key != IntPtr.Zero)
+        {
+            try { NativeMethods.UnhookWindowsHookEx(key); } catch { /* ignore */ }
+        }
+    }
+
     private void InstallHooks()
     {
+        SafeUnhook();
         using var cur = System.Diagnostics.Process.GetCurrentProcess();
         using var mod = cur.MainModule!;
         var hMod = NativeMethods.GetModuleHandle(mod.ModuleName);
@@ -155,6 +273,38 @@ public sealed class InputRouter : IDisposable
         {
             var err = Marshal.GetLastWin32Error();
             AppLog.Error($"键鼠钩子安装失败 mouse={_mouseHook} key={_keyHook} win32={err} thread={Environment.CurrentManagedThreadId}");
+        }
+        else
+        {
+            AppLog.Info($"键鼠钩子已安装（独立泵线程={_hookThreadId}）");
+        }
+    }
+
+    private sealed class HookThreadSynchronizationContext(InputRouter owner) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+            => owner.PostToHookThread(() => d(state));
+
+        public override void Send(SendOrPostCallback d, object? state)
+        {
+            if (Environment.CurrentManagedThreadId == owner._hookThreadId)
+            {
+                d(state);
+                return;
+            }
+
+            using var done = new ManualResetEventSlim(false);
+            Exception? error = null;
+            owner.PostToHookThread(() =>
+            {
+                try { d(state); }
+                catch (Exception ex) { error = ex; }
+                finally { done.Set(); }
+            });
+            if (!done.Wait(500) || error != null)
+            {
+                // 超时则放弃；ShowCursor 偶发失败可接受
+            }
         }
     }
 
@@ -223,8 +373,8 @@ public sealed class InputRouter : IDisposable
         _composition?.Deactivate();
         // 本机重新成为操作机：显示本机光标，并通知其它机器隐藏
         BecomeCursorOwner(broadcast: true);
-        ControlTargetChanged?.Invoke(null);
-        EdgeFileDrag?.SetHover(null);
+        RaiseControlTargetChanged(null);
+        EdgeFileDrag?.NotifyCursorPeer(null);
     }
 
     /// <summary>对端 SwitchFocus 到本机：显示光标并进入「被远程控制」状态。</summary>
@@ -257,7 +407,7 @@ public sealed class InputRouter : IDisposable
         ArmSwitchCooldown();
         BecomeCursorOwner(broadcast: false); // 发送方已广播 Owner=本机
         InputInjector.MoveAbsoluteNormalized(entryX, entryY);
-        ControlTargetChanged?.Invoke(null);
+        RaiseControlTargetChanged(null);
     }
 
     /// <summary>
@@ -299,7 +449,7 @@ public sealed class InputRouter : IDisposable
             _activePeerMobile = false;
             _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peerToFlush);
-            ControlTargetChanged?.Invoke(null);
+            RaiseControlTargetChanged(null);
         }
 
         _receivingRemoteControl = false;
@@ -318,7 +468,7 @@ public sealed class InputRouter : IDisposable
             _activePeerMobile = false;
             _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peer);
-            ControlTargetChanged?.Invoke(null);
+            RaiseControlTargetChanged(null);
             BecomeCursorOwner(broadcast: true);
             return;
         }
@@ -365,10 +515,10 @@ public sealed class InputRouter : IDisposable
         ApplyInactiveCursorPresentation();
         _ = BroadcastCursorOwnerAsync(peer);
 
-        ControlTargetChanged?.Invoke(peer);
+        RaiseControlTargetChanged(peer);
         var (sx, sy) = _remoteCursor.Clamped01();
         _ = SendSwitchAsync(peer, sx, sy);
-        EdgeFileDrag?.SetHover(peer);
+        EdgeFileDrag?.NotifyCursorPeer(peer);
         // 本机已按住修饰键再穿入：补发 Down 到对端，并在本机注入 Up（否则后续 KeyUp 被吞会导致本机粘滞）
         SyncHeldModifiersIntoPeer(peer);
 
@@ -378,10 +528,26 @@ public sealed class InputRouter : IDisposable
             _composition?.Deactivate();
     }
 
+    private void RaiseControlTargetChanged(string? peer)
+    {
+        var handler = ControlTargetChanged;
+        if (handler == null) return;
+        var d = _uiDispatcher ?? Application.Current?.Dispatcher;
+        if (d == null || d.CheckAccess())
+        {
+            handler(peer);
+            return;
+        }
+
+        try { d.BeginInvoke(() => handler(peer)); }
+        catch (TaskCanceledException) { }
+        catch (InvalidOperationException) { }
+    }
+
     private void EnsureCompositionHost()
     {
-        if (_composition != null || _hookDispatcher == null) return;
-        _composition = new RemoteCompositionHost(_hookDispatcher);
+        if (_composition != null || _uiDispatcher == null) return;
+        _composition = new RemoteCompositionHost(_uiDispatcher);
         _composition.CompositionUpdated += (peer, payload) =>
             _ = SendCompositionUpdateAsync(peer, payload);
         _composition.TextCommitted += (peer, text) =>
@@ -445,10 +611,16 @@ public sealed class InputRouter : IDisposable
         var info = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
         var injectedMouse = InputInjector.IsInjectedMouse(info.flags, info.dwExtraInfo);
         ProjectionHostCursor.OnHookMouse(injectedMouse);
-        if (injectedMouse)
-            return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
-
         var msg = wParam.ToInt32();
+        if (injectedMouse)
+        {
+            // 被控时注入鼠标被转发进来：必须记下拖文件，否则控制端从本机拖不走。
+            if (_receivingRemoteControl && _settings.TransferFile)
+                CaptureRemoteInjectedDrag(msg, info.pt.X, info.pt.Y);
+            return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
+        Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
         if (msg == NativeMethods.WM_LBUTTONDOWN)
             _hookLeftDown = true;
         else if (msg == NativeMethods.WM_LBUTTONUP)
@@ -463,6 +635,12 @@ public sealed class InputRouter : IDisposable
                 _edgeDragSwallowLeftUp = false;
                 if (_controllingRemote)
                     return (IntPtr)1;
+            }
+
+            if (EdgeFileDrag?.IsRemoteHolding == true)
+            {
+                EdgeFileDrag.ReleaseRemoteHold();
+                return (IntPtr)1;
             }
 
             if (EdgeFileDrag?.IsHolding == true)
@@ -499,7 +677,7 @@ public sealed class InputRouter : IDisposable
 
         // 穿边拖文件：只记按下时刻；真正读 Shell 在靠近边缘时 Prefetch（避免每次点击起线程）
         if (msg == NativeMethods.WM_LBUTTONDOWN && !_controllingRemote && _settings.TransferFile)
-            WindowsDragPaths.NoteButtonDown();
+            WindowsDragPaths.NoteButtonDown(info.pt.X, info.pt.Y);
 
         // 本机右键：可能粘贴，提前拉取远程文件填入占位路径
         if (msg == NativeMethods.WM_RBUTTONDOWN && !_controllingRemote && _focusOnLocal)
@@ -544,8 +722,12 @@ public sealed class InputRouter : IDisposable
             {
                 if (_edgeFileWaitStart == 0)
                     _edgeFileWaitStart = Environment.TickCount64;
-                if (Environment.TickCount64 - _edgeFileWaitStart < 400)
+                if (Environment.TickCount64 - _edgeFileWaitStart < WindowsDragPaths.EdgePathWaitMs)
                     return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+                if (_edgeFileWaitStart > 0)
+                    AppLog.Info("穿边拖放：贴边等待后仍无路径，按鼠标穿边");
+                // 保持 waitStart，避免贴边期间每帧重新空等
+                _edgeFileWaitStart = -1;
             }
             else if (!onEdge || !leftDown)
             {
@@ -649,6 +831,7 @@ public sealed class InputRouter : IDisposable
         if (InputInjector.IsInjectedKey(info.flags, info.dwExtraInfo))
             return NativeMethods.CallNextHookEx(_keyHook, nCode, wParam, lParam);
 
+        Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
         var msg = wParam.ToInt32();
         var down = msg is NativeMethods.WM_KEYDOWN or NativeMethods.WM_SYSKEYDOWN;
 
@@ -672,6 +855,17 @@ public sealed class InputRouter : IDisposable
                 ReleaseModifiersAfterHotkey(peerBefore, triggerVk);
                 return (IntPtr)1;
             }
+        }
+
+        if (EdgeFileDrag?.IsRemoteHolding == true)
+        {
+            if (down && info.vkCode == 0x1B)
+            {
+                EdgeFileDrag.CancelRemoteHold();
+                _edgeDragSwallowLeftUp = true;
+            }
+
+            return (IntPtr)1;
         }
 
         if (EdgeFileDrag?.IsHolding == true && _controllingRemote)
@@ -832,7 +1026,7 @@ public sealed class InputRouter : IDisposable
         ShowLocalCursor();
         if (wasRemote)
         {
-            try { ControlTargetChanged?.Invoke(null); } catch { /* ignore */ }
+            try { RaiseControlTargetChanged(null); } catch { /* ignore */ }
         }
     }
 
@@ -849,13 +1043,19 @@ public sealed class InputRouter : IDisposable
     }
 
     /// <summary>
-    /// ShowCursor 计数按线程维护；必须在安装 LL 钩子的 UI 线程上调整，
+    /// ShowCursor 计数按线程维护；必须在安装 LL 钩子的泵线程上调整，
     /// 否则网络线程 Show 无法抵消钩子线程 Hide，玄鸟窗口上会出现「可点不可见」。
     /// </summary>
     private void RunOnHookThread(Action action)
     {
-        var d = _hookDispatcher ?? Application.Current?.Dispatcher;
-        if (d == null || d.CheckAccess())
+        if (_hookThreadId != 0 && Environment.CurrentManagedThreadId == _hookThreadId)
+        {
+            action();
+            return;
+        }
+
+        var sc = _hookSync;
+        if (sc == null)
         {
             action();
             return;
@@ -863,17 +1063,19 @@ public sealed class InputRouter : IDisposable
 
         try
         {
-            // 同步：切入本机时需在注入光标划过 WPF 窗口前恢复可见
-            d.Invoke(action, DispatcherPriority.Send);
+            sc.Send(_ =>
+            {
+                try { action(); }
+                catch { /* ignore */ }
+            }, null);
         }
-        catch (TaskCanceledException)
+        catch (NotSupportedException)
         {
-            // 关闭中
+            try { sc.Post(_ => { try { action(); } catch { /* ignore */ } }, null); }
+            catch { /* ignore */ }
         }
-        catch (InvalidOperationException)
-        {
-            // Dispatcher 已关闭
-        }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
     }
 
     private void HideLocalCursor()
@@ -1208,6 +1410,41 @@ public sealed class InputRouter : IDisposable
         return IsLocalMachine(_connections.DisplayNameOf(key));
     }
 
+    /// <summary>被控时根据注入鼠标预读选中项；不在这里穿边，出边由控制端判定。</summary>
+    private void CaptureRemoteInjectedDrag(int msg, int x, int y)
+    {
+        if (msg == NativeMethods.WM_LBUTTONDOWN)
+        {
+            _injectedLeftDown = true;
+            WindowsDragPaths.NoteButtonDown(x, y);
+            return;
+        }
+
+        if (msg == NativeMethods.WM_LBUTTONUP)
+        {
+            _injectedLeftDown = false;
+            if (EdgeFileDrag?.IsHolding != true)
+            {
+                WindowsDragPaths.NoteButtonUp();
+                EdgeFileDragCapture.Disarm();
+            }
+
+            return;
+        }
+
+        if (msg != NativeMethods.WM_MOUSEMOVE || !_injectedLeftDown)
+            return;
+
+        VirtualScreen.GetBounds(out var screenL, out var screenT, out var screenW, out var screenH);
+        if (NearVirtualEdge(x, y, screenL, screenT, screenW, screenH))
+        {
+            EdgeFileDragCapture.Arm();
+            WindowsDragPaths.PrefetchIfNeeded();
+        }
+        else
+            EdgeFileDragCapture.Disarm();
+    }
+
     /// <summary>距虚拟桌面外缘 ≤ margin 像素（用于提前挂拖放接收条，又不干扰中央拖影）。</summary>
     private static bool NearVirtualEdge(int x, int y, int screenL, int screenT, int screenW, int screenH, int margin = 28)
     {
@@ -1456,10 +1693,7 @@ public sealed class InputRouter : IDisposable
         _edgeStickSide = 0;
 
         // 摘钩：钩子留在输入链上，回调一卡就整条键鼠排队（游戏里表现为丢点击/丢按键）
-        if (_mouseHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_mouseHook);
-        if (_keyHook != IntPtr.Zero) NativeMethods.UnhookWindowsHookEx(_keyHook);
-        _mouseHook = IntPtr.Zero;
-        _keyHook = IntPtr.Zero;
+        SafeUnhook();
 
         AppLog.Info($"进入游戏模式：{reason}；前台={process}；暂停穿边跨屏并摘除键鼠钩子");
         NotifyGameModeChanged(GameModeState.Game, reason, process);
@@ -1475,7 +1709,7 @@ public sealed class InputRouter : IDisposable
         _edgeStickSide = 0;
 
         if (_mouseHook == IntPtr.Zero || _keyHook == IntPtr.Zero)
-            InstallHooks();
+            PostToHookThread(InstallHooks);
 
         AppLog.Info($"退出游戏模式：{reason}；前台={process}；恢复键鼠钩子与穿边");
         NotifyGameModeChanged(GameModeState.Idle, reason, process);
@@ -1580,7 +1814,12 @@ public sealed class InputRouter : IDisposable
                 _remoteCursor.Set(dirH > 0 ? 0.08 : 0.92, Math.Clamp(vy, 0.05, 0.95));
             else
                 _remoteCursor.Set(Math.Clamp(vx, 0.05, 0.95), dirV > 0 ? 0.08 : 0.92);
+            var sourcePeer = _activePeer;
+            var pullDrag = _hookLeftDown && _settings.TransferFile
+                           && EdgeFileDrag?.IsRemoteHolding != true;
             TakeLocalControl();
+            if (pullDrag && !string.IsNullOrEmpty(sourcePeer))
+                EdgeFileDrag?.RequestRemoteOffer(sourcePeer, LocalPeerIdentity.MachineName);
             return true;
         }
 
@@ -1598,7 +1837,12 @@ public sealed class InputRouter : IDisposable
         var entryX = dirH < 0 ? 0.92 : dirH > 0 ? 0.08 : Math.Clamp(vx, 0.05, 0.95);
         var entryY = dirV < 0 ? 0.92 : dirV > 0 ? 0.08 : Math.Clamp(vy, 0.05, 0.95);
         var peerSide = dirH != 0 ? dirH : dirVSide;
+        var hopSource = _activePeer;
+        var hopPull = _hookLeftDown && _settings.TransferFile
+                      && EdgeFileDrag?.IsRemoteHolding != true;
         SwitchToPeer(next, entryX, entryY, peerSide);
+        if (hopPull && !string.IsNullOrEmpty(hopSource))
+            EdgeFileDrag?.RequestRemoteOffer(hopSource, next);
         return true;
     }
 
@@ -1734,11 +1978,77 @@ public sealed class InputRouter : IDisposable
         catch { /* ignore */ }
     }
 
+    private void StartWatchdog()
+    {
+        StopWatchdog();
+        _watchdogExit.Reset();
+        var t = new Thread(WatchdogMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Wpf.InputWatchdog"
+        };
+        _watchdog = t;
+        t.Start();
+    }
+
+    private void StopWatchdog()
+    {
+        var t = _watchdog;
+        _watchdog = null;
+        _watchdogExit.Set();
+        try { t?.Join(600); } catch { /* ignore */ }
+    }
+
+    private void WatchdogMain()
+    {
+        while (!_watchdogExit.Wait(1500))
+        {
+            try
+            {
+                if (_hookThread is not { IsAlive: true })
+                {
+                    AppLog.Warn("键鼠钩子线程已退出，正在重建");
+                    SpawnHookThread();
+                    continue;
+                }
+
+                if (_gameModeActive) continue;
+
+                if (_mouseHook == IntPtr.Zero || _keyHook == IntPtr.Zero)
+                {
+                    AppLog.Warn("键鼠钩子已丢失，正在重装");
+                    PostToHookThread(InstallHooks);
+                    continue;
+                }
+
+                var lii = new NativeMethods.LASTINPUTINFO
+                {
+                    cbSize = (uint)Marshal.SizeOf<NativeMethods.LASTINPUTINFO>()
+                };
+                if (!NativeMethods.GetLastInputInfo(ref lii)) continue;
+
+                var sysIdle = unchecked((uint)Environment.TickCount) - lii.dwTime;
+                var hookIdle = Environment.TickCount64 - Volatile.Read(ref _lastHookEventTick);
+                if (sysIdle < 400 && hookIdle > 1500)
+                {
+                    AppLog.Warn($"键鼠钩子无回调已达 {hookIdle}ms（系统输入正常），重装钩子");
+                    PostToHookThread(InstallHooks);
+                }
+            }
+            catch
+            {
+                // 看门狗自身不能抛
+            }
+        }
+    }
+
     public void Dispose()
     {
         _composition?.Dispose();
         _composition = null;
         ShowLocalCursor();
         Stop();
+        _hookReady.Dispose();
+        _watchdogExit.Dispose();
     }
 }

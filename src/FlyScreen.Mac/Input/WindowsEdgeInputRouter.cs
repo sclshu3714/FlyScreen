@@ -46,6 +46,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
     private bool _edgeDragSwallowLeftUp;
     /// <summary>由本机钩子消息维护的左键状态（勿用 GetAsyncKeyState：吞掉 UP 后会粘滞）。</summary>
     private bool _hookLeftDown;
+    private bool _injectedLeftDown;
     private readonly RemoteKeyboardState _forwardedKeys = new();
 
     public EdgeFileDragService? EdgeFileDrag { get; set; }
@@ -246,7 +247,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         _ = BroadcastCursorOwnerAsync(peer);
         var (sx, sy) = _remoteCursor.Clamped01();
         _ = SendSwitchAsync(peer, sx, sy);
-        EdgeFileDrag?.SetHover(peer);
+        EdgeFileDrag?.NotifyCursorPeer(peer);
         SyncHeldModifiersIntoPeer(peer);
     }
 
@@ -283,7 +284,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         }
 
         BecomeCursorOwner(broadcast: true);
-        EdgeFileDrag?.SetHover(null);
+        EdgeFileDrag?.NotifyCursorPeer(null);
     }
 
     /// <summary>
@@ -324,10 +325,14 @@ public sealed class WindowsEdgeInputRouter : IDisposable
             return Win32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
 
         var info = Marshal.PtrToStructure<Win32.MSLLHOOKSTRUCT>(lParam);
-        if (IsInjectedMouse(info.flags, info.dwExtraInfo))
-            return Win32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
-
         var msg = wParam.ToInt32();
+        if (IsInjectedMouse(info.flags, info.dwExtraInfo))
+        {
+            if (_receivingRemoteControl && _settings.TransferFile)
+                CaptureRemoteInjectedDrag(msg, info.pt.X, info.pt.Y);
+            return Win32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
+
         if (msg == Win32.WmLButtonDown)
             _hookLeftDown = true;
         else if (msg == Win32.WmLButtonUp)
@@ -341,6 +346,12 @@ public sealed class WindowsEdgeInputRouter : IDisposable
                 _edgeDragSwallowLeftUp = false;
                 if (_controllingRemote)
                     return (IntPtr)1;
+            }
+
+            if (EdgeFileDrag?.IsRemoteHolding == true)
+            {
+                EdgeFileDrag.ReleaseRemoteHold();
+                return (IntPtr)1;
             }
 
             if (EdgeFileDrag?.IsHolding == true)
@@ -375,7 +386,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         }
 
         if (msg == Win32.WmLButtonDown && !_controllingRemote && _settings.TransferFile)
-            WindowsShellDragPaths.NoteButtonDown();
+            WindowsShellDragPaths.NoteButtonDown(info.pt.X, info.pt.Y);
         else if (msg == Win32.WmMouseMove && !_controllingRemote)
             TryClaimPhysicalInput();
 
@@ -402,7 +413,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
             {
                 if (_edgeFileWaitStart == 0)
                     _edgeFileWaitStart = Environment.TickCount64;
-                if (Environment.TickCount64 - _edgeFileWaitStart < 400)
+                if (Environment.TickCount64 - _edgeFileWaitStart < WindowsShellDragPaths.EdgePathWaitMs)
                     return Win32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
             }
             else if (!onEdge || !leftDown)
@@ -503,6 +514,17 @@ public sealed class WindowsEdgeInputRouter : IDisposable
             _lastPhysicalInputTick = Environment.TickCount64;
             _lastLocalEngageTick = Environment.TickCount64;
             TryClaimPhysicalInput();
+        }
+
+        if (EdgeFileDrag?.IsRemoteHolding == true)
+        {
+            if (down && info.vkCode == 0x1B)
+            {
+                EdgeFileDrag.CancelRemoteHold();
+                _edgeDragSwallowLeftUp = true;
+            }
+
+            return (IntPtr)1;
         }
 
         if (EdgeFileDrag?.IsHolding == true && _controllingRemote)
@@ -704,7 +726,12 @@ public sealed class WindowsEdgeInputRouter : IDisposable
                 _remoteCursor.Set(dirH > 0 ? 0.08 : 0.92, Math.Clamp(vy, 0.05, 0.95));
             else
                 _remoteCursor.Set(Math.Clamp(vx, 0.05, 0.95), dirV > 0 ? 0.08 : 0.92);
+            var sourcePeer = _activePeer;
+            var pullDrag = _hookLeftDown && _settings.TransferFile
+                           && EdgeFileDrag?.IsRemoteHolding != true;
             TakeLocalControl();
+            if (pullDrag && !string.IsNullOrEmpty(sourcePeer))
+                EdgeFileDrag?.RequestRemoteOffer(sourcePeer, LocalPeerIdentity.MachineName);
             return true;
         }
 
@@ -716,7 +743,12 @@ public sealed class WindowsEdgeInputRouter : IDisposable
 
         var entryX = dirH < 0 ? 0.92 : dirH > 0 ? 0.08 : Math.Clamp(vx, 0.05, 0.95);
         var entryY = dirV < 0 ? 0.92 : dirV > 0 ? 0.08 : Math.Clamp(vy, 0.05, 0.95);
+        var hopSource = _activePeer;
+        var hopPull = _hookLeftDown && _settings.TransferFile
+                      && EdgeFileDrag?.IsRemoteHolding != true;
         SwitchToPeer(next, entryX, entryY, dirH != 0 ? dirH : dirVSide);
+        if (hopPull && !string.IsNullOrEmpty(hopSource))
+            EdgeFileDrag?.RequestRemoteOffer(hopSource, next);
         return true;
     }
 
@@ -793,6 +825,31 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         return -1;
     }
 
+    private void CaptureRemoteInjectedDrag(int msg, int x, int y)
+    {
+        if (msg == Win32.WmLButtonDown)
+        {
+            _injectedLeftDown = true;
+            WindowsShellDragPaths.NoteButtonDown(x, y);
+            return;
+        }
+
+        if (msg == Win32.WmLButtonUp)
+        {
+            _injectedLeftDown = false;
+            if (EdgeFileDrag?.IsHolding != true)
+                WindowsShellDragPaths.NoteButtonUp();
+            return;
+        }
+
+        if (msg != Win32.WmMouseMove || !_injectedLeftDown)
+            return;
+
+        GetVirtualBounds(out var screenL, out var screenT, out var screenW, out var screenH);
+        if (NearVirtualEdge(x, y, screenL, screenT, screenW, screenH))
+            WindowsShellDragPaths.PrefetchIfNeeded();
+    }
+
     private static bool NearVirtualEdge(int x, int y, int screenL, int screenT, int screenW, int screenH, int margin = 28)
     {
         var right = screenL + screenW - 1;
@@ -800,6 +857,8 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         return x <= screenL + margin || x >= right - margin
                || y <= screenT + margin || y >= bottom - margin;
     }
+
+    internal void DismissOsDrag() => DismissLocalDrag();
 
     private static void DismissLocalDrag()
     {

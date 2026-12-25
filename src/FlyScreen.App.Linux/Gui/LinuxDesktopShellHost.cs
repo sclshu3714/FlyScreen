@@ -107,7 +107,11 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
 
     public void RefreshScreenSaverBlock() => _host.ScreenSaverBlock.Refresh();
 
-    public Task StartAsync() => _host.StartAsync();
+    public Task StartAsync()
+    {
+        _host.StartGuiEdgeFileDragCapture();
+        return _host.StartAsync();
+    }
     public Task RestartNetworkingAsync() => _host.RestartNetworkingAsync();
     public Task ApplyNetworkingAsync(
         int previousTcpPort,

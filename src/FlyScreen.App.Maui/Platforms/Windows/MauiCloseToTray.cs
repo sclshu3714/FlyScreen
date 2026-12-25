@@ -19,6 +19,13 @@ internal static class MauiCloseToTray
     {
         if (_exitRequested) return;
         _exitRequested = true;
+
+        // 同步落「用户主动退出」标记，必须在排队与 Quit 之前：
+        // 下面的 DisposeAsync 里虽然也会 Disarm，但它是异步的，可能被 Environment.Exit / Quit 抢跑，
+        // 或 Host 构造/释放抛异常而整段跳过，结果服务把「用户退出」当成「异常退出」反复拉起。
+        // 与 WPF 端 MainWindow.ExitApp 同一做法。
+        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+
         // 先停投影并等待 /internal，再 Quit；否则扩展拓扑会残留
         MainThread.BeginInvokeOnMainThread(async () =>
         {

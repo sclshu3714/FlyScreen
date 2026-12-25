@@ -18,6 +18,8 @@ public partial class MainWindow : Window
     private readonly string? _licensePath;
     private bool _busy;
     private bool _finished;
+    private bool _finishApplied;
+    private bool _wasRunningBeforeInstall;
     private string? _finishedInstallDir;
     private CancellationTokenSource? _installCts;
     private double _lockedWidth;
@@ -36,6 +38,7 @@ public partial class MainWindow : Window
         TitleRun.Text = $"安装 {_manifest.ProductName}";
         VersionRun.Text = VersionResolver.FormatDisplay(_manifest.Version);
 
+        Closing += OnInstallerClosing;
         PathBox.Text = string.IsNullOrWhiteSpace(_manifest.DefaultInstallDir)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "XuanNiao")
             : _manifest.DefaultInstallDir;
@@ -322,6 +325,7 @@ public partial class MainWindow : Window
 
         var running = InstallProbe.DetectRunning(installDir, _manifest.ExeName);
         var wasRunning = running.IsRunning;
+        _wasRunningBeforeInstall = wasRunning;
         if (wasRunning)
         {
             if (!ConfirmDialog.Ask(
@@ -345,6 +349,10 @@ public partial class MainWindow : Window
         try
         {
             IProgress<ProgressReport> progress = new Progress<ProgressReport>(ApplyProgress);
+
+            // 安装全程不受守护控制：先占住「安装中」、停掉守护，再关主程序，避免杀进程后被拉起。
+            InstallService.WriteInstallHold();
+            InstallService.StopGuardServices();
 
             if (wasRunning)
             {
@@ -375,12 +383,13 @@ public partial class MainWindow : Window
                 // 守护见同会话已有实例就不会再拉一份（PrelogonHost.TickCore）。
                 InstallService.Launch(installDir, _manifest.ExeName);
                 WaitForAppStarted(installDir);
+                InstallService.ClearInstallHold();
                 InstallService.StartGuardService();
                 Close();
                 return;
             }
 
-            // 原先未在运行（含已安装但未启动）：停在完成页，由勾选决定是否启动
+            // 原先未在运行：停在完成页，由用户勾选并点「完成」决定是否启动（不自动关窗、不自动拉起）
             ShowInstallComplete(installDir);
             return;
         }
@@ -422,7 +431,15 @@ public partial class MainWindow : Window
             // 升级时守护已被停掉；安装没走到「完成」分支（失败/取消）就把它拉回来，
             // 否则要等到下次开机才恢复自启。
             if (!_finished)
+            {
+                InstallService.ClearInstallHold();
+                if (_wasRunningBeforeInstall)
+                {
+                    try { InstallService.Launch(installDir, _manifest.ExeName); }
+                    catch { /* 回滚后尽量把原先在跑的程序拉回来 */ }
+                }
                 InstallService.StartGuardService();
+            }
             _installCts?.Dispose();
             _installCts = null;
         }
@@ -442,20 +459,13 @@ public partial class MainWindow : Window
         FinishPath.Text = installDir;
         LaunchFinishBox.Content = $"启动 {_manifest.ProductName}";
         LaunchFinishBox.IsChecked = true;
+    }
 
-        // 安装器（管理员）若一直留在完成页，「程序和功能」里点卸载/更改会提示
-        // 「请等待当前程序完成卸载或更改」。自动收尾退出，避免占住安装会话。
-        Dispatcher.BeginInvoke(async () =>
-        {
-            try
-            {
-                await Task.Delay(1200).ConfigureAwait(true);
-                if (!IsLoaded) return;
-                FinishTitle.Text = "正在关闭安装程序…";
-                Finish_Click(this, new RoutedEventArgs());
-            }
-            catch { /* ignore */ }
-        }, System.Windows.Threading.DispatcherPriority.Background);
+    private void OnInstallerClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_busy) return;
+        if (_finished && !_finishApplied)
+            ApplyFinishChoice();
     }
 
     private void Finish_Click(object sender, RoutedEventArgs e)
@@ -466,21 +476,29 @@ public partial class MainWindow : Window
             return;
         }
 
+        ApplyFinishChoice();
+        Close();
+    }
+
+    /// <summary>完成页收尾：按勾选启动或不启动，然后才让守护恢复履职。</summary>
+    private void ApplyFinishChoice()
+    {
+        if (_finishApplied) return;
+        _finishApplied = true;
+
         var launch = LaunchFinishBox.IsChecked == true;
-        if (launch)
+        if (launch && !string.IsNullOrWhiteSpace(_finishedInstallDir))
         {
-            // 用户选择启动：先起程序（用户身份），再起守护（守护见同会话已有实例不会重复拉起）。
             InstallService.Launch(_finishedInstallDir, _manifest.ExeName);
             WaitForAppStarted(_finishedInstallDir);
         }
         else
         {
-            // 用户选择不启动：守护本次也不许拉起，直到用户主动启动程序或下次开机。
             InstallService.WriteGuardSkipOnce();
         }
 
+        InstallService.ClearInstallHold();
         InstallService.StartGuardService();
-        Close();
     }
 
     /// <summary>等主程序进程出现（最多 4 秒）：用于「先起程序、再起守护」的顺序。</summary>

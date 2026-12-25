@@ -4497,6 +4497,14 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
 
         // BeginInvoke：避免网络线程 Sync Invoke 卡在 UI 刷新上，拖死信令/中继建连
         _host.StatusMessage += msg => Dispatcher.BeginInvoke(() => StatusText.Text = msg);
+        // 后台先起网络时，订阅前推送的状态会错过事件；这里回放最近一条，避免状态条空白
+        Dispatcher.BeginInvoke(() =>
+        {
+            PlatformLabel.Text = _host.PlatformBanner;
+            StatusText.Text = string.IsNullOrWhiteSpace(_host.LastStatus)
+                ? Loc.T("Status.Ready")
+                : _host.LastStatus;
+        });
         _host.ProjectionUserNotice += msg => Dispatcher.Invoke(() =>
             MessageBox.Show(this, msg, "投影", MessageBoxButton.OK, MessageBoxImage.Warning));
         _host.ScreenExtend.HostSessionReady += () => Dispatcher.Invoke(() =>
@@ -4556,7 +4564,6 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
 
         _host.Clipboard.Start(this);
         await _host.StartAsync();
-        StatusText.Text = Loc.T("Status.Listening", $"{_host.Connections.BindIp}:{_host.Settings.TcpPort}");
 
         // 开机自启：隐藏到托盘，后台已自动连接（构造时已 Hidden，此处再 Hide 一次兜底）
         if (AutoStartHelper.IsAutostartLaunch(Environment.GetCommandLineArgs()))

@@ -46,6 +46,12 @@ public sealed class EdgeFileDragService : IDisposable
     private string? _awaitingPeer;
     private TaskCompletionSource<EdgeDragPlacePayload?>? _placeTcs;
     private int _followGeneration;
+    /// <summary>控制端：正在向对端要拖出文件。0 无，1 已发 Pull，2 源端已接手。</summary>
+    private int _remoteHold;
+    private string? _remoteSource;
+    private string? _remoteHover;
+    private int _remoteReleasePending;
+    private int _remoteCancelPending;
 
     public EdgeFileDragService(
         AppSettings settings,
@@ -74,6 +80,12 @@ public sealed class EdgeFileDragService : IDisposable
     /// <summary>扩展屏占用的对端不接收穿边拖拽。</summary>
     public Func<string, bool>? RejectPeer { get; set; }
 
+    /// <summary>被控源端交出当前拖着的路径。在线程池调用，可等待。</summary>
+    public Func<string[]>? CaptureOfferPaths { get; set; }
+
+    /// <summary>源端接手后取消本机资源管理器拖影。</summary>
+    public Action? DismissSourceDrag { get; set; }
+
     /// <summary>
     /// 目标目录里已有同名文件或文件夹时，在那台电脑上询问替换还是跳过。
     /// 未设置时直接覆盖。
@@ -84,6 +96,12 @@ public sealed class EdgeFileDragService : IDisposable
     public bool IsHolding
     {
         get { lock (_gate) return _phase == 1; }
+    }
+
+    /// <summary>本机作为控制端，正拿着对端拖出来的文件。</summary>
+    public bool IsRemoteHolding
+    {
+        get { lock (_gate) return _remoteHold != 0; }
     }
 
     public bool CanAccept(string? peer)
@@ -99,7 +117,11 @@ public sealed class EdgeFileDragService : IDisposable
     public bool TryBegin(IReadOnlyList<string> paths)
     {
         if (!_settings.TransferFile) return false;
-        var list = paths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var list = paths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Where(p => !IsBareDriveRelative(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         if (list.Length == 0) return false;
         lock (_gate)
         {
@@ -116,6 +138,117 @@ public sealed class EdgeFileDragService : IDisposable
         Report($"正在拖 {list.Length} 项");
         NotifyActive(true);
         return true;
+    }
+
+    /// <summary>
+    /// 控制端带着按下的左键离开被控机器：请那台把正在拖的文件交出来。
+    /// 源端接手后会向 <paramref name="hoverPeer"/> 发跟手提示。
+    /// </summary>
+    public void RequestRemoteOffer(string sourcePeer, string? hoverPeer)
+    {
+        if (!_settings.TransferFile) return;
+        if (string.IsNullOrWhiteSpace(sourcePeer) || IsSelf(sourcePeer)) return;
+        lock (_gate)
+        {
+            if (_phase != 0 || _remoteHold != 0) return;
+            _remoteHold = 1;
+            _remoteSource = sourcePeer;
+            _remoteHover = hoverPeer;
+            _remoteReleasePending = 0;
+            _remoteCancelPending = 0;
+        }
+
+        try { AppLog.Info($"穿边拖放：请求对端交出拖拽 peer={sourcePeer} hover={hoverPeer}"); } catch { /* ignore */ }
+        _ = SendPullAsync(sourcePeer, hoverPeer ?? "");
+    }
+
+    /// <summary>控制端松手：若源端已接手则让它询问放下；尚未回执则记下，回执后再放。</summary>
+    public void ReleaseRemoteHold()
+    {
+        string? source;
+        string? hover;
+        int hold;
+        lock (_gate)
+        {
+            hold = _remoteHold;
+            source = _remoteSource;
+            hover = _remoteHover;
+            if (hold == 1)
+            {
+                _remoteReleasePending = 1;
+                return;
+            }
+
+            if (hold != 2) return;
+            _remoteHold = 0;
+            _remoteSource = null;
+            _remoteHover = null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(source))
+            _ = SendReleaseAsync(source, cancel: false, hover);
+    }
+
+    /// <summary>控制端取消这次被控拖出。</summary>
+    public void CancelRemoteHold()
+    {
+        string? source;
+        string? hover;
+        int hold;
+        lock (_gate)
+        {
+            hold = _remoteHold;
+            source = _remoteSource;
+            hover = _remoteHover;
+            if (hold == 1)
+            {
+                _remoteCancelPending = 1;
+                _remoteReleasePending = 1;
+                return;
+            }
+
+            _remoteHold = 0;
+            _remoteSource = null;
+            _remoteHover = null;
+            _remoteReleasePending = 0;
+            _remoteCancelPending = 0;
+        }
+
+        if (hold == 2 && !string.IsNullOrWhiteSpace(source))
+            _ = SendReleaseAsync(source, cancel: true, hover);
+    }
+
+    /// <summary>
+    /// 光标换机：本机自己拖的文件改跟手；拿着对端拖出来的文件时通知源端改目标。
+    /// 中间可以再跨过多台电脑，松手时源端按最后停留的机器询问放下。
+    /// </summary>
+    public void NotifyCursorPeer(string? peerOrNullIfLocal)
+    {
+        if (IsHolding)
+        {
+            SetHover(peerOrNullIfLocal);
+            return;
+        }
+
+        FollowRemoteDrag(peerOrNullIfLocal);
+    }
+
+    /// <summary>控制端光标换到另一台（含回到本机）。Pull 尚未回执时先记下，回执后再改。</summary>
+    public void FollowRemoteDrag(string? hoverPeer)
+    {
+        string? source;
+        int hold;
+        var hover = string.IsNullOrWhiteSpace(hoverPeer) ? LocalPeerIdentity.MachineName : hoverPeer;
+        lock (_gate)
+        {
+            hold = _remoteHold;
+            source = _remoteSource;
+            if (hold == 0) return;
+            _remoteHover = hover;
+        }
+
+        if (hold == 2 && !string.IsNullOrWhiteSpace(source))
+            _ = SendRetargetAsync(source, hover);
     }
 
     public void SetHover(string? peerOrNullIfLocal)
@@ -321,7 +454,16 @@ public sealed class EdgeFileDragService : IDisposable
             waiting = _phase == 2 ? _awaitingPeer : _hoverPeer;
         }
 
-        if (waiting == null || !string.Equals(waiting, peer, StringComparison.OrdinalIgnoreCase))
+        string? remote;
+        lock (_gate) remote = _remoteSource;
+        if (!string.IsNullOrWhiteSpace(remote) && SamePeerIdentity(remote, peer))
+        {
+            Report("对端已断开，取消拖放");
+            CancelRemoteHold();
+            return;
+        }
+
+        if (waiting == null || !SamePeerIdentity(waiting, peer))
             return;
         Report("对端已断开，取消拖放");
         Cancel();
@@ -340,6 +482,217 @@ public sealed class EdgeFileDragService : IDisposable
             case MessageType.EdgeDragHover:
                 ApplyHover(msg.Payload);
                 break;
+            case MessageType.EdgeDragPull:
+                HandlePull(peer, msg.Payload);
+                break;
+            case MessageType.EdgeDragOffer:
+                HandleOffer(peer, msg.Payload);
+                break;
+            case MessageType.EdgeDragRelease:
+                HandleRelease(msg.Payload);
+                break;
+            case MessageType.EdgeDragRetarget:
+                HandleRetarget(peer, msg.Payload);
+                break;
+        }
+    }
+
+    private void HandlePull(string peer, byte[] payload)
+    {
+        var pull = MessageCodec.DecodeJson<EdgeDragPullPayload>(payload) ?? new EdgeDragPullPayload();
+        _ = Task.Run(() => ReplyPull(peer, pull.HoverPeer));
+    }
+
+    private void ReplyPull(string peer, string? hoverPeer)
+    {
+        var ok = false;
+        var session = "";
+        var names = Array.Empty<string>();
+        try
+        {
+            if (_settings.TransferFile)
+            {
+                if (!IsHolding)
+                {
+                    var paths = CaptureOfferPaths?.Invoke() ?? [];
+                    if (TryBegin(paths))
+                    {
+                        try { DismissSourceDrag?.Invoke(); } catch { /* ignore */ }
+                    }
+                }
+
+                if (IsHolding)
+                {
+                    var hover = string.IsNullOrWhiteSpace(hoverPeer) ? peer : hoverPeer;
+                    SetHover(IsSelf(hover) ? peer : hover);
+                    ok = true;
+                    lock (_gate)
+                    {
+                        session = _session;
+                        names = _names;
+                    }
+
+                    try { AppLog.Info($"穿边拖放：已向 {peer} 交出 {names.Length} 项"); } catch { /* ignore */ }
+                }
+                else
+                {
+                    try { AppLog.Info($"穿边拖放：对端来要拖拽文件，但本机没有捕获到路径 peer={peer}"); } catch { /* ignore */ }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            try { AppLog.Warn($"穿边拖放：交出拖拽失败 peer={peer}: {ex.Message}"); } catch { /* ignore */ }
+        }
+
+        _ = SendOfferAsync(peer, ok, session, names);
+    }
+
+    private void HandleOffer(string peer, byte[] payload)
+    {
+        var offer = MessageCodec.DecodeJson<EdgeDragOfferPayload>(payload);
+        var release = false;
+        var cancel = false;
+        string? source;
+        string? hover = null;
+        lock (_gate)
+        {
+            source = _remoteSource;
+            if (_remoteHold != 1 || !SamePeerIdentity(source, peer))
+                return;
+
+            if (offer?.Ok == true)
+            {
+                _remoteHold = 2;
+                release = _remoteReleasePending != 0;
+                cancel = _remoteCancelPending != 0;
+                hover = _remoteHover;
+                if (release)
+                {
+                    _remoteHold = 0;
+                    _remoteSource = null;
+                    _remoteHover = null;
+                    _remoteReleasePending = 0;
+                    _remoteCancelPending = 0;
+                }
+            }
+            else
+            {
+                _remoteHold = 0;
+                _remoteSource = null;
+                _remoteHover = null;
+                _remoteReleasePending = 0;
+                _remoteCancelPending = 0;
+            }
+        }
+
+        if (offer?.Ok == true)
+        {
+            try { AppLog.Info($"穿边拖放：对端已交出拖拽 peer={peer} 项数={offer.Count}"); } catch { /* ignore */ }
+            if (release && !string.IsNullOrWhiteSpace(source))
+                _ = SendReleaseAsync(source, cancel, hover);
+            else if (!string.IsNullOrWhiteSpace(source) && !string.IsNullOrWhiteSpace(hover))
+                _ = SendRetargetAsync(source, hover);
+        }
+        else
+        {
+            try { AppLog.Info($"穿边拖放：对端没有可拖文件 peer={peer}"); } catch { /* ignore */ }
+        }
+    }
+
+    private void HandleRelease(byte[] payload)
+    {
+        var release = MessageCodec.DecodeJson<EdgeDragReleasePayload>(payload);
+        if (release?.Cancel == true)
+        {
+            Cancel();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(release?.HoverPeer))
+            SetHover(IsSelf(release.HoverPeer) ? null : release.HoverPeer);
+
+        Finish();
+    }
+
+    private void HandleRetarget(string peer, byte[] payload)
+    {
+        if (!IsHolding) return;
+        var retarget = MessageCodec.DecodeJson<EdgeDragRetargetPayload>(payload);
+        var hover = retarget?.HoverPeer;
+        if (string.IsNullOrWhiteSpace(hover))
+            hover = peer;
+        SetHover(IsSelf(hover) ? null : hover);
+        try { AppLog.Info($"穿边拖放：跟手改到 {hover}"); } catch { /* ignore */ }
+    }
+
+    private async Task SendPullAsync(string peer, string hoverPeer)
+    {
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.EdgeDragPull,
+                MessageCodec.JsonBytes(new EdgeDragPullPayload { HoverPeer = hoverPeer })).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+            if (_remoteHold == 1)
+            {
+                _remoteHold = 0;
+                _remoteSource = null;
+                _remoteHover = null;
+            }
+            }
+        }
+    }
+
+    private async Task SendOfferAsync(string peer, bool ok, string session, string[] names)
+    {
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.EdgeDragOffer,
+                MessageCodec.JsonBytes(new EdgeDragOfferPayload
+                {
+                    Ok = ok,
+                    SessionId = session,
+                    Count = names.Length,
+                    Names = names
+                })).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 控制端等不到回执就当没拖到文件
+        }
+    }
+
+    private async Task SendReleaseAsync(string peer, bool cancel, string? hoverPeer = null)
+    {
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.EdgeDragRelease,
+                MessageCodec.JsonBytes(new EdgeDragReleasePayload
+                {
+                    Cancel = cancel,
+                    HoverPeer = hoverPeer ?? ""
+                })).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 源端收不到松手就保持拖着，超时由用户再点一次取消
+        }
+    }
+
+    private async Task SendRetargetAsync(string peer, string hoverPeer)
+    {
+        try
+        {
+            await _connections.SendToAsync(peer, MessageType.EdgeDragRetarget,
+                MessageCodec.JsonBytes(new EdgeDragRetargetPayload { HoverPeer = hoverPeer })).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 跟手丢失不影响随后按最后一次成功目标放下
         }
     }
 
@@ -347,6 +700,7 @@ public sealed class EdgeFileDragService : IDisposable
     {
         var query = MessageCodec.DecodeJson<EdgeDragQueryPayload>(payload);
         if (query == null || string.IsNullOrEmpty(query.SessionId)) return;
+        try { AppLog.Info($"穿边拖放：收到放下询问 peer={peer} session={query.SessionId} 项数={query.Names?.Length ?? 0}"); } catch { /* ignore */ }
         if (!_settings.TransferFile)
         {
             // 必须回 Place，否则源端一直等到「穿边拖放超时」
@@ -375,13 +729,15 @@ public sealed class EdgeFileDragService : IDisposable
     {
         string dir;
         try { dir = _resolveDropDirectory() ?? ""; }
-        catch { dir = ""; }
+        catch (Exception ex) { dir = ""; try { AppLog.Warn($"穿边拖放：解析放下目录失败 peer={peer}: {ex.Message}"); } catch { /* ignore */ } }
 
         var action = EdgeDragConflictAction.Proceed;
         var skip = Array.Empty<string>();
+        var conflictCount = 0;
         if (!string.IsNullOrWhiteSpace(dir))
         {
             var conflicts = ConflictingNames(dir, query.Names);
+            conflictCount = conflicts.Count;
             if (conflicts.Count > 0)
             {
                 var confirm = ConfirmConflict;
@@ -417,7 +773,7 @@ public sealed class EdgeFileDragService : IDisposable
 
         try
         {
-            await _connections.SendToAsync(peer, MessageType.EdgeDragPlace,
+            var sent = await _connections.SendToAsync(peer, MessageType.EdgeDragPlace,
                 MessageCodec.JsonBytes(new EdgeDragPlacePayload
                 {
                     SessionId = query.SessionId,
@@ -425,10 +781,12 @@ public sealed class EdgeFileDragService : IDisposable
                     Action = (int)action,
                     SkipNames = skip
                 })).ConfigureAwait(false);
+            try { AppLog.Info($"穿边拖放：回放应答 peer={peer} dir={dir} action={action} 冲突={conflictCount} 已发送={sent}"); } catch { /* ignore */ }
         }
-        catch
+        catch (Exception ex)
         {
             // 答复失败时源端按超时取消
+            try { AppLog.Warn($"穿边拖放：回放应答失败 peer={peer}: {ex.Message}"); } catch { /* ignore */ }
         }
     }
 
@@ -456,12 +814,23 @@ public sealed class EdgeFileDragService : IDisposable
         var place = MessageCodec.DecodeJson<EdgeDragPlacePayload>(payload);
         if (place == null) return;
         TaskCompletionSource<EdgeDragPlacePayload?>? tcs;
+        string? session, awaiting;
+        int phase;
         lock (_gate)
         {
-            if (_phase != 2 || !string.Equals(_session, place.SessionId, StringComparison.Ordinal))
+            phase = _phase;
+            session = _session;
+            awaiting = _awaitingPeer;
+            if (phase != 2 || !string.Equals(session, place.SessionId, StringComparison.Ordinal))
+            {
+                try { AppLog.Warn($"穿边拖放：Place 会话不匹配 peer={peer} place={place.SessionId} local={session} phase={phase}"); } catch { /* ignore */ }
                 return;
-            if (!string.Equals(_awaitingPeer, peer, StringComparison.OrdinalIgnoreCase))
+            }
+            if (!SamePeerIdentity(awaiting, peer))
+            {
+                try { AppLog.Warn($"穿边拖放：Place 对端不匹配 peer={peer} awaiting={awaiting}"); } catch { /* ignore */ }
                 return;
+            }
             tcs = _placeTcs;
             _placeTcs = null;
         }
@@ -482,16 +851,19 @@ public sealed class EdgeFileDragService : IDisposable
                     SourceFolder = SourceFolderLabel(paths),
                     Items = BuildItemInfos(paths)
                 })).ConfigureAwait(false);
+            try { AppLog.Info($"穿边拖放：已发询问 peer={peer} session={session} 项数={paths.Length} 文件=[{string.Join(", ", TopLevelNames(paths))}]"); } catch { /* ignore */ }
             // 对端可能弹出替换/跳过，留给用户点选
             var finished = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromMinutes(2))).ConfigureAwait(false);
             if (finished != tcs.Task)
             {
                 Report("穿边拖放超时");
+                try { AppLog.Warn($"穿边拖放：等待对端应答超时 peer={peer} session={session}"); } catch { /* ignore */ }
                 Clear();
                 return;
             }
 
             var place = await tcs.Task.ConfigureAwait(false);
+            try { AppLog.Info($"穿边拖放：收到应答 peer={peer} action={place?.Action} dir={place?.Directory}"); } catch { /* ignore */ }
             if (place == null)
             {
                 Clear();
@@ -609,6 +981,16 @@ public sealed class EdgeFileDragService : IDisposable
         return string.IsNullOrEmpty(name) ? trimmed : name;
     }
 
+    /// <summary>裸盘符 / 盘根串（如 "D:"、"D:\"、"D:/"）不是完整可传输路径。</summary>
+    private static bool IsBareDriveRelative(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var p = path.Trim();
+        if (p.Length < 2 || p[1] != ':' || !char.IsAsciiLetter(p[0])) return false;
+        if (p.Length == 2) return true;
+        return p.Length == 3 && (p[2] == '\\' || p[2] == '/');
+    }
+
     private static StringComparer NameComparer { get; } =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -721,6 +1103,13 @@ public sealed class EdgeFileDragService : IDisposable
     private static bool SamePeer(string? a, string? b)
         => string.Equals(a ?? "", b ?? "", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 布局侧持有 <c>dev:{deviceId}</c> 身份键，链路回执回传机器名；两者归一到显示名后比较，
+    /// 避免同一台机器因标识口径不同被误判为对端不匹配（回执被丢弃 → 拖放超时）。
+    /// </summary>
+    private bool SamePeerIdentity(string? a, string? b)
+        => SamePeer(_connections.DisplayNameOf(a), _connections.DisplayNameOf(b));
+
     private void Report(string message) => UiMarshal.Post(() => StatusMessage?.Invoke(message));
 
     public event Action<bool>? ActiveChanged;
@@ -826,6 +1215,11 @@ public sealed class EdgeFileDragService : IDisposable
             _awaitingPeer = null;
             _placeTcs?.TrySetResult(null);
             _placeTcs = null;
+            _remoteHold = 0;
+            _remoteSource = null;
+            _remoteHover = null;
+            _remoteReleasePending = 0;
+            _remoteCancelPending = 0;
         }
 
         if (hideCue)

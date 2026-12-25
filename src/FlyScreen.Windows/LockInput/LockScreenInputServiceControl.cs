@@ -492,6 +492,7 @@ public static class LockScreenInputServiceControl
         if (!IsServiceInstalled()) return;
         try
         {
+            RunSc($"config {LockScreenInputProtocol.ServiceName} start= auto");
             RunSc(
                 $"config {LockScreenInputProtocol.ServiceName} " +
                 $"DisplayName= \"{LockScreenInputProtocol.ServiceDisplayName}\"");

@@ -38,6 +38,12 @@ public static class EdgeFileDragCapture
         get { lock (Gate) return _paths.Length > 0; }
     }
 
+    /// <summary>只清掉上次记住的拖放路径，不收起接收条；新一次按下时调用，避免沿用旧路径。</summary>
+    public static void ClearPaths()
+    {
+        lock (Gate) _paths = [];
+    }
+
     public static void Arm()
     {
         Interlocked.Exchange(ref _wantShown, 1);
@@ -48,8 +54,9 @@ public static class EdgeFileDragCapture
 
     public static void Disarm()
     {
-        // 同步清路径：WmDisarm 经 PostMessage 异步，松手后再穿边前若仍读到旧路径会误开新拖拽
-        lock (Gate) _paths = [];
+        // 只收起接收条。拖向边缘时游标可能短暂离开近边带；若这里清空路径，
+        // 管理员下 OLE 刚读到的项会丢，Shell 快照又还没好，WPF 就会按纯鼠标穿边。
+        // 路径由 ClearPaths（新一次按下 / 松手）作废。
         if (Interlocked.Exchange(ref _wantShown, 0) == 0)
             return;
         if (_signal != IntPtr.Zero)
@@ -145,7 +152,6 @@ public static class EdgeFileDragCapture
             else if (msg.message == WmDisarm)
             {
                 ClearPendingData();
-                lock (Gate) _paths = [];
                 Place(hwnds, show: false);
             }
             else if (msg.message == WmDeferredRead)
@@ -283,8 +289,41 @@ public static class EdgeFileDragCapture
             // 拖动中先读 Shell 真实项。此时读 CF_HDROP 会拿到资源管理器拖影图。
             var fromShell = ReadShellIdList(data);
             if (fromShell.Length > 0)
-                return fromShell;
-            return WithoutDragPreview(ReadHdrop(data));
+            {
+                try { AppLog.Info($"穿边拖放：OLE-ShellIDList 原始 [{FormatRaw(fromShell)}]"); } catch { /* ignore */ }
+                return FilterBareDrive(fromShell);
+            }
+            var hdrop = WithoutDragPreview(ReadHdrop(data));
+            if (hdrop.Length > 0)
+            {
+                try { AppLog.Info($"穿边拖放：OLE-HDROP 原始 [{FormatRaw(hdrop)}]"); } catch { /* ignore */ }
+            }
+            return FilterBareDrive(hdrop);
+        }
+
+        private static string FormatRaw(string[] paths)
+            => string.Join(", ", paths.Select(p => $"'{p}'(len={p.Length})"));
+
+        /// <summary>丢弃裸盘符 drive-relative 串（如 "D:"），它不是完整可传输路径。</summary>
+        private static string[] FilterBareDrive(string[] paths)
+        {
+            var real = new List<string>(paths.Length);
+            foreach (var p in paths)
+            {
+                if (string.IsNullOrWhiteSpace(p)) continue;
+                if (IsBareDriveRoot(p)) continue;
+                real.Add(p);
+            }
+            return real.ToArray();
+        }
+
+        /// <summary>裸盘符 / 盘根（"D:"、"D:\"、"D:/"）不是完整路径。</summary>
+        private static bool IsBareDriveRoot(string path)
+        {
+            var p = path.Trim();
+            if (p.Length < 2 || p[1] != ':' || !char.IsAsciiLetter(p[0])) return false;
+            if (p.Length == 2) return true;
+            return p.Length == 3 && (p[2] == '\\' || p[2] == '/');
         }
 
         private static string[] ReadHdrop(IntPtr data)

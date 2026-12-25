@@ -125,8 +125,15 @@ public static class WindowsDropFolder
     private static IntPtr HitWindow(NativeMethods.POINT pt)
     {
         var hwnd = WindowFromPoint(pt);
-        // 本进程窗口（主界面 / 提示条 / WinUI）会挡住桌面与资源管理器；
-        // 穿边放下时先藏起来再命中，否则 Win→Maui 常得到空目录并取消。
+        if (hwnd != IntPtr.Zero && !IsOwnWindow(hwnd))
+            return hwnd;
+
+        // WinUI 主窗 ShowWindow 经常藏不住：按 Z 序跳过本进程窗口，再取光标下的资源管理器/桌面。
+        // 否则 WPF→Maui 放下时 WindowFromPoint 只打到 Maui 自己，目录为空并取消。
+        var below = WindowBelowOwn(pt);
+        if (below != IntPtr.Zero)
+            return below;
+
         var hidden = new List<IntPtr>();
         try
         {
@@ -144,6 +151,24 @@ public static class WindowsDropFolder
             for (var i = hidden.Count - 1; i >= 0; i--)
                 ShowWindow(hidden[i], 8);
         }
+    }
+
+    private static IntPtr WindowBelowOwn(NativeMethods.POINT pt)
+    {
+        for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = GetWindow(h, 2))
+        {
+            if (!IsWindowVisible(h) || IsOwnWindow(h))
+                continue;
+            if (!GetWindowRect(h, out var rc))
+                continue;
+            if (pt.X < rc.Left || pt.X >= rc.Right || pt.Y < rc.Top || pt.Y >= rc.Bottom)
+                continue;
+
+            var child = RealChildWindowFromPoint(h, pt);
+            return child != IntPtr.Zero ? child : h;
+        }
+
+        return IntPtr.Zero;
     }
 
     private static bool IsOwnWindow(IntPtr hwnd)
@@ -211,40 +236,7 @@ public static class WindowsDropFolder
     }
 
     private static string? FolderFromShellWindow(IntPtr hwnd)
-    {
-        var wanted = new HashSet<long>();
-        for (var h = hwnd; h != IntPtr.Zero; h = GetParent(h))
-            wanted.Add(h.ToInt64());
-
-        var type = Type.GetTypeFromProgID("Shell.Application");
-        if (type == null) return null;
-        dynamic? shell = Activator.CreateInstance(type);
-        if (shell == null) return null;
-        try
-        {
-            foreach (dynamic window in shell.Windows())
-            {
-                try
-                {
-                    long id = Convert.ToInt64(window.HWND);
-                    if (!wanted.Contains(id)) continue;
-                    string path = window.Document.Folder.Self.Path;
-                    if (!string.IsNullOrWhiteSpace(path))
-                        return path;
-                }
-                catch
-                {
-                    // 单个窗口读不到就跳过
-                }
-            }
-        }
-        catch
-        {
-            return null;
-        }
-
-        return null;
-    }
+        => WindowsShellExplorer.TryGetFolderPath(hwnd, out var path) ? path : null;
 
     /// <summary>光标压在子文件夹上时进入该文件夹；压在特殊图标上则不能放。</summary>
     private static string ItemDirectory(NativeMethods.POINT pt, string container)
@@ -337,6 +329,30 @@ public static class WindowsDropFolder
 
     [DllImport("user32.dll")]
     private static extern IntPtr WindowFromPoint(NativeMethods.POINT pt);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetTopWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out RECT rc);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr RealChildWindowFromPoint(IntPtr hwnd, NativeMethods.POINT pt);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetParent(IntPtr hwnd);

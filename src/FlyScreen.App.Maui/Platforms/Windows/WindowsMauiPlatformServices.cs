@@ -75,6 +75,12 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
         drag.CueChanged += OnEdgeDragCue;
         if (_router != null)
             _router.EdgeFileDrag = drag;
+        drag.CaptureOfferPaths = WindowsDragPaths.CaptureForOffer;
+        drag.DismissSourceDrag = () =>
+        {
+            EdgeFileDragCapture.DismissLocalDrag();
+            EdgeFileDragCapture.Disarm();
+        };
     }
 
     private static void OnEdgeDragCue(EdgeDragCue? cue)

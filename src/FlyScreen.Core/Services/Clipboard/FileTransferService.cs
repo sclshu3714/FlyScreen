@@ -862,7 +862,10 @@ public sealed class FileTransferService
             // 必须等对端打开目标文件并 Accept，否则本机“已完成”、对端卡在 0%
             await WaitPeerAcceptAsync(acceptWaiter, ct).ConfigureAwait(false);
 
-            await using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            // 共享模式对齐资源管理器：允许源文件仍被另一进程写/删时读取，
+            // 否则日志等正被持有的文件会报「正由另一进程使用」。
+            await using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
                 ChunkSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
             var buffer = new byte[ChunkSize];
             long offset = 0;
@@ -1299,6 +1302,7 @@ public sealed class FileTransferService
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
             var path = raw.Trim();
+            if (IsBareDriveRelative(path)) continue;
 
             if (File.Exists(path))
             {
@@ -1350,6 +1354,16 @@ public sealed class FileTransferService
         }
 
         return result;
+    }
+
+    /// <summary>裸盘符 / 盘根串（如 "D:"、"D:\"、"D:/"）不是完整可传输路径，不能作为传输源。</summary>
+    private static bool IsBareDriveRelative(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var p = path.Trim();
+        if (p.Length < 2 || p[1] != ':' || !char.IsAsciiLetter(p[0])) return false;
+        if (p.Length == 2) return true;
+        return p.Length == 3 && (p[2] == '\\' || p[2] == '/');
     }
 
     private async Task HandleRemoteFoldersQueryAsync(string peer)

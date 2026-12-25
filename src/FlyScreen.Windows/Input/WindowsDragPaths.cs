@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
+using FlyScreen.Services;
 
 namespace FlyScreen.Input;
 
@@ -17,6 +18,9 @@ public static class WindowsDragPaths
     /// <summary>给资源管理器留出创建拖影的时间。</summary>
     private const int ShellReadDelayMs = 160;
 
+    /// <summary>贴边后等待 OLE / Shell 快照的最长时间。超时才允许按纯鼠标穿边。</summary>
+    public const int EdgePathWaitMs = 1800;
+
     private static readonly object Gate = new();
     private static readonly object StaGate = new();
     private static readonly ConcurrentQueue<Action> StaJobs = new();
@@ -25,11 +29,39 @@ public static class WindowsDragPaths
     private static int _generation;
     private static int _prefetchQueued;
     private static long _buttonDownTick;
+    private static IntPtr _sourceHwnd;
     private static Thread? _sta;
+    private static int _loggedGeneration;
+    private static int _prefetchMissLogged;
 
     /// <summary>仅记录按下时刻；不读 Shell、不起线程。</summary>
     public static void NoteButtonDown()
-        => Volatile.Write(ref _buttonDownTick, Environment.TickCount64);
+    {
+        if (GetCursorPos(out var pt))
+            NoteButtonDown(pt.X, pt.Y);
+        else
+            NoteButtonDownAt(GetForegroundWindow());
+    }
+
+    /// <summary>注入或钩子给出屏幕坐标时，按光标下窗口记录按下。</summary>
+    public static void NoteButtonDown(int x, int y)
+        => NoteButtonDownAt(WindowFromPoint(new POINT { X = x, Y = y }));
+
+    private static void NoteButtonDownAt(IntPtr hwnd)
+    {
+        Volatile.Write(ref _buttonDownTick, Environment.TickCount64);
+        // 记下按下时所在窗口：穿边时前台可能已不是资源管理器，仍要读当初那扇窗口的活动标签。
+        _sourceHwnd = hwnd != IntPtr.Zero ? hwnd : GetForegroundWindow();
+        // 新的一次按下必须重新读选中项：清掉上一次残留的快照，并让在途 STA 读取失效，
+        // 否则穿边吞掉左键抬起、快照未清时，本次拖拽会沿用上次选中/复制的文件。
+        Interlocked.Increment(ref _generation);
+        Interlocked.Exchange(ref _prefetchMissLogged, 0);
+        lock (Gate) _snapshot = [];
+        // 同步清掉 OLE 接收条记住的路径；TryGet 优先读它，不清会沿用上次拖放项（如盘符 D:）。
+        EdgeFileDragCapture.ClearPaths();
+        // 按下后立刻后台预读。穿边判定不能在 TryGet 里同步等 Shell COM。
+        PrefetchIfNeeded();
+    }
 
     public static void NoteButtonUp()
     {
@@ -39,7 +71,9 @@ public static class WindowsDragPaths
         // 穿边放下时会吞掉 LBUTTONUP，GetAsyncKeyState 可能仍报按下，
         // 若此处不清空，回到本机再穿边会把仍选中的项当成新拖拽再次复制。
         Volatile.Write(ref _buttonDownTick, 0);
+        _sourceHwnd = IntPtr.Zero;
         lock (Gate) _snapshot = [];
+        EdgeFileDragCapture.ClearPaths();
     }
 
     /// <summary>
@@ -59,7 +93,7 @@ public static class WindowsDragPaths
             return;
 
         var generation = Volatile.Read(ref _generation);
-        var foreground = GetForegroundWindow();
+        var foreground = SourceWindow();
 
         PostSta(() =>
         {
@@ -75,7 +109,13 @@ public static class WindowsDragPaths
                     return;
 
                 if (!IsShellFolder(foreground))
+                {
+                    if (Interlocked.Exchange(ref _prefetchMissLogged, 1) == 0)
+                    {
+                        try { AppLog.Info("穿边拖放：按下窗口不是资源管理器/桌面，等待 Shell 快照"); } catch { /* ignore */ }
+                    }
                     return;
+                }
 
                 if (TryReadShell(foreground, out var paths)
                     && generation == Volatile.Read(ref _generation)
@@ -83,6 +123,10 @@ public static class WindowsDragPaths
                     && paths.Length > 0)
                 {
                     lock (Gate) _snapshot = paths;
+                }
+                else if (Interlocked.Exchange(ref _prefetchMissLogged, 1) == 0)
+                {
+                    try { AppLog.Info("穿边拖放：Shell 预读未拿到选中项"); } catch { /* ignore */ }
                 }
             }
             catch
@@ -96,6 +140,11 @@ public static class WindowsDragPaths
         });
     }
 
+    /// <summary>
+    /// 取当前拖拽路径。<b>不在调用线程上等 Shell COM</b>：同步扫资源管理器会超过
+    /// LowLevelHooksTimeout，钩子被系统摘掉，表现为拖不出本机。
+    /// 未就绪时只踢一次后台预读，由调用方在贴边等待窗口内重试。
+    /// </summary>
     public static bool TryGet(out string[] paths)
     {
         // 无当前按下会话：禁止读选中项 / 快照，避免松手后二次穿边误触发复制
@@ -106,73 +155,62 @@ public static class WindowsDragPaths
         }
 
         if (EdgeFileDragCapture.TryCopyPaths(out paths) && paths.Length > 0)
+        {
+            LogOnce("OLE 接收条", paths);
             return true;
+        }
 
         lock (Gate)
         {
             if (_snapshot.Length > 0)
             {
                 paths = _snapshot.ToArray();
+                LogOnce("Shell 快照", paths);
                 return true;
             }
         }
 
-        // 拖影创建窗口内不要同步扫 Shell
-        var downTick = Volatile.Read(ref _buttonDownTick);
-        var sinceDown = Environment.TickCount64 - downTick;
-        if (sinceDown < ShellReadDelayMs)
-        {
-            paths = [];
-            return false;
-        }
-
-        if (OnSta(TryReadAnyShellSelectionCore, out paths) && paths.Length > 0
-            && Volatile.Read(ref _buttonDownTick) != 0)
-        {
-            lock (Gate) _snapshot = paths;
-            return true;
-        }
-
+        PrefetchIfNeeded();
         paths = [];
         return false;
     }
+
+    /// <summary>
+    /// 被控端收到 Pull 时在线程池等待快照。可阻塞，勿在钩子线程调用。
+    /// 注入按下若漏记，仍按当前光标补一次按下会话。
+    /// </summary>
+    public static string[] CaptureForOffer()
+    {
+        if (Volatile.Read(ref _buttonDownTick) == 0)
+            NoteButtonDown();
+
+        var deadline = Environment.TickCount64 + EdgePathWaitMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (TryGet(out var paths) && paths.Length > 0)
+                return paths;
+            Thread.Sleep(40);
+        }
+
+        return TryGet(out var last) ? last : [];
+    }
+
+    private static void LogOnce(string source, string[] paths)
+    {
+        var generation = Volatile.Read(ref _generation);
+        if (Interlocked.Exchange(ref _loggedGeneration, generation) == generation)
+            return;
+        try { AppLog.Info($"穿边拖放：路径来自 {source} [{Format(paths)}]"); } catch { /* ignore */ }
+    }
+
+    private static string Format(string[] paths)
+        => string.Join(", ", paths.Select(p => $"'{p}'(len={p.Length})"));
 
     private static void PostSta(Action work)
     {
         EnsureSta();
         StaJobs.Enqueue(work);
         StaKick.Set();
-    }
-
-    private static bool OnSta(Func<string[]> work, out string[] paths)
-    {
-        paths = [];
-        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
-        {
-            try
-            {
-                paths = work() ?? [];
-                return paths.Length > 0;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        string[] result = [];
-        using var done = new ManualResetEventSlim(false);
-        PostSta(() =>
-        {
-            try { result = work() ?? []; }
-            catch { result = []; }
-            finally { done.Set(); }
-        });
-
-        if (!done.Wait(TimeSpan.FromMilliseconds(400)))
-            return false;
-        paths = result;
-        return paths.Length > 0;
     }
 
     private static void EnsureSta()
@@ -204,39 +242,12 @@ public static class WindowsDragPaths
         }
     }
 
-    private static string[] TryReadAnyShellSelectionCore()
+    private static IntPtr SourceWindow()
     {
-        var type = Type.GetTypeFromProgID("Shell.Application");
-        if (type == null) return [];
-        dynamic? shell = Activator.CreateInstance(type);
-        if (shell == null) return [];
-        var list = new List<string>();
-        foreach (dynamic window in shell.Windows())
-        {
-            try
-            {
-                dynamic items = window.Document.SelectedItems();
-                int count = items.Count;
-                if (count <= 0) continue;
-                for (var i = 0; i < count && list.Count < 500; i++)
-                {
-                    string path = items.Item(i).Path;
-                    if (string.IsNullOrWhiteSpace(path)) continue;
-                    if (path.StartsWith("::", StringComparison.Ordinal)) continue;
-                    if (!File.Exists(path) && !Directory.Exists(path)) continue;
-                    if (list.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
-                    list.Add(path);
-                }
-
-                if (list.Count > 0) break;
-            }
-            catch
-            {
-                // 单个窗口不是文件夹就跳过
-            }
-        }
-
-        return list.Count == 0 ? [] : list.ToArray();
+        var recorded = _sourceHwnd;
+        if (recorded != IntPtr.Zero && IsShellFolder(recorded))
+            return recorded;
+        return GetForegroundWindow();
     }
 
     private static bool IsShellFolder(IntPtr hwnd)
@@ -257,69 +268,10 @@ public static class WindowsDragPaths
     private static bool TryReadShell(IntPtr foreground, out string[] paths)
     {
         paths = [];
-        var wanted = new HashSet<long>();
-        for (var h = foreground; h != IntPtr.Zero; h = GetParent(h))
-            wanted.Add(h.ToInt64());
-        var desktop = IsDesktop(foreground);
-
-        var type = Type.GetTypeFromProgID("Shell.Application");
-        if (type == null) return false;
-        dynamic? shell = Activator.CreateInstance(type);
-        if (shell == null) return false;
-
-        var list = new List<string>();
-        try
-        {
-            foreach (dynamic window in shell.Windows())
-            {
-                try
-                {
-                    long id = Convert.ToInt64(window.HWND);
-                    var match = wanted.Contains(id) || (desktop && id == 0);
-                    if (!match) continue;
-                    dynamic items = window.Document.SelectedItems();
-                    int count = items.Count;
-                    for (var i = 0; i < count && list.Count < 500; i++)
-                    {
-                        string path = items.Item(i).Path;
-                        if (string.IsNullOrWhiteSpace(path)) continue;
-                        if (path.StartsWith("::", StringComparison.Ordinal)) continue;
-                        if (!File.Exists(path) && !Directory.Exists(path)) continue;
-                        if (list.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
-                        list.Add(path);
-                    }
-
-                    if (list.Count > 0) break;
-                }
-                catch
-                {
-                    // 单个窗口不是文件夹就跳过
-                }
-            }
-        }
-        catch
-        {
+        if (!WindowsShellExplorer.TryGetSelectedPaths(foreground, out paths) || paths.Length == 0)
             return false;
-        }
-
-        if (list.Count == 0) return false;
-        paths = list.ToArray();
+        try { AppLog.Info($"穿边拖放：活动标签选中项 [{string.Join(", ", paths.Select(p => $"'{p}'"))}]"); } catch { /* ignore */ }
         return true;
-    }
-
-    private static bool IsDesktop(IntPtr hwnd)
-    {
-        var buf = new StringBuilder(64);
-        for (var h = hwnd; h != IntPtr.Zero; h = GetParent(h))
-        {
-            buf.Clear();
-            if (GetClassName(h, buf, buf.Capacity) == 0) continue;
-            var name = buf.ToString();
-            if (name is "Progman" or "WorkerW" or "SHELLDLL_DefView")
-                return true;
-        }
-
-        return false;
     }
 
     [DllImport("user32.dll")]
@@ -328,6 +280,19 @@ public static class WindowsDragPaths
     [DllImport("user32.dll")]
     private static extern IntPtr GetParent(IntPtr hwnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT pt);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINT pt);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int count);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
 }

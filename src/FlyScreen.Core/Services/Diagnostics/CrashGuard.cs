@@ -25,6 +25,8 @@ public static class CrashGuard
 
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+        if (OperatingSystem.IsWindows())
+            TryInstallNativeCrashFilter();
     }
 
     /// <summary>进程即将终止时的清理（如停子程序）；可多次注册。</summary>
@@ -122,12 +124,64 @@ public static class CrashGuard
         if (!e.IsTerminating)
             return;
 
+        TryWriteGuardCrashMarker();
         foreach (var cleanup in TerminatingCleanups)
         {
             try { cleanup(); }
             catch { /* ignore */ }
         }
     }
+
+    /// <summary>
+    /// 崩溃即将终止：在 ProgramData 落标记，守护据此拉起。
+    /// 任务管理器结束进程不会走到这里，因此不会被误判为崩溃。
+    /// </summary>
+    private static void TryWriteGuardCrashMarker()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "FlyScreen", "guard");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(
+                Path.Combine(dir, "appwatch.crash"),
+                DateTime.UtcNow.ToString("O") + "\n" + Environment.ProcessId);
+        }
+        catch { /* ignore */ }
+    }
+
+    private delegate int NativeUnhandledFilter(IntPtr exceptionInfo);
+
+    private static NativeUnhandledFilter? _nativeFilter;
+
+    private static void TryInstallNativeCrashFilter()
+    {
+        try
+        {
+            _nativeFilter = OnNativeUnhandled;
+            SetUnhandledExceptionFilter(_nativeFilter);
+        }
+        catch { /* ignore */ }
+    }
+
+    private static int OnNativeUnhandled(IntPtr exceptionInfo)
+    {
+        try
+        {
+            Report(null, $"NativeUnhandled({_hostTag})", fatal: true);
+            TryWriteGuardCrashMarker();
+        }
+        catch { /* ignore */ }
+
+        return 0; // EXCEPTION_CONTINUE_SEARCH
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr SetUnhandledExceptionFilter(NativeUnhandledFilter filter);
 
     private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
     {

@@ -301,6 +301,15 @@ public static class MauiProgram
         host.AttachPlatform(NullMauiPlatformServices.Instance);
 #endif
 
+#if WINDOWS
+        // 提前在后台起纯网络，不等页面加载：登录前预登录实例页面链路可能不走 OnAppearing，网络必须此时就起来。
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try { await host.StartNetworkAsync(); }
+            catch { /* 页面 StartAsync 仍会兜底 */ }
+        });
+#endif
+
         builder.Services.AddSingleton(host);
         builder.Services.AddSingleton<MainPage>();
         // PhoneTouchpadPage 按目标 peer 每次 new，不注册 Singleton

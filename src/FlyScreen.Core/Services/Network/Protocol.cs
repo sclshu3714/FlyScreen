@@ -153,7 +153,16 @@ public enum MessageType : byte
     /// </summary>
     RelayNodeWakeRequest = 106,
     /// <summary>中继节点代发唤醒的结果回执。</summary>
-    RelayNodeWakeReply = 107
+    RelayNodeWakeReply = 107,
+
+    /// <summary>穿边拖文件：控制端请被控源端交出当前拖着的文件。</summary>
+    EdgeDragPull = 108,
+    /// <summary>穿边拖文件：源端对 EdgeDragPull 的回执。</summary>
+    EdgeDragOffer = 109,
+    /// <summary>穿边拖文件：控制端松手或取消，源端放下或取消。</summary>
+    EdgeDragRelease = 110,
+    /// <summary>穿边拖文件：控制端光标换到另一台，源端改跟手目标。</summary>
+    EdgeDragRetarget = 111
 }
 
 public readonly struct NetMessage
@@ -1025,6 +1034,37 @@ public sealed class EdgeDragHoverPayload
     public int Count { get; set; }
     /// <summary>展示用名称，不含路径。</summary>
     public string[] Names { get; set; } = [];
+}
+
+/// <summary>控制端从被控机器拖出文件时，请源端交出路径并把提示跟到 HoverPeer。</summary>
+public sealed class EdgeDragPullPayload
+{
+    /// <summary>光标即将进入的机器；空表示控制端本机。</summary>
+    public string HoverPeer { get; set; } = "";
+}
+
+/// <summary>源端是否已经开始一次被控拖出。</summary>
+public sealed class EdgeDragOfferPayload
+{
+    public bool Ok { get; set; }
+    public string SessionId { get; set; } = "";
+    public int Count { get; set; }
+    public string[] Names { get; set; } = [];
+}
+
+/// <summary>控制端松手：源端按当前悬停目标询问放下；Cancel 则整次取消。</summary>
+public sealed class EdgeDragReleasePayload
+{
+    public bool Cancel { get; set; }
+    /// <summary>松手时光标所在机器；空则沿用源端当前悬停目标。</summary>
+    public string HoverPeer { get; set; } = "";
+}
+
+/// <summary>被控拖出后光标又穿到另一台：源端把跟手提示改到 HoverPeer。</summary>
+public sealed class EdgeDragRetargetPayload
+{
+    /// <summary>光标当前所在机器；空表示控制端本机。</summary>
+    public string HoverPeer { get; set; } = "";
 }
 
 public sealed class ScreenExtendStopPayload

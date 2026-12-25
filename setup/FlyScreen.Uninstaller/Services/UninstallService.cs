@@ -155,6 +155,7 @@ public sealed class UninstallService
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "FlyScreen",
+            "FlyScreen.App.Maui",
             "FlyScreen.Guard",
             "FlyScreen.TopologyGuard",
             "FlyScreen.LockInputHelper",
@@ -186,16 +187,31 @@ public sealed class UninstallService
             }
         }
 
-        // 卸载前禁止守护拉起主程序
+        // 卸载前禁止守护拉起主程序（状态在 ProgramData，与 SYSTEM 服务同一份）
         try
         {
-            var disarm = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "FlyScreen", "guard", "appwatch.arm");
-            if (File.Exists(disarm)) File.Delete(disarm);
+            var guardDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "FlyScreen", "guard");
+            Directory.CreateDirectory(guardDir);
+            File.WriteAllText(Path.Combine(guardDir, "appwatch.disarm"), DateTime.UtcNow.ToString("O"));
+            var arm = Path.Combine(guardDir, "appwatch.arm");
+            if (File.Exists(arm)) File.Delete(arm);
             using var ev = new EventWaitHandle(true, EventResetMode.ManualReset,
                 @"Local\FlyScreen.Guard.DisarmRelaunch");
             ev.Set();
+        }
+        catch { /* ignore */ }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "sc.exe",
+                Arguments = "stop FlyScreenGuard",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            })?.WaitForExit(8000);
         }
         catch { /* ignore */ }
 

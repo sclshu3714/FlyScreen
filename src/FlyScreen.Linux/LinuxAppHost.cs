@@ -57,15 +57,41 @@ public sealed class LinuxAppHost : IAsyncDisposable
     public bool CanFollowEdgeFileDrag => Injector is X11InputInjector x11 && x11.IsAvailable;
 
     private FlyScreen.ToolSdk.ISharedDevicesRuntime? _sharedDevices;
+    private LinuxXdndEdgeCapture? _xdndEdge;
 
     public void OfferEdgeFileDrag(IReadOnlyList<string> paths, int exitSide)
     {
+        // 被控时出边由控制端判定：只记下路径，等对方 Pull，避免本机自己穿边跟手。
+        if (_receivingRemote)
+        {
+            lock (_remoteDragGate)
+                _remoteDragPaths = paths.Where(p => !string.IsNullOrWhiteSpace(p)).ToArray();
+            return;
+        }
+
         // Wayland 已在工厂层优先挂 XWayland(X11)；有 X11 即可完整跟手
         IEdgeDragPointer? follow = Injector is X11InputInjector x11 && x11.IsAvailable
             ? new X11EdgeDragPointer(x11)
             : null;
         EdgeDrag.OfferFromEdge(paths, exitSide, follow);
     }
+
+    private string[] CaptureOfferPaths()
+    {
+        lock (_remoteDragGate)
+            return _remoteDragPaths.ToArray();
+    }
+
+    /// <summary>GUI 启动后挂 X11 贴边 XDND 条。无头进程不创建窗口。</summary>
+    public void StartGuiEdgeFileDragCapture()
+    {
+        if (_xdndEdge != null) return;
+        _xdndEdge = LinuxXdndEdgeCapture.TryStart(OfferEdgeFileDrag, () => EdgeDrag.IsActive);
+        if (_xdndEdge == null) return;
+        EdgeDrag.ActiveChanged += OnEdgeDragActiveForXdnd;
+    }
+
+    private void OnEdgeDragActiveForXdnd(bool active) => _xdndEdge?.SetHidden(active);
 
     public string EdgeDropLabel
     {
@@ -109,6 +135,8 @@ public sealed class LinuxAppHost : IAsyncDisposable
     public event Action<bool>? ReceivingRemoteControlChanged;
 
     private bool _receivingRemote;
+    private readonly object _remoteDragGate = new();
+    private string[] _remoteDragPaths = [];
     private readonly ConcurrentDictionary<string, RemoteKeyboardState> _injectedKeysByPeer =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -140,6 +168,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
         Transfers = new FileTransferService(Settings, Connections, NullClipboardApplySink.Instance);
         Transfers.StatusMessage += PublishStatus;
         EdgeDrag = new EdgeFileDragService(Settings, Connections, Transfers, LinuxDropFolder.Resolve);
+        EdgeDrag.CaptureOfferPaths = CaptureOfferPaths;
         EdgeDrag.StatusMessage += PublishStatus;
         LayoutSync = new LayoutSyncHelper(Settings, Connections);
         LayoutSync.StatusMessage += PublishStatus;
@@ -577,6 +606,10 @@ public sealed class LinuxAppHost : IAsyncDisposable
     {
         if (_receivingRemote == value) return;
         _receivingRemote = value;
+        if (!value)
+        {
+            lock (_remoteDragGate) _remoteDragPaths = [];
+        }
         if (value) Injector.EnsureCursorVisible();
         ReceivingRemoteControlChanged?.Invoke(value);
     }
@@ -709,6 +742,9 @@ public sealed class LinuxAppHost : IAsyncDisposable
         _projectionAudio.Dispose();
         Projection.Dispose();
         ScreenExtend.Dispose();
+        EdgeDrag.ActiveChanged -= OnEdgeDragActiveForXdnd;
+        try { _xdndEdge?.Dispose(); } catch { /* ignore */ }
+        _xdndEdge = null;
         EdgeDrag.Dispose();
         ScreenSaverBlock.Dispose();
         ActivityBeacon.Dispose();

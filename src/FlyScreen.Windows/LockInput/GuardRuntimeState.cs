@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using FlyScreen.Services;
 
@@ -36,10 +38,81 @@ public static class GuardRuntimeState
         }
     }
 
+    /// <summary>
+    /// 确保 guard 目录对普通用户可写可改可删（服务以 SYSTEM 启动时调用一次）。
+    /// <para>
+    /// ProgramData 默认只给 Users「在本目录内创建文件」，该权限不继承到文件本身：
+    /// 服务/管理员先写出来的 <c>appwatch.arm</c> 归 Administrators 所有、Users 只读，
+    /// 用户身份的主程序既覆盖不了也删不掉，登记永远停在旧 pid，
+    /// 守护便反复判「异常退出」并重新拉起 —— 表现为「托盘退出后又冒出来」。
+    /// </para>
+    /// 修法是给 guard 目录补一条 Users:Modify 的继承 ACE，并让已有文件重建继承。
+    /// </summary>
+    public static void EnsureGuardDirectoryWritable()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            var dir = GuardDirectory;
+            var info = new DirectoryInfo(dir);
+            var security = info.GetAccessControl();
+
+            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            var rule = new FileSystemAccessRule(
+                users,
+                FileSystemRights.Modify,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None,
+                AccessControlType.Allow);
+
+            var already = security.GetAccessRules(true, true, typeof(SecurityIdentifier))
+                .Cast<FileSystemAccessRule>()
+                .Any(r => r.IdentityReference is SecurityIdentifier sid
+                          && sid == users
+                          && r.AccessControlType == AccessControlType.Allow
+                          && (r.FileSystemRights & FileSystemRights.Modify) == FileSystemRights.Modify);
+
+            if (!already)
+            {
+                security.AddAccessRule(rule);
+                info.SetAccessControl(security);
+            }
+
+            // 已存在的文件不吃新继承：逐个补 ACE，让旧 arm/launch 文件立刻可被用户改写
+            foreach (var path in Directory.EnumerateFiles(dir))
+            {
+                try
+                {
+                    var file = new FileInfo(path);
+                    var fileSecurity = file.GetAccessControl();
+                    var fileRule = new FileSystemAccessRule(users, FileSystemRights.Modify, AccessControlType.Allow);
+                    if (fileSecurity.GetAccessRules(true, true, typeof(SecurityIdentifier))
+                        .Cast<FileSystemAccessRule>()
+                        .Any(r => r.IdentityReference is SecurityIdentifier sid2
+                                  && sid2 == users
+                                  && r.AccessControlType == AccessControlType.Allow
+                                  && (r.FileSystemRights & FileSystemRights.Modify) == FileSystemRights.Modify))
+                        continue;
+
+                    fileSecurity.AddAccessRule(fileRule);
+                    file.SetAccessControl(fileSecurity);
+                }
+                catch { /* 单个文件失败不影响其它 */ }
+            }
+        }
+        catch { /* 非 SYSTEM 调用（无 WRITE_DAC）时静默跳过 */ }
+    }
+
     private static string CapabilityPath => Path.Combine(GuardDirectory, "lockinput.capability");
+
     private static string ArmPath => Path.Combine(GuardDirectory, "appwatch.arm");
+    private static string DisarmPath => Path.Combine(GuardDirectory, "appwatch.disarm");
+    private static string CrashPath => Path.Combine(GuardDirectory, "appwatch.crash");
     private static string PrelogonPath => Path.Combine(GuardDirectory, "prelogon.launch");
     private static string SkipOncePath => Path.Combine(GuardDirectory, "prelogon.skiponce");
+    private static string InstallHoldPath => Path.Combine(GuardDirectory, "install.hold");
 
     /// <summary>
     /// 安装器写入：本次控制台会话不要由守护拉起（用户在安装完成页选择「不启动」）。
@@ -135,19 +208,44 @@ public static class GuardRuntimeState
         }
     }
 
-    /// <summary>主程序启动时登记 PID 与路径，并清除 Disarm。</summary>
+    /// <summary>主程序启动时登记 PID 与路径，并清除 Disarm（新实例视为受守护托管）。</summary>
     public static void ArmAppWatch(int pid, string exePath)
     {
         try
         {
+            ClearDisarm();
             ClearDisarmEvent();
             // 第三行记进程启动时刻：重启后 pid 可能被复用，服务侧靠它判断「还是不是同一个进程」
-            File.WriteAllText(
+            WriteShared(
                 ArmPath,
-                $"{pid}\n{exePath.Trim()}\n{TryReadStartTicks(pid)}\n",
-                Encoding.UTF8);
+                $"{pid}\n{exePath.Trim()}\n{TryReadStartTicks(pid)}\n");
         }
         catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// 写共享状态文件。ProgramData 下的旧文件若归管理员/服务所有，普通用户没有写权限，
+    /// 直接覆盖会抛 UnauthorizedAccessException；此时先删后建再写一次。
+    /// （目录权限由 <see cref="EnsureGuardDirectoryWritable"/> 从根上修掉。）
+    /// </summary>
+    private static void WriteShared(string path, string content)
+    {
+        try
+        {
+            File.WriteAllText(path, content, Encoding.UTF8);
+            return;
+        }
+        catch (UnauthorizedAccessException) { /* 落到删除重写 */ }
+        catch (IOException) { /* 同上 */ }
+
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch { /* ignore */ }
+
+        File.WriteAllText(path, content, Encoding.UTF8);
     }
 
     private static long TryReadStartTicks(int pid)
@@ -163,15 +261,16 @@ public static class GuardRuntimeState
         }
     }
 
-    /// <summary>登记的进程是否仍是「同一个进程」（校验启动时刻，抵御 pid 复用）。</summary>
-    private static bool StillSameProcess(int pid, long startTicks)
+    /// <summary>登记的进程是否仍是「同一个进程」（校验启动时刻，抵御 pid 复用）。进程已退出视为不同。</summary>
+    public static bool IsArmedProcessAlive(int pid, long startTicks)
     {
-        if (startTicks <= 0)
-            return true; // 旧格式 / 读不到，放行由存活判断兜底
-
         try
         {
             using var p = Process.GetProcessById(pid);
+            if (p.HasExited)
+                return false;
+            if (startTicks <= 0)
+                return true; // 旧格式 / 读不到启动时刻：只要进程还在就认
             return p.StartTime.ToUniversalTime().Ticks == startTicks;
         }
         catch
@@ -180,9 +279,18 @@ public static class GuardRuntimeState
         }
     }
 
-    /// <summary>正常退出 / 更新 / 卸载：禁止拉起。</summary>
+    /// <summary>正常退出 / 更新 / 卸载：写入脱管标记并清除 arm，禁止守护拉起。</summary>
     public static void DisarmAppWatch()
     {
+        try
+        {
+            // 文件标记为权威：服务（Session 0）与主程序（Session 1）在 ProgramData 同一目录，
+            // 不依赖跨会话命名事件（Local 命名空间按会话隔离，服务端读不到主程序 Set 的事件）。
+            WriteShared(DisarmPath, DateTime.UtcNow.ToString("O"));
+        }
+        catch { /* ignore */ }
+
+        // 命名事件仅作辅助，保留兼容；守护侧判定以文件为准。
         try
         {
             using var ev = new EventWaitHandle(true, EventResetMode.ManualReset, DisarmEventName);
@@ -203,16 +311,32 @@ public static class GuardRuntimeState
         catch { /* ignore */ }
     }
 
+    /// <summary>清除脱管标记（新实例 Arm 或服务启动新班次时调用）。</summary>
+    public static void ClearDisarm()
+    {
+        try
+        {
+            if (File.Exists(DisarmPath))
+                File.Delete(DisarmPath);
+        }
+        catch { /* ignore */ }
+    }
+
     public static bool IsAppWatchDisarmed()
     {
+        // 权威：脱管文件存在即不拉起。
+        try
+        {
+            if (File.Exists(DisarmPath))
+                return true;
+        }
+        catch { /* ignore */ }
+
+        // 辅助：兼容旧事件（跨会话可能失效，仅作补充）。
         try
         {
             using var ev = EventWaitHandle.OpenExisting(DisarmEventName);
             return ev.WaitOne(0);
-        }
-        catch (WaitHandleCannotBeOpenedException)
-        {
-            return false;
         }
         catch
         {
@@ -220,10 +344,18 @@ public static class GuardRuntimeState
         }
     }
 
+    /// <summary>
+    /// 读取 arm 登记。<b>进程已退出仍返回 true</b>：守护要靠这份登记判断「刚才那份实例没了」，
+    /// 若在这里因进程不在而返回 false，异常退出永远走不到拉起。
+    /// </summary>
     public static bool TryReadAppWatch(out int pid, out string exePath)
+        => TryReadAppWatch(out pid, out exePath, out _);
+
+    public static bool TryReadAppWatch(out int pid, out string exePath, out long startTicks)
     {
         pid = 0;
         exePath = "";
+        startTicks = 0;
         try
         {
             if (!File.Exists(ArmPath))
@@ -237,11 +369,97 @@ public static class GuardRuntimeState
             if (string.IsNullOrWhiteSpace(exePath))
                 return false;
 
-            var startTicks = 0L;
             if (lines.Length > 2)
                 _ = long.TryParse(lines[2].Trim(), out startTicks);
 
-            return StillSameProcess(pid, startTicks);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>崩溃即将终止时落盘，守护据此与「任务管理器结束进程」区分。</summary>
+    public static void MarkCrash()
+    {
+        try
+        {
+            WriteShared(CrashPath, DateTime.UtcNow.ToString("O") + "\n" + Environment.ProcessId);
+        }
+        catch { /* ignore */ }
+    }
+
+    public static bool HasCrashMarker()
+    {
+        try { return File.Exists(CrashPath); }
+        catch { return false; }
+    }
+
+    public static void ClearCrashMarker()
+    {
+        try
+        {
+            if (File.Exists(CrashPath))
+                File.Delete(CrashPath);
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// 退出码是否像崩溃：<c>0</c> 为正常退出，<c>1</c> 多为任务管理器/TerminateProcess。
+    /// 其余（NTSTATUS、CLR 0xE0434352 等）按异常退出拉起。
+    /// </summary>
+    public static bool IsAbnormalExitCode(int exitCode)
+    {
+        var u = unchecked((uint)exitCode);
+        if (u is 0 or 1)
+            return false;
+        return true;
+    }
+
+    /// <summary>安装器占用：安装期间守护不得拉起主程序。</summary>
+    public static void WriteInstallHold()
+    {
+        try
+        {
+            WriteShared(InstallHoldPath, Environment.ProcessId.ToString());
+        }
+        catch { /* ignore */ }
+    }
+
+    public static void ClearInstallHold()
+    {
+        try
+        {
+            if (File.Exists(InstallHoldPath))
+                File.Delete(InstallHoldPath);
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>安装器仍在跑则禁止守护拉起；安装器已死则清掉残留标记。</summary>
+    public static bool IsInstallHoldActive()
+    {
+        try
+        {
+            if (!File.Exists(InstallHoldPath))
+                return false;
+
+            var text = File.ReadAllText(InstallHoldPath).Trim();
+            if (int.TryParse(text, out var pid) && pid > 0)
+            {
+                try
+                {
+                    using var p = Process.GetProcessById(pid);
+                    if (!p.HasExited)
+                        return true;
+                }
+                catch { /* 安装器已退出 */ }
+            }
+
+            ClearInstallHold();
+            return false;
         }
         catch
         {

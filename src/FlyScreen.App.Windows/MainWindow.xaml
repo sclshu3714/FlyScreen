@@ -365,17 +365,26 @@
                     <ui:Button x:Name="HideTrayBtn" Appearance="Secondary" Content="隐藏到托盘" Margin="0,0,8,0" Click="Hide_Click"/>
                     <ui:Button x:Name="ExitBtn" Appearance="Secondary" Content="退出" Click="Exit_Click"/>
                 </StackPanel>
-                <!-- 状态消息：用控件库「滚动块」呈现，宽度不够时循环滚动，不再截断 -->
-                <ui:MarqueeBlock x:Name="StatusMarquee" VerticalAlignment="Center" Margin="0,0,12,0"
-                           HorizontalAlignment="Stretch" MaxHeight="30"
-                           ShowBorder="False" CornerRadius="0" Background="Transparent" Speed="40">
-                    <ui:TextBlock x:Name="StatusText" VerticalAlignment="Center"
-                               Foreground="{DynamicResource Muted}" FontSize="10"
-                               TextWrapping="NoWrap"
-                               HorizontalAlignment="Left" TextAlignment="Left"
-                               ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                               Text="就绪"/>
-                </ui:MarqueeBlock>
+                <!-- 左侧状态：两行，上行平台横幅，下行状态消息；与 MAUI 端对齐 -->
+                <StackPanel DockPanel.Dock="Left" Orientation="Vertical" Margin="0,0,12,0"
+                            VerticalAlignment="Center">
+                    <ui:TextBlock x:Name="PlatformLabel" VerticalAlignment="Center" Margin="0,0,0,2"
+                               Foreground="{DynamicResource Text}" FontSize="10"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Stretch" TextAlignment="Left"
+                               ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    <!-- 状态消息：用控件库「滚动块」呈现，宽度不够时循环滚动，不再截断 -->
+                    <ui:MarqueeBlock x:Name="StatusMarquee" VerticalAlignment="Center"
+                               HorizontalAlignment="Stretch" MaxHeight="30"
+                               ShowBorder="False" CornerRadius="0" Background="Transparent" Speed="40">
+                        <ui:TextBlock x:Name="StatusText" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Muted}" FontSize="8"
+                                   TextWrapping="NoWrap" TextTrimming="None"
+                                   HorizontalAlignment="Left" TextAlignment="Left"
+                                   ToolTipService.ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                   Text="就绪"/>
+                    </ui:MarqueeBlock>
+                </StackPanel>
             </DockPanel>
         </Grid>
         </Grid>

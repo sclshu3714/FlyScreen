@@ -10,6 +10,8 @@ using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
 using FlyScreen.ToolSdk;
+using Microsoft.Maui.Devices;
+using Microsoft.Maui.Dispatching;
 
 namespace FlyScreen.AppMaui.Services;
 
@@ -21,6 +23,7 @@ public sealed class MauiAppHost : IAsyncDisposable
 {
     private static MauiAppHost? _instance;
     private int _started;
+    private int _networkStarted;
     private IMauiPlatformServices _platform = NullMauiPlatformServices.Instance;
 #if ANDROID
     private Platforms.Android.AndroidSharedDevicesProviderMedia? _sharedDevicesProviderMedia;
@@ -60,6 +63,9 @@ public sealed class MauiAppHost : IAsyncDisposable
     public IMauiPlatformServices Platform => _platform;
 
     public event Action<string>? StatusMessage;
+
+    /// <summary>最近一条状态条文案（已按状态条口径截断）。UI 订阅事件后可先回放，避免后台先起网络时事件错过订阅。</summary>
+    public string LastStatus { get; private set; } = "";
 
     /// <summary>投影冲突/被拒等需弹窗提示。</summary>
     public event Action<string>? ProjectionUserNotice;
@@ -433,8 +439,10 @@ public sealed class MauiAppHost : IAsyncDisposable
     private void PublishStatus(string message)
     {
         AppLog.RecordStatus(message);
+        var text = AppLog.ForStatusBar(message);
+        LastStatus = text;
         if (!Settings.ShowStatusMessages) return;
-        StatusMessage?.Invoke(AppLog.ForStatusBar(message));
+        StatusMessage?.Invoke(text);
     }
 
     private void OnProjectionUserNotice(string message)
@@ -443,22 +451,23 @@ public sealed class MauiAppHost : IAsyncDisposable
         try { ProjectionUserNotice?.Invoke(message); } catch { /* ignore */ }
     }
 
-    public async Task StartAsync()
+    /// <summary>
+    /// 仅起纯网络（监听/UDP 发现 + 防火墙规则），不依赖页面/UI 线程；幂等。
+    /// 可在 host 初始化后后台先调，保证登录前预登录实例网络已起来。
+    /// </summary>
+    public async Task StartNetworkAsync()
     {
-        if (Interlocked.Exchange(ref _started, 1) == 1) return;
+        if (Interlocked.Exchange(ref _networkStarted, 1) == 1)
+            return;
 #if ANDROID
         Platforms.Android.AndroidNetworkBootstrap.EnsureMulticastLock();
 #endif
         Settings.EnsureLocalMachineSlot();
 #if WINDOWS
-        // 上次扩展投影异常退出：补 /internal 收拢仅电脑屏幕
-        try
-        {
-            await FlyScreen.ScreenExtend.DisplayTopologyGuard.TryRecoverOrphanedExtendAsync()
-                .ConfigureAwait(false);
-        }
-        catch { /* ignore */ }
-
+        // 尽早登记崩溃兜底 arm（不依赖页面就绪），并清掉上一班次脱管标记
+        try { FlyScreen.LockInput.LockScreenInputHost.ArmAppWatchBestEffort(); } catch { /* ignore */ }
+#endif
+#if WINDOWS
         try
         {
             var fw = await MauiConnectionDiagnostics.EnsureListenRulesAsync(Settings.TcpPort, Settings.UdpPort)
@@ -471,7 +480,23 @@ public sealed class MauiAppHost : IAsyncDisposable
         }
 #endif
         await Connections.StartAsync().ConfigureAwait(false);
+    }
+
+    public async Task StartAsync()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 1) return;
+
+        await StartNetworkAsync().ConfigureAwait(false);
+
 #if WINDOWS
+        // 上次扩展投影异常退出：补 /internal 收拢仅电脑屏幕
+        try
+        {
+            await FlyScreen.ScreenExtend.DisplayTopologyGuard.TryRecoverOrphanedExtendAsync()
+                .ConfigureAwait(false);
+        }
+        catch { /* ignore */ }
+
         FlyScreen.LockInput.LockScreenInputHost.ConnectionsBroadcastPeerInfo =
             () => Connections.BroadcastLocalPeerInfoAsync();
         FlyScreen.LockInput.LockScreenInputHost.InitializeFromSettings(Settings.LockScreenInputHelper);

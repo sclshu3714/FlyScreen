@@ -190,7 +190,7 @@ public static class InstallProbe
 
         // 再扫一遍，避免漏网
         await Task.Delay(300, ct).ConfigureAwait(false);
-        var again = DetectRunning(null, "FlyScreen.exe");
+        var again = DetectRunning(null, exeName: "FlyScreen.exe");
         foreach (var id in again.ProcessIds)
         {
             try
@@ -238,6 +238,7 @@ public static class InstallProbe
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "FlyScreen",
+            "FlyScreen.App.Maui",
             Path.GetFileNameWithoutExtension(exeName)
         };
         return set.Where(s => !string.IsNullOrWhiteSpace(s));

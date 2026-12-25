@@ -49,6 +49,7 @@ public sealed class MauiInputRouter : IDisposable
     private bool _edgeDragSwallowLeftUp;
     /// <summary>由本机钩子消息维护的左键状态（勿用 GetAsyncKeyState：吞掉 UP 后会粘滞）。</summary>
     private volatile bool _hookLeftDown;
+    private volatile bool _injectedLeftDown;
 
     /// <summary>按住文件拖过屏幕边缘时，把路径交给布局里的下一台。</summary>
     public EdgeFileDragService? EdgeFileDrag { get; set; }
@@ -418,7 +419,7 @@ public sealed class MauiInputRouter : IDisposable
 
         BecomeCursorOwner(broadcast: true);
         ControlTargetChanged?.Invoke(null);
-        EdgeFileDrag?.SetHover(null);
+        EdgeFileDrag?.NotifyCursorPeer(null);
     }
 
     /// <summary>对端 SwitchFocus 到本机：显示光标并进入「被远程控制」状态。</summary>
@@ -570,7 +571,7 @@ public sealed class MauiInputRouter : IDisposable
         ControlTargetChanged?.Invoke(peer);
         var (sx, sy) = _remoteCursor.Clamped01();
         SendSwitchAsync(peer, sx, sy);
-        EdgeFileDrag?.SetHover(peer);
+        EdgeFileDrag?.NotifyCursorPeer(peer);
         SyncHeldModifiersIntoPeer(peer, injectLocalUp: !wasControllingOther);
     }
 
@@ -608,11 +609,15 @@ public sealed class MauiInputRouter : IDisposable
         var info = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
         var injectedMouse = MauiInputInjector.IsInjectedMouse(info.flags, info.dwExtraInfo);
         ProjectionHostCursor.OnHookMouse(injectedMouse);
+        var msg = wParam.ToInt32();
         if (injectedMouse)
+        {
+            if (_receivingRemoteControl && _settings.TransferFile)
+                CaptureRemoteInjectedDrag(msg, info.pt.X, info.pt.Y);
             return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+        }
 
         Volatile.Write(ref _lastHookEventTick, Environment.TickCount64);
-        var msg = wParam.ToInt32();
         if (msg == NativeMethods.WM_LBUTTONDOWN)
             _hookLeftDown = true;
         else if (msg == NativeMethods.WM_LBUTTONUP)
@@ -627,6 +632,12 @@ public sealed class MauiInputRouter : IDisposable
                 _edgeDragSwallowLeftUp = false;
                 if (_controllingRemote)
                     return (IntPtr)1;
+            }
+
+            if (EdgeFileDrag?.IsRemoteHolding == true)
+            {
+                EdgeFileDrag.ReleaseRemoteHold();
+                return (IntPtr)1;
             }
 
             if (EdgeFileDrag?.IsHolding == true)
@@ -663,7 +674,7 @@ public sealed class MauiInputRouter : IDisposable
 
         // 穿边拖文件：只记按下时刻；真正读 Shell 在靠近边缘时 Prefetch（避免每次点击起线程）
         if (msg == NativeMethods.WM_LBUTTONDOWN && !_controllingRemote && _settings.TransferFile)
-            WindowsDragPaths.NoteButtonDown();
+            WindowsDragPaths.NoteButtonDown(info.pt.X, info.pt.Y);
         else if (msg == NativeMethods.WM_MOUSEMOVE && !_controllingRemote)
         {
             TryClaimPhysicalInput();
@@ -803,6 +814,17 @@ public sealed class MauiInputRouter : IDisposable
                 ReleaseModifiersAfterHotkey(peerBefore, triggerVk);
                 return (IntPtr)1;
             }
+        }
+
+        if (EdgeFileDrag?.IsRemoteHolding == true)
+        {
+            if (down && info.vkCode == 0x1B)
+            {
+                EdgeFileDrag.CancelRemoteHold();
+                _edgeDragSwallowLeftUp = true;
+            }
+
+            return (IntPtr)1;
         }
 
         if (EdgeFileDrag?.IsHolding == true && _controllingRemote)
@@ -1311,6 +1333,40 @@ public sealed class MauiInputRouter : IDisposable
         return IsLocalMachine(_connections.DisplayNameOf(key));
     }
 
+    private void CaptureRemoteInjectedDrag(int msg, int x, int y)
+    {
+        if (msg == NativeMethods.WM_LBUTTONDOWN)
+        {
+            _injectedLeftDown = true;
+            WindowsDragPaths.NoteButtonDown(x, y);
+            return;
+        }
+
+        if (msg == NativeMethods.WM_LBUTTONUP)
+        {
+            _injectedLeftDown = false;
+            if (EdgeFileDrag?.IsHolding != true)
+            {
+                WindowsDragPaths.NoteButtonUp();
+                EdgeFileDragCapture.Disarm();
+            }
+
+            return;
+        }
+
+        if (msg != NativeMethods.WM_MOUSEMOVE || !_injectedLeftDown)
+            return;
+
+        VirtualScreen.GetBounds(out var screenL, out var screenT, out var screenW, out var screenH);
+        if (NearVirtualEdge(x, y, screenL, screenT, screenW, screenH))
+        {
+            EdgeFileDragCapture.Arm();
+            WindowsDragPaths.PrefetchIfNeeded();
+        }
+        else
+            EdgeFileDragCapture.Disarm();
+    }
+
     /// <summary>距虚拟桌面外缘 ≤ margin 像素（用于提前挂拖放接收条，又不干扰中央拖影）。</summary>
     private static bool NearVirtualEdge(int x, int y, int screenL, int screenT, int screenW, int screenH, int margin = 28)
     {
@@ -1504,7 +1560,12 @@ public sealed class MauiInputRouter : IDisposable
                 _remoteCursor.Set(dirH > 0 ? 0.08 : 0.92, Math.Clamp(vy, 0.05, 0.95));
             else
                 _remoteCursor.Set(Math.Clamp(vx, 0.05, 0.95), dirV > 0 ? 0.08 : 0.92);
+            var sourcePeer = _activePeer;
+            var pullDrag = _hookLeftDown && _settings.TransferFile
+                           && EdgeFileDrag?.IsRemoteHolding != true;
             TakeLocalControl();
+            if (pullDrag && !string.IsNullOrEmpty(sourcePeer))
+                EdgeFileDrag?.RequestRemoteOffer(sourcePeer, LocalPeerIdentity.MachineName);
             return true;
         }
 
@@ -1521,7 +1582,12 @@ public sealed class MauiInputRouter : IDisposable
         var entryX = dirH < 0 ? 0.92 : dirH > 0 ? 0.08 : Math.Clamp(vx, 0.05, 0.95);
         var entryY = dirV < 0 ? 0.92 : dirV > 0 ? 0.08 : Math.Clamp(vy, 0.05, 0.95);
         var peerSide = dirH != 0 ? dirH : dirVSide;
+        var hopSource = _activePeer;
+        var hopPull = _hookLeftDown && _settings.TransferFile
+                      && EdgeFileDrag?.IsRemoteHolding != true;
         SwitchToPeer(next, entryX, entryY, peerSide);
+        if (hopPull && !string.IsNullOrEmpty(hopSource))
+            EdgeFileDrag?.RequestRemoteOffer(hopSource, next);
         return true;
     }
 
@@ -1696,8 +1762,11 @@ public sealed class MauiInputRouter : IDisposable
         {
             if (_edgeFileWaitStart == 0)
                 _edgeFileWaitStart = tick;
-            if (tick - _edgeFileWaitStart < 400)
+            if (_edgeFileWaitStart > 0 && tick - _edgeFileWaitStart < WindowsDragPaths.EdgePathWaitMs)
                 return;
+            if (_edgeFileWaitStart > 0)
+                AppLog.Info("穿边拖放：贴边等待后仍无路径，按鼠标穿边");
+            _edgeFileWaitStart = -1;
         }
         else if (!onEdge || !leftDown)
         {

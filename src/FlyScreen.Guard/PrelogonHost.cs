@@ -20,9 +20,6 @@ internal static class PrelogonHost
 {
     public const string PrelogonArg = "--prelogon";
 
-    /// <summary>实例启动后多久内退出视为「启动即崩」，允许重试（超过则视为用户主动退出）。</summary>
-    private const long StartupCrashWindowMs = 20_000;
-
     private static readonly object Gate = new();
     private static Process? _child;
 
@@ -30,11 +27,17 @@ internal static class PrelogonHost
     private static bool _started;
 
     /// <summary>
+    /// 连续「拉起后立即退出」的次数。达到上限就停止本班次的自动拉起：
+    /// 主程序启动即崩时（例如被单实例互斥踢出、依赖缺失），否则会 14 秒一轮无限重试。
+    /// </summary>
+    private static int _consecutiveFailures;
+    private const int MaxConsecutiveFailures = 3;
+
+    /// <summary>
     /// 本次运行期间「不自动启动程序」（安装器在完成页取消勾选「启动」时写入的 skiponce）。
     /// 与 <see cref="_started"/> 无关：只拦自动拉起，用户手动启动后立即解除。
     /// </summary>
     private static bool _skipAutoLaunch;
-    private static long _startedAtTick;
     private static string _lastNote = "";
 
     /// <summary>周期调用（2 秒一次）：读取登记 → 判断是否该由服务托管 → 拉起/让位。</summary>
@@ -43,10 +46,23 @@ internal static class PrelogonHost
         lock (Gate) TickCore();
     }
 
-    /// <summary>停止本服务拉起的实例（不触碰用户身份实例）。</summary>
-    public static void Stop()
+    /// <summary>服务停止时脱管：不杀主程序，只丢掉对本服务拉起实例的跟踪。</summary>
+    public static void Detach()
     {
-        lock (Gate) StopCore();
+        lock (Gate) DetachCore("守护服务已停止：脱管当前实例（不结束主程序）");
+    }
+
+    /// <summary>兼容旧调用：停服务不再结束主程序。</summary>
+    public static void Stop() => Detach();
+
+    /// <summary>当前是否正在跟踪这份 pid（由本服务登录前拉起）。</summary>
+    public static bool IsTracking(int pid)
+    {
+        lock (Gate)
+        {
+            try { return _child is { HasExited: false } c && c.Id == pid; }
+            catch { return false; }
+        }
     }
 
     /// <summary>
@@ -79,6 +95,9 @@ internal static class PrelogonHost
 
     private static void TickCore()
     {
+        if (GuardRuntimeState.IsInstallHoldActive())
+            return; // 安装器占用期间不拉起、不监视，避免安装中途被守护抢跑
+
         if (!GuardRuntimeState.TryReadPrelogonLaunch(out var enabled, out var exe) || !enabled)
         {
             // 关闭自启 = 以后开机不再启动，不是「现在把这个正在用的程序关掉」：
@@ -108,29 +127,50 @@ internal static class PrelogonHost
             // _started 记为本班次已有实例在服务：用户主动退出后不复活，异常退出由 AppRelaunchWatch 拉起。
             _skipAutoLaunch = false;
             _started = true;
+            _consecutiveFailures = 0;
             Note("用户已手动启动：守护恢复监护（主动退出不复活，异常退出由 appwatch 拉起）");
             return;
         }
 
         // 本服务拉起的实例还活着：什么都不做。登录与否都继续用它，绝不重启换人。
         if (IsAlive(_child))
-            return;
+        {
+            // 稳定运行满 1 分钟才算真正拉起成功，否则启动即退会被误判成健康
+            try
+            {
+                if (_child!.StartTime < DateTime.Now.AddMinutes(-1))
+                    _consecutiveFailures = 0;
+            }
+            catch { /* ignore */ }
 
-        // 已经退出：分清「启动即崩」和「用户主动退出」
+            return;
+        }
+
+        // 已经退出：主动退出 / 结束进程不复活；崩溃才重试。
         if (_child != null)
         {
-            var lived = Environment.TickCount64 - _startedAtTick;
-            StopCore();
-            if (lived >= StartupCrashWindowMs)
+            var abnormal = IsAbnormalChildExit(_child);
+            DisposeChild();
+            if (GuardRuntimeState.IsAppWatchDisarmed() || !abnormal)
             {
-                // 跑了一段时间才退出 = 用户在托盘里退出了程序。本班次不再复活，
-                // 直到注销/切换用户（届时需要无人值守在线）或下次开机。
+                try { GuardRuntimeState.DisarmAppWatch(); } catch { /* ignore */ }
+                GuardRuntimeState.ClearCrashMarker();
                 _started = true;
+                _consecutiveFailures = 0;
                 Note("实例已由用户退出，本次登录期间不再自动拉起");
                 return;
             }
 
-            Note("实例启动后很快退出（疑似启动失败），稍后重试");
+            _consecutiveFailures++;
+            if (_consecutiveFailures >= MaxConsecutiveFailures)
+            {
+                _started = true;
+                Note($"连续 {_consecutiveFailures} 次启动后立即退出，本次登录期间不再自动拉起（请手动启动一次以排查）");
+                return;
+            }
+
+            GuardRuntimeState.ClearCrashMarker();
+            Note("实例异常退出，稍后重试");
             _started = false;
         }
 
@@ -138,10 +178,15 @@ internal static class PrelogonHost
         if (_started)
             return;
 
-        // 会话里已有同一程序的其它实例（用户手动双击，单实例互斥会把它并回常驻实例）：
-        // 不抢端口，也不另起一份。
+        // 会话里已有同一程序的其它实例（用户手动双击，或换了另一前端在跑）：
+        // 不抢端口，也不另起一份；说明环境正常，失败计数清零。
         if (IsForeignInstanceRunning(session, exe))
+        {
+            // 用户已手动拉起：记为本班次已有实例。之后主动退出不由这里复活，崩溃交给 appwatch。
+            _started = true;
+            _consecutiveFailures = 0;
             return;
+        }
 
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
@@ -160,7 +205,6 @@ internal static class PrelogonHost
         {
             _child = proc;
             _started = true;
-            _startedAtTick = Environment.TickCount64;
             Note(string.IsNullOrWhiteSpace(dataRoot)
                 ? $"已登录前拉起（未找到用户配置，用默认根）：{exe} {PrelogonArg}（pid {proc.Id}）"
                 : $"已登录前拉起（配置根 {dataRoot}）：{exe}（pid {proc.Id}）");
@@ -171,21 +215,23 @@ internal static class PrelogonHost
         }
     }
 
-    private static void StopCore()
+    private static bool IsAbnormalChildExit(Process child)
     {
-        if (_child == null)
-            return;
+        if (GuardRuntimeState.HasCrashMarker())
+            return true;
 
         try
         {
-            if (_child is { HasExited: false })
-            {
-                _child.Kill(entireProcessTree: true);
-                Note("已停止 prelogon 实例（登录后由用户实例接手）");
-            }
+            if (child.HasExited)
+                return GuardRuntimeState.IsAbnormalExitCode(child.ExitCode);
         }
         catch { /* ignore */ }
 
+        return false;
+    }
+
+    private static void DisposeChild()
+    {
         try { _child?.Dispose(); } catch { /* ignore */ }
         _child = null;
     }
@@ -296,8 +342,58 @@ internal static class PrelogonHost
     }
 
     /// <summary>
+    /// 同机同产品的主程序进程名：WPF 端 <c>FlyScreen.exe</c>、MAUI 端 <c>FlyScreen.App.Maui.exe</c>。
+    /// 两者共用同一份单实例互斥，任一在跑就代表「玄鸟已在运行」，守护不得再拉另一版
+    /// （否则拉起的实例会被互斥立即踢出，表现为「托盘退出后又被拉起」的死循环）。
+    /// 守护自身 FlyScreen.Guard.exe 与发布工具 FlyScreen.Setup.exe 不在其列。
+    /// </summary>
+    private static readonly string[] AppProcessNames = ["FlyScreen", "FlyScreen.App.Maui"];
+
+    /// <summary>
+    /// 控制台会话里是否已有玄鸟主程序（任一前端）。<paramref name="excludePid"/> 用于排除本服务自己拉起的那个。
+    /// </summary>
+    internal static bool IsAppInstanceRunning(string exePath, int excludePid = 0)
+    {
+        var session = SessionAgent.ActiveConsoleSessionId();
+        if (session == 0xFFFFFFFF)
+            return false; // 控制台会话尚未建立（刚开机）
+
+        if (ScanProcesses(Path.GetFileNameWithoutExtension(exePath), session, excludePid))
+            return true;
+
+        foreach (var candidate in AppProcessNames)
+            if (ScanProcesses(candidate, session, excludePid))
+                return true;
+
+        return false;
+    }
+
+    private static bool ScanProcesses(string name, uint session, int excludePid)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+
+        try
+        {
+            foreach (var p in Process.GetProcessesByName(name))
+            {
+                try
+                {
+                    if (p.Id != excludePid && (uint)p.SessionId == session)
+                        return true;
+                }
+                catch { /* ignore */ }
+                finally { p.Dispose(); }
+            }
+        }
+        catch { /* ignore */ }
+
+        return false;
+    }
+
+    /// <summary>
     /// 控制台会话里是否已有同一程序的其它实例（登录后的用户身份实例 / 历史 prelogon）。
-    /// 只看同名 exe + 同一会话，并排除本服务自己拉起的那个 pid。
+    /// 只看玄鸟家族 exe + 同一会话，并排除本服务自己拉起的那个 pid。
     /// </summary>
     private static bool IsForeignInstanceRunning(uint session, string exePath)
     {
@@ -308,22 +404,10 @@ internal static class PrelogonHost
         var ownPid = 0;
         try { ownPid = _child is { HasExited: false } c ? c.Id : 0; } catch { /* ignore */ }
 
-        try
-        {
-            foreach (var p in Process.GetProcessesByName(name))
-            {
-                try
-                {
-                    if (p.Id != ownPid && (uint)p.SessionId == session)
-                        return true;
-                }
-                catch { /* ignore */ }
-                finally { p.Dispose(); }
-            }
-        }
-        catch { /* ignore */ }
+        if (ScanProcesses(name, session, ownPid))
+            return true;
 
-        return false;
+        return AppProcessNames.Any(candidate => ScanProcesses(candidate, session, ownPid));
     }
 
     /// <summary>只在状态变化时写一行，避免 2 秒一次的日志噪音。</summary>
