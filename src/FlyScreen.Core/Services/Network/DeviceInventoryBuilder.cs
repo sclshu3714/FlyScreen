@@ -120,6 +120,10 @@ public static class DeviceInventoryBuilder
         }
         foreach (var name in slotByName.Keys)
         {
+            // 身份键不是机器名：脏槽位不得冒充一台「设备管理里没有」的设备
+            if (PeerId.IsDeviceKey(name))
+                continue;
+
             if (string.Equals(name, localMachineName, StringComparison.OrdinalIgnoreCase))
             {
                 localNames.Add(name);

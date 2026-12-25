@@ -33,6 +33,7 @@ public sealed class LayoutSyncHelper
         _connections.PeerLinkChanged += OnPeerLinkChanged;
         _connections.MessageReceived += OnMessageReceived;
         _connections.TryAcceptLayoutJoin = TryAcceptLayoutJoin;
+        RepairSlotDisplayNames(notifyAndBroadcast: false);
     }
 
     public void Detach()
@@ -54,6 +55,8 @@ public sealed class LayoutSyncHelper
     private async Task BroadcastCoreAsync(int mode)
     {
         if (Volatile.Read(ref _applyingRemoteLayout) != 0) return;
+
+        RepairSlotDisplayNames(notifyAndBroadcast: false);
 
         // 布局内容未变化（例如只改了主题/语言再点应用）：不升修订、不写盘、不惊动整组
         var fingerprint = BuildFingerprint(mode);
@@ -154,16 +157,17 @@ public sealed class LayoutSyncHelper
         if (!_connections.PeerAdvertises(peer, PeerCaps.LayoutSync)) return false;
         if (_connections.IsLayoutIneligiblePeer(peer)) return false;
         // 须在本机电脑布局中：设备管理里未入布局的发现项/临时投影不同步布局
-        return LayoutSlotMerge.ContainsName(_settings.MachineSlots, peer);
+        return IsInLocalLayout(peer);
     }
 
     private LayoutSyncPayload BuildPayloadForPeer(int mode, string peer)
     {
+        var displayPeer = ToLayoutDisplayName(peer);
         var slots = LayoutSlotMerge.FilterForPeer(
             _settings.MachineSlots,
             LocalPeerIdentity.MachineName,
-            peer,
-            name => IsMutuallyReachableThirdParty(peer, name));
+            displayPeer,
+            name => IsMutuallyReachableThirdParty(displayPeer, name));
         return new LayoutSyncPayload
         {
             SourceMachine = LocalPeerIdentity.MachineName,
@@ -198,7 +202,7 @@ public sealed class LayoutSyncHelper
         if (string.IsNullOrWhiteSpace(name)) return false;
         if (IsLocalName(name)) return false;
         if (string.Equals(name, targetPeer, StringComparison.OrdinalIgnoreCase)) return false;
-        if (!LayoutSlotMerge.ContainsName(_settings.MachineSlots, name)) return false;
+        if (!IsInLocalLayout(name)) return false;
         if (_connections.IsLayoutIneligiblePeer(name)) return false;
         if (!_connections.IsPeerReachable(name)) return false;
 
@@ -212,6 +216,7 @@ public sealed class LayoutSyncHelper
     private bool IsAcceptableIncomingName(string name, string source)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
+        if (PeerId.IsDeviceKey(name)) return false;
         if (IsLocalName(name)) return true;
         if (string.Equals(name, source, StringComparison.OrdinalIgnoreCase)) return true;
         if (_connections.IsLayoutIneligiblePeer(name)) return false;
@@ -219,30 +224,94 @@ public sealed class LayoutSyncHelper
         return _connections.IsPeerReachable(name);
     }
 
+    /// <summary>对端格子里的名字：身份键先还原成机器名，还原不了就留空，避免写出 dev: 幽灵卡。</summary>
+    private string NormalizeIncomingSlotName(string? raw, string source)
+    {
+        var name = (raw ?? "").Trim();
+        if (name.Length == 0) return "";
+        if (PeerId.IsDeviceKey(name))
+        {
+            name = ToLayoutDisplayName(name);
+            if (name.Length == 0 || PeerId.IsDeviceKey(name)) return "";
+        }
+
+        return IsAcceptableIncomingName(name, source) ? name : "";
+    }
+
+    /// <summary>PeerId 或机器名 → 布局显示名；解析不到时仍返回原键。</summary>
+    private string ToLayoutDisplayName(string? peerIdOrName)
+    {
+        var key = (peerIdOrName ?? "").Trim();
+        if (key.Length == 0) return "";
+        var display = (_connections.DisplayNameOf(key) ?? "").Trim();
+        return display.Length > 0 ? display : key;
+    }
+
+    /// <summary>名字或身份键是否已在本机电脑布局中。</summary>
+    private bool IsInLocalLayout(string? peerIdOrName)
+    {
+        var key = (peerIdOrName ?? "").Trim();
+        if (key.Length == 0) return false;
+        _settings.EnsureLocalMachineSlot();
+        if (_settings.FindSlotIndex(key) >= 0) return true;
+
+        var display = ToLayoutDisplayName(key);
+        if (display.Length > 0
+            && !string.Equals(display, key, StringComparison.OrdinalIgnoreCase)
+            && _settings.FindSlotIndex(display) >= 0)
+            return true;
+
+        return LayoutSlotMerge.ContainsName(_settings.MachineSlots, display)
+               || LayoutSlotMerge.ContainsName(_settings.MachineSlots, key);
+    }
+
+    /// <summary>
+    /// 清掉布局里误写成 <c>dev:{id}</c> 的显示名。已有脏数据时启动、建链、同步都会走这里。
+    /// </summary>
+    public bool RepairSlotDisplayNames(bool notifyAndBroadcast = true)
+    {
+        if (!_settings.RepairDeviceKeySlotNames(key => _connections.DisplayNameOf(key)))
+            return false;
+
+        _settings.LayoutRevision = NextRevision();
+        _settings.EnsureLocalMachineSlot();
+        _settings.Save();
+        AppLog.Info("已修复电脑布局中的身份键显示名");
+
+        if (!notifyAndBroadcast) return true;
+
+        try { LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName); } catch { /* ignore */ }
+        if (Volatile.Read(ref _applyingRemoteLayout) == 0)
+            _ = BroadcastReplaceAsync();
+        return true;
+    }
+
     /// <summary>对端刚把本机加入布局并请求回加。密钥已在握手里核对过。</summary>
     private bool TryAcceptLayoutJoin(string peerName)
     {
-        if (string.IsNullOrWhiteSpace(peerName) || IsLocalName(peerName))
+        RepairSlotDisplayNames();
+        var display = ToLayoutDisplayName(peerName);
+        if (string.IsNullOrWhiteSpace(display) || IsLocalName(display) || PeerId.IsDeviceKey(display))
             return false;
         // 远程/中转不可进入电脑布局（投影走临时连接）
-        if (_connections.IsLayoutIneligiblePeer(peerName))
+        if (_connections.IsLayoutIneligiblePeer(display) || _connections.IsLayoutIneligiblePeer(peerName))
         {
-            StatusMessage?.Invoke($"无法添加 {peerName}：远程设备不能加入电脑布局，请使用投影");
+            StatusMessage?.Invoke($"无法添加 {display}：远程设备不能加入电脑布局，请使用投影");
             return false;
         }
-        if (LayoutSlotMerge.ContainsName(_settings.MachineSlots, peerName))
+        if (IsInLocalLayout(peerName) || IsInLocalLayout(display))
             return true;
-        if (!LayoutSlotMerge.TryMerge(_settings.MachineSlots, [peerName], out var merged))
+        if (!LayoutSlotMerge.TryMerge(_settings.MachineSlots, [display], out var merged))
         {
-            StatusMessage?.Invoke($"无法添加 {peerName}：布局已满（最多 {LayoutSlotMerge.MaxSlots} 台）");
+            StatusMessage?.Invoke($"无法添加 {display}：布局已满（最多 {LayoutSlotMerge.MaxSlots} 台）");
             return false;
         }
 
         ApplySlots(merged);
         _settings.LayoutRevision = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _settings.Save();
-        StatusMessage?.Invoke($"已自动添加 {peerName}");
-        try { LayoutSyncedFromPeer?.Invoke(peerName); } catch { /* ignore */ }
+        StatusMessage?.Invoke($"已自动添加 {display}");
+        try { LayoutSyncedFromPeer?.Invoke(display); } catch { /* ignore */ }
         return true;
     }
 
@@ -269,7 +338,11 @@ public sealed class LayoutSyncHelper
         if (sync.MachineSlots == null || sync.MachineSlots.Count == 0)
             return;
 
+        var repaired = RepairSlotDisplayNames(notifyAndBroadcast: false);
         var source = string.IsNullOrWhiteSpace(sync.SourceMachine) ? peer : sync.SourceMachine!;
+        source = ToLayoutDisplayName(source);
+        if (PeerId.IsDeviceKey(source))
+            source = string.IsNullOrWhiteSpace(sync.SourceMachine) ? peer : sync.SourceMachine!;
 
         // 同来源单调去重：旧包不得把已移除的设备加回，但带新成员的 Merge 允许重放
         if (sync.Revision > 0 && _lastIncomingRevision.TryGetValue(source, out var seen)
@@ -277,12 +350,21 @@ public sealed class LayoutSyncHelper
         {
             var bringsNewName = mode == LayoutSyncModes.Merge
                                 && LayoutSlotMerge.NonEmptyNames(sync.MachineSlots)
-                                    .Any(n => !LayoutSlotMerge.ContainsName(_settings.MachineSlots, n));
-            if (!bringsNewName) return;
+                                    .Any(n => !IsInLocalLayout(n));
+            if (!bringsNewName)
+            {
+                if (repaired)
+                    try { LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName); } catch { /* ignore */ }
+                return;
+            }
         }
 
         if (Interlocked.CompareExchange(ref _applyingRemoteLayout, 1, 0) != 0)
+        {
+            if (repaired)
+                try { LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName); } catch { /* ignore */ }
             return;
+        }
 
         var needRebroadcastMerge = false;
         var slotsChanged = false;
@@ -295,7 +377,7 @@ public sealed class LayoutSyncHelper
 
             // 保留绝对格位：不可接受的名字留成空位，而不是把后面的名字整体前移
             var remoteSlots = LayoutSlotMerge.PadTo4(
-                sync.MachineSlots.Select(n => IsAcceptableIncomingName(n, source) ? n : ""));
+                sync.MachineSlots.Select(n => NormalizeIncomingSlotName(n, source)));
             var accepted = LayoutSlotMerge.NonEmptyNames(remoteSlots).ToList();
 
             if (mode == LayoutSyncModes.Merge)
@@ -369,6 +451,8 @@ public sealed class LayoutSyncHelper
         finally
         {
             Interlocked.Exchange(ref _applyingRemoteLayout, 0);
+            if (repaired && !slotsChanged)
+                try { LayoutSyncedFromPeer?.Invoke(LocalPeerIdentity.MachineName); } catch { /* ignore */ }
         }
 
         if (!string.IsNullOrEmpty(status))
@@ -389,7 +473,7 @@ public sealed class LayoutSyncHelper
     {
         var rejector = string.IsNullOrWhiteSpace(sync.SourceMachine) ? peer : sync.SourceMachine;
         if (IsLocalName(rejector)) return;
-        if (!LayoutSlotMerge.ContainsName(_settings.MachineSlots, rejector)) return;
+        if (!IsInLocalLayout(rejector)) return;
 
         // 合并被拒（会超过 4 台）只提示，不自动清空该设备的格位：
         // 从布局里删设备只能由用户主动「移除」来完成，任何同步路径都不许代替用户做决定。
@@ -403,11 +487,12 @@ public sealed class LayoutSyncHelper
         try
         {
             if (!_connections.IsPeerReachable(peer)) return;
+            var displayPeer = ToLayoutDisplayName(peer);
             var rejectSlots = LayoutSlotMerge.FilterForPeer(
                 _settings.MachineSlots,
                 LocalPeerIdentity.MachineName,
-                peer,
-                name => IsMutuallyReachableThirdParty(peer, name));
+                displayPeer,
+                name => IsMutuallyReachableThirdParty(displayPeer, name));
             var payload = MessageCodec.JsonBytes(new LayoutSyncPayload
             {
                 SourceMachine = LocalPeerIdentity.MachineName,
@@ -435,12 +520,17 @@ public sealed class LayoutSyncHelper
         if (!(outbound || inbound)) return;
         if (Volatile.Read(ref _applyingRemoteLayout) != 0) return;
 
+        RepairSlotDisplayNames();
+
+        var display = ToLayoutDisplayName(name);
         // 手机在电脑布局中连通后：把对端电脑写回本机布局，才能主窗「投影到电脑」
-        EnsureMobileHasLayoutComputer(name);
+        // 链路事件会再发一次身份键（dev:{id}）；必须先还原成机器名，否则会多出一张幽灵卡
+        EnsureMobileHasLayoutComputer(display);
 
         // 仅当对端仍在本机布局中才推送，避免已移除机器的幽灵链路触发同步
-        if (!LayoutSlotMerge.ContainsName(_settings.MachineSlots, name)) return;
-        _ = SendToPeerAsync(name);
+        if (!IsInLocalLayout(name) && !IsInLocalLayout(display)) return;
+        var sendAs = !string.IsNullOrWhiteSpace(display) && !PeerId.IsDeviceKey(display) ? display : name;
+        _ = SendToPeerAsync(sendAs);
     }
 
     /// <summary>
@@ -450,11 +540,15 @@ public sealed class LayoutSyncHelper
     private void EnsureMobileHasLayoutComputer(string name)
     {
         if (!IsMobileClient()) return;
-        if (string.IsNullOrWhiteSpace(name) || IsLocalName(name)) return;
-        if (_connections.IsLayoutIneligiblePeer(name)) return;
-        if (!ScreenExtendTargets.IsEligiblePeer(_connections, name)) return;
-        if (LayoutSlotMerge.ContainsName(_settings.MachineSlots, name)) return;
-        TryAcceptLayoutJoin(name);
+        var display = ToLayoutDisplayName(name);
+        if (string.IsNullOrWhiteSpace(display) || IsLocalName(display) || PeerId.IsDeviceKey(display))
+            return;
+        if (_connections.IsLayoutIneligiblePeer(display)) return;
+        if (!ScreenExtendTargets.IsEligiblePeer(_connections, display)
+            && !ScreenExtendTargets.IsEligiblePeer(_connections, name))
+            return;
+        if (IsInLocalLayout(name) || IsInLocalLayout(display)) return;
+        TryAcceptLayoutJoin(display);
     }
 
     private static bool IsMobileClient()

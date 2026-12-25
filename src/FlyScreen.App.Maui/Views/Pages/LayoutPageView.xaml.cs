@@ -898,6 +898,7 @@ public partial class LayoutPageView : Grid
     {
         var s = AppHost!.Settings;
         s.EnsureLocalMachineSlot();
+        AppHost.LayoutSync.RepairSlotDisplayNames();
         var local = LocalPeerIdentity.MachineName;
         while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
 

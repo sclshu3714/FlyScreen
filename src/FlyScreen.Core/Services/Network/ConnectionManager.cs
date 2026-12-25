@@ -837,14 +837,18 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (index >= 0)
         {
             var slotName = (_settings.MachineSlots[index] ?? "").Trim();
-            if (slotName.Length > 0) return slotName;
+            // 脏数据可能把身份键写进了显示名：不能把 dev:{id} 再当机器名返回
+            if (slotName.Length > 0 && !PeerId.IsDeviceKey(slotName)) return slotName;
         }
 
         var peer = _discovery.GetPeers().FirstOrDefault(p =>
             string.Equals((p.DeviceId ?? "").Trim(), deviceId, StringComparison.OrdinalIgnoreCase));
         if (!string.IsNullOrWhiteSpace(peer?.MachineName)) return peer!.MachineName.Trim();
 
-        if (TryGetLink(key, out var link) && !string.IsNullOrWhiteSpace(link.Name)) return link.Name;
+        if (TryGetLink(key, out var link)
+            && !string.IsNullOrWhiteSpace(link.Name)
+            && !PeerId.IsDeviceKey(link.Name))
+            return link.Name;
         return key;
     }
 

@@ -1471,6 +1471,7 @@ internal async void ToolsImport_Click(object sender, RoutedEventArgs e)
     {
         var s = _host.Settings;
         s.EnsureLocalMachineSlot();
+        _host.RepairLayoutSlotDisplayNames();
 
         SetLayoutSegIndex(s.TwoRow ? 1 : 0, apply: false);
 
@@ -1633,6 +1634,7 @@ internal async void ToolsImport_Click(object sender, RoutedEventArgs e)
     {
         var s = _host.Settings;
         s.EnsureLocalMachineSlot();
+        _host.RepairLayoutSlotDisplayNames();
         SetSecurityKey(s.SecurityKey);
         SetLayoutSegIndex(s.TwoRow ? 1 : 0, apply: false);
         PageOptions.WrapMouseCheck.IsChecked = s.WrapMouse;

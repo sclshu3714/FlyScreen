@@ -1001,6 +1001,11 @@ public partial class MainWindow : Window
     {
         var s = _host.Settings;
         s.EnsureLocalMachineSlot();
+        if (s.RepairDeviceKeySlotNames(k => _host.Connections.DisplayNameOf(k)))
+        {
+            s.Save();
+            _ = _host.BroadcastLayoutSyncAsync();
+        }
         _twoRowLayout = s.TwoRow;
         SetLayoutSegIndex(_twoRowLayout ? 1 : 0, apply: false);
 
@@ -4058,6 +4063,11 @@ public partial class MainWindow : Window
 
     private void LoadUiFromSettings()
     {
+        if (_host.Settings.RepairDeviceKeySlotNames(k => _host.Connections.DisplayNameOf(k)))
+        {
+            _host.Settings.Save();
+            _ = _host.BroadcastLayoutSyncAsync();
+        }
         var s = _host.Settings;
         s.EnsureLocalMachineSlot();
         SetSecurityKey(s.SecurityKey);

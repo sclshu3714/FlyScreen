@@ -938,6 +938,10 @@ public sealed class AppHost : IAsyncDisposable
         });
     }
 
+    /// <summary>把布局里误写成身份键的显示名修回机器名。</summary>
+    public bool RepairLayoutSlotDisplayNames()
+        => _layoutSync?.RepairSlotDisplayNames() ?? false;
+
     /// <summary>本机修改布局后权威替换广播（移除电脑）。</summary>
     public Task BroadcastLayoutSyncAsync()
     {

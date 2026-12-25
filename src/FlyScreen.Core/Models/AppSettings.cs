@@ -358,6 +358,77 @@ public sealed class AppSettings
         return id.Length > 0 ? id : name;
     }
 
+    /// <summary>
+    /// 把误写入显示名的身份键（<c>dev:{id}</c>）还原成机器名。
+    /// 同一身份若已有真实名字的格子，删掉重复的幽灵格并把 Id 绑回那一格。
+    /// </summary>
+    public bool RepairDeviceKeySlotNames(Func<string, string?>? resolveDisplayName = null)
+    {
+        EnsureSlotIdentity();
+        var changed = false;
+
+        string Resolve(string key)
+        {
+            var display = (resolveDisplayName?.Invoke(key) ?? "").Trim();
+            return display.Length > 0
+                   && !FlyScreen.Services.Network.PeerId.IsDeviceKey(display)
+                ? display
+                : "";
+        }
+
+        for (var i = 0; i < MachineSlots.Count; i++)
+        {
+            var name = (MachineSlots[i] ?? "").Trim();
+            if (name.Length == 0 || !FlyScreen.Services.Network.PeerId.IsDeviceKey(name))
+                continue;
+
+            var id = i < MachineSlotIds.Count ? (MachineSlotIds[i] ?? "").Trim() : "";
+            if (!FlyScreen.Services.Network.PeerId.IsDeviceKey(id))
+                id = name;
+
+            var display = Resolve(id);
+            if (display.Length == 0) display = Resolve(name);
+
+            var duplicate = -1;
+            for (var j = 0; j < MachineSlots.Count; j++)
+            {
+                if (j == i) continue;
+                var other = (MachineSlots[j] ?? "").Trim();
+                if (other.Length == 0 || FlyScreen.Services.Network.PeerId.IsDeviceKey(other))
+                    continue;
+
+                var otherId = SlotPeerId(j);
+                if (string.Equals(otherId, id, StringComparison.OrdinalIgnoreCase)
+                    || (display.Length > 0
+                        && string.Equals(other, display, StringComparison.OrdinalIgnoreCase)))
+                {
+                    duplicate = j;
+                    break;
+                }
+            }
+
+            if (duplicate >= 0)
+            {
+                var bound = duplicate < MachineSlotIds.Count ? (MachineSlotIds[duplicate] ?? "").Trim() : "";
+                if (!FlyScreen.Services.Network.PeerId.IsDeviceKey(bound))
+                    MachineSlotIds[duplicate] = id;
+                MachineSlots[i] = "";
+                MachineSlotIds[i] = "";
+                changed = true;
+                continue;
+            }
+
+            if (display.Length == 0) continue;
+
+            MachineSlots[i] = display;
+            MachineSlotIds[i] = id;
+            changed = true;
+        }
+
+        if (changed) EnsureSlotIdentity();
+        return changed;
+    }
+
     /// <summary>在布局里找该设备所在格（按身份键优先、退回机器名）；找不到返回 -1。</summary>
     public int FindSlotIndex(string? peerIdOrName)
     {
