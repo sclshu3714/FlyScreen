@@ -314,31 +314,76 @@ public sealed class AppSettings
     }
 
     /// <summary>把槽位身份列表补齐到与名字列表等长，并让本机格带上本机设备 Id。</summary>
-    public void EnsureSlotIdentity()
+    /// <returns>身份列是否被改写（含修复串台）。</returns>
+    public bool EnsureSlotIdentity()
     {
+        var changed = false;
         while (MachineSlotIds.Count < MachineSlots.Count)
+        {
             MachineSlotIds.Add("");
+            changed = true;
+        }
+
         while (MachineSlotIds.Count > MachineSlots.Count)
+        {
             MachineSlotIds.RemoveAt(MachineSlotIds.Count - 1);
+            changed = true;
+        }
 
         // 空位上的身份列一律清空：残留的身份会让「看不见的格子」参与判重/建链
         for (var i = 0; i < MachineSlots.Count; i++)
         {
-            if (string.IsNullOrWhiteSpace(MachineSlots[i]))
-                MachineSlotIds[i] = "";
+            if (!string.IsNullOrWhiteSpace(MachineSlots[i])) continue;
+            if (string.IsNullOrEmpty(MachineSlotIds[i])) continue;
+            MachineSlotIds[i] = "";
+            changed = true;
         }
 
         var local = FlyScreen.Services.Network.LocalPeerIdentity.MachineName;
-        var localId = FlyScreen.Services.Network.LocalPeerIdentity.DeviceId;
-        if (string.IsNullOrWhiteSpace(localId)) return;
+        var localId = ResolveLocalDeviceId();
+        var localKey = localId.Length > 0
+            ? FlyScreen.Services.Network.PeerId.For(localId, local)
+            : "";
 
-        for (var i = 0; i < MachineSlots.Count; i++)
+        if (localKey.Length > 0)
         {
-            if (!string.Equals((MachineSlots[i] ?? "").Trim(), local, StringComparison.OrdinalIgnoreCase))
-                continue;
-            MachineSlotIds[i] = FlyScreen.Services.Network.PeerId.For(localId, local);
-            return;
+            for (var i = 0; i < MachineSlots.Count; i++)
+            {
+                if (!string.Equals((MachineSlots[i] ?? "").Trim(), local, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!string.Equals(MachineSlotIds[i], localKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    MachineSlotIds[i] = localKey;
+                    changed = true;
+                }
+
+                break;
+            }
+
+            // 布局只改了名字、身份列没跟着走时，对端格会残留本机 Id。
+            // 穿边会把邻居解析成本机，表现为能托盘切换、无法跨屏。
+            for (var i = 0; i < MachineSlots.Count; i++)
+            {
+                var name = (MachineSlots[i] ?? "").Trim();
+                if (name.Length == 0) continue;
+                if (string.Equals(name, local, StringComparison.OrdinalIgnoreCase)) continue;
+                // 显示名仍是身份键的幽灵格留给 RepairDeviceKeySlotNames 合并，这里先别拆掉它的 Id
+                if (FlyScreen.Services.Network.PeerId.IsDeviceKey(name)) continue;
+                if (!string.Equals((MachineSlotIds[i] ?? "").Trim(), localKey, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                MachineSlotIds[i] = "";
+                changed = true;
+            }
         }
+
+        return changed;
+    }
+
+    private string ResolveLocalDeviceId()
+    {
+        var live = (FlyScreen.Services.Network.LocalPeerIdentity.DeviceId ?? "").Trim();
+        if (live.Length > 0) return live;
+        return (RelayDeviceId ?? "").Trim();
     }
 
     /// <summary>
@@ -434,6 +479,25 @@ public sealed class AppSettings
     {
         var key = (peerIdOrName ?? "").Trim();
         if (key.Length == 0) return -1;
+
+        EnsureSlotIdentity();
+
+        // 本机设备 Id 只能指向本机格。对端格若被错误写成同一 Id，绝不能先命中对端。
+        var localId = ResolveLocalDeviceId();
+        if (localId.Length > 0)
+        {
+            var localKey = FlyScreen.Services.Network.PeerId.For(localId, null);
+            if (string.Equals(key, localKey, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, localId, StringComparison.OrdinalIgnoreCase))
+            {
+                var local = FlyScreen.Services.Network.LocalPeerIdentity.MachineName;
+                for (var i = 0; i < MachineSlots.Count; i++)
+                {
+                    if (string.Equals((MachineSlots[i] ?? "").Trim(), local, StringComparison.OrdinalIgnoreCase))
+                        return i;
+                }
+            }
+        }
 
         for (var i = 0; i < MachineSlots.Count; i++)
         {
@@ -553,6 +617,40 @@ public sealed class AppSettings
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 按新名字重排身份列。界面互换格子后必须走这里，禁止只改 <see cref="MachineSlots"/>。
+    /// <paramref name="uiIds"/> 有值时覆盖对应格（空串表示沿用重算结果，本机格界面常留空）。
+    /// </summary>
+    public void ReplaceLayoutSlots(IReadOnlyList<string?> names, IReadOnlyList<string?>? uiIds = null)
+    {
+        var prevNames = (MachineSlots ?? []).ToList();
+        var prevIds = (MachineSlotIds ?? []).ToList();
+        var nextNames = new List<string>(4);
+        for (var i = 0; i < 4; i++)
+            nextNames.Add(i < names.Count ? (names[i] ?? "").Trim() : "");
+
+        var nextIds = ReconcileSlotIds(prevNames, prevIds, nextNames);
+        if (uiIds != null)
+        {
+            while (nextIds.Count < nextNames.Count) nextIds.Add("");
+            for (var i = 0; i < nextNames.Count && i < uiIds.Count; i++)
+            {
+                if (nextNames[i].Length == 0)
+                {
+                    nextIds[i] = "";
+                    continue;
+                }
+
+                var id = (uiIds[i] ?? "").Trim();
+                if (id.Length > 0) nextIds[i] = id;
+            }
+        }
+
+        MachineSlots = nextNames;
+        MachineSlotIds = nextIds;
+        EnsureLocalMachineSlot();
     }
 
     /// <summary>确保 <see cref="RelayDeviceId"/> 为 N 格式 GUID 并已写入设置。</summary>

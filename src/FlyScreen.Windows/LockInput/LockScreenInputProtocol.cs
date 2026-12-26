@@ -63,6 +63,8 @@ public static class LockScreenInputProtocol
         public bool Ok { get; set; }
         public string? Desktop { get; set; }
         public bool? Secure { get; set; }
+        /// <summary>登录凭据页已出现。欢迎页 / 屏保为 false，投影走普通录屏。</summary>
+        public bool? Login { get; set; }
         public int? Width { get; set; }
         public int? Height { get; set; }
         public string? JpegBase64 { get; set; }

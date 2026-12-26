@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using FlyScreen.Helpers;
 using FlyScreen.Native;
 using FlyScreen.ScreenExtend;
 using FlyScreen.Services.Clipboard;
@@ -207,11 +208,14 @@ public sealed class MauiScreenExtendController : IDisposable
 
         _captureTask = Task.Run(async () =>
         {
+            // 息屏时先亮屏，随后锁屏欢迎页 / 屏保才能进帧。不发键鼠，避免直接跳到登录框。
+            ConsoleDisplayPower.ForceWakeForCapture();
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
             {
                 var target = ResolveCaptureTarget();
                 if (target == null)
                 {
+                    ConsoleDisplayPower.EnsureOnForCapture();
                     await Task.Delay(200, token).ConfigureAwait(false);
                     continue;
                 }

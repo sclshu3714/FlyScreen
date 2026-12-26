@@ -32,6 +32,9 @@ public sealed class ProjectionH264Capture : IDisposable
     private int _lastW;
     private int _lastH;
     private long _nextKeepAliveMs;
+    private byte[]? _lastJpeg;
+    private int _lastJpegW;
+    private int _lastJpegH;
 
     public static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(6, 2);
 
@@ -58,20 +61,23 @@ public sealed class ProjectionH264Capture : IDisposable
         lock (_gate)
         {
             if (_disposed) return null;
+            FlyScreen.Helpers.ConsoleDisplayPower.EnsureOnForCapture();
             return CaptureCore(monitor, fps, jpegQualityTier, maxEdge);
         }
     }
 
     private EncodedFrame? CaptureCore(MonitorRect monitor, int fps, int jpegQualityTier, int maxEdge)
     {
-        // 锁屏/UAC 安全桌面：DXGI/用户态抓不到，回落 JPEG 助手
-        var useHelper = SecureDesktopState.ShouldUseHelper;
+        // 仅登录页 / UAC 走安全桌面 JPEG。息屏、屏保、锁屏欢迎页继续普通 DXGI 录屏。
+        var useHelper = SecureDesktopState.ShouldCaptureSecureDesktop;
         if (useHelper != _usingHelper)
         {
             _usingHelper = useHelper;
             // 进出安全桌面后旧 DXGI duplication / H.264 会话均失效，必须重建，否则会卡在 UAC 前最后一帧
             _dxgi.Close();
             _encoder.Close();
+            _lastH264 = null;
+            _lastJpeg = null;
             SecureDesktopState.Invalidate();
         }
 
@@ -80,11 +86,46 @@ public sealed class ProjectionH264Capture : IDisposable
             // 安全桌面 JPEG 路径很重；限 10fps + 降质，把助手 CPU/管道留给键鼠
             var now = Environment.TickCount64;
             if (now < _nextHelperCaptureMs)
+            {
+                if (_lastJpeg is { Length: > 0 })
+                {
+                    return new EncodedFrame(_lastJpeg, _lastJpegW, _lastJpegH, ScreenExtendVideoCodec.Jpeg,
+                        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                }
+
                 return null;
+            }
+
             _nextHelperCaptureMs = now + 100;
             var helperTier = jpegQualityTier >= 95 ? 70 : Math.Min(jpegQualityTier, 70);
             var helperEdge = maxEdge <= 0 ? 1280 : Math.Min(maxEdge, 1280);
-            return CaptureJpegFallback(monitor, helperTier, helperEdge);
+            var helperFrame = CaptureJpegFallback(monitor, helperTier, helperEdge);
+            if (helperFrame != null)
+            {
+                _lastJpeg = helperFrame.Value.Payload;
+                _lastJpegW = helperFrame.Value.Width;
+                _lastJpegH = helperFrame.Value.Height;
+                return helperFrame;
+            }
+
+            // 安全桌面这一帧没抓到时，重发上一张安全桌面 JPEG，避免播放器停在等待画面。
+            if (_lastJpeg is { Length: > 0 })
+            {
+                return new EncodedFrame(_lastJpeg, _lastJpegW, _lastJpegH, ScreenExtendVideoCodec.Jpeg,
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            }
+
+            // UAC / 已确认的登录页不能回落普通录屏。欢迎页重新探测后若已不是登录，改走 DXGI。
+            if (LockScreenSession.IsConsentUiRunning())
+                return null;
+
+            SecureDesktopState.Invalidate();
+            if (SecureDesktopState.ShouldCaptureSecureDesktop)
+                return null;
+
+            _usingHelper = false;
+            _dxgi.Close();
+            _encoder.Close();
         }
 
         fps = Math.Clamp(fps, 1, 120);
@@ -126,8 +167,16 @@ public sealed class ProjectionH264Capture : IDisposable
                 _targetBitrate = bitrate;
         }
 
-        // 只等一小段：静止画面下 DXGI 会等满超时，等太久会把循环吃满、动态画面也上不去帧率
-        var frame = _dxgi.TryCapture(Math.Clamp(1000 / fps, 1, 12));
+        // 首帧多等一会儿：重启后桌面静止时，DXGI 在 12ms 内经常给不出第一帧，播放器就会一直等待。
+        // 已有画面后只等一小段，静止画面靠上一帧保活。
+        var waitMs = _lastH264 == null ? 80 : Math.Clamp(1000 / fps, 1, 12);
+        var frame = _dxgi.TryCapture(waitMs);
+        if (frame == null && _lastH264 == null)
+        {
+            for (var i = 0; i < 4 && frame == null; i++)
+                frame = _dxgi.TryCapture(50);
+        }
+
         if (frame == null)
         {
             // 屏幕静止（或本帧超时）：用上一编码帧按 ≤10fps 保活重发，时间戳取当前，
@@ -140,6 +189,10 @@ public sealed class ProjectionH264Capture : IDisposable
                 return new EncodedFrame(_lastH264, _lastW, _lastH, ScreenExtendVideoCodec.H264,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             }
+
+            // 刚打开 duplication 时经常还没有第一帧。没有可重发的旧帧就改走 JPEG，避免播放器一直等待。
+            if (_lastH264 == null)
+                return CaptureJpegFallback(monitor, jpegQualityTier, maxEdge);
 
             return null;
         }

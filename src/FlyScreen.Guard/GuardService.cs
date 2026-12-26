@@ -28,17 +28,14 @@ internal sealed class GuardService : ServiceBase
         base.OnSessionChange(changeDescription);
         try { SyncLockInputAgent(); } catch { /* ignore */ }
 
-        // 登录/锁屏/屏保都不换进程：已拉起的实例继续对外服务，远程画面可继续。
         try
         {
             switch (changeDescription.Reason)
             {
                 case SessionChangeReason.SessionLogon:
-                case SessionChangeReason.SessionUnlock:
                     PrelogonHost.OnLogon();
                     break;
                 case SessionChangeReason.SessionLogoff:
-                case SessionChangeReason.SessionLock:
                 case SessionChangeReason.ConsoleDisconnect:
                 case SessionChangeReason.RemoteDisconnect:
                     PrelogonHost.OnLogoff();
@@ -59,7 +56,8 @@ internal sealed class GuardService : ServiceBase
         try { GuardRuntimeState.ClearCrashMarker(); } catch { /* ignore */ }
         try { SyncLockInputAgent(); } catch { /* ignore */ }
 
-        // 服务启动 = 开机，此刻就把主程序拉进控制台会话（登录前在线，锁屏/屏保同样保持）
+        // 登录前就要在线：对齐登记后立刻拉起会话宿主
+        try { FlyScreen.Helpers.AutoStartHelper.MigrateToLogonTask(); } catch { /* ignore */ }
         try { PrelogonHost.Tick(); } catch { /* ignore */ }
 
         _watchThread = new Thread(() => WatchLoop(_cts.Token))

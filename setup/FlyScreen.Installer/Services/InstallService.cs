@@ -135,6 +135,7 @@ public sealed class InstallService
 
             Report(progress, 96, "安装玄鸟·守护服务…");
             InstallGuardService(installDir, progress);
+            RetargetPrelogonLaunch(installDir, exePath);
 
             if (!string.IsNullOrWhiteSpace(backupDir) && Directory.Exists(backupDir))
             {
@@ -717,6 +718,68 @@ public sealed class InstallService
         => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "FlyScreen", "guard");
+
+    /// <summary>
+    /// 升级安装后，若登录前登记仍指向安装目录之外的旧 exe（例如源码 Debug），
+    /// 改到本次安装的主程序。否则重启后守护会拉起旧程序，投影停在等待画面。
+    /// 登记已指向本安装目录时不改，避免 WPF 与 MAUI 互相覆盖。
+    /// </summary>
+    private static void RetargetPrelogonLaunch(string installDir, string exePath)
+    {
+        try
+        {
+            var path = Path.Combine(GuardStateDir(), "prelogon.launch");
+            if (!File.Exists(path) || string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+                return;
+
+            var lines = File.ReadAllLines(path);
+            var enabled = lines.Length > 0 && lines[0].Trim() is "1" or "true" or "True";
+            if (!enabled)
+                return;
+
+            var registered = lines.Length > 1 ? lines[1].Trim() : "";
+            var installRoot = Path.GetFullPath(installDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            if (!string.IsNullOrWhiteSpace(registered) && File.Exists(registered))
+            {
+                var registeredFull = Path.GetFullPath(registered);
+                if (registeredFull.StartsWith(installRoot, StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+
+            File.WriteAllText(path, "1\n" + Path.GetFullPath(exePath) + "\n");
+
+            var tr = $"\\\"{exePath}\\\" --autostart";
+            RunSchTasksCreate(tr);
+        }
+        catch
+        {
+            // 登记失败不阻断安装；主程序下次启动仍会对齐
+        }
+    }
+
+    private static void RunSchTasksCreate(string tr)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = $"/Create /TN \"FlyScreen Autostart\" /TR \"{tr}\" /SC ONLOGON /DELAY 0000:05 /RL HIGHEST /F",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var p = System.Diagnostics.Process.Start(psi);
+            p?.WaitForExit(15000);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
 
     /// <summary>写入「本次控制台会话不要由守护拉起」标记（用户在安装完成页取消勾选「启动」）。</summary>
     public static void WriteGuardSkipOnce()

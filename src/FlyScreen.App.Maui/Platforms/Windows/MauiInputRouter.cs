@@ -164,6 +164,13 @@ public sealed class MauiInputRouter : IDisposable
         _connections = connections;
     }
 
+    /// <summary>登录后把钩子线程重接到用户桌面；进程与网络连接保持不变。</summary>
+    public void RestartAfterLogon()
+    {
+        AppLog.Info("用户已登录：重接键鼠钩子到用户桌面（同一进程，连接未重建）");
+        Start();
+    }
+
     public void Start()
     {
         // WinUI 主线程忙碌时 LL 钩子会被系统静默卸掉 → 穿边「很难/不能」。
@@ -259,6 +266,8 @@ public sealed class MauiInputRouter : IDisposable
         SynchronizationContext.SetSynchronizationContext(_hookSync);
         try
         {
+            // 登录前线程可能停在 Winlogon；装钩前先接到当前输入桌面
+            FlyScreen.Helpers.InteractiveDesktop.TryAttachCurrentThreadToInput();
             _mouseProc = MouseHookCallback;
             _keyProc = KeyHookCallback;
             InstallHooks();

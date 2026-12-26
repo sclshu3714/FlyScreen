@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using FlyScreen.Helpers;
 using FlyScreen.LockInput;
@@ -8,12 +9,11 @@ using Microsoft.Win32;
 namespace FlyScreen.Guard;
 
 /// <summary>
-/// 登录前宿主：开机（服务启动）后把主程序以 <c>--prelogon</c> 拉进控制台会话，
-/// 保证「无人登录 / 刚重启」时端口已监听、画面可推登录界面。
+/// 登录前会话宿主：开机后把主程序以 <c>--prelogon</c> 拉进控制台会话，
+/// 保证重启/唤醒后、用户登录前就能连上并投影登录界面。
 /// <para>
-/// 全程单实例：开机拉起后 <b>登录、注销、切换用户都不切换进程</b>，网络连接自始至终不重建
-/// （切换必然导致远程连接断开，已明确不接受）。主程序自己感知登录状态并把界面/托盘放到用户桌面。
-/// 同一会话内只允许一份实例，避免抢监听端口。
+/// 用户登录后必须让位，改由当前用户身份的主程序接管托盘和穿边。
+/// 登录前那份是 SYSTEM 会话宿主，不能继续冒充登录后的主程序。
 /// </para>
 /// </summary>
 internal static class PrelogonHost
@@ -22,21 +22,12 @@ internal static class PrelogonHost
 
     private static readonly object Gate = new();
     private static Process? _child;
-
-    /// <summary>本班次是否已经启动过（用户主动退出后不复活，直到注销/切换用户或下次开机）。</summary>
     private static bool _started;
-
-    /// <summary>
-    /// 连续「拉起后立即退出」的次数。达到上限就停止本班次的自动拉起：
-    /// 主程序启动即崩时（例如被单实例互斥踢出、依赖缺失），否则会 14 秒一轮无限重试。
-    /// </summary>
+    private static bool _childIsPrelogon;
+    private static bool _awaitingUserInstance;
+    private static long _logonTick;
     private static int _consecutiveFailures;
     private const int MaxConsecutiveFailures = 3;
-
-    /// <summary>
-    /// 本次运行期间「不自动启动程序」（安装器在完成页取消勾选「启动」时写入的 skiponce）。
-    /// 与 <see cref="_started"/> 无关：只拦自动拉起，用户手动启动后立即解除。
-    /// </summary>
     private static bool _skipAutoLaunch;
     private static string _lastNote = "";
 
@@ -65,53 +56,41 @@ internal static class PrelogonHost
         }
     }
 
-    /// <summary>
-    /// 用户登录：<b>不再切换实例</b>。已经由守护在登录前拉起的那个进程继续服务，
-    /// 网络连接不重建，所以远程连接不会断；界面/托盘由主程序自己感知登录后接管。
-    /// </summary>
+    /// <summary>用户登录：登录前会话宿主让位，随后用用户身份启动主程序。</summary>
     public static void OnLogon()
     {
         lock (Gate)
         {
-            if (IsAlive(_child))
-                Note("用户已登录：继续由同一实例服务（不切换进程，连接不断）");
-            else
-                TickCore();
+            _awaitingUserInstance = true;
+            _logonTick = Environment.TickCount64;
+            _started = false;
+            if (IsAlive(_child) && _childIsPrelogon)
+                Note("用户已登录：等待登录前会话宿主退出，随后启动当前用户身份的主程序");
+            TickCore();
         }
     }
 
-    /// <summary>
-    /// 注销/断开：<b>不再复活</b>已被用户主动退出的实例。
-    /// 语义只有两个恢复点：用户主动启动程序，或下次开机（服务重启）；
-    /// 注销不算「这次不算数」，否则用户刚退出就会被重新拉起。
-    /// </summary>
+    /// <summary>注销：不把用户主动退出的实例重新拉起。</summary>
     public static void OnLogoff()
     {
-        lock (Gate)
-        {
-            TickCore();
-        }
+        lock (Gate) TickCore();
     }
 
     private static void TickCore()
     {
         if (GuardRuntimeState.IsInstallHoldActive())
-            return; // 安装器占用期间不拉起、不监视，避免安装中途被守护抢跑
+            return;
 
         if (!GuardRuntimeState.TryReadPrelogonLaunch(out var enabled, out var exe) || !enabled)
         {
-            // 关闭自启 = 以后开机不再启动，不是「现在把这个正在用的程序关掉」：
-            // 只脱管（下次不再拉起、不再监视），绝不 Kill。
             DetachCore("已关闭自启：脱管当前实例（不再开机启动）");
             return;
         }
 
         var session = SessionAgent.ActiveConsoleSessionId();
         if (session == 0xFFFFFFFF)
-            return; // 控制台会话尚未建立（刚开机），下次再试
+            return;
 
-        // 安装器要求本次不要「自动拉起」（安装完成页取消勾选「启动」）：只抑制自动启动，
-        // 不抑制守护本身——服务照常履职；用户随后自己启动程序即恢复监护。
         if (GuardRuntimeState.TryConsumePrelogonSkipOnce(session))
         {
             _skipAutoLaunch = true;
@@ -121,21 +100,52 @@ internal static class PrelogonHost
         if (_skipAutoLaunch)
         {
             if (!IsForeignInstanceRunning(session, exe))
-                return; // 用户还没启动程序：守护不代为拉起
+                return;
 
-            // 用户手动启动了程序：结束「本次不自动启动」，之后按常规监护（不抢端口、不重复拉起）。
-            // _started 记为本班次已有实例在服务：用户主动退出后不复活，异常退出由 AppRelaunchWatch 拉起。
             _skipAutoLaunch = false;
             _started = true;
             _consecutiveFailures = 0;
-            Note("用户已手动启动：守护恢复监护（主动退出不复活，异常退出由 appwatch 拉起）");
+            Note("用户已手动启动：守护恢复监护");
             return;
         }
 
-        // 本服务拉起的实例还活着：什么都不做。登录与否都继续用它，绝不重启换人。
+        var loggedOn = ConsoleSessionWatcher.IsSessionLoggedOn(session);
+
+        // 登录后登录前宿主必须让位。不能只等 OnLogon：服务漏事件、或子进程标记丢失时，
+        // SYSTEM 宿主会一直留着，用户桌面没有托盘，登录页投影也对不上。
+        // 用户主程序还没起来之前不能先杀 SYSTEM：主程序清单 requireAdministrator，
+        // 过滤令牌拉起会失败；先杀再拉失败就会变成「开启无法启动、局域网也发现不了」。
+        if (loggedOn && HasPrelogonApp(session, exe))
+        {
+            if (!_awaitingUserInstance || _logonTick == 0)
+            {
+                _awaitingUserInstance = true;
+                _logonTick = Environment.TickCount64;
+                Note("用户已登录：等待登录前会话宿主退出，随后启动当前用户身份的主程序");
+            }
+
+            if (HasUserApp(session, exe))
+            {
+                KillPrelogonApps(session, exe);
+                Note("用户主程序已在线：已结束残留的登录前会话宿主");
+                _awaitingUserInstance = false;
+                return;
+            }
+
+            if (Environment.TickCount64 - _logonTick < 4000)
+                return;
+
+            // 先结束 SYSTEM 宿主释放单实例互斥，下一轮再用提升后的用户令牌拉起主程序。
+            KillPrelogonApps(session, exe);
+            DisposeChild();
+            _childIsPrelogon = false;
+            _started = false;
+            Note("登录前会话宿主未及时退出，已结束以便启动用户主程序");
+            return;
+        }
+
         if (IsAlive(_child))
         {
-            // 稳定运行满 1 分钟才算真正拉起成功，否则启动即退会被误判成健康
             try
             {
                 if (_child!.StartTime < DateTime.Now.AddMinutes(-1))
@@ -143,50 +153,67 @@ internal static class PrelogonHost
             }
             catch { /* ignore */ }
 
+            if (loggedOn)
+                _awaitingUserInstance = false;
             return;
         }
 
-        // 已经退出：主动退出 / 结束进程不复活；崩溃才重试。
         if (_child != null)
         {
+            var handoff = _childIsPrelogon && loggedOn;
             var abnormal = IsAbnormalChildExit(_child);
             DisposeChild();
-            if (GuardRuntimeState.IsAppWatchDisarmed() || !abnormal)
+            _childIsPrelogon = false;
+            if (handoff)
+            {
+                GuardRuntimeState.ClearCrashMarker();
+                _started = false;
+                _consecutiveFailures = 0;
+                _awaitingUserInstance = true;
+                if (_logonTick == 0)
+                    _logonTick = Environment.TickCount64;
+                Note("登录前会话宿主已让位，准备启动当前用户身份的主程序");
+            }
+            else if (GuardRuntimeState.IsAppWatchDisarmed() || !abnormal)
             {
                 try { GuardRuntimeState.DisarmAppWatch(); } catch { /* ignore */ }
                 GuardRuntimeState.ClearCrashMarker();
                 _started = true;
+                _awaitingUserInstance = false;
                 _consecutiveFailures = 0;
                 Note("实例已由用户退出，本次登录期间不再自动拉起");
                 return;
             }
-
-            _consecutiveFailures++;
-            if (_consecutiveFailures >= MaxConsecutiveFailures)
+            else
             {
-                _started = true;
-                Note($"连续 {_consecutiveFailures} 次启动后立即退出，本次登录期间不再自动拉起（请手动启动一次以排查）");
-                return;
-            }
+                _consecutiveFailures++;
+                if (_consecutiveFailures >= MaxConsecutiveFailures)
+                {
+                    _started = true;
+                    Note($"连续 {_consecutiveFailures} 次启动后立即退出，本次登录期间不再自动拉起");
+                    return;
+                }
 
-            GuardRuntimeState.ClearCrashMarker();
-            Note("实例异常退出，稍后重试");
-            _started = false;
+                GuardRuntimeState.ClearCrashMarker();
+                Note("实例异常退出，稍后重试");
+                _started = false;
+            }
         }
 
-        // 本次班次已经启动过（用户退出过），不复活
         if (_started)
             return;
 
-        // 会话里已有同一程序的其它实例（用户手动双击，或换了另一前端在跑）：
-        // 不抢端口，也不另起一份；说明环境正常，失败计数清零。
         if (IsForeignInstanceRunning(session, exe))
         {
-            // 用户已手动拉起：记为本班次已有实例。之后主动退出不由这里复活，崩溃交给 appwatch。
             _started = true;
+            _awaitingUserInstance = false;
             _consecutiveFailures = 0;
             return;
         }
+
+        // 登录后先给计划任务几秒，避免和任务抢着拉起两份
+        if (loggedOn && _awaitingUserInstance && Environment.TickCount64 - _logonTick < 8000)
+            return;
 
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
@@ -194,24 +221,25 @@ internal static class PrelogonHost
             return;
         }
 
-        // 数据根指向「最后登录用户」的配置：否则 SYSTEM 会读 systemprofile 那套默认配置，
-        // 登录前端口/密钥和自己设置的不一致，远端连不上
         var dataRoot = ResolveLastLoggedOnDataRoot();
+        var launchArg = loggedOn ? AutoStartHelper.AutostartArg : PrelogonArg;
         var args = string.IsNullOrWhiteSpace(dataRoot)
-            ? PrelogonArg
-            : $"{PrelogonArg} --data-root \"{dataRoot}\"";
+            ? launchArg
+            : $"{launchArg} --data-root \"{dataRoot}\"";
 
         if (SessionAgent.TryLaunchInConsoleSession(exe, args, out var proc) && proc != null)
         {
             _child = proc;
+            _childIsPrelogon = !loggedOn;
             _started = true;
+            _awaitingUserInstance = false;
             Note(string.IsNullOrWhiteSpace(dataRoot)
-                ? $"已登录前拉起（未找到用户配置，用默认根）：{exe} {PrelogonArg}（pid {proc.Id}）"
-                : $"已登录前拉起（配置根 {dataRoot}）：{exe}（pid {proc.Id}）");
+                ? $"已拉起：{exe} {launchArg}（pid {proc.Id}）"
+                : $"已拉起（配置根 {dataRoot}）：{exe} {launchArg}（pid {proc.Id}）");
         }
         else
         {
-            Note("登录前拉起失败（控制台会话/令牌未就绪），2 秒后重试");
+            Note("拉起失败（控制台会话/令牌未就绪），2 秒后重试");
         }
     }
 
@@ -239,8 +267,9 @@ internal static class PrelogonHost
     /// <summary>放开对本服务拉起的实例的监护：不杀进程，只是不再由守护重启它。</summary>
     private static void DetachCore(string note)
     {
-        // 关闭自启后重新打开时要能再次拉起
         _started = false;
+        _awaitingUserInstance = false;
+        _childIsPrelogon = false;
 
         if (_child == null)
             return;
@@ -256,11 +285,157 @@ internal static class PrelogonHost
         catch { return false; }
     }
 
-    /// <summary>主程序启动参数（不含 <see cref="PrelogonArg"/>）：数据根指向最后登录用户的配置根。</summary>
+    /// <summary>控制台会话里是否还留着登录前拉起的 SYSTEM 主程序。</summary>
+    private static bool HasPrelogonApp(uint session, string exePath)
+    {
+        if (IsAlive(_child) && (_childIsPrelogon || IsSystemProcess(_child!)))
+            return true;
+        return FindPrelogonPid(session, exePath) != 0;
+    }
+
+    private static void KillPrelogonApps(uint session, string exePath)
+    {
+        try
+        {
+            if (IsAlive(_child) && (_childIsPrelogon || IsSystemProcess(_child!)))
+                _child!.Kill(entireProcessTree: true);
+        }
+        catch { /* ignore */ }
+
+        foreach (var pid in EnumAppPids(session, exePath))
+        {
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                if (!p.HasExited && IsSystemProcess(p))
+                    p.Kill(entireProcessTree: true);
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    private static int FindPrelogonPid(uint session, string exePath)
+    {
+        foreach (var pid in EnumAppPids(session, exePath))
+        {
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                if (!p.HasExited && IsSystemProcess(p))
+                    return pid;
+            }
+            catch { /* ignore */ }
+        }
+
+        return 0;
+    }
+
+    /// <summary>控制台会话里是否已有当前用户身份的主程序（提升后的管理员进程也算用户，不算 SYSTEM）。</summary>
+    private static bool HasUserApp(uint session, string exePath)
+    {
+        foreach (var pid in EnumAppPids(session, exePath))
+        {
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                if (!p.HasExited && !IsSystemProcess(p))
+                    return true;
+            }
+            catch { /* ignore */ }
+        }
+
+        return false;
+    }
+
+    private static List<int> EnumAppPids(uint session, string exePath)
+    {
+        var ids = new List<int>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "FlyScreen", "FlyScreen.App.Maui" };
+        var self = Path.GetFileNameWithoutExtension(exePath);
+        if (!string.IsNullOrWhiteSpace(self))
+            names.Add(self);
+
+        foreach (var name in names)
+        {
+            Process[] list;
+            try { list = Process.GetProcessesByName(name); }
+            catch { continue; }
+
+            foreach (var p in list)
+            {
+                try
+                {
+                    if ((uint)p.SessionId == session)
+                        ids.Add(p.Id);
+                }
+                catch { /* ignore */ }
+                finally { p.Dispose(); }
+            }
+        }
+
+        return ids;
+    }
+
+    private static bool IsSystemProcess(Process process)
+    {
+        var handle = IntPtr.Zero;
+        var token = IntPtr.Zero;
+        var info = IntPtr.Zero;
+        try
+        {
+            handle = OpenProcess(ProcessQueryLimitedInformation, false, process.Id);
+            if (handle == IntPtr.Zero) return false;
+            if (!OpenProcessToken(handle, TokenQuery, out token) || token == IntPtr.Zero)
+                return false;
+
+            var size = 0;
+            GetTokenInformation(token, TokenUser, IntPtr.Zero, 0, out size);
+            if (size <= 0) return false;
+            info = Marshal.AllocHGlobal(size);
+            if (!GetTokenInformation(token, TokenUser, info, size, out _))
+                return false;
+
+            var sidPtr = Marshal.ReadIntPtr(info);
+            var sid = new System.Security.Principal.SecurityIdentifier(sidPtr);
+            return sid.IsWellKnown(System.Security.Principal.WellKnownSidType.LocalSystemSid);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (info != IntPtr.Zero) Marshal.FreeHGlobal(info);
+            if (token != IntPtr.Zero) CloseHandle(token);
+            if (handle != IntPtr.Zero) CloseHandle(handle);
+        }
+    }
+
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint TokenQuery = 0x0008;
+    private const int TokenUser = 1;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(
+        IntPtr token, int infoClass, IntPtr info, int infoLength, out int returnLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>异常拉起参数：已登录用 --autostart，否则用 --prelogon。</summary>
     internal static string BuildAppArgs()
     {
         var dataRoot = ResolveLastLoggedOnDataRoot();
-        return string.IsNullOrWhiteSpace(dataRoot) ? "" : $"--data-root \"{dataRoot}\"";
+        var session = SessionAgent.ActiveConsoleSessionId();
+        var loggedOn = session != 0xFFFFFFFF && ConsoleSessionWatcher.IsSessionLoggedOn(session);
+        var launchArg = loggedOn ? AutoStartHelper.AutostartArg : PrelogonArg;
+        return string.IsNullOrWhiteSpace(dataRoot) ? launchArg : $"{launchArg} --data-root \"{dataRoot}\"";
     }
 
     /// <summary>

@@ -22,6 +22,7 @@
     <_FsGuardBundleInputs Include="$(_FsGuardProj)" />
     <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)..\src\FlyScreen.Guard\**\*.cs" />
     <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)..\src\FlyScreen.Windows\LockInput\**\*.cs" />
+    <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)..\src\FlyScreen.Windows\Helpers\**\*.cs" />
     <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)..\src\FlyScreen.Windows\ScreenExtend\DisplayTopologyWatchdog.cs" />
     <_FsGuardBundleInputs Include="$(MSBuildThisFileDirectory)Convert-PngIcoToBmpIco.ps1" />
     <_FsGuardBundleInputs Include="$(_FsGuardIconSource)" />

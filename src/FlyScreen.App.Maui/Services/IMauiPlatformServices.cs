@@ -56,6 +56,9 @@ public interface IMauiPlatformServices
     /// </summary>
     void RefreshTrayAfterLogon() { }
 
+    /// <summary>登录后把键鼠钩子重接到用户桌面；进程与连接保持不变。</summary>
+    void RestartDesktopInputAfterLogon() { }
+
     /// <summary>PC：仅确保托盘图标（对齐 Win InitTray，不隐藏主窗）。</summary>
     void EnsureTray(
         Action showMain,

@@ -306,7 +306,7 @@ public partial class OptionsPageView : ScrollView
             && Host!._host.Platform.GetAutoStartEnabled() != wantAutoStart)
         {
             Host!.StatusMarquee.Text = wantAutoStart
-                ? "开机自启设置失败（需权限登记玄鸟·守护托管）"
+                ? "开机自启设置失败（需权限创建登录启动任务）"
                 : "关闭开机自启失败";
         }
         else

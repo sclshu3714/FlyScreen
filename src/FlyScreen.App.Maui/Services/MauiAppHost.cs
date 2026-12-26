@@ -355,15 +355,21 @@ public sealed class MauiAppHost : IAsyncDisposable
         }
 
 #if WINDOWS
-        // 登录前（守护在登录界面阶段拉起）就已经在跑：登录后不换进程、不重连，
-        // 只把托盘图标重新挂到用户桌面上
-        if (!FlyScreen.Helpers.ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
+        // 登录前会话宿主登录后让位；若本进程已是用户实例，只重接托盘和穿边
+        var args = Environment.GetCommandLineArgs();
+        if (FlyScreen.Helpers.AutoStartHelper.IsPrelogonLaunch(args))
+        {
+            FlyScreen.Helpers.ConsoleSessionWatcher.WhenLoggedOn(() =>
+                MainThread.BeginInvokeOnMainThread(() => _ = YieldPrelogonToUserAppAsync()));
+        }
+        else if (!FlyScreen.Helpers.ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
         {
             FlyScreen.Helpers.ConsoleSessionWatcher.WhenLoggedOn(() =>
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
                     _platform.RefreshTrayAfterLogon();
-                    FlyScreen.Services.AppLog.Info("用户已登录：界面继续以同一进程在线（未切换实例）");
+                    _platform.RestartDesktopInputAfterLogon();
+                    FlyScreen.Services.AppLog.Info("用户已登录：界面继续以同一进程在线");
                 }));
         }
 #endif
@@ -466,6 +472,14 @@ public sealed class MauiAppHost : IAsyncDisposable
 #if WINDOWS
         // 尽早登记崩溃兜底 arm（不依赖页面就绪），并清掉上一班次脱管标记
         try { FlyScreen.LockInput.LockScreenInputHost.ArmAppWatchBestEffort(); } catch { /* ignore */ }
+        // 预登录实例可能走不到完整 StartAsync。锁屏助手必须在连网前就绪。
+        try
+        {
+            FlyScreen.LockInput.LockScreenInputHost.ConnectionsBroadcastPeerInfo =
+                () => Connections.BroadcastLocalPeerInfoAsync();
+            FlyScreen.LockInput.LockScreenInputHost.InitializeFromSettings(Settings.LockScreenInputHelper);
+        }
+        catch { /* 助手失败不挡启动 */ }
 #endif
 #if WINDOWS
         try
@@ -1068,24 +1082,10 @@ public sealed class MauiAppHost : IAsyncDisposable
         IReadOnlyList<string>? slotIds = null)
     {
         Settings.SecurityKey = securityKey.Trim();
-        var prevSlotNames = Settings.MachineSlots.ToList();
-        var prevSlotIds = Settings.MachineSlotIds.ToList();
         var newSlotNames = slots.Select(s => s.Trim()).ToList();
         while (newSlotNames.Count < 4) newSlotNames.Add("");
-        Settings.MachineSlots = newSlotNames;
         // 身份列跟着重算：同名两台各自绑定各自的设备 Id，交换格位也不会串
-        var newSlotIds = FlyScreen.Models.AppSettings.ReconcileSlotIds(prevSlotNames, prevSlotIds, newSlotNames);
-        if (slotIds is { Count: > 0 })
-        {
-            for (var i = 0; i < newSlotIds.Count && i < slotIds.Count; i++)
-            {
-                var id = (slotIds[i] ?? "").Trim();
-                if (id.Length > 0) newSlotIds[i] = id;
-            }
-        }
-
-        while (newSlotIds.Count < newSlotNames.Count) newSlotIds.Add("");
-        Settings.MachineSlotIds = newSlotIds;
+        Settings.ReplaceLayoutSlots(newSlotNames, slotIds);
         Settings.TwoRow = twoRow;
         Settings.TcpPort = tcpPort;
         Settings.UdpPort = udpPort;
@@ -1347,10 +1347,33 @@ public sealed class MauiAppHost : IAsyncDisposable
                || string.Equals(name, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>登录前会话宿主让位：不写主动退出，以便随后拉起用户主程序。</summary>
+    public bool SkipDisarmOnDispose { get; set; }
+
+#if WINDOWS
+    private async Task YieldPrelogonToUserAppAsync()
+    {
+        try
+        {
+            SkipDisarmOnDispose = true;
+            FlyScreen.Services.AppLog.Info("用户已登录：登录前会话宿主退出，改由当前用户身份的主程序接管");
+            await DisposeAsync().ConfigureAwait(true);
+        }
+        catch { /* ignore */ }
+
+        try { Application.Current?.Quit(); }
+        catch { /* ignore */ }
+        try { Environment.Exit(0); } catch { /* ignore */ }
+    }
+#endif
+
     public async ValueTask DisposeAsync()
     {
 #if WINDOWS
-        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+        if (!SkipDisarmOnDispose)
+        {
+            try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+        }
 #endif
         try { ProgramService.Instance.Runner.StopAllForShutdown(); }
         catch { /* ignore */ }

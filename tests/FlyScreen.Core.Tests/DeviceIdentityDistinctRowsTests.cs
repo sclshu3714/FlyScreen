@@ -5,7 +5,7 @@ using Xunit;
 namespace FlyScreen.Core.Tests;
 
 /// <summary>
-/// 同名设备各占一行：显示可以同名同 IP，但数据层必须靠 DeviceId / MAC 区分，绝不并成一条。
+/// 设备管理实时清单：同一台设备只留一行。同名且当前地址不同才是另一台。
 /// </summary>
 public sealed class DeviceIdentityDistinctRowsTests : IDisposable
 {
@@ -71,30 +71,26 @@ public sealed class DeviceIdentityDistinctRowsTests : IDisposable
         };
 
     [Fact]
-    public void Same_name_different_mac_same_ip_lists_two_rows()
+    public void Same_name_same_ip_lists_one_row()
     {
-        // 两个局域网各有一台同名机，经信令后看到的地址还一样：必须两行
+        // 同名同地址是同一台设备的重复发现，设备管理只留一行
         var rows = Build([
             Peer("PC-A", "10.10.1.37", "1C-2B-3A-4D-5E-6F", null),
             Peer("PC-A", "10.10.1.37", "2C-3B-4A-5D-6E-7F", null)
         ]);
 
-        var twins = rows.Where(r => r.Name == "PC-A").ToList();
-        Assert.Equal(2, twins.Count);
-        Assert.All(twins, r => Assert.StartsWith("mac:", r.Id));
+        Assert.Single(rows, r => r.Name == "PC-A");
     }
 
     [Fact]
-    public void Same_name_different_device_id_lists_two_rows()
+    public void Same_name_same_ip_different_device_id_lists_one_row()
     {
         var rows = Build([
             Peer("PC-A", "10.10.1.37", "1C-2B-3A-4D-5E-6F", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             Peer("PC-A", "10.10.1.37", "2C-3B-4A-5D-6E-7F", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
         ]);
 
-        var twins = rows.Where(r => r.Name == "PC-A").ToList();
-        Assert.Equal(2, twins.Count);
-        Assert.Equal(2, twins.Select(r => r.DeviceId).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Single(rows, r => r.Name == "PC-A");
     }
 
     [Fact]

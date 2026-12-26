@@ -8,13 +8,10 @@ using Microsoft.Win32;
 namespace FlyScreen.Helpers;
 
 /// <summary>
-/// 开机自启（单入口）：
-/// 只登记到 <see cref="GuardRuntimeState.SetPrelogonLaunch"/>（ProgramData），
-/// 由「玄鸟·守护」服务（LocalSystem，随开机启动）把主程序以 <c>--prelogon</c> 拉进控制台会话。
-/// <para>
-/// 登录后<b>不切换实例</b>：同一个进程继续对外服务，远程连接不重建；界面/托盘由主程序自己
-/// 感知登录状态后接管（见 ConsoleSessionWatcher）。因此不再创建登录触发的计划任务。
-/// </para>
+/// 开机自启分两段，职责不混：
+/// 1. 登录前：守护拉起会话宿主（<c>--prelogon</c>），保证重启/唤醒后、登录前就能连上并投影登录界面；
+/// 2. 登录后：让出会话宿主，改由当前用户身份启动主程序自身（<c>--autostart</c>），托盘和穿边走正常路径。
+/// 守护本身仍只做服务：锁屏协助、登录前拉起会话宿主、异常拉起。
 /// </summary>
 public static class AutoStartHelper
 {
@@ -32,7 +29,9 @@ public static class AutoStartHelper
         try
         {
             MigrateLegacyOnce();
-            return GuardRuntimeState.TryReadPrelogonLaunch(out var enabled, out _) && enabled;
+            var taskOn = TaskExists() && !IsTaskDisabled();
+            var prelogonOn = GuardRuntimeState.TryReadPrelogonLaunch(out var enabled, out _) && enabled;
+            return taskOn || prelogonOn;
         }
         catch
         {
@@ -42,12 +41,14 @@ public static class AutoStartHelper
 
     public static bool SetEnabled(bool enabled) => TrySetEnabled(enabled, out _);
 
+    /// <summary>对齐登录前托管与登录后任务。守护启动时也可调用。</summary>
+    public static void MigrateToLogonTask() => MigrateLegacyOnce();
+
     /// <summary>
     /// 启动期一致性检查（不抢占登记）：
-    /// 登记只有一份（prelogon.launch），而 WPF / MAUI 两个桌面版本每次启动都会走到这里。
-    /// 若启动期无条件按「当前进程 exe」重写，最后启动的那个版本就会把另一个版本的自启抢走
-    /// （表现为「在 WPF 里开了开机自启，重启后起来的是 MAUI」）。
-    /// 规则：已启用且登记的 exe 还在 → 一个字都不改；只有登记缺失、被关掉、或 exe 已不存在时才补登记为当前程序。
+    /// 计划任务只有一份，而 WPF / MAUI 两个桌面版本每次启动都会走到这里。
+    /// 若启动期无条件按「当前进程 exe」重写，最后启动的那个版本就会把另一个版本的自启抢走。
+    /// 规则：任务已在且目标 exe 还在 → 不改指向；只有任务缺失时才补登记为当前程序。
     /// 用户主动切换开关仍走 <see cref="TrySetEnabled"/>，那里才允许把登记改成当前程序。
     /// </summary>
     public static bool EnsureRegistered(bool enabled)
@@ -56,15 +57,20 @@ public static class AutoStartHelper
         {
             MigrateLegacyOnce();
 
-            var registered = GuardRuntimeState.TryReadPrelogonLaunch(out var on, out var exe) && on;
             if (!enabled)
-            {
-                // 设置里已关：真正落盘关掉（含清残留任务），否则下次开机又被拉起
-                return registered ? TrySetEnabled(false, out _) : true;
-            }
+                return TrySetEnabled(false, out _);
 
-            if (registered && !string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
+            var taskOn = TaskExists() && !IsTaskDisabled();
+            var prelogonOn = GuardRuntimeState.TryReadPrelogonLaunch(out var on, out var exe) && on
+                             && !string.IsNullOrWhiteSpace(exe) && File.Exists(exe);
+            if (taskOn && prelogonOn)
+            {
+                // 安装版启动时，若登录前登记仍指向源码 Debug 等目录，重启后会拉起旧程序，投影没有画面。
+                // 已登记的另一份安装目录主程序不抢（WPF / MAUI 各装各的）。
+                if (ShouldRetargetRegisteredExe(exe, ResolveExecutablePath()))
+                    return TrySetEnabled(true, out _);
                 return true;
+            }
 
             return TrySetEnabled(true, out _);
         }
@@ -79,12 +85,9 @@ public static class AutoStartHelper
     {
         error = "";
 
-        // 登录前实例（SYSTEM）同样接受开关改动：--data-root 已把它指向用户自己的配置，
-        // 界面上点开关的人就是用户本人。这里若"静默返回成功"，会变成点了没反应却报失败。
-        // 权限上不成问题：SYSTEM 对 ProgramData\FlyScreen\guard 有完全控制。
         try
         {
-            // 旧版 HKCU Run 项一律清掉：既无效，也会让用户误以为已自启
+            // 旧版 HKCU Run 项一律清掉：提权程序用普通 Run 项会被 UAC 丢掉
             RemoveLegacyRunKey();
             _legacyMigrated = true;
 
@@ -92,7 +95,7 @@ public static class AutoStartHelper
             {
                 GuardRuntimeState.SetPrelogonLaunch(false, null);
                 DisableAndDeleteTask(out _);
-                AppLog.Info("开机自启：已关闭（登录前托管 + 登录后启动项）");
+                AppLog.Info("开机自启：已关闭");
                 return true;
             }
 
@@ -104,15 +107,20 @@ public static class AutoStartHelper
                 return false;
             }
 
-            // 只登记「登录前由守护拉起」这一条：开机守护就在控制台会话里跑起主程序，
-            // 登录、注销、切换用户都不再换进程（换进程必然断远程连接）。
-            // 因此不再创建任何登录触发的计划任务——那会把用户实例换成第二份进程。
+            // 登录前必须在线：远程重启/唤醒后要能投影登录界面
             GuardRuntimeState.SetPrelogonLaunch(true, exe);
-            AppLog.Info($"开机自启：已登记由玄鸟·守护在登录前拉起 → {exe} {PrelogonArg}");
+            AppLog.Info($"开机自启：已登记登录前会话宿主 → {exe} {PrelogonArg}");
 
-            // 清掉历史遗留的登录任务，避免开机后又被拉起第二份实例
-            if (TaskExists() && !DisableAndDeleteTask(out var cleanError))
-                AppLog.Warn($"开机自启：清理遗留登录任务失败（{cleanError}），不影响守护托管");
+            if (!TryCreateLogonTask(exe, out error))
+            {
+                // 任务失败不撤回登录前登记：登录后守护仍会用用户令牌拉起主程序
+                AppLog.Warn($"开机自启：创建登录计划任务失败（{error}），登录后改由守护用用户身份拉起");
+                error = "";
+            }
+            else
+            {
+                AppLog.Info($"开机自启：已登记登录后启动主程序 → {exe} {AutostartArg}");
+            }
 
             return true;
         }
@@ -136,8 +144,8 @@ public static class AutoStartHelper
             string.Equals(a, PrelogonArg, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// 老版本只写计划任务、没有 ProgramData 登记：首次读取时把「任务存在」迁成登录前托管，
-    /// 否则升级后用户会被静默关掉自启。
+    /// 对齐两段登记：登录前要有守护会话宿主，登录后要有用户身份主程序。
+    /// 缺哪段补哪段。安装版发现登记仍指向安装目录外的旧 exe 时，改到当前安装程序。
     /// </summary>
     private static void MigrateLegacyOnce()
     {
@@ -148,26 +156,53 @@ public static class AutoStartHelper
 
         try
         {
-            if (File.Exists(Path.Combine(GuardRuntimeState.GuardDirectory, "prelogon.launch")))
-                return;
-
-            var legacy = !string.IsNullOrWhiteSpace(ReadLegacyRunKey()) || TaskExists();
-            if (!legacy)
-                return;
-
-            var exe = ResolveExecutablePath();
-            if (string.IsNullOrWhiteSpace(exe))
-                return;
-
-            GuardRuntimeState.SetPrelogonLaunch(true, exe);
+            var legacyRun = ReadLegacyRunKey();
             RemoveLegacyRunKey();
-            DisableAndDeleteTask(out _); // 迁移后只留守护一条，避免登录后又被拉起第二份实例
-            AppLog.Info($"开机自启：已从旧版启动项迁移为守护托管 → {exe}");
+
+            var prelogonOn = GuardRuntimeState.TryReadPrelogonLaunch(out var on, out var registeredExe) && on;
+            var taskOn = TaskExists() && !IsTaskDisabled();
+            if (!prelogonOn && !taskOn && string.IsNullOrWhiteSpace(legacyRun))
+                return;
+
+            var current = ResolveExecutablePath();
+            var exe = !string.IsNullOrWhiteSpace(registeredExe) && File.Exists(registeredExe)
+                ? registeredExe
+                : current;
+            if (ShouldRetargetRegisteredExe(exe, current))
+                exe = current;
+            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+                return;
+            if (!string.Equals(exe, registeredExe, StringComparison.OrdinalIgnoreCase))
+            {
+                GuardRuntimeState.SetPrelogonLaunch(true, exe);
+                TryCreateLogonTask(exe, out _);
+            }
+
+            if (!prelogonOn)
+                GuardRuntimeState.SetPrelogonLaunch(true, exe);
+            if (!taskOn)
+                TryCreateLogonTask(exe, out _);
+
+            AppLog.Info($"开机自启：已对齐登录前会话宿主 + 登录后主程序 → {exe}");
         }
         catch
         {
             // ignore
         }
+    }
+
+    /// <summary>登录后以当前用户身份启动主程序（最高权限，避免 UAC 把普通启动项拦掉）。</summary>
+    private static bool TryCreateLogonTask(string exe, out string error)
+    {
+        error = "";
+        var tr = $"\\\"{exe}\\\" {AutostartArg}";
+        var (ok, output) = RunSchTasks(
+            $"/Create /TN \"{TaskName}\" /TR \"{tr}\" /SC ONLOGON /DELAY 0000:05 /RL HIGHEST /F");
+        if (ok)
+            return true;
+
+        error = Describe(ok, output);
+        return false;
     }
 
     private static string Describe(bool ok, string output)
@@ -310,6 +345,48 @@ public static class AutoStartHelper
         catch (Exception ex)
         {
             return (false, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 当前进程来自安装目录，而已登记 exe 在安装目录之外（例如 bin\Debug）时，应改登记到当前安装版。
+    /// 两边都在安装目录时不改，避免 WPF 与 MAUI 互相抢自启。
+    /// </summary>
+    internal static bool ShouldRetargetRegisteredExe(string? registeredExe, string? currentExe)
+    {
+        if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
+            return false;
+        if (string.IsNullOrWhiteSpace(registeredExe) || !File.Exists(registeredExe))
+            return true;
+        if (PathsEqual(registeredExe, currentExe))
+            return false;
+        return IsInstalledAppPath(currentExe) && !IsInstalledAppPath(registeredExe);
+    }
+
+    private static bool IsInstalledAppPath(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return full.Contains(@"\XuanNiao\", StringComparison.OrdinalIgnoreCase)
+                   || full.Contains(@"\Program Files\FlyScreen\", StringComparison.OrdinalIgnoreCase)
+                   || full.Contains(@"\Program Files (x86)\FlyScreen\", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool PathsEqual(string a, string b)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
     }
 

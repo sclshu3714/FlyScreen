@@ -1,4 +1,5 @@
 using FlyScreen.H264;
+using FlyScreen.Linux.Helpers;
 using FlyScreen.Linux.Input;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
@@ -137,11 +138,13 @@ public sealed class LinuxProjectionHost : IDisposable
 
         _ = Task.Run(async () =>
         {
+            LinuxScreenLock.TryWakeDisplay();
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
             {
                 var monitor = ResolveCaptureTarget();
                 if (monitor == null)
                 {
+                    LinuxScreenLock.TryWakeDisplay();
                     try { await Task.Delay(200, token).ConfigureAwait(false); }
                     catch (OperationCanceledException) { break; }
                     continue;

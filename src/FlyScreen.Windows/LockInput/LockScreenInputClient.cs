@@ -137,15 +137,21 @@ public static class LockScreenInputClient
 
     /// <summary>查询助手所见输入桌面名；失败返回 false。</summary>
     public static bool TryQueryDesktop(out string? name, out bool secure)
+        => TryQueryDesktop(out name, out secure, out _);
+
+    /// <summary>查询助手所见输入桌面，以及登录凭据页是否已经出现。</summary>
+    public static bool TryQueryDesktop(out string? name, out bool secure, out bool loginCredential)
     {
         name = null;
         secure = false;
+        loginCredential = false;
         var resp = TryRequest(new LockScreenInputProtocol.Command { Op = "desktop" });
         if (resp is not { Ok: true })
             return false;
         name = resp.Desktop;
         secure = resp.Secure == true
                  || SecureDesktopInjector.IsSecureDesktopName(name);
+        loginCredential = resp.Login == true;
         return true;
     }
 
@@ -194,6 +200,12 @@ public static class LockScreenInputClient
                 return media;
         }
 
+        // 媒体管道只是这一帧超时：不要改走注入管道，否则抓屏应答会堵住键鼠。
+        // 旧助手没有媒体管道时，重试间隔是 15 秒，这时才回落到注入管道。
+        if (string.Equals(cmd.Op, "capture", StringComparison.OrdinalIgnoreCase)
+            && _mediaRetryAtMs - Environment.TickCount64 < 10_000)
+            return null;
+
         return TryRequestInputFallback(cmd);
     }
 
@@ -206,17 +218,22 @@ public static class LockScreenInputClient
                 EnsureMediaConnectedUnlocked();
                 _mediaWriter!.WriteLine(LockScreenInputProtocol.Encode(cmd));
                 _mediaWriter.Flush();
-                var line = _mediaReader!.ReadLine();
+                var line = ReadLineTimed(_mediaReader!, _mediaPipe!, 5000);
                 if (string.IsNullOrWhiteSpace(line))
                     return null;
                 return LockScreenInputProtocol.DecodeResponse(line);
             }
         }
-        catch
+        catch (Exception ex)
         {
             ResetMedia();
             _mediaPipeKnownMissing = true;
-            _mediaRetryAtMs = Environment.TickCount64 + 15_000;
+            // 读超时多半是这一帧抓屏慢，不能把媒体管道停 15 秒，否则 UAC 期间投影会一直空帧。
+            var timeout = ex is TimeoutException
+                          || ex.InnerException is TimeoutException
+                          || (ex.Message?.Contains("timed out", StringComparison.OrdinalIgnoreCase) ?? false)
+                          || (ex.Message?.Contains("超时", StringComparison.OrdinalIgnoreCase) ?? false);
+            _mediaRetryAtMs = Environment.TickCount64 + (timeout ? 300 : 15_000);
             return null;
         }
     }
@@ -230,7 +247,7 @@ public static class LockScreenInputClient
                 EnsureInputConnectedUnlocked(withReader: true);
                 _inputWriter!.WriteLine(LockScreenInputProtocol.Encode(cmd));
                 _inputWriter.Flush();
-                var line = _inputReader!.ReadLine();
+                var line = ReadLineTimed(_inputReader!, _inputPipe!, 3000);
                 if (string.IsNullOrWhiteSpace(line))
                     return null;
                 return LockScreenInputProtocol.DecodeResponse(line);
@@ -254,8 +271,10 @@ public static class LockScreenInputClient
             ".",
             LockScreenInputProtocol.PipeName,
             PipeDirection.InOut,
-            PipeOptions.Asynchronous);
+            withReader ? PipeOptions.Asynchronous : PipeOptions.None);
         _inputPipe.Connect(800);
+        // 本机 NamedPipeClientStream 不支持 ReadTimeout（设置即抛「此流上不支持超时」）。
+        // 读超时改由 ReadLineTimed 负责，避免锁屏/UAC 抓屏在连接阶段就整段失败。
         var encoding = new UTF8Encoding(false);
         _inputWriter = new StreamWriter(_inputPipe, encoding, bufferSize: 64 * 1024, leaveOpen: true)
         {
@@ -274,6 +293,8 @@ public static class LockScreenInputClient
             return;
 
         ResetMediaUnlocked();
+        // 异步管道才能用 ReadLineAsync 做超时。同步管道上设置 ReadTimeout 会直接抛错，
+        // 结果是 desktop/capture 全部失败：普通桌面还能走 DXGI，UAC/登录页就一帧都发不出去。
         _mediaPipe = new NamedPipeClientStream(
             ".",
             LockScreenInputProtocol.MediaPipeName,
@@ -289,6 +310,23 @@ public static class LockScreenInputClient
             bufferSize: 1024 * 1024, leaveOpen: true);
         _mediaPipeKnownMissing = false;
         _mediaRetryAtMs = 0;
+    }
+
+    /// <summary>
+    /// 限时读一行应答。不能依赖 NamedPipeClientStream.ReadTimeout：当前系统上设置该属性会抛错，
+    /// 调用方会把媒体管道判成不可用，UAC 与登录页投影随即没有画面。
+    /// </summary>
+    private static string? ReadLineTimed(StreamReader reader, NamedPipeClientStream pipe, int timeoutMs)
+    {
+        var task = reader.ReadLineAsync();
+        if (!task.Wait(timeoutMs))
+        {
+            try { pipe.Dispose(); } catch { /* 解开卡住的读 */ }
+            try { task.Wait(500); } catch { /* ignore */ }
+            throw new TimeoutException("pipe read timeout");
+        }
+
+        return task.GetAwaiter().GetResult();
     }
 
     public static void Reset()

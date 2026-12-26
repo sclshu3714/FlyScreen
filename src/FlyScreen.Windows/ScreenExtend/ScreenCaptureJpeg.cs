@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using FlyScreen.Helpers;
 using FlyScreen.LockInput;
 using FlyScreen.Native;
 
@@ -9,8 +10,6 @@ namespace FlyScreen.ScreenExtend;
 public static class ScreenCaptureJpeg
 {
     public readonly record struct Frame(byte[] Jpeg, int Width, int Height);
-
-    private static long _nextHelperCaptureMs;
 
     /// <param name="maxEdge">输出长边上限；≤0 表示不缩小（按监视器原始分辨率）。</param>
     /// <param name="cropper">可选去黑边；与 <paramref name="cropBlackBars"/> 同时生效。</param>
@@ -25,21 +24,47 @@ public static class ScreenCaptureJpeg
         var h = monitor.Height;
         if (w <= 0 || h <= 0) return null;
 
-        // 锁屏 / UAC 安全桌面：用户态 BitBlt 只能看到 Default 黑屏，改走 SYSTEM 助手
+        // 息屏后普通抓屏也会空帧。亮屏不发键鼠，避免把锁屏欢迎页点进登录框。
+        ConsoleDisplayPower.EnsureOnForCapture();
+
+        // 登录页 / UAC：普通采集看不到密码框和同意框，改走安全桌面 JPEG。
+        // 息屏、屏保、锁屏欢迎页走下面的普通录屏。
         var drawCursor = !ProjectionHostCursor.SuppressCapturedCursor;
-        if (SecureDesktopState.ShouldUseHelper)
+        if (SecureDesktopState.ShouldCaptureSecureDesktop)
         {
-            var now = Environment.TickCount64;
-            if (now < _nextHelperCaptureMs)
-                return null;
-            _nextHelperCaptureMs = now + 100; // 与 H.264 回落一致，约 10fps
             var q = Math.Min(jpegQuality, 70L);
             var edge = maxEdge <= 0 ? 1280 : Math.Min(maxEdge, 1280);
-            if (LockScreenInputClient.TryCaptureJpeg(
+            if (LockScreenInputBridge.HelperPipeReady
+                && LockScreenInputClient.TryCaptureJpeg(
                     monitor.Left, monitor.Top, w, h, q, edge, drawCursor, out var helperFrame))
                 return helperFrame;
-            // 助手失败时不要回落用户态抓屏（会得到黑屏/Default 桌面）
-            return null;
+
+            // 登录前主程序本身是 SYSTEM，助手不可用时自己跟到输入桌面抓，不能回落 Default 壁纸。
+            if (IsLocalSystem())
+            {
+                var self = FlyScreen.LockInput.SecureDesktopCapture.CaptureJpeg(
+                    monitor.Left, monitor.Top, w, h, q, edge, drawCursor);
+                if (self is { Jpeg.Length: > 0 })
+                    return new Frame(self.Value.Jpeg, self.Value.Width, self.Value.Height);
+            }
+
+            // 登录页 / UAC 再抓一次。欢迎页若被误判进这条路径，助手失败后改回普通录屏，避免播放器一直等待。
+            ConsoleDisplayPower.ForceWakeForCapture();
+            if (LockScreenInputBridge.HelperPipeReady
+                && LockScreenInputClient.TryCaptureJpeg(
+                    monitor.Left, monitor.Top, w, h, q, edge, drawCursor, out var retryFrame))
+                return retryFrame;
+            if (IsLocalSystem())
+            {
+                var self = FlyScreen.LockInput.SecureDesktopCapture.CaptureJpeg(
+                    monitor.Left, monitor.Top, w, h, q, edge, drawCursor);
+                if (self is { Jpeg.Length: > 0 })
+                    return new Frame(self.Value.Jpeg, self.Value.Width, self.Value.Height);
+            }
+
+            if (LockScreenSession.IsConsentUiRunning()
+                || SecureDesktopState.ShouldCaptureSecureDesktop)
+                return null;
         }
 
         var scale = 1.0;
@@ -54,14 +79,30 @@ public static class ScreenCaptureJpeg
         var outH = Math.Max(1, (int)(h * scale));
 
         var screenDc = NativeMethods.GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero)
+        {
+            ConsoleDisplayPower.ForceWakeForCapture();
+            screenDc = NativeMethods.GetDC(IntPtr.Zero);
+        }
+
         if (screenDc == IntPtr.Zero) return null;
         var memDc = NativeMethods.CreateCompatibleDC(screenDc);
         var bmp = NativeMethods.CreateCompatibleBitmap(screenDc, w, h);
         var old = NativeMethods.SelectObject(memDc, bmp);
         try
         {
-            if (!NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, monitor.Left, monitor.Top, NativeMethods.SRCCOPY))
-                return null;
+            var rop = NativeMethods.SRCCOPY | NativeMethods.CaptureBlt;
+            if (!NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, monitor.Left, monitor.Top, rop)
+                && !NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, monitor.Left, monitor.Top, NativeMethods.SRCCOPY))
+            {
+                ConsoleDisplayPower.ForceWakeForCapture();
+                NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+                screenDc = NativeMethods.GetDC(IntPtr.Zero);
+                if (screenDc == IntPtr.Zero
+                    || (!NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, monitor.Left, monitor.Top, rop)
+                        && !NativeMethods.BitBlt(memDc, 0, 0, w, h, screenDc, monitor.Left, monitor.Top, NativeMethods.SRCCOPY)))
+                    return null;
+            }
 
             // BitBlt 不含光标。远程回控时不叠加，避免与观看端指针叠成两个。
             if (drawCursor)
@@ -126,6 +167,19 @@ public static class ScreenCaptureJpeg
         {
             if (!ReferenceEquals(cropped, bmp))
                 cropped.Dispose();
+        }
+    }
+
+    private static bool IsLocalSystem()
+    {
+        try
+        {
+            using var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return id.IsSystem;
+        }
+        catch
+        {
+            return false;
         }
     }
 

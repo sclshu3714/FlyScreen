@@ -8,6 +8,7 @@ public static class LockScreenSession
 {
     private static int _started;
     private static volatile bool _locked;
+    private static long _nextSyncMs;
 
     public static bool IsLocked => _locked;
 
@@ -41,8 +42,10 @@ public static class LockScreenSession
         try
         {
             var locked = ProbeOsLocked();
+            _nextSyncMs = Environment.TickCount64 + 400;
             if (_locked == locked) return;
             _locked = locked;
+            SecureDesktopState.Invalidate();
             try { Changed?.Invoke(locked); } catch { /* ignore */ }
             if (!locked)
                 LockScreenInputClient.Reset();
@@ -51,6 +54,13 @@ public static class LockScreenSession
         {
             // ignore
         }
+    }
+
+    /// <summary>抓屏前短间隔校正。点锁屏进入登录页不会触发 SessionSwitch。</summary>
+    public static void SyncFromOsThrottled()
+    {
+        if (Environment.TickCount64 < _nextSyncMs) return;
+        SyncFromOs();
     }
 
     private static void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -74,25 +84,79 @@ public static class LockScreenSession
     }
 
     /// <summary>
-    /// 锁屏时输入桌面多为 Winlogon，用户进程 OpenInputDesktop 常失败或拿到非 Default。
+    /// 登录前没有交互用户；锁屏/登录时输入桌面不是 Default。
+    /// 用户进程 OpenInputDesktop 常失败。只认 Winlogon 会把登录前会话判成未锁屏。
     /// </summary>
     private static bool ProbeOsLocked()
     {
+        var loggedOn = true;
+        try { loggedOn = FlyScreen.Helpers.ConsoleSessionWatcher.IsCurrentSessionLoggedOn(); }
+        catch { /* 探测失败时继续看输入桌面 */ }
+
         var desktop = OpenInputDesktop(0, false, DesktopReadObjects);
         if (desktop == IntPtr.Zero)
-            return true;
+            return DecideLocked(loggedOn, openFailed: true, desktopName: null, _locked);
 
         try
         {
-            var name = GetDesktopName(desktop);
-            if (string.IsNullOrEmpty(name))
-                return _locked;
-            return name.Equals("Winlogon", StringComparison.OrdinalIgnoreCase);
+            return DecideLocked(loggedOn, openFailed: false, GetDesktopName(desktop), _locked);
         }
         finally
         {
             try { CloseDesktop(desktop); } catch { /* ignore */ }
         }
+    }
+
+    /// <summary>锁屏判定。登录前一律视为需要安全桌面采集。</summary>
+    internal static bool DecideLocked(bool sessionLoggedOn, bool openFailed, string? desktopName, bool previousLocked)
+    {
+        if (!sessionLoggedOn) return true;
+        if (IsSecurePromptRunning()) return true;
+        if (SecureDesktopInjector.IsScreenSaverRunning()) return true;
+        if (openFailed) return true;
+        if (string.IsNullOrEmpty(desktopName)) return previousLocked;
+        return !desktopName.Equals("Default", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static long _logonProbeMs;
+    private static bool _logonRunning;
+    private static long _consentProbeMs;
+    private static bool _consentRunning;
+
+    /// <summary>登录页、锁屏或 UAC 提示正在显示。这些界面都在 Winlogon 安全桌面。</summary>
+    internal static bool IsSecurePromptRunning()
+        => IsLogonUiRunning() || IsConsentUiRunning();
+
+    /// <summary>登录页 / 锁屏欢迎页期间 LogonUI 在跑。点进密码框不会触发 SessionSwitch。</summary>
+    internal static bool IsLogonUiRunning()
+        => ProbeProcess("LogonUI", ref _logonProbeMs, ref _logonRunning);
+
+    /// <summary>UAC 同意框由 consent.exe 画在安全桌面。普通 DXGI 看不到这层窗口。</summary>
+    internal static bool IsConsentUiRunning()
+        => ProbeProcess("consent", ref _consentProbeMs, ref _consentRunning);
+
+    private static bool ProbeProcess(string processName, ref long nextProbeMs, ref bool running)
+    {
+        var now = Environment.TickCount64;
+        if (now < nextProbeMs)
+            return running;
+
+        try
+        {
+            var list = System.Diagnostics.Process.GetProcessesByName(processName);
+            try { running = list.Length > 0; }
+            finally
+            {
+                foreach (var p in list) p.Dispose();
+            }
+        }
+        catch
+        {
+            running = false;
+        }
+
+        nextProbeMs = now + 400;
+        return running;
     }
 
     private static string GetDesktopName(IntPtr desktop)

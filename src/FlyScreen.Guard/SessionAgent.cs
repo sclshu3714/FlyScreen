@@ -41,10 +41,9 @@ internal static class SessionAgent
     internal static uint ActiveConsoleSessionId() => WTSGetActiveConsoleSessionId();
 
     /// <summary>
-    /// 把任意程序拉进活动控制台会话：<b>优先用该会话登录用户的令牌</b>，
-    /// 拿不到（登录前 / 无人登录）再回退服务自身（SYSTEM）令牌。
-    /// 用户令牌下主程序才具备用户态能力（用户剪贴板、用户 DPAPI、用户配置文件），
-    /// 登录后却用 SYSTEM 拉起会表现为「复制文件剪贴板读不到」这类权限类故障。
+    /// 把任意程序拉进活动控制台会话：<b>优先用该会话登录用户的提升令牌</b>。
+    /// 主程序清单是 requireAdministrator，过滤后的用户令牌会 CreateProcess 失败（740）。
+    /// 登录后禁止回退 SYSTEM：SYSTEM 实例没有托盘，随后又会被让位逻辑杀掉，表现为「开启无法启动」。
     /// 登录前控制台会话是登录界面（winlogon/LogonUI），此时无用户令牌，走 SYSTEM；会话未就绪返回 false 由调用方重试。
     /// </summary>
     internal static bool TryLaunchInConsoleSession(string exe, string args, out Process? process)
@@ -57,13 +56,19 @@ internal static class SessionAgent
         if (sessionId == 0xFFFFFFFF)
             return false;
 
-        return TryLaunchUserInSession(exe, args, sessionId, out process)
-               || TryLaunchSystemInSession(exe, args, sessionId, out process);
+        if (TryLaunchUserInSession(exe, args, sessionId, out process))
+            return true;
+
+        // 已登录时主程序必须以当前用户身份起来，不能再用 SYSTEM 顶上。
+        if (FlyScreen.Helpers.ConsoleSessionWatcher.IsSessionLoggedOn(sessionId))
+            return false;
+
+        return TryLaunchSystemInSession(exe, args, sessionId, out process);
     }
 
     /// <summary>
-    /// 用该会话登录用户的令牌拉起：<c>WTSQueryUserToken</c> → <c>DuplicateTokenEx(TokenPrimary)</c> → <c>CreateProcessAsUser</c>。
-    /// 需要 SeTcbPrivilege（LocalSystem 具备）；未登录会话返回 false。
+    /// 用该会话登录用户的令牌拉起。优先 <c>TokenLinkedToken</c>（UAC 提升令牌），
+    /// 否则退回 <c>WTSQueryUserToken</c> 原令牌。需要 SeTcbPrivilege（LocalSystem 具备）；未登录会话返回 false。
     /// </summary>
     private static bool TryLaunchUserInSession(string exe, string args, uint sessionId, out Process? process)
     {
@@ -71,13 +76,36 @@ internal static class SessionAgent
         if (!WTSQueryUserToken(sessionId, out var userToken) || userToken == IntPtr.Zero)
             return false;
 
+        var linked = IntPtr.Zero;
         var primary = IntPtr.Zero;
         try
         {
-            if (!DuplicateTokenEx(userToken, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary))
+            var source = userToken;
+            if (TryGetLinkedToken(userToken, out linked) && linked != IntPtr.Zero)
+                source = linked;
+
+            if (!DuplicateTokenEx(source, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary))
                 return false;
 
-            return CreateProcessInSession(primary, exe, args, out process);
+            if (CreateProcessInSession(primary, exe, args, out process))
+                return true;
+
+            // 提升令牌仍失败时，再试一次原始用户令牌（未开 UAC / 清单未要求提升）
+            if (source != userToken)
+            {
+                if (primary != IntPtr.Zero)
+                {
+                    CloseHandle(primary);
+                    primary = IntPtr.Zero;
+                }
+
+                if (!DuplicateTokenEx(userToken, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary))
+                    return false;
+
+                return CreateProcessInSession(primary, exe, args, out process);
+            }
+
+            return false;
         }
         catch
         {
@@ -86,7 +114,33 @@ internal static class SessionAgent
         finally
         {
             if (primary != IntPtr.Zero) CloseHandle(primary);
+            if (linked != IntPtr.Zero) CloseHandle(linked);
             CloseHandle(userToken);
+        }
+    }
+
+    /// <summary>取 UAC 链接的提升令牌；没有链接令牌时返回 false。</summary>
+    private static bool TryGetLinkedToken(IntPtr token, out IntPtr linked)
+    {
+        linked = IntPtr.Zero;
+        var size = IntPtr.Size;
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (!GetTokenInformation(token, TokenLinkedToken, buffer, size, out _))
+                return false;
+
+            linked = Marshal.ReadIntPtr(buffer);
+            return linked != IntPtr.Zero;
+        }
+        catch
+        {
+            linked = IntPtr.Zero;
+            return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
         }
     }
 
@@ -186,6 +240,7 @@ internal static class SessionAgent
     private const int SecurityImpersonation = 2;
     private const int TokenPrimary = 1;
     private const int TokenSessionIdClass = 12;
+    private const int TokenLinkedToken = 19;
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private const uint CreateNewProcessGroup = 0x00000200;
     private const uint CreateNoWindow = 0x08000000;
@@ -211,6 +266,14 @@ internal static class SessionAgent
         int tokenInformationClass,
         ref uint tokenInformation,
         int tokenInformationLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(
+        IntPtr tokenHandle,
+        int tokenInformationClass,
+        IntPtr tokenInformation,
+        int tokenInformationLength,
+        out int returnLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);

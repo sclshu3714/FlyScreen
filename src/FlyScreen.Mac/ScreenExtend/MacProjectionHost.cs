@@ -1,4 +1,5 @@
 using FlyScreen.H264;
+using FlyScreen.Mac.Helpers;
 using FlyScreen.Mac.Input;
 using FlyScreen.Mac.Native;
 using FlyScreen.Services.Input;
@@ -209,11 +210,13 @@ public sealed class MacProjectionHost : IDisposable
 
         _ = Task.Run(async () =>
         {
+            MacScreenLock.TryWakeDisplay();
             while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
             {
                 var display = ResolveCaptureDisplay();
                 if (display == null)
                 {
+                    MacScreenLock.TryWakeDisplay();
                     try { await Task.Delay(200, token).ConfigureAwait(false); }
                     catch (OperationCanceledException) { break; }
                     continue;

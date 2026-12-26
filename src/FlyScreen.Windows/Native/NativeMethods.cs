@@ -530,6 +530,8 @@ public static class NativeMethods
     public static extern bool DeleteDC(IntPtr hdc);
 
     public const int SRCCOPY = 0x00CC0020;
+    /// <summary>连分层窗口一起抓；锁屏欢迎页 / 屏保常用分层表面。</summary>
+    public const int CaptureBlt = 0x40000000;
     public const int CURSOR_SHOWING = 0x00000001;
     public const int DI_NORMAL = 0x0003;
     public const int SM_CXCURSOR = 13;

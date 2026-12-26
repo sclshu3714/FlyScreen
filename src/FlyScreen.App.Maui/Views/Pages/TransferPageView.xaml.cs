@@ -1040,11 +1040,7 @@ public partial class TransferPageView : Grid
     {
         var slots = Host!.PageBasic.Slots.Select(s => s.Name?.Trim() ?? "").ToList();
         var ids = Host!.PageBasic.Slots.Select(s => (s.DeviceId ?? "").Trim()).ToList();
-        while (slots.Count < 4) slots.Add("");
-        while (ids.Count < slots.Count) ids.Add("");
-        Host!._host.Settings.MachineSlots = slots;
-        Host!._host.Settings.MachineSlotIds = ids;
-        Host!._host.Settings.EnsureLocalMachineSlot();
+        Host!._host.Settings.ReplaceLayoutSlots(slots, ids);
         Host!._host.Settings.Save();
     }
 

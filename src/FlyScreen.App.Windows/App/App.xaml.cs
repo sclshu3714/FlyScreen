@@ -63,6 +63,16 @@ public partial class App : System.Windows.Application
 
         AppHost.EnsureCreated();
 
+        // 预登录实例可能走不到 OnLoaded。锁屏助手必须在连网前就绪，否则登录页远程控制接不上。
+        try
+        {
+            FlyScreen.LockInput.LockScreenInputHost.ConnectionsBroadcastPeerInfo =
+                () => AppHost.Instance.Connections.BroadcastLocalPeerInfoAsync();
+            FlyScreen.LockInput.LockScreenInputHost.InitializeFromSettings(
+                AppHost.Instance.Settings.LockScreenInputHelper);
+        }
+        catch { /* 助手失败不挡启动 */ }
+
         // 提前在后台起纯网络（防火墙规则 + TCP 监听 + UDP 发现），不等主窗 Loaded：
         // 登录前由守护拉起的预登录实例，窗口加载链路可能不走 OnLoaded，网络必须此时就起来；
         // 幂等，OnLoaded 再次进入 StartAsync 不会重复 Stop+Start。

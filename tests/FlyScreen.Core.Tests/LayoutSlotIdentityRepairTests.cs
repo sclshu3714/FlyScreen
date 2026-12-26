@@ -80,4 +80,70 @@ public sealed class LayoutSlotIdentityRepairTests
         Assert.True(PeerId.IsDeviceKey(DeviceKey));
         Assert.Equal(DeviceId, PeerId.DeviceIdOf(DeviceKey));
     }
+
+    [Fact]
+    public void EnsureSlotIdentity_clears_local_id_copied_onto_remote_slot()
+    {
+        LocalPeerIdentity.SetMachineNameOverride("WUXUEZHI");
+        LocalPeerIdentity.SetDeviceId(DeviceId);
+        try
+        {
+            var settings = new AppSettings
+            {
+                RelayDeviceId = DeviceId,
+                MachineNameOverride = "WUXUEZHI",
+                MachineSlots = ["Mi 10", "SCLSHU", "WUXUEZHI", ""],
+                MachineSlotIds = ["dev:cbabfbf11a2541e8a98cbfa58aef5eea", DeviceKey, DeviceKey, ""]
+            };
+
+            Assert.True(settings.EnsureSlotIdentity());
+            Assert.Equal("dev:cbabfbf11a2541e8a98cbfa58aef5eea", settings.MachineSlotIds[0]);
+            Assert.Equal("", settings.MachineSlotIds[1]);
+            Assert.Equal(DeviceKey, settings.MachineSlotIds[2]);
+            Assert.Equal("SCLSHU", settings.SlotPeerId(1));
+            Assert.Equal(2, settings.FindSlotIndex(DeviceKey));
+        }
+        finally
+        {
+            LocalPeerIdentity.SetMachineNameOverride(null);
+            LocalPeerIdentity.SetDeviceId(null);
+        }
+    }
+
+    [Fact]
+    public void ReplaceLayoutSlots_keeps_peer_ids_when_names_swap()
+    {
+        LocalPeerIdentity.SetMachineNameOverride("WUXUEZHI");
+        LocalPeerIdentity.SetDeviceId(DeviceId);
+        try
+        {
+            var settings = new AppSettings
+            {
+                RelayDeviceId = DeviceId,
+                MachineNameOverride = "WUXUEZHI",
+                MachineSlots = ["Mi 10", "WUXUEZHI", "SCLSHU", ""],
+                MachineSlotIds =
+                [
+                    "dev:cbabfbf11a2541e8a98cbfa58aef5eea",
+                    DeviceKey,
+                    "dev:27dc1df5c56342ad89ad370a5684161b",
+                    ""
+                ]
+            };
+
+            settings.ReplaceLayoutSlots(
+                ["Mi 10", "SCLSHU", "WUXUEZHI", ""],
+                ["dev:cbabfbf11a2541e8a98cbfa58aef5eea", "dev:27dc1df5c56342ad89ad370a5684161b", "", ""]);
+
+            Assert.Equal(["Mi 10", "SCLSHU", "WUXUEZHI", ""], settings.MachineSlots);
+            Assert.Equal("dev:cbabfbf11a2541e8a98cbfa58aef5eea", settings.MachineSlotIds[0]);
+            Assert.Equal("dev:27dc1df5c56342ad89ad370a5684161b", settings.MachineSlotIds[1]);
+            Assert.Equal(DeviceKey, settings.MachineSlotIds[2]);
+        }
+        finally
+        {
+            LocalPeerIdentity.SetMachineNameOverride(null);
+            LocalPeerIdentity.SetDeviceId(null);
+        }
+    }
 }

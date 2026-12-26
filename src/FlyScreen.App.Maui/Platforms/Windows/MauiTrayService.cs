@@ -43,6 +43,10 @@ public sealed class MauiTrayService : IDisposable
     private Func<bool>? _lockTurnOffDisplay;
     private Action<bool>? _onLockTurnOffDisplayChanged;
     private bool _added;
+    private uint _taskbarCreatedMsg;
+    private Thread? _pumpThread;
+    private int _pumpNativeTid;
+    private readonly ManualResetEventSlim _pumpReady = new(false);
 
     public void Ensure(
         Action show,
@@ -82,7 +86,7 @@ public sealed class MauiTrayService : IDisposable
         _onLockTurnOffDisplayChanged = onLockTurnOffDisplayChanged;
         if (_hwnd != IntPtr.Zero) return;
 
-        _proc = WndProcImpl;
+        _proc ??= WndProcImpl;
         var wc = new WndClassEx
         {
             cbSize = (uint)Marshal.SizeOf<WndClassEx>(),
@@ -91,6 +95,7 @@ public sealed class MauiTrayService : IDisposable
             lpszClassName = "FlyScreenMauiTray"
         };
         RegisterClassEx(ref wc);
+        _taskbarCreatedMsg = RegisterWindowMessage("TaskbarCreated");
         _hwnd = CreateWindowEx(0, "FlyScreenMauiTray", "FlyScreenTray", 0,
             0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, wc.hInstance, IntPtr.Zero);
 
@@ -100,9 +105,7 @@ public sealed class MauiTrayService : IDisposable
         else
             _ownIcon = true;
 
-        var data = BuildData(Loc.T("Tray.Tip"));
-        Shell_NotifyIcon(NimAdd, ref data);
-        _added = true;
+        AddNotifyIcon();
     }
 
     /// <summary>
@@ -114,25 +117,105 @@ public sealed class MauiTrayService : IDisposable
         if (_hwnd == IntPtr.Zero)
             return;
 
-        if (_added)
-        {
-            var del = BuildData("");
-            Shell_NotifyIcon(NimDelete, ref del);
-            _added = false;
-        }
+        RemoveNotifyIcon();
+        AddNotifyIcon();
+    }
 
-        var data = BuildData(Loc.T("Tray.Tip"));
-        _added = Shell_NotifyIcon(NimAdd, ref data);
+    /// <summary>
+    /// 登录后把托盘窗口挪到用户桌面线程。旧窗口若建在登录界面桌面上，只 Refresh 不会出现在用户任务栏。
+    /// </summary>
+    public void RecreateOnInteractiveDesktop()
+    {
+        if (_show == null)
+            return;
+
+        StopPump();
+        DestroyTrayWindow();
+
+        _pumpReady.Reset();
+        var thread = new Thread(PumpMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Maui.TrayDesktop"
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        _pumpThread = thread;
+        thread.Start();
+        _pumpReady.Wait(3000);
     }
 
     public void Dispose()
     {
-        if (_added && _hwnd != IntPtr.Zero)
+        StopPump();
+        DestroyTrayWindow();
+        _pumpReady.Dispose();
+    }
+
+    private void PumpMain()
+    {
+        InteractiveDesktop.TryAttachCurrentThreadToInput();
+        _pumpNativeTid = (int)GetCurrentThreadId();
+        try
         {
-            var data = BuildData("");
-            Shell_NotifyIcon(NimDelete, ref data);
-            _added = false;
+            Ensure(
+                _show!,
+                _reconnect ?? (() => { }),
+                _project ?? (() => { }),
+                _about ?? (() => { }),
+                _exit ?? (() => { }),
+                _projectPhase,
+                _switchMachines,
+                _switchDisable,
+                _toolShortcuts,
+                _lockMachines,
+                _lockAll,
+                _unlockMachines,
+                _unlockAll,
+                _shutdownMachines,
+                _shutdownAll,
+                _lockTurnOffDisplay,
+                _onLockTurnOffDisplayChanged);
+            PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
+            _pumpReady.Set();
+
+            while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+            {
+                TranslateMessage(ref msg);
+                DispatchMessage(ref msg);
+            }
         }
+        catch
+        {
+            _pumpReady.Set();
+        }
+        finally
+        {
+            DestroyTrayWindow();
+            _pumpNativeTid = 0;
+        }
+    }
+
+    private void StopPump()
+    {
+        var tid = _pumpNativeTid;
+        var thread = _pumpThread;
+        _pumpThread = null;
+        if (tid != 0)
+        {
+            try { PostThreadMessage(tid, 0x0012, IntPtr.Zero, IntPtr.Zero); } catch { /* WM_QUIT */ }
+        }
+
+        if (thread != null && thread.IsAlive && !thread.Join(1500))
+        {
+            // 泵线程未退出时仍继续拆旧窗口，避免登录后托盘一直挂在旧桌面
+        }
+
+        _pumpNativeTid = 0;
+    }
+
+    private void DestroyTrayWindow()
+    {
+        RemoveNotifyIcon();
 
         if (_ownIcon && _icon != IntPtr.Zero)
         {
@@ -146,6 +229,26 @@ public sealed class MauiTrayService : IDisposable
             DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }
+    }
+
+    private void AddNotifyIcon()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        var data = BuildData(Loc.T("Tray.Tip"));
+        _added = Shell_NotifyIcon(NimAdd, ref data);
+    }
+
+    private void RemoveNotifyIcon()
+    {
+        if (!_added || _hwnd == IntPtr.Zero)
+        {
+            _added = false;
+            return;
+        }
+
+        var data = BuildData("");
+        Shell_NotifyIcon(NimDelete, ref data);
+        _added = false;
     }
 
     private static IntPtr LoadAppIcon()
@@ -245,6 +348,12 @@ public sealed class MauiTrayService : IDisposable
 
     private IntPtr WndProcImpl(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
+        {
+            AddNotifyIcon();
+            return IntPtr.Zero;
+        }
+
         if (msg == CallbackMsg)
         {
             var mouse = lParam.ToInt32() & 0xFFFF;
@@ -307,4 +416,37 @@ public sealed class MauiTrayService : IDisposable
     private static extern IntPtr GetModuleHandle(string? lpModuleName);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern bool Shell_NotifyIcon(uint dwMessage, ref NotifyIconData lpData);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessage(string lpString);
+
+    [DllImport("user32.dll")]
+    private static extern bool PeekMessage(out NativeMsg lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+
+    [DllImport("user32.dll")]
+    private static extern int GetMessage(out NativeMsg lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    private static extern bool TranslateMessage(ref NativeMsg lpMsg);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr DispatchMessage(ref NativeMsg lpMsg);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostThreadMessage(int idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMsg
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
 }

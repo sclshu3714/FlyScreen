@@ -1051,6 +1051,29 @@ public sealed class DiscoveryService : IAsyncDisposable
     /// 找一个可被接管的「无身份」同名旧条目（没有设备 Id）。
     /// MAC 明确不同（双方都报了且无交集）时判定为另一台机器，不接管。
     /// </summary>
+    /// <summary>同名且地址相同的已有条目视为同一台设备，避免 DeviceId / MAC 键不一致时拆成两行。</summary>
+    private DiscoveredPeer? FindSameEndpointPeer(
+        string machineName,
+        string ip,
+        string observedIp,
+        IReadOnlyList<string> macs)
+    {
+        if (string.IsNullOrWhiteSpace(machineName)) return null;
+        foreach (var p in _peers.Values)
+        {
+            if (!string.Equals(p.MachineName, machineName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (macs.Count > 0 && p.Macs is { Count: > 0 }
+                && p.Macs.Intersect(macs, StringComparer.OrdinalIgnoreCase).Any())
+                return p;
+            if (PeerPathMatches(p.Ip, p.ObservedIp, ip, observedIp)
+                || PeerPathMatches(p.AlternateIp, p.AlternateObservedIp, ip, observedIp))
+                return p;
+        }
+
+        return null;
+    }
+
     private DiscoveredPeer? FindAdoptableLegacyPeer(string machineName, IReadOnlyList<string> macs)
     {
         if (string.IsNullOrWhiteSpace(machineName)) return null;
@@ -1098,6 +1121,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                 // 身份信息刚齐全（旧端开始发设备 Id / MAC）：接管同名的旧「无身份」条目，
                 // 否则同名两台里会多出一条永不刷新的副行。
                 existing = FindAdoptableLegacyPeer(machineName, macList);
+                // 同一台机器的局域网宣告和服务快照可能分别带 DeviceId / MAC，键对不上就会拆成两行。
+                existing ??= FindSameEndpointPeer(machineName, ip, nextObserved, macList);
                 if (existing is not null)
                 {
                     var oldKey = _peers.FirstOrDefault(kv => ReferenceEquals(kv.Value, existing)).Key;

@@ -434,7 +434,21 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         _listener = new TcpListener(localEp);
         _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        _listener.Start();
+        try
+        {
+            _listener.Start();
+        }
+        catch (SocketException ex)
+        {
+            try { _listener.Stop(); } catch { /* ignore */ }
+            _listener = null;
+            // 端口被占时仍继续 UDP 发现，避免主程序“看起来没起来”、对端设备管理空白。
+            try
+            {
+                AppLog.Error($"TCP {_settings.TcpPort} 监听失败（{ex.SocketErrorCode}）：{ex.Message}");
+            }
+            catch { /* ignore */ }
+        }
 
         _discovery.AnnounceTcpPort = _settings.TcpPort;
         // TCP：自动时保持 _bindIp=0.0.0.0（出站不绑死 LAN，Tailscale 才能通）。
@@ -495,9 +509,16 @@ public sealed class ConnectionManager : IAsyncDisposable
             try { await MaintainLoopAsync(ct).ConfigureAwait(false); }
             catch { /* MaintainLoop 内已处理 */ }
         });
-        StatusMessage?.Invoke(listenAny
-            ? Helpers.Localization.Loc.T("Status.ListeningAll", _settings.TcpPort)
-            : Helpers.Localization.Loc.T("Status.ListeningBound", _bindIp, _settings.TcpPort));
+        if (_listener != null)
+        {
+            StatusMessage?.Invoke(listenAny
+                ? Helpers.Localization.Loc.T("Status.ListeningAll", _settings.TcpPort)
+                : Helpers.Localization.Loc.T("Status.ListeningBound", _bindIp, _settings.TcpPort));
+        }
+        else
+        {
+            StatusMessage?.Invoke($"TCP {_settings.TcpPort} 监听失败，局域网发现仍继续");
+        }
 
         RelayHub.AttachSettings(_settings);
         RelayHub.SetLocalAcceptDial(DialLocalListenerAsync);
@@ -699,7 +720,12 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (index >= 0)
         {
             var slotId = PeerId.DeviceIdOf(_settings.SlotPeerId(index));
-            if (slotId.Length > 0) return slotId;
+            var localId = (_settings.RelayDeviceId ?? "").Trim();
+            // 对端格若误绑本机 Id，绝不能按这个 Id 去建链，否则会先连到「自己」再合并
+            if (slotId.Length > 0
+                && (localId.Length == 0
+                    || !string.Equals(slotId, localId, StringComparison.OrdinalIgnoreCase)))
+                return slotId;
         }
 
         var peer = _discovery.GetPeers().FirstOrDefault(p =>

@@ -159,6 +159,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
         // 须在 AttachSharedDevices / Bundled 探测打日志之前，否则会按默认 zh-CN 写入
         FlyScreen.Helpers.Localization.Loc.SetCulture(Settings.UiLanguage);
         Settings.EnsureLocalMachineSlot();
+        Settings.Save();
         Connections = new ConnectionManager(Settings);
         ProgramShareService.Attach(Connections);
         FlyScreen.Services.Tools.ToolService.Instance.AttachSharedDevices(Connections, Settings);

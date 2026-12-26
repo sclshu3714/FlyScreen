@@ -289,7 +289,15 @@ public static class DeviceInventoryBuilder
             var twinMacs = peer.Macs is { Count: > 0 } pm ? [.. pm] : new List<string>();
             var twinDeviceId = (peer.DeviceId ?? "").Trim().ToLowerInvariant();
 
-            var twinStatus = "在线 · 同名设备";
+            var twinHost = AddressHost(twinAddress);
+            // 同名且地址相同的重复发现不另起一行；地址不同才是另一台当前设备。
+            if (twinHost.Length > 0 && list.Any(i =>
+                    !i.IsLocalMachine
+                    && string.Equals(DisplayNameKey(i), peerName, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(AddressHost(i.Address), twinHost, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            var twinStatus = "在线";
             if (twinMacs.Count > 0) twinStatus += $" · MAC {twinMacs[0]}";
             else if (twinDeviceId.Length >= 8) twinStatus += $" · ID {twinDeviceId[..8]}";
 
@@ -544,11 +552,125 @@ public static class DeviceInventoryBuilder
             });
         }
 
-        ApplyNameHints(list);
-        var merged = ledger is null ? list : ledger.MergeInto(list);
+        // 同一台设备只留一行：局域网优先于远程，远程优先于服务。
+        var collapsed = CollapseSameDevice(list);
+        ApplyNameHints(collapsed);
+        var merged = ledger is null ? collapsed : ledger.MergeInto(collapsed);
+        merged = CollapseSameDevice(merged);
         // 台账会补进离线行：合并后再算一次，实时行与历史行同名也要能靠小字区分
         ApplyNameHints(merged);
         return merged;
+    }
+
+    /// <summary>
+    /// 同一台设备因发现键不一致被拆成多行时，只保留通路更好的那一行。
+    /// 判定：设备 Id 相同、MAC 相交、或同名且地址主机相同。本地优先于远程，远程优先于服务。
+    /// </summary>
+    private static List<DeviceInventoryItem> CollapseSameDevice(List<DeviceInventoryItem> list)
+    {
+        if (list.Count <= 1) return list;
+
+        var kept = new List<DeviceInventoryItem>(list.Count);
+        foreach (var item in list)
+        {
+            var hit = -1;
+            for (var i = 0; i < kept.Count; i++)
+            {
+                if (IsSameDevice(kept[i], item))
+                {
+                    hit = i;
+                    break;
+                }
+            }
+
+            if (hit < 0)
+            {
+                kept.Add(item);
+                continue;
+            }
+
+            if (PreferDeviceRow(item, kept[hit]))
+                kept[hit] = item;
+        }
+
+        return kept;
+    }
+
+    private static bool IsSameDevice(DeviceInventoryItem a, DeviceInventoryItem b)
+    {
+        if (a.IsLocalMachine || b.IsLocalMachine)
+            return a.IsLocalMachine && b.IsLocalMachine;
+
+        // 历史行留给「历史设备」，不和当前发现行并掉
+        if (a.IsHistorical != b.IsHistorical)
+            return false;
+        // 历史页仍按设备 Id 区分同名机器；设备管理的实时行才按同名同地址收成一台
+        if (a.IsHistorical && b.IsHistorical)
+        {
+            var hidA = (a.DeviceId ?? "").Trim();
+            var hidB = (b.DeviceId ?? "").Trim();
+            if (hidA.Length > 0 && hidB.Length > 0)
+                return string.Equals(hidA, hidB, StringComparison.OrdinalIgnoreCase);
+            return MacsOverlap(a.Macs, b.Macs);
+        }
+
+        var idA = (a.DeviceId ?? "").Trim();
+        var idB = (b.DeviceId ?? "").Trim();
+        if (idA.Length > 0 && idB.Length > 0
+            && string.Equals(idA, idB, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (MacsOverlap(a.Macs, b.Macs))
+            return true;
+
+        var nameA = DisplayNameKey(a);
+        var nameB = DisplayNameKey(b);
+        if (nameA.Length == 0 || !string.Equals(nameA, nameB, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var hostA = AddressHost(a.Address);
+        var hostB = AddressHost(b.Address);
+        // 同名且当前地址相同：就是设备管理里看到的重复行，合成一台。
+        if (hostA.Length > 0 && hostB.Length > 0)
+            return string.Equals(hostA, hostB, StringComparison.OrdinalIgnoreCase);
+
+        // 同名且至少一边还没有设备 Id：按同一台当前设备合并
+        return idA.Length == 0 || idB.Length == 0;
+    }
+
+    private static bool PreferDeviceRow(DeviceInventoryItem candidate, DeviceInventoryItem current)
+    {
+        var kindCmp = KindRank(candidate.Kind).CompareTo(KindRank(current.Kind));
+        if (kindCmp != 0) return kindCmp < 0;
+        if (candidate.IsOnline != current.IsOnline) return candidate.IsOnline;
+        var candHost = AddressHost(candidate.Address).Length > 0;
+        var curHost = AddressHost(current.Address).Length > 0;
+        if (candHost != curHost) return candHost;
+        return (candidate.DeviceId ?? "").Length > (current.DeviceId ?? "").Length;
+    }
+
+    private static int KindRank(int kind)
+        => kind switch
+        {
+            DeviceInventoryItem.KindLocal => 0,
+            DeviceInventoryItem.KindRemote => 1,
+            DeviceInventoryItem.KindService => 2,
+            _ => 3
+        };
+
+    private static string DisplayNameKey(DeviceInventoryItem item)
+    {
+        var name = (item.Name ?? "").Trim();
+        const string localSuffix = "（本机）";
+        if (name.EndsWith(localSuffix, StringComparison.Ordinal))
+            name = name[..^localSuffix.Length];
+        return name;
+    }
+
+    private static bool MacsOverlap(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
+    {
+        if (a is not { Count: > 0 } || b is not { Count: > 0 }) return false;
+        return a.Intersect(b, StringComparer.OrdinalIgnoreCase).Any();
     }
 
     /// <summary>

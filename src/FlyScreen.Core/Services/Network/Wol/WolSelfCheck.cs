@@ -311,7 +311,9 @@ public static class WolSelfCheck
                 Fixable: !anyArmed && anyProgrammable,
                 Guide: anyArmed
                     ? null
-                    : Helpers.Localization.Loc.T("Help.Wol.Guide.WakeArmed", nicLabel)));
+                    : anyProgrammable
+                        ? Helpers.Localization.Loc.T("Help.Wol.Guide.WakeArmed", nicLabel)
+                        : Helpers.Localization.Loc.T("Help.Wol.Guide.WakeArmedUnsupported", nicLabel)));
         }
 
         // —— 快速启动（会跳过网卡初始化，是 WOL 最常见的失败原因） ——

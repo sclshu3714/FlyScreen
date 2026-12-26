@@ -1554,9 +1554,9 @@ public partial class MainWindow : Window
             switchedOntoWallpaperTheme: !DesktopThemeService.SupportsWallpaper(prevTheme)
                 && DesktopThemeService.SupportsWallpaper(s.UiTheme));
 
-        s.MachineSlots = _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList();
-        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
-        s.EnsureLocalMachineSlot();
+        s.ReplaceLayoutSlots(
+            _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList(),
+            _slots.Select(x => x.Enabled ? (x.DeviceId ?? "").Trim() : "").ToList());
 
         // 差异检测必须放在所有字段写入之后，否则本页改动会被判成「无变化」
         var change = snapshot.Diff(s);
@@ -3938,11 +3938,7 @@ public partial class MainWindow : Window
         var ids = _slots
             .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : (x.DeviceId ?? "").Trim())
             .ToList();
-        while (names.Count < 4) names.Add("");
-        while (ids.Count < names.Count) ids.Add("");
-        s.MachineSlots = names;
-        s.MachineSlotIds = ids;
-        s.EnsureLocalMachineSlot();
+        s.ReplaceLayoutSlots(names, ids);
         s.Save();
         SyncSlotLocalFlags();
     }

@@ -75,6 +75,7 @@ public sealed class AppHost : IAsyncDisposable
         // 须在 AttachSharedDevices / Bundled 探测打日志之前，否则会按默认 zh-CN 写入
         FlyScreen.Helpers.Localization.Loc.SetCulture(Settings.UiLanguage);
         Settings.EnsureLocalMachineSlot();
+        Settings.Save();
         Connections = new ConnectionManager(Settings);
         ProgramShareService.Attach(Connections);
         FlyScreen.Services.Tools.ToolService.Instance.AttachExecutableIconExtractor(
@@ -990,9 +991,15 @@ public sealed class AppHost : IAsyncDisposable
                && string.Equals(name, env, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>登录前会话宿主让位：不写主动退出，以便随后拉起用户主程序。</summary>
+    public bool SkipDisarmOnDispose { get; set; }
+
     public async ValueTask DisposeAsync()
     {
-        try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+        if (!SkipDisarmOnDispose)
+        {
+            try { FlyScreen.LockInput.LockScreenInputHost.DisarmAppWatch(); } catch { /* ignore */ }
+        }
         try { ProgramService.Instance.Runner.StopAllForShutdown(); }
         catch { /* ignore */ }
         try { await StopProjectionAsync().ConfigureAwait(false); }

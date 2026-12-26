@@ -219,8 +219,103 @@ public static class SecureDesktopInjector
         => !string.IsNullOrWhiteSpace(name)
            && !name.Equals("Default", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>系统屏保正在前台。会话助手在交互会话内，才能看到 Screen-saver 桌面。</summary>
+    public static bool IsScreenSaverRunning()
+    {
+        try
+        {
+            var running = 0;
+            return SystemParametersInfo(SpiGetScreenSaverRunning, 0, ref running, 0) && running != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>把当前线程切到指定桌面。抓屏超时线程与助手抓屏线程共用。</summary>
+    public static bool TryAttachCurrentThreadToDesktop(string? desktopName)
+    {
+        if (string.IsNullOrWhiteSpace(desktopName))
+            return false;
+
+        var desktop = OpenDesktopW(desktopName, 0, false, DesktopGenericAll);
+        if (desktop == IntPtr.Zero)
+            return false;
+
+        try
+        {
+            if (!SetThreadDesktop(desktop))
+                return false;
+            _attachedDesktopName = QueryDesktopName(desktop);
+            _attachedCheckTick = Environment.TickCount64;
+            return true;
+        }
+        finally
+        {
+            try { CloseDesktop(desktop); } catch { /* ignore */ }
+        }
+    }
+
+    /// <summary>
+    /// UAC / 登录页期间输入桌面是 Winlogon。屏保在 Screen-saver。
+    /// OpenInputDesktop 失败或仍停在 Default 时，按当前前台切过去再抓屏。
+    /// </summary>
+    public static void EnsureSecureDesktopAttached()
+    {
+        if (IsScreenSaverRunning())
+        {
+            var saver = QueryCurrentDesktopName();
+            if (string.Equals(saver, "Screen-saver", StringComparison.OrdinalIgnoreCase)
+                || TryAttachCurrentThreadToDesktop("Screen-saver"))
+                return;
+        }
+
+        var current = QueryCurrentDesktopName();
+        if (IsSecureDesktopName(current))
+            return;
+
+        var desktop = OpenInputDesktop(0, false, DesktopGenericAll);
+        var openedName = desktop == IntPtr.Zero ? null : QueryDesktopName(desktop);
+        // OpenInputDesktop 成功但名字仍是 Default：UAC 同意框不在这张桌面上，必须改开 Winlogon。
+        if (desktop == IntPtr.Zero || !IsSecureDesktopName(openedName))
+        {
+            if (desktop != IntPtr.Zero)
+            {
+                try { CloseDesktop(desktop); } catch { /* ignore */ }
+            }
+
+            desktop = IsScreenSaverRunning()
+                ? OpenDesktopW("Screen-saver", 0, false, DesktopGenericAll)
+                : IntPtr.Zero;
+            if (desktop == IntPtr.Zero)
+                desktop = OpenDesktopW("Winlogon", 0, false, DesktopGenericAll);
+        }
+
+        if (desktop == IntPtr.Zero)
+            return;
+
+        try
+        {
+            var name = QueryDesktopName(desktop);
+            if (SetThreadDesktop(desktop))
+            {
+                _attachedDesktopName = name;
+                _attachedCheckTick = Environment.TickCount64;
+            }
+        }
+        finally
+        {
+            try { CloseDesktop(desktop); } catch { /* ignore */ }
+        }
+    }
+
     private const uint DesktopGenericAll = 0x10000000;
     private const int UoiName = 2;
+    private const uint SpiGetScreenSaverRunning = 0x0072;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref int pvParam, uint fWinIni);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr OpenInputDesktop(uint dwFlags, bool fInherit, uint dwDesiredAccess);

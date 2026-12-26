@@ -17,16 +17,59 @@ public static class LockScreenInputHost
 
         if (enabledInSettings)
         {
-            var ok = LockScreenInputServiceControl.SetCapability(true);
-            var running = LockScreenInputServiceControl.IsServiceRunning();
-            LockScreenInputBridge.HelperEnabled = ok && running;
-            LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, LockScreenInputBridge.HelperEnabled);
+            ApplyHelperEnabled(tryStart: true);
+            if (!LockScreenInputBridge.HelperEnabled)
+                StartHelperRetry();
             return;
         }
 
         _ = LockScreenInputServiceControl.SetCapability(false);
         LockScreenInputBridge.HelperEnabled = false;
         LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, false);
+        BroadcastCaps();
+    }
+
+    /// <summary>
+    /// 安装收尾会先起主程序、后起守护。启动当下服务可能还没起来，
+    /// 若不重试，锁屏键鼠不会交给助手，登录页远程控制会失效。
+    /// </summary>
+    private static void ApplyHelperEnabled(bool tryStart)
+    {
+        var ok = tryStart && LockScreenInputServiceControl.SetCapability(true);
+        var running = LockScreenInputServiceControl.IsServiceRunning();
+        LockScreenInputBridge.HelperEnabled = ok && running;
+        LocalPeerIdentity.SetFeatureCap(PeerCaps.LockScreenInput, LockScreenInputBridge.HelperEnabled);
+        BroadcastCaps();
+    }
+
+    private static int _retrying;
+
+    private static void StartHelperRetry()
+    {
+        if (Interlocked.Exchange(ref _retrying, 1) != 0)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                for (var i = 0; i < 20 && !LockScreenInputBridge.HelperEnabled; i++)
+                {
+                    await Task.Delay(1000).ConfigureAwait(false);
+                    try { _ = LockScreenInputServiceControl.EnsureInstalled(); } catch { /* ignore */ }
+                    ApplyHelperEnabled(tryStart: true);
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _retrying, 0);
+            }
+        });
+    }
+
+    private static void BroadcastCaps()
+    {
+        try { _ = ConnectionsBroadcastPeerInfo?.Invoke(); } catch { /* ignore */ }
     }
 
     /// <summary>

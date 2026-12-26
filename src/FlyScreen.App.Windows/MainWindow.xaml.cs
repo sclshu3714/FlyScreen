@@ -82,6 +82,8 @@ public partial class MainWindow : FluentWindow
     private SettingsSnapshot? _settingsBaseline;
     private WinForms.NotifyIcon? _tray;
     private System.Drawing.Icon? _trayIcon;
+    private FlyScreen.Tray.InteractiveDesktopTrayHost? _desktopTray;
+    private DispatcherTimer? _trayAfterLogonRetry;
     private System.Windows.Point _dragStart;
     private MachineSlot? _dragSlot;
     private FrameworkElement? _dragContainer;
@@ -146,6 +148,8 @@ public partial class MainWindow : FluentWindow
             WindowState = WindowState.Minimized;
         }
         Loaded += OnLoaded;
+        // 登录前实例可能走不到 OnLoaded。让位必须在构造时就登记，否则登录后仍是 SYSTEM 进程、没有托盘。
+        EnsurePrelogonHandoff();
         Closing += OnClosing;
         SourceInitialized += (_, _) =>
         {
@@ -550,9 +554,9 @@ public partial class MainWindow : FluentWindow
             switchedOntoWallpaperTheme: !ThemeService.SupportsWallpaper(prevTheme)
                 && ThemeService.SupportsWallpaper(s.UiTheme));
 
-        s.MachineSlots = _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList();
-        while (s.MachineSlots.Count < 4) s.MachineSlots.Add("");
-        s.EnsureLocalMachineSlot();
+        s.ReplaceLayoutSlots(
+            _slots.Select(x => x.Enabled ? x.Name.Trim() : "").ToList(),
+            _slots.Select(x => x.Enabled ? (x.DeviceId ?? "").Trim() : "").ToList());
 
         // 差异检测：只在真正变化时重刷外观/本地化，避免每次「应用」都整窗重排 + 全量重建控件
         // 注意必须放在所有字段写入之后，否则本页改动会被判成「无变化」
@@ -606,7 +610,7 @@ public partial class MainWindow : FluentWindow
                 : $"关闭开机自启失败{reason}";
         }
         else if (wantAutoStart)
-            StatusText.Text = "已启用：开机由玄鸟·守护启动（登录前在线），登录后切换为你自己的实例";
+            StatusText.Text = "已启用：登录前可远程连接，登录后启动用户主程序";
     }
     private void ReloadEndpointListFromSettings()
     {
@@ -1596,6 +1600,12 @@ internal async void ToolsImport_Click(object sender, RoutedEventArgs e)
 
     private void DisposeTray()
     {
+        try { _trayAfterLogonRetry?.Stop(); } catch { /* ignore */ }
+        _trayAfterLogonRetry = null;
+
+        try { _desktopTray?.Dispose(); } catch { /* ignore */ }
+        _desktopTray = null;
+
         if (_tray != null)
         {
             _tray.Visible = false;
@@ -4252,11 +4262,7 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
         var ids = _slots
             .Select(x => string.IsNullOrWhiteSpace(x.Name) ? "" : (x.DeviceId ?? "").Trim())
             .ToList();
-        while (names.Count < 4) names.Add("");
-        while (ids.Count < names.Count) ids.Add("");
-        s.MachineSlots = names;
-        s.MachineSlotIds = ids;
-        s.EnsureLocalMachineSlot();
+        s.ReplaceLayoutSlots(names, ids);
         s.Save();
         SyncSlotLocalFlags();
     }
@@ -4602,11 +4608,6 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
             Hide();
         }
 
-        // 登录前（守护在登录界面阶段拉起）就已经在跑：登录后不换进程、不重连，
-        // 只需要把托盘挂到用户桌面上
-        if (!ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
-            ConsoleSessionWatcher.WhenLoggedOn(() => Dispatcher.BeginInvoke(new Action(RebuildTrayAfterLogon)));
-
         if (_host.Settings.CheckUpdatesOnStartup)
             _ = CheckUpdatesOnStartupQuietAsync();
 
@@ -4661,9 +4662,44 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
         Activate();
     }
 
+    private int _prelogonHandoffArmed;
+
+    /// <summary>登录前让位只登记一次。构造阶段就要挂上，不能等 OnLoaded。</summary>
+    private void EnsurePrelogonHandoff()
+    {
+        if (Interlocked.Exchange(ref _prelogonHandoffArmed, 1) != 0)
+            return;
+
+        if (AutoStartHelper.IsPrelogonLaunch(Environment.GetCommandLineArgs()))
+        {
+            ConsoleSessionWatcher.WhenLoggedOn(() => Dispatcher.BeginInvoke(new Action(() => _ = YieldPrelogonToUserAppAsync())));
+            return;
+        }
+
+        if (!ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
+            ConsoleSessionWatcher.WhenLoggedOn(() => Dispatcher.BeginInvoke(new Action(RebuildTrayAfterLogon)));
+    }
+
+    /// <summary>登录前会话宿主退出，把座位让给随后启动的用户主程序。</summary>
+    private async Task YieldPrelogonToUserAppAsync()
+    {
+        try
+        {
+            _host.SkipDisarmOnDispose = true;
+            DisposeTray();
+            AppLog.Info("用户已登录：登录前会话宿主退出，改由当前用户身份的主程序接管");
+            await _host.DisposeAsync();
+        }
+        catch
+        {
+            // 让位失败时仍尽量退出，避免占着端口
+        }
+
+        System.Windows.Application.Current.Shutdown();
+    }
+
     /// <summary>
-    /// 登录前由守护拉起的同一份实例：托盘图标挂在登录界面的外壳上，用户登录后不会自动出现。
-    /// 重建一次托盘即可（进程不换、连接不断），主窗仍留在托盘里等用户点开。
+    /// 登录前实例若仍留在本进程：把托盘和穿边接到用户桌面。
     /// </summary>
     private void RebuildTrayAfterLogon()
     {
@@ -4675,16 +4711,43 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
                 _tray.Dispose();
                 _tray = null;
             }
-            _trayIcon?.Dispose();
-            _trayIcon = null;
         }
         catch
         {
             // 旧图标清理失败不影响重建
         }
 
-        InitTray();
-        AppLog.Info("用户已登录：托盘已重建，程序仍以同一进程在线");
+        _trayIcon ??= LoadAppIcon();
+        _desktopTray ??= new FlyScreen.Tray.InteractiveDesktopTrayHost();
+        _desktopTray.Show(_trayIcon, ShowFromTray, ShowTrayContextMenu, Dispatcher);
+
+        try { _host.Input.RestartAfterLogon(); }
+        catch (Exception ex) { AppLog.Warn("登录后重接穿边钩子失败：" + ex.Message); }
+
+        AppLog.Info("用户已登录：托盘与穿边已接到用户桌面，程序仍以同一进程在线");
+        ScheduleTrayAfterLogonRetry();
+    }
+
+    /// <summary>登录瞬间 Explorer 可能尚未就绪，隔几秒再挂一次托盘。</summary>
+    private void ScheduleTrayAfterLogonRetry()
+    {
+        try { _trayAfterLogonRetry?.Stop(); } catch { /* ignore */ }
+        var left = 3;
+        _trayAfterLogonRetry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _trayAfterLogonRetry.Tick += (_, _) =>
+        {
+            left--;
+            try
+            {
+                _desktopTray?.Show(_trayIcon, ShowFromTray, ShowTrayContextMenu, Dispatcher);
+            }
+            catch { /* ignore */ }
+
+            if (left > 0) return;
+            try { _trayAfterLogonRetry?.Stop(); } catch { /* ignore */ }
+            _trayAfterLogonRetry = null;
+        };
+        _trayAfterLogonRetry.Start();
     }
 
     private void ShowTrayContextMenu()
