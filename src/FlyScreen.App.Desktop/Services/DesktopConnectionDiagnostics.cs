@@ -1,8 +1,9 @@
 using System.Net.NetworkInformation;
-using System.Text;
 using FlyScreen.DesktopUi.Shell;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Network;
+using FlyScreen.Services.Report;
 
 namespace FlyScreen.DesktopUi.Services;
 
@@ -212,23 +213,29 @@ public sealed class DesktopDiagnosticReport
     public void Add(string title, string detail, DesktopDiagnosticLevel level)
         => Items.Add(new DesktopDiagnosticItem { Title = title, Detail = detail, Level = level });
 
-    public string FormatText()
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine(Summary);
-        sb.AppendLine();
-        foreach (var i in Items)
-        {
-            var tag = i.Level switch
-            {
-                DesktopDiagnosticLevel.Ok => "✓",
-                DesktopDiagnosticLevel.Warn => "!",
-                DesktopDiagnosticLevel.Error => "✗",
-                _ => "·"
-            };
-            sb.AppendLine($"{tag} [{i.Title}] {i.Detail}");
-        }
+    public string FormatText() => ToReport().ToPlainText();
 
-        return sb.ToString().TrimEnd();
-    }
+    public ReportDocument ToReport(string? extraFooter = null)
+        => ReportTemplates.Diagnostics(
+            Loc.T("Help.Diag.ReportTitle"),
+            Summary,
+            Items.Select(i =>
+            {
+                var mark = i.Level switch
+                {
+                    DesktopDiagnosticLevel.Ok => "✓",
+                    DesktopDiagnosticLevel.Warn => "!",
+                    DesktopDiagnosticLevel.Error => "✗",
+                    _ => "·"
+                };
+                var tone = i.Level switch
+                {
+                    DesktopDiagnosticLevel.Ok => ReportTone.Ok,
+                    DesktopDiagnosticLevel.Warn => ReportTone.Warn,
+                    DesktopDiagnosticLevel.Error => ReportTone.Fail,
+                    _ => ReportTone.Note
+                };
+                return new ReportCheckItem(mark, i.Title, i.Detail, tone);
+            }),
+            extraFooter);
 }

@@ -1,7 +1,8 @@
 using System.Net.NetworkInformation;
-using System.Text;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Network;
+using FlyScreen.Services.Report;
 
 namespace FlyScreen.AppMaui.Services;
 
@@ -212,23 +213,31 @@ public sealed class MauiDiagnosticReport
     public void Add(string title, string detail, MauiDiagnosticLevel level)
         => Items.Add(new MauiDiagnosticItem(title, detail, level));
 
-    public string FormatText()
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine(Summary);
-        sb.AppendLine();
-        foreach (var i in Items)
-            sb.AppendLine($"[{LevelTag(i.Level)}] {i.Title}: {i.Detail}");
-        return sb.ToString();
-    }
+    public string FormatText() => ToReport().ToPlainText();
 
-    private static string LevelTag(MauiDiagnosticLevel l) => l switch
-    {
-        MauiDiagnosticLevel.Ok => "OK",
-        MauiDiagnosticLevel.Warn => "WARN",
-        MauiDiagnosticLevel.Error => "ERR",
-        _ => "INFO"
-    };
+    public ReportDocument ToReport(string? extraFooter = null)
+        => ReportTemplates.Diagnostics(
+            Loc.T("Help.Diag.ReportTitle"),
+            Summary,
+            Items.Select(i =>
+            {
+                var mark = i.Level switch
+                {
+                    MauiDiagnosticLevel.Ok => "✓",
+                    MauiDiagnosticLevel.Warn => "!",
+                    MauiDiagnosticLevel.Error => "✗",
+                    _ => "·"
+                };
+                var tone = i.Level switch
+                {
+                    MauiDiagnosticLevel.Ok => ReportTone.Ok,
+                    MauiDiagnosticLevel.Warn => ReportTone.Warn,
+                    MauiDiagnosticLevel.Error => ReportTone.Fail,
+                    _ => ReportTone.Note
+                };
+                return new ReportCheckItem(mark, i.Title, i.Detail, tone);
+            }),
+            extraFooter);
 }
 
 public sealed record MauiDiagnosticItem(string Title, string Detail, MauiDiagnosticLevel Level);

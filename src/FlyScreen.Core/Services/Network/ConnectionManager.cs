@@ -3532,7 +3532,8 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         if (!string.IsNullOrWhiteSpace(item.EndpointId))
         {
-            var result = await WakeEndpointAsync(item.EndpointId, item.Name, ct).ConfigureAwait(false);
+            var result = await WakeEndpointAsync(item.EndpointId, item.Name, ct, item.Macs)
+                .ConfigureAwait(false);
             if (result.Ok) return result;
             // 服务行不可用时继续按本机广播兜底（同网段仍可能成功）
         }
@@ -3564,7 +3565,8 @@ public sealed class ConnectionManager : IAsyncDisposable
     public async Task<WolWakeResult> WakeEndpointAsync(
         string endpointId,
         string? deviceName = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? extraMacs = null)
     {
         if (string.IsNullOrWhiteSpace(endpointId))
             return WolWakeResult.Fail("缺少连接配置 Id");
@@ -3583,18 +3585,21 @@ public sealed class ConnectionManager : IAsyncDisposable
         var token = linked?.Token ?? ct;
 
         return ep.Kind == ConnectionEndpoint.KindRelay
-            ? await WakeRelayEndpointAsync(ep, deviceName, token).ConfigureAwait(false)
-            : await WakeRemoteEndpointAsync(ep, deviceName, token).ConfigureAwait(false);
+            ? await WakeRelayEndpointAsync(ep, deviceName, token, extraMacs).ConfigureAwait(false)
+            : await WakeRemoteEndpointAsync(ep, deviceName, token, extraMacs).ConfigureAwait(false);
     }
 
     private async Task<WolWakeResult> WakeRemoteEndpointAsync(
         ConnectionEndpoint ep,
         string? deviceName,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<string>? extraMacs = null)
     {
         var label = DescribeWakeTarget(ep, deviceName);
-        var macs = new List<string>();
-        if (MagicPacket.Normalize(ep.Mac) is string known) macs.Add(known);
+        var macs = Wol.WolSender.NormalizeMacs(extraMacs);
+        if (MagicPacket.Normalize(ep.Mac) is string known &&
+            !macs.Contains(known, StringComparer.OrdinalIgnoreCase))
+            macs.Add(known);
 
         if (macs.Count == 0)
         {
@@ -3633,10 +3638,11 @@ public sealed class ConnectionManager : IAsyncDisposable
     private async Task<WolWakeResult> WakeRelayEndpointAsync(
         ConnectionEndpoint ep,
         string? deviceName,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<string>? extraMacs = null)
     {
         var target = ep.ResolveWakeTarget(deviceName);
-        var macs = new List<string>();
+        var macs = Wol.WolSender.NormalizeMacs(extraMacs);
         if (target is not null)
         {
             foreach (var mac in target.Macs)

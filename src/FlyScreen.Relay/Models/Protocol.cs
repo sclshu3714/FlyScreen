@@ -35,6 +35,8 @@ public sealed class WireMessage
 
     // hello（可选，topology.v1）：网卡/广播域/角色，用于管理页拓扑图；旧端不发送
     public List<NicDescriptor>? Nics { get; set; }
+    /// <summary>有线网卡 MAC：目标离线后仍可用于代发唤醒。旧端不发送。</summary>
+    public List<string>? WakeMacs { get; set; }
     public List<string>? LanEpochIds { get; set; }
     public RelayRoles? Roles { get; set; }
     /// <summary>代注册方填入：本连接由该中继节点代持，规避同 deviceId 互踢。</summary>

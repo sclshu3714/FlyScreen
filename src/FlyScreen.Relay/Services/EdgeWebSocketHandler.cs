@@ -283,20 +283,13 @@ public sealed class EdgeWebSocketHandler
 
         if (macs.Count == 0 && !string.IsNullOrWhiteSpace(msg.DeviceId))
         {
-            if (_devices.TryGetByDeviceId(msg.DeviceId!, out var target) && target is not null
-                && string.Equals(target.RoomId, device.RoomId, StringComparison.Ordinal))
+            foreach (var mac in _devices.FindWakeMacs(msg.DeviceId, device.RoomId) ?? [])
             {
-                foreach (var mac in target.WakeMacs() ?? [])
-                {
-                    if (!macs.Contains(mac, StringComparer.OrdinalIgnoreCase)) macs.Add(mac);
-                }
+                if (!macs.Contains(mac, StringComparer.OrdinalIgnoreCase)) macs.Add(mac);
+            }
 
-                if (macs.Count == 0) note = "目标设备未上报物理网卡 MAC";
-            }
-            else
-            {
-                note = "目标设备不在本房间";
-            }
+            if (macs.Count == 0)
+                note = "目标设备未上报物理网卡 MAC，或不在本房间";
         }
 
         bool ok;

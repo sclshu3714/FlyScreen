@@ -69,6 +69,7 @@ public partial class MainWindow : Window
     private UpdateCheckResult? _helpLastCheck;
     private bool _helpUpdateReady;
     private bool _helpFixReady;
+    private string _helpShownText = "";
     private bool _optionsFeatStacked;
     private string? _logProgramId;
     private string? _logProgramName;
@@ -1761,6 +1762,53 @@ public partial class MainWindow : Window
 
     internal void HelpDoc_Click(object? sender, RoutedEventArgs e) => ShowHelpDocument();
 
+    internal async void HelpCopy_Click(object? sender, RoutedEventArgs e)
+    {
+        var text = _helpShownText;
+        if (string.IsNullOrWhiteSpace(text))
+            text = CollectHelpContentText();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            StatusText.Text = Loc.T("Help.CopyEmpty");
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard == null)
+            {
+                StatusText.Text = Loc.T("Help.CopyEmpty");
+                return;
+            }
+
+            await clipboard.SetTextAsync(text.TrimEnd()).ConfigureAwait(true);
+            StatusText.Text = Loc.T("Help.CopyOk");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+        }
+    }
+
+    private string CollectHelpContentText()
+    {
+        var lines = new List<string>();
+        foreach (var child in PageHelp.HelpContent.Children)
+        {
+            if (child is TextBlock block)
+            {
+                var plain = block.Inlines is { Count: > 0 }
+                    ? string.Concat(block.Inlines.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text))
+                    : block.Text;
+                if (!string.IsNullOrEmpty(plain))
+                    lines.Add(plain);
+            }
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
     internal async void HelpUpdate_Click(object? sender, RoutedEventArgs e)
     {
         if (_helpUpdateReady)
@@ -1790,7 +1838,7 @@ public partial class MainWindow : Window
         {
             ShowHelpLog(Loc.T("Help.Wol.Checking"));
             var report = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(report.FormatText());
+            ShowHelpReport(report.ToReport());
 
             if (report.AllOk)
             {
@@ -1826,7 +1874,7 @@ public partial class MainWindow : Window
             }
 
             var after = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(after.FormatText(afterRepair: true));
+            ShowHelpReport(after.ToReport(afterRepair: true));
             StatusText.Text = after.AllOk
                 ? (await AdvertiseWakeAsync().ConfigureAwait(true)
                     ? Loc.T("Help.Wol.FixedAndReady")
@@ -1978,10 +2026,7 @@ public partial class MainWindow : Window
             _helpFixReady = report.Items.Any(i =>
                 i.Level is DesktopDiagnosticLevel.Error or DesktopDiagnosticLevel.Warn);
             RefreshHelpToolbarLabels();
-            var text = report.FormatText();
-            if (!_helpFixReady)
-                text += "\n\n" + Loc.T("Help.NoProblems");
-            ShowHelpLog(text);
+            ShowHelpReport(report.ToReport(_helpFixReady ? null : Loc.T("Help.NoProblems")));
         }
         finally
         {
@@ -2001,7 +2046,7 @@ public partial class MainWindow : Window
             _helpFixReady = report.Items.Any(i =>
                 i.Level is DesktopDiagnosticLevel.Error or DesktopDiagnosticLevel.Warn);
             RefreshHelpToolbarLabels();
-            ShowHelpLog(report.FormatText());
+            ShowHelpReport(report.ToReport());
             ReloadAfterDiagnostics();
         }
         finally
@@ -2069,6 +2114,7 @@ public partial class MainWindow : Window
     {
         PageHelp.HelpUpdateProgressBar.IsVisible = false;
         PageHelp.HelpContent.Children.Clear();
+        _helpShownText = "";
         PageHelp.HelpContent.Children.Add(HelpDocTitle(Loc.T("Help.Doc.Title")));
         PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.Intro")));
         PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Quick")));
@@ -2095,13 +2141,18 @@ public partial class MainWindow : Window
         PageHelp.HelpContent.Children.Add(HelpPara(GitHubReleaseChecker.GiteeReleasesUrl));
         PageHelp.HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Diag")));
         PageHelp.HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.D1")));
+        _helpShownText = CollectHelpContentText();
     }
 
     private void ShowHelpLog(string text)
+        => ShowHelpReport(FlyScreen.Services.Report.ReportDocument.FromPlain(text));
+
+    private void ShowHelpReport(FlyScreen.Services.Report.ReportDocument report)
     {
+        _helpShownText = report.ToPlainText();
         PageHelp.HelpContent.Children.Clear();
-        foreach (var line in (text ?? "").Replace("\r\n", "\n").Split('\n'))
-            PageHelp.HelpContent.Children.Add(HelpPara(line, muted: false));
+        foreach (var child in HelpReportRenderer.Render(report, TryGetHelpBrush))
+            PageHelp.HelpContent.Children.Add(child);
     }
 
     private static string HelpConfigDirLine()
@@ -2971,13 +3022,15 @@ public partial class MainWindow : Window
         var selected = PageLog.LogList.SelectedItems?
             .OfType<AppLogEntry>()
             .ToList() ?? [];
-        if (selected.Count == 0)
+        var copyPage = selected.Count == 0;
+        var source = copyPage ? _logItems.ToList() : selected;
+        if (source.Count == 0)
         {
             StatusText.Text = Loc.T("Log.CopyEmpty");
             return;
         }
 
-        var ordered = _logItems.Where(selected.Contains).Select(entry => entry.Display);
+        var ordered = _logItems.Where(source.Contains).Select(entry => entry.Display);
         var text = string.Join(Environment.NewLine, ordered);
         try
         {
@@ -2989,7 +3042,7 @@ public partial class MainWindow : Window
             }
 
             await clipboard.SetTextAsync(text).ConfigureAwait(true);
-            StatusText.Text = string.Format(Loc.T("Log.CopyOk"), selected.Count);
+            StatusText.Text = string.Format(Loc.T(copyPage ? "Log.CopyPageOk" : "Log.CopyOk"), source.Count);
         }
         catch (Exception ex)
         {

@@ -56,6 +56,7 @@ public static class WolSender
         try
         {
             using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
+            TryBindLocal(udp, nics ?? SafeCollectNics(), unicastHost);
             for (var round = 0; round < rounds; round++)
             {
                 if (round > 0) await Task.Delay(Math.Clamp(gapMs, 0, 2000), ct).ConfigureAwait(false);
@@ -197,5 +198,61 @@ public static class WolSender
     {
         try { return NetworkTopologyCollector.CollectNics(); }
         catch { return []; }
+    }
+
+    /// <summary>
+    /// 绑到本机局域网 IPv4 再发广播。Android 不绑定时，广播可能走错接口或被系统丢掉。
+    /// </summary>
+    private static void TryBindLocal(
+        UdpClient udp,
+        IReadOnlyList<RelayNicDescriptor> nics,
+        string? unicastHost)
+    {
+        try
+        {
+            var local = PickBindAddress(nics, unicastHost);
+            if (local is null) return;
+            udp.Client.Bind(new IPEndPoint(local, 0));
+        }
+        catch
+        {
+            // 绑定失败仍按默认路由发送
+        }
+    }
+
+    private static IPAddress? PickBindAddress(IReadOnlyList<RelayNicDescriptor> nics, string? unicastHost)
+    {
+        var target = ResolveUnicast(unicastHost);
+        RelayNicDescriptor? sameSubnet = null;
+        RelayNicDescriptor? first = null;
+        foreach (var nic in nics)
+        {
+            if (string.IsNullOrWhiteSpace(nic.Ipv4)) continue;
+            if (!IPAddress.TryParse(nic.Ipv4, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork)
+                continue;
+            first ??= nic;
+            if (target is not null && SameSubnet(nic.Ipv4, nic.Prefix, target))
+            {
+                sameSubnet = nic;
+                break;
+            }
+        }
+
+        var pick = sameSubnet ?? first;
+        return pick is not null && IPAddress.TryParse(pick.Ipv4, out var local) ? local : null;
+    }
+
+    private static bool SameSubnet(string? localIpv4, int? prefix, IPAddress target)
+    {
+        if (string.IsNullOrWhiteSpace(localIpv4) || !IPAddress.TryParse(localIpv4, out var local))
+            return false;
+        var bits = prefix is >= 1 and <= 30 ? prefix.Value : 24;
+        var a = local.GetAddressBytes();
+        var b = target.GetAddressBytes();
+        if (a.Length != 4 || b.Length != 4) return false;
+        var mask = 0xFFFFFFFFu << (32 - bits);
+        var left = ((uint)a[0] << 24) | ((uint)a[1] << 16) | ((uint)a[2] << 8) | a[3];
+        var right = ((uint)b[0] << 24) | ((uint)b[1] << 16) | ((uint)b[2] << 8) | b[3];
+        return (left & mask) == (right & mask);
     }
 }

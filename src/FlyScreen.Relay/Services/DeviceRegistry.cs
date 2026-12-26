@@ -26,6 +26,7 @@ public sealed class DeviceConnection
     public string? ProxyNodeName { get; set; }
     /// <summary>hello 上报的网卡（topology.v1，可为空）。</summary>
     public List<NicDescriptor> Nics { get; set; } = [];
+    public List<string> CachedWakeMacs { get; set; } = [];
     /// <summary>hello 上报的物理广播域世代。</summary>
     public List<string> LanEpochIds { get; set; } = [];
     public RelayRoles? Roles { get; set; }
@@ -90,18 +91,33 @@ public sealed class DeviceConnection
         Macs = WakeMacs()
     };
 
-    /// <summary>物理/无线网卡 MAC（去重、规范化）；没有则 null。</summary>
+    /// <summary>有线网卡 MAC 优先；没有有线时才退回无线。没有则 null。</summary>
     public List<string>? WakeMacs()
     {
-        var list = new List<string>();
-        foreach (var nic in Nics)
+        var wired = new List<string>();
+        var wifi = new List<string>();
+        foreach (var mac in CachedWakeMacs)
         {
-            if (nic.Kind is not ("physical" or "wifi")) continue;
-            var mac = WolService.NormalizeMac(nic.Mac);
-            if (mac is null) continue;
-            if (!list.Contains(mac, StringComparer.OrdinalIgnoreCase)) list.Add(mac);
+            var normalized = WolService.NormalizeMac(mac);
+            if (normalized is null) continue;
+            if (!wired.Contains(normalized, StringComparer.OrdinalIgnoreCase)) wired.Add(normalized);
         }
 
+        foreach (var nic in Nics)
+        {
+            var mac = WolService.NormalizeMac(nic.Mac);
+            if (mac is null) continue;
+            if (nic.Kind == "physical")
+            {
+                if (!wired.Contains(mac, StringComparer.OrdinalIgnoreCase)) wired.Add(mac);
+            }
+            else if (nic.Kind == "wifi")
+            {
+                if (!wifi.Contains(mac, StringComparer.OrdinalIgnoreCase)) wifi.Add(mac);
+            }
+        }
+
+        var list = wired.Count > 0 ? wired : wifi;
         return list.Count == 0 ? null : list;
     }
 }
@@ -204,9 +220,12 @@ public sealed class DeviceRegistry
             ProxyNodeId = proxyNodeId.Length == 0 ? null : proxyNodeId,
             ProxyNodeName = proxyNodeId.Length == 0 ? null : (hello.ProxyNode?.Name ?? "").Trim(),
             Nics = NormalizeNics(hello.Nics),
+            CachedWakeMacs = NormalizeMacList(hello.WakeMacs),
             LanEpochIds = NormalizeEpochs(hello.LanEpochIds),
             Roles = hello.Roles
         };
+        if (conn.CachedWakeMacs.Count == 0)
+            conn.CachedWakeMacs = conn.WakeMacs() ?? [];
 
         _byConnection[connectionId] = conn;
         // 主连接优先直连：代注册连接后到不抢占直连
@@ -276,6 +295,19 @@ public sealed class DeviceRegistry
             .ToList();
     }
 
+    private static List<string> NormalizeMacList(List<string>? macs)
+    {
+        var list = new List<string>();
+        foreach (var text in macs ?? [])
+        {
+            var mac = WolService.NormalizeMac(text);
+            if (mac is null) continue;
+            if (!list.Contains(mac, StringComparer.OrdinalIgnoreCase)) list.Add(mac);
+        }
+
+        return list;
+    }
+
     private static List<string> NormalizeEpochs(List<string>? epochs)
         => epochs is not { Count: > 0 }
             ? []
@@ -328,8 +360,11 @@ public sealed class DeviceRegistry
         conn.LastSeen = conn.TopologyAt;
         // 上报里若带网卡/广播域/角色刷新（老端只发一次 hello），一并覆盖
         if (report.Nics is { Count: > 0 }) conn.Nics = NormalizeNics(report.Nics);
+        var liveMacs = conn.WakeMacs();
+        if (liveMacs is { Count: > 0 }) conn.CachedWakeMacs = liveMacs;
         if (report.LanEpochIds is { Count: > 0 }) conn.LanEpochIds = NormalizeEpochs(report.LanEpochIds);
         if (report.Roles is not null) conn.Roles = report.Roles;
+        try { _store.UpsertDevice(conn); } catch { /* 拓扑刷新失败不影响在线状态 */ }
         Interlocked.Increment(ref _topologyRevision);
         // 拓扑变化不逐次唤醒管理页 SSE（1s 兜底），避免多设备周期上报打爆推送
     }
@@ -353,6 +388,45 @@ public sealed class DeviceRegistry
         conn = null;
         if (!_deviceToConnection.TryGetValue(deviceId, out var cid)) return false;
         return _byConnection.TryGetValue(cid, out conn);
+    }
+
+    /// <summary>在线用当前上报；离线用注册库里上次保存的有线 MAC。</summary>
+    public List<string>? FindWakeMacs(string? deviceId, string roomId)
+    {
+        var id = (deviceId ?? "").Trim();
+        if (id.Length == 0) return null;
+        if (TryGetByDeviceId(id, out var live) && live is not null
+            && string.Equals(live.RoomId, roomId, StringComparison.Ordinal))
+            return live.WakeMacs();
+
+        try
+        {
+            var stored = _store.FindDevice(id);
+            if (stored is null) return null;
+            if (!string.Equals(stored.RoomId, roomId, StringComparison.Ordinal)) return null;
+            return stored.Macs is { Count: > 0 } ? stored.Macs : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public List<string>? FindWakeMacsAnyRoom(string? deviceId)
+    {
+        var id = (deviceId ?? "").Trim();
+        if (id.Length == 0) return null;
+        if (TryGetByDeviceId(id, out var live) && live is not null)
+            return live.WakeMacs();
+        try
+        {
+            var stored = _store.FindDevice(id);
+            return stored?.Macs is { Count: > 0 } ? stored.Macs : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public bool TryGetByConnectionId(string connectionId, out DeviceConnection? conn)
@@ -399,7 +473,11 @@ public sealed class DeviceRegistry
         if (remaining.Count == 0)
         {
             RemoveFromRoom(conn.RoomId, conn.DeviceId);
-            try { _store.Touch(conn.DeviceId, conn.LastSeen); }
+            try
+            {
+                _store.Touch(conn.DeviceId, conn.LastSeen);
+                _store.UpsertDevice(conn);
+            }
             catch (Exception ex) { _log.LogDebug(ex, "更新离线时间失败 {DeviceId}", conn.DeviceId); }
             _log.LogInformation("设备离线 {DeviceId} room={Room}", conn.DeviceId, conn.RoomId);
         }

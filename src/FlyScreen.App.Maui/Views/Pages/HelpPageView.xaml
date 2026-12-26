@@ -45,8 +45,8 @@
                 </VerticalStackLayout>
             </Border>
             <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
-                <ScrollView>
-                    <VerticalStackLayout x:Name="HelpContent" x:FieldModifier="public" Padding="12,10" Spacing="8" />
+                <ScrollView Padding="12,10">
+                    <VerticalStackLayout x:Name="HelpContent" x:FieldModifier="public" Spacing="8" />
                 </ScrollView>
             </Border>
         </Grid>

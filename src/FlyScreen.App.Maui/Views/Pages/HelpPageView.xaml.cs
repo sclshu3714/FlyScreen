@@ -3,10 +3,10 @@ using FlyScreen.AppMaui.Services;
 using FlyScreen.Helpers;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Services;
+using FlyScreen.Services.Report;
 using FlyScreen.Services.Update;
 using FlyScreen.Ui.Appearance;
 using Microsoft.Maui.Controls.Shapes;
-using System.Text;
 
 namespace FlyScreen.AppMaui.Views.Pages;
 
@@ -15,6 +15,7 @@ public partial class HelpPageView : Grid
     public HelpPageView()
     {
         InitializeComponent();
+        AttachHelpCopyFlyout(HelpContent);
     }
     private MainPage? Host => this.FindMainPage();
 
@@ -68,10 +69,20 @@ public partial class HelpPageView : Grid
         HelpAboutHost.IsVisible = HelpSubPage == "about";
     }
 
+    private void AttachHelpCopyFlyout(BindableObject view)
+    {
+        var copy = new MenuFlyoutItem { Text = Loc.T("Help.Copy") };
+        copy.Clicked += HelpCopy_Clicked;
+        var flyout = new MenuFlyout();
+        flyout.Add(copy);
+        FlyoutBase.SetContextFlyout(view, flyout);
+    }
+
     internal void ShowHelpDocument()
     {
         HelpUpdateProgressBar.IsVisible = false;
         HelpContent.Children.Clear();
+        HelpContent.Spacing = 8;
         HelpContent.Children.Add(HelpDocTitle(Loc.T("Help.Doc.Title")));
         HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.Intro")));
         HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Quick")));
@@ -95,13 +106,63 @@ public partial class HelpPageView : Grid
         HelpContent.Children.Add(HelpPara(MauiUpdateChecker.GiteeReleasesUrl));
         HelpContent.Children.Add(HelpHeading(Loc.T("Help.Doc.Diag")));
         HelpContent.Children.Add(HelpPara(Loc.T("Help.Doc.D1")));
+        foreach (var child in HelpContent.Children)
+        {
+            if (child is BindableObject bindable)
+                AttachHelpCopyFlyout(bindable);
+        }
+        _helpShownText = CollectHelpContentText();
     }
 
     internal void ShowHelpLog(string text)
+        => ShowHelpReport(ReportDocument.FromPlain(text));
+
+    internal void ShowHelpReport(ReportDocument report)
     {
+        _helpShownText = report.ToPlainText();
         HelpContent.Children.Clear();
-        foreach (var line in (text ?? "").Replace("\r\n", "\n").Split('\n'))
-            HelpContent.Children.Add(HelpLogLine(line));
+        HelpContent.Spacing = 2;
+        foreach (var view in HelpReportRenderer.Render(report))
+        {
+            AttachHelpCopyFlyout(view);
+            HelpContent.Children.Add(view);
+        }
+    }
+
+    private string CollectHelpContentText()
+    {
+        var lines = new List<string>();
+        foreach (var child in HelpContent.Children)
+        {
+            if (child is not Label label) continue;
+            var plain = label.FormattedText != null
+                ? string.Concat(label.FormattedText.Spans.Select(s => s.Text))
+                : label.Text;
+            if (!string.IsNullOrEmpty(plain) && plain != " ")
+                lines.Add(plain);
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    internal async void HelpCopy_Clicked(object? sender, EventArgs e)
+    {
+        var text = string.IsNullOrWhiteSpace(_helpShownText) ? CollectHelpContentText() : _helpShownText;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            Host?.SetStatusText(Loc.T("Help.CopyEmpty"));
+            return;
+        }
+
+        try
+        {
+            await Clipboard.Default.SetTextAsync(text.TrimEnd()).ConfigureAwait(true);
+            Host?.SetStatusText(Loc.T("Help.CopyOk"));
+        }
+        catch (Exception ex)
+        {
+            Host?.SetStatusText(ex.Message);
+        }
     }
 
     private static Label HelpDocTitle(string t) => new()
@@ -128,15 +189,6 @@ public partial class HelpPageView : Grid
         LineBreakMode = LineBreakMode.WordWrap
     };
 
-    private static Label HelpLogLine(string t) => new()
-    {
-        Text = t,
-        FontSize = 13,
-        // 勿设 FontFamily=Consolas：Maui-Win 未打包会探测 Assets/Fonts/*.ttf 并刷 relative URI 错
-        StyleClass = new List<string> { "Mono" },
-        LineBreakMode = LineBreakMode.WordWrap
-    };
-
     internal void AddHelpNumbered(params string[] lines)
     {
         for (var i = 0; i < lines.Length; i++)
@@ -154,6 +206,7 @@ public partial class HelpPageView : Grid
     private UpdateCheckResult? _lastCheck;
     private bool _updateReady;
     private bool _fixReady;
+    private string _helpShownText = "";
 
     private MauiAppHost? Services => Host?.Services;
 
@@ -218,7 +271,7 @@ public partial class HelpPageView : Grid
         {
             ShowHelpLog(Loc.T("Help.Wol.Checking"));
             var report = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(report.FormatText());
+            ShowHelpReport(report.ToReport());
 
             if (report.AllOk)
             {
@@ -254,7 +307,7 @@ public partial class HelpPageView : Grid
             }
 
             var after = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(after.FormatText(afterRepair: true));
+            ShowHelpReport(after.ToReport(afterRepair: true));
             if (!after.AllOk)
             {
                 await SetStatusText(Loc.T("Help.Wol.StillProblem"));
@@ -457,10 +510,7 @@ public partial class HelpPageView : Grid
             _fixReady = report.Items.Any(i =>
                 i.Level is MauiDiagnosticLevel.Error or MauiDiagnosticLevel.Warn);
             RefreshHelpToolbarLabels();
-            var text = report.FormatText();
-            if (!_fixReady)
-                text += "\n\n" + Loc.T("Help.NoProblems");
-            ShowHelpLog(text);
+            ShowHelpReport(report.ToReport(_fixReady ? null : Loc.T("Help.NoProblems")));
         }
         finally
         {
@@ -480,7 +530,7 @@ public partial class HelpPageView : Grid
             _fixReady = report.Items.Any(i =>
                 i.Level is MauiDiagnosticLevel.Error or MauiDiagnosticLevel.Warn);
             RefreshHelpToolbarLabels();
-            ShowHelpLog(report.FormatText());
+            ShowHelpReport(report.ToReport());
         }
         finally
         {

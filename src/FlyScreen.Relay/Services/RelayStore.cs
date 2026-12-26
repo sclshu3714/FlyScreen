@@ -27,6 +27,7 @@ public sealed class StoredDevice
     public int? TcpPort { get; init; }
     public string? RemoteAddress { get; init; }
     public List<AddressCandidate>? Candidates { get; init; }
+    public List<string>? Macs { get; init; }
     public required DateTimeOffset RegisteredAt { get; init; }
     public required DateTimeOffset LastSeen { get; init; }
 }
@@ -110,6 +111,10 @@ public sealed class RelayStore : IDisposable
         var candidates = conn.Candidates.Count == 0
             ? null
             : JsonSerializer.Serialize(conn.Candidates, Wire.JsonOptions);
+        var macs = conn.WakeMacs();
+        var macsJson = macs is { Count: > 0 }
+            ? JsonSerializer.Serialize(macs, Wire.JsonOptions)
+            : null;
 
         lock (_gate)
         {
@@ -118,10 +123,10 @@ public sealed class RelayStore : IDisposable
                 Exec("""
                     INSERT INTO devices (
                       device_id, room_id, name, platform, public_key, tcp_port,
-                      remote_address, candidates_json, registered_at, last_seen)
+                      remote_address, candidates_json, macs_json, registered_at, last_seen)
                     VALUES (
                       @deviceId, @roomId, @name, @platform, @publicKey, @tcpPort,
-                      @remote, @candidates, @registered, @seen)
+                      @remote, @candidates, @macs, @registered, @seen)
                     ON CONFLICT(device_id) DO UPDATE SET
                       room_id = excluded.room_id,
                       name = excluded.name,
@@ -130,18 +135,19 @@ public sealed class RelayStore : IDisposable
                       tcp_port = excluded.tcp_port,
                       remote_address = excluded.remote_address,
                       candidates_json = excluded.candidates_json,
+                      macs_json = COALESCE(excluded.macs_json, devices.macs_json),
                       last_seen = excluded.last_seen
-                    """, cmd => BindDevice(cmd, conn, candidates, registered, now));
+                    """, cmd => BindDevice(cmd, conn, candidates, macsJson, registered, now));
             }
             else
             {
                 Exec("""
                     INSERT INTO devices (
                       device_id, room_id, name, platform, public_key, tcp_port,
-                      remote_address, candidates_json, registered_at, last_seen)
+                      remote_address, candidates_json, macs_json, registered_at, last_seen)
                     VALUES (
                       @deviceId, @roomId, @name, @platform, @publicKey, @tcpPort,
-                      @remote, @candidates, @registered, @seen)
+                      @remote, @candidates, @macs, @registered, @seen)
                     ON DUPLICATE KEY UPDATE
                       room_id = VALUES(room_id),
                       name = VALUES(name),
@@ -150,8 +156,9 @@ public sealed class RelayStore : IDisposable
                       tcp_port = VALUES(tcp_port),
                       remote_address = VALUES(remote_address),
                       candidates_json = VALUES(candidates_json),
+                      macs_json = COALESCE(VALUES(macs_json), macs_json),
                       last_seen = VALUES(last_seen)
-                    """, cmd => BindDevice(cmd, conn, candidates, registered, now));
+                    """, cmd => BindDevice(cmd, conn, candidates, macsJson, registered, now));
             }
         }
     }
@@ -198,7 +205,7 @@ public sealed class RelayStore : IDisposable
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
                 SELECT device_id, room_id, name, platform, public_key, tcp_port,
-                       remote_address, candidates_json, registered_at, last_seen
+                       remote_address, candidates_json, registered_at, last_seen, macs_json
                 FROM devices
                 ORDER BY name
                 """;
@@ -206,6 +213,24 @@ public sealed class RelayStore : IDisposable
             while (reader.Read())
                 list.Add(ReadDevice(reader));
             return list;
+        }
+    }
+
+    public StoredDevice? FindDevice(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return null;
+        lock (_gate)
+        {
+            using var cmd = _conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT device_id, room_id, name, platform, public_key, tcp_port,
+                       remote_address, candidates_json, registered_at, last_seen, macs_json
+                FROM devices
+                WHERE device_id = @deviceId
+                """;
+            P(cmd, "@deviceId", deviceId.Trim());
+            using var reader = cmd.ExecuteReader();
+            return reader.Read() ? ReadDevice(reader) : null;
         }
     }
 
@@ -265,11 +290,13 @@ public sealed class RelayStore : IDisposable
                   tcp_port INTEGER NULL,
                   remote_address TEXT NULL,
                   candidates_json TEXT NULL,
+                  macs_json TEXT NULL,
                   registered_at TEXT NOT NULL,
                   last_seen TEXT NOT NULL
                 )
                 """);
             Exec("CREATE INDEX IF NOT EXISTS ix_devices_room ON devices(room_id)");
+            TryAddColumn("ALTER TABLE devices ADD COLUMN macs_json TEXT NULL");
             return;
         }
 
@@ -291,11 +318,13 @@ public sealed class RelayStore : IDisposable
               tcp_port INT NULL,
               remote_address VARCHAR(256) NULL,
               candidates_json TEXT NULL,
+              macs_json TEXT NULL,
               registered_at VARCHAR(40) NOT NULL,
               last_seen VARCHAR(40) NOT NULL,
               KEY ix_devices_room (room_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """);
+        TryAddColumn("ALTER TABLE devices ADD COLUMN macs_json TEXT NULL");
     }
 
     private static (ProviderKind Kind, string ConnectionString, string Description) Resolve(DatabaseOptions options, string contentRoot)
@@ -326,7 +355,13 @@ public sealed class RelayStore : IDisposable
             $"不支持的外部数据库 Provider「{provider}」。关闭内嵌库后当前支持 mysql、mariadb。");
     }
 
-    private static void BindDevice(DbCommand cmd, DeviceConnection conn, string? candidates, string registered, string seen)
+    private static void BindDevice(
+        DbCommand cmd,
+        DeviceConnection conn,
+        string? candidates,
+        string? macs,
+        string registered,
+        string seen)
     {
         P(cmd, "@deviceId", conn.DeviceId);
         P(cmd, "@roomId", conn.RoomId);
@@ -336,6 +371,7 @@ public sealed class RelayStore : IDisposable
         P(cmd, "@tcpPort", conn.TcpPort);
         P(cmd, "@remote", conn.RemoteAddress);
         P(cmd, "@candidates", candidates);
+        P(cmd, "@macs", macs);
         P(cmd, "@registered", registered);
         P(cmd, "@seen", seen);
     }
@@ -365,9 +401,32 @@ public sealed class RelayStore : IDisposable
             TcpPort = reader.IsDBNull(5) ? null : Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
             RemoteAddress = reader.IsDBNull(6) ? null : reader.GetString(6),
             Candidates = candidates,
+            Macs = ReadMacs(reader),
             RegisteredAt = ParseTime(reader.GetString(8)),
             LastSeen = ParseTime(reader.GetString(9))
         };
+    }
+
+    private static List<string>? ReadMacs(DbDataReader reader)
+    {
+        if (reader.FieldCount <= 10 || reader.IsDBNull(10)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(reader.GetString(10), Wire.JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private void TryAddColumn(string sql)
+    {
+        try { Exec(sql); }
+        catch
+        {
+            // 旧库补列：已存在则忽略
+        }
     }
 
     private void Exec(string sql, Action<DbCommand>? bind = null)

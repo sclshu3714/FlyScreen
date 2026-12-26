@@ -28,12 +28,9 @@ public sealed class WolController(DeviceRegistry devices, ILogger<WolController>
 
         if (macs.Count == 0 && !string.IsNullOrWhiteSpace(body.DeviceId))
         {
-            if (devices.TryGetByDeviceId(body.DeviceId!.Trim(), out var device) && device is not null)
+            foreach (var mac in devices.FindWakeMacsAnyRoom(body.DeviceId) ?? [])
             {
-                foreach (var mac in device.WakeMacs() ?? [])
-                {
-                    if (!macs.Contains(mac, StringComparer.OrdinalIgnoreCase)) macs.Add(mac);
-                }
+                if (!macs.Contains(mac, StringComparer.OrdinalIgnoreCase)) macs.Add(mac);
             }
         }
 

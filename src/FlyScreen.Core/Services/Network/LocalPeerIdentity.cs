@@ -234,8 +234,10 @@ public static class LocalPeerIdentity
     {
         try
         {
+            var wired = Wol.WolSelfCheck.LocalPhysicalMacs();
+            if (wired.Count > 0) return wired[0];
             return Topology.NetworkTopologyCollector.CollectNics()
-                .FirstOrDefault(n => n.Mac is { Length: > 0 } && n.Kind is "physical" or "wifi")
+                .FirstOrDefault(n => n.Mac is { Length: > 0 } && n.Kind is "physical")
                 ?.Mac;
         }
         catch

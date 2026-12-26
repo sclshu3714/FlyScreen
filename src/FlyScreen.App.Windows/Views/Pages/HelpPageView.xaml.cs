@@ -50,6 +50,8 @@ public partial class HelpPageView : Grid
     private void HelpDiag_Click(object sender, RoutedEventArgs e) => Host?.HelpDiag_Click(sender, e);
     private void HelpWolCheckFix_Click(object sender, RoutedEventArgs e) => Host?.HelpWolCheckFix_Click(sender, e);
     private void HelpResetService_Click(object sender, RoutedEventArgs e) => Host?.HelpResetService_Click(sender, e);
+    private void HelpRich_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        => Host?.HelpRich_PreviewKeyDown(sender, e);
 }
 
 

@@ -93,6 +93,7 @@ public partial class MainWindow : FluentWindow
     private UpdateCheckResult? _helpLastCheck;
     private bool _helpUpdateReady;
     private bool _helpFixReady;
+    private string _helpShownText = "";
     private bool _optionsFeatStacked;
     private string? _logProgramId;
     private string? _logProgramName;
@@ -2548,6 +2549,40 @@ internal void OptionsFeatGrid_SizeChanged(object sender, SizeChangedEventArgs e)
         PageHelp.HelpDiagBtn.Style = (Style)FindResource(_helpFixReady ? "PrimaryBtn" : "SoftWarnBtn");
     }
 internal void HelpDoc_Click(object sender, RoutedEventArgs e) => ShowHelpDocument();
+
+    internal void HelpRich_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.C ||
+            (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) == 0)
+            return;
+        if (PageHelp.HelpRich.Selection is { IsEmpty: false })
+            return;
+
+        e.Handled = true;
+        CopyHelpShownText();
+    }
+
+    private void CopyHelpShownText()
+    {
+        var text = _helpShownText;
+        if (string.IsNullOrWhiteSpace(text) && PageHelp.HelpRich?.Document != null)
+            text = new TextRange(PageHelp.HelpRich.Document.ContentStart, PageHelp.HelpRich.Document.ContentEnd).Text;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            StatusText.Text = Loc.T("Help.CopyEmpty");
+            return;
+        }
+
+        try
+        {
+            System.Windows.Clipboard.SetText(text.TrimEnd());
+            StatusText.Text = Loc.T("Help.CopyOk");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+        }
+    }
 internal async void HelpUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_helpUpdateReady)
@@ -2577,7 +2612,7 @@ internal async void HelpDiag_Click(object sender, RoutedEventArgs e)
         {
             ShowHelpLog(Loc.T("Help.Wol.Checking"));
             var report = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(report.FormatText());
+            ShowHelpReport(report.ToReport());
 
             if (report.AllOk)
             {
@@ -2613,7 +2648,7 @@ internal async void HelpDiag_Click(object sender, RoutedEventArgs e)
             }
 
             var after = await FlyScreen.Services.Network.Wol.WolSelfCheck.CheckAsync().ConfigureAwait(true);
-            ShowHelpLog(after.FormatText(afterRepair: true));
+            ShowHelpReport(after.ToReport(afterRepair: true));
             StatusText.Text = after.AllOk
                 ? (await AdvertiseWakeAsync().ConfigureAwait(true)
                     ? Loc.T("Help.Wol.FixedAndReady")
@@ -2735,10 +2770,7 @@ internal async void HelpDiag_Click(object sender, RoutedEventArgs e)
             _helpFixReady = report.Items.Any(i =>
                 i.Level is DiagnosticLevel.Error or DiagnosticLevel.Warn);
             RefreshHelpToolbarLabels();
-            var text = report.FormatText();
-            if (!_helpFixReady)
-                text += "\n\n" + Loc.T("Help.NoProblems");
-            ShowHelpLog(text);
+            ShowHelpReport(report.ToReport(_helpFixReady ? null : Loc.T("Help.NoProblems")));
         }
         finally
         {
@@ -2757,7 +2789,7 @@ internal async void HelpDiag_Click(object sender, RoutedEventArgs e)
             _helpFixReady = report.Items.Any(i =>
                 i.Level is DiagnosticLevel.Error or DiagnosticLevel.Warn);
             RefreshHelpToolbarLabels();
-            ShowHelpLog(report.FormatText());
+            ShowHelpReport(report.ToReport());
             ReloadAfterDiagnostics();
         }
         finally
@@ -2870,30 +2902,23 @@ internal async void HelpResetService_Click(object sender, RoutedEventArgs e)
     private void ShowHelpDocument()
     {
         HideHelpUpdateProgress();
-        PageHelp.HelpRich.Document = BuildHelpDocument();
+        var doc = BuildHelpDocument();
+        PageHelp.HelpRich.Document = doc;
         PageHelp.HelpRich.Foreground = TryFindResource("Text") as Media.Brush ?? Media.Brushes.Black;
         PageHelp.HelpRich.Background = Media.Brushes.Transparent;
+        _helpShownText = new TextRange(doc.ContentStart, doc.ContentEnd).Text;
     }
 
     private void ShowHelpLog(string text)
-    {
-        var doc = new FlowDocument
-        {
-            PagePadding = new Thickness(0),
-            FontFamily = new Media.FontFamily("Consolas, Microsoft YaHei UI, Segoe UI"),
-            FontSize = 13,
-            LineHeight = 20,
-            Foreground = TryFindResource("Text") as Media.Brush ?? Media.Brushes.Black
-        };
-        foreach (var line in (text ?? "").Replace("\r\n", "\n").Split('\n'))
-        {
-            doc.Blocks.Add(new Paragraph(new Run(line))
-            {
-                Margin = new Thickness(0, 0, 0, 2)
-            });
-        }
+        => ShowHelpReport(FlyScreen.Services.Report.ReportDocument.FromPlain(text));
 
+    private void ShowHelpReport(FlyScreen.Services.Report.ReportDocument report)
+    {
+        _helpShownText = report.ToPlainText();
+        var doc = HelpReportRenderer.Render(report, TryFindResource);
         PageHelp.HelpRich.Document = doc;
+        PageHelp.HelpRich.Foreground = TryFindResource("Text") as Media.Brush ?? Media.Brushes.Black;
+        PageHelp.HelpRich.Background = Media.Brushes.Transparent;
     }
 internal void ProgList_SizeChanged(object sender, SizeChangedEventArgs e)
         => FitProgListColumns();
@@ -3598,19 +3623,21 @@ internal void LogCopy_Click(object sender, RoutedEventArgs e)
     private void CopySelectedLogEntries()
     {
         var selected = PageLog.LogList.SelectedItems.OfType<AppLogEntry>().ToList();
-        if (selected.Count == 0)
+        var copyPage = selected.Count == 0;
+        var source = copyPage ? _logItems.ToList() : selected;
+        if (source.Count == 0)
         {
             StatusText.Text = Loc.T("Log.CopyEmpty");
             return;
         }
 
         // 按列表顺序（选中集合无序）
-        var ordered = _logItems.Where(selected.Contains).Select(e => e.Display);
+        var ordered = _logItems.Where(source.Contains).Select(e => e.Display);
         var text = string.Join(Environment.NewLine, ordered);
         try
         {
             System.Windows.Clipboard.SetText(text);
-            StatusText.Text = string.Format(Loc.T("Log.CopyOk"), selected.Count);
+            StatusText.Text = string.Format(Loc.T(copyPage ? "Log.CopyPageOk" : "Log.CopyOk"), source.Count);
         }
         catch (Exception ex)
         {

@@ -45,17 +45,27 @@
                     </StackPanel>
                 </ui:Card>
                 <ui:Card Grid.Row="1" Padding="4">
-                    <RichTextBox x:Name="HelpRich" x:FieldModifier="public"
-                     IsReadOnly="True"
-                     IsDocumentEnabled="True"
-                     IsUndoEnabled="False"
-                     BorderThickness="0"
-                     Background="Transparent"
-                     Foreground="{DynamicResource Text}"
-                     VerticalScrollBarVisibility="Auto"
-                     HorizontalScrollBarVisibility="Disabled"
-                     Padding="12,10"
-                     Focusable="True"/>
+                    <Grid>
+                        <RichTextBox x:Name="HelpRich" x:FieldModifier="public"
+                         IsReadOnly="True"
+                         IsDocumentEnabled="True"
+                         IsUndoEnabled="False"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         Foreground="{DynamicResource Text}"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Disabled"
+                         Padding="12,10"
+                         Focusable="True"
+                         PreviewKeyDown="HelpRich_PreviewKeyDown">
+                            <RichTextBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="复制" Command="ApplicationCommands.Copy"/>
+                                    <MenuItem Header="全选" Command="ApplicationCommands.SelectAll"/>
+                                </ContextMenu>
+                            </RichTextBox.ContextMenu>
+                        </RichTextBox>
+                    </Grid>
                 </ui:Card>
             </Grid>
 

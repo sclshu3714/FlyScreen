@@ -51,4 +51,5 @@ public partial class HelpPageView : Grid
     private void HelpDiag_Click(object? sender, RoutedEventArgs e) => Host?.HelpDiag_Click(sender, e);
     private void HelpWolCheckFix_Click(object? sender, RoutedEventArgs e) => Host?.HelpWolCheckFix_Click(sender, e);
     private void HelpResetService_Click(object? sender, RoutedEventArgs e) => Host?.HelpResetService_Click(sender, e);
+    private void HelpCopy_Click(object? sender, RoutedEventArgs e) => Host?.HelpCopy_Click(sender, e);
 }

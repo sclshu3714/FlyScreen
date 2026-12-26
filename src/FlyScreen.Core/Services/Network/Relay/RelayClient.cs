@@ -444,6 +444,7 @@ public sealed class RelayClient : IAsyncDisposable
             var candidates = await CollectCandidatesAsync(tcpPort, ct).ConfigureAwait(false);
             var nics = NetworkTopologyCollector.CollectNics();
             var epochs = NetworkTopologyCollector.CollectLanEpochs();
+            var wakeMacs = Wol.WolSelfCheck.LocalPhysicalMacs();
             var hello = new RelayWireMessage
             {
                 Type = RelayMessageTypes.Hello,
@@ -455,6 +456,7 @@ public sealed class RelayClient : IAsyncDisposable
                 Candidates = candidates.Count > 0 ? candidates : null,
                 // topology.v1：注册即带静态网络身份，老服务忽略未知字段
                 Nics = nics.Count > 0 ? nics : null,
+                WakeMacs = wakeMacs.Count > 0 ? wakeMacs : null,
                 LanEpochIds = epochs.Count > 0 ? epochs : null,
                 Roles = NetworkTopologyCollector.CollectRoles()
             };

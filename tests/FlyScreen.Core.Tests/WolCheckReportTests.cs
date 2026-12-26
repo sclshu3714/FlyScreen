@@ -21,6 +21,9 @@ public class WolCheckReportTests
 
         var text = report.FormatText();
 
+        Assert.Contains("检查结果：未通过", text);
+        Assert.Contains("状态：还有项目需要手动处理", text);
+        Assert.Contains("通过 0 项，未通过 1 项", text);
         Assert.Contains("远程唤醒要同时满足三层", text);
         Assert.Contains("✘ 有线网卡：网线没插上", text);
         Assert.Contains("请按下面步骤设置：", text);
@@ -37,6 +40,8 @@ public class WolCheckReportTests
             "1. 打开电源选项。\n2. 关闭快速启动。"));
 
         var before = report.FormatText();
+        Assert.Contains("检查结果：未通过", before);
+        Assert.Contains("状态：有项目未通过，可自动修复", before);
         Assert.DoesNotContain("请按下面步骤设置：", before);
         Assert.Contains("能自动改的", before);
 
@@ -56,6 +61,8 @@ public class WolCheckReportTests
             AlwaysShowGuide: true));
 
         var text = report.FormatText();
+        Assert.Contains("检查结果：通过", text);
+        Assert.Contains("状态：网卡层已就绪", text);
         Assert.Contains("● BIOS / UEFI：程序改不了", text);
         Assert.Contains("打开 Wake on LAN。", text);
         Assert.True(report.AllOk);

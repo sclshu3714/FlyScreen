@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Net.NetworkInformation;
-using System.Text;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 using FlyScreen.Services.Network;
+using FlyScreen.Services.Report;
 
 namespace FlyScreen.Services;
 
@@ -285,23 +286,29 @@ public sealed class DiagnosticReport
     public void Add(string title, string detail, DiagnosticLevel level)
         => Items.Add(new DiagnosticItem { Title = title, Detail = detail, Level = level });
 
-    public string FormatText()
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine(Summary);
-        sb.AppendLine();
-        foreach (var i in Items)
-        {
-            var tag = i.Level switch
-            {
-                DiagnosticLevel.Ok => "✓",
-                DiagnosticLevel.Warn => "!",
-                DiagnosticLevel.Error => "✗",
-                _ => "·"
-            };
-            sb.AppendLine($"{tag} [{i.Title}] {i.Detail}");
-        }
+    public string FormatText() => ToReport().ToPlainText();
 
-        return sb.ToString().TrimEnd();
-    }
+    public ReportDocument ToReport(string? extraFooter = null)
+        => ReportTemplates.Diagnostics(
+            Loc.T("Help.Diag.ReportTitle"),
+            Summary,
+            Items.Select(i =>
+            {
+                var mark = i.Level switch
+                {
+                    DiagnosticLevel.Ok => "✓",
+                    DiagnosticLevel.Warn => "!",
+                    DiagnosticLevel.Error => "✗",
+                    _ => "·"
+                };
+                var tone = i.Level switch
+                {
+                    DiagnosticLevel.Ok => ReportTone.Ok,
+                    DiagnosticLevel.Warn => ReportTone.Warn,
+                    DiagnosticLevel.Error => ReportTone.Fail,
+                    _ => ReportTone.Note
+                };
+                return new ReportCheckItem(mark, i.Title, i.Detail, tone);
+            }),
+            extraFooter);
 }

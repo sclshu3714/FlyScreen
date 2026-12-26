@@ -29,29 +29,53 @@ public sealed class WolCheckReport
     /// <paramref name="afterRepair"/> 为 true 时，自动修复后仍失败的项也附上手工步骤。
     /// </summary>
     public string FormatText(bool afterRepair = false)
+        => ToReport(afterRepair).ToPlainText();
+
+    /// <summary>生成通用富文本报告，供帮助页按标题/状态/颜色渲染。</summary>
+    public Report.ReportDocument ToReport(bool afterRepair = false)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine(Helpers.Localization.Loc.T("Help.Wol.ReportTitle"));
-        sb.AppendLine();
-        sb.AppendLine(Helpers.Localization.Loc.T("Help.Wol.Layers"));
-        sb.AppendLine();
+        var doc = new Report.ReportDocument();
+        doc.AddTitle(Helpers.Localization.Loc.T("Help.Wol.ReportTitle"));
+        var passed = Items.Count(i => i.Ok);
+        var failed = Items.Count - passed;
+        if (AllOk)
+        {
+            doc.AddStatus(Helpers.Localization.Loc.T("Help.Wol.ResultPass"), Report.ReportTone.Ok);
+            doc.AddStatus(Helpers.Localization.Loc.T("Help.Wol.StatusReady"), Report.ReportTone.Ok);
+        }
+        else
+        {
+            doc.AddStatus(Helpers.Localization.Loc.T("Help.Wol.ResultFail"), Report.ReportTone.Fail);
+            doc.AddStatus(
+                HasFixable && !afterRepair
+                    ? Helpers.Localization.Loc.T("Help.Wol.StatusFixable")
+                    : Helpers.Localization.Loc.T("Help.Wol.StatusManual"),
+                HasFixable && !afterRepair ? Report.ReportTone.Warn : Report.ReportTone.Fail);
+        }
+
+        doc.AddMeta(Helpers.Localization.Loc.T("Help.Wol.CountLine", passed, failed));
+        doc.AddBlank();
+        doc.AddParagraph(Helpers.Localization.Loc.T("Help.Wol.Layers"));
+        doc.AddBlank();
         foreach (var item in Items)
         {
             var mark = item.AlwaysShowGuide ? "●" : item.Ok ? "✔" : "✘";
-            sb.AppendLine($"{mark} {item.Title}：{item.Detail}");
+            var tone = item.AlwaysShowGuide
+                ? Report.ReportTone.Note
+                : item.Ok ? Report.ReportTone.Ok : Report.ReportTone.Fail;
+            doc.AddItem(mark, item.Title, item.Detail, tone);
             if (!ShouldShowGuide(item, afterRepair)) continue;
-            sb.AppendLine("    " + Helpers.Localization.Loc.T("Help.Wol.HowTo"));
-            foreach (var line in item.Guide!.Replace("\r\n", "\n").Split('\n'))
-                sb.AppendLine(string.IsNullOrWhiteSpace(line) ? "" : "    " + line);
-            sb.AppendLine();
+            doc.AddGuide(Helpers.Localization.Loc.T("Help.Wol.HowTo"));
+            doc.AddGuide(item.Guide);
+            doc.AddBlank();
         }
 
-        sb.AppendLine(AllOk
+        doc.AddParagraph(AllOk
             ? Helpers.Localization.Loc.T("Help.Wol.AllOk")
             : afterRepair || !HasFixable
                 ? Helpers.Localization.Loc.T("Help.Wol.NeedManual")
                 : Helpers.Localization.Loc.T("Help.Wol.HasProblem"));
-        return sb.ToString();
+        return doc;
     }
 
     private static bool ShouldShowGuide(WolCheckItem item, bool afterRepair)
@@ -77,36 +101,25 @@ public static class WolSelfCheck
         Path.Combine(FlyScreenDataPaths.Root, "Logs", "wol-fix.log");
 
     /// <summary>
-    /// 本机已连接物理网卡的 MAC（规范化 AA-BB-…）。用于向其他设备宣告「可唤醒」。
-    /// 优先有线网卡；取不到时返回空列表，对端就不给可用唤醒入口。
+    /// 本机有线网卡 MAC（规范化 AA-BB-…）。用于向其他设备宣告「可唤醒」。
+    /// 网线暂时没插也要带上：睡眠/关机后对端只能靠这份缓存发包。
+    /// 不宣告无线 MAC——绝大多数无线网卡不能远程唤醒。
     /// </summary>
     public static List<string> LocalPhysicalMacs()
     {
         var wired = new List<string>();
-        var other = new List<string>();
         try
         {
             foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up)
-                    continue;
-                if (nic.NetworkInterfaceType is not (
-                        System.Net.NetworkInformation.NetworkInterfaceType.Ethernet or
-                        System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 or
-                        System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet))
-                    continue;
+                if (!IsWakeableWiredNic(nic)) continue;
                 var raw = nic.GetPhysicalAddress()?.ToString() ?? "";
                 if (raw.Length != 12) continue;
                 if (raw.All(c => c == '0')) continue;
                 var mac = string.Join("-", Enumerable.Range(0, 6)
                     .Select(i => raw.Substring(i * 2, 2).ToUpperInvariant()));
-                var bucket = nic.NetworkInterfaceType is
-                    System.Net.NetworkInformation.NetworkInterfaceType.Ethernet or
-                    System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet
-                    ? wired
-                    : other;
-                if (!bucket.Contains(mac, StringComparer.OrdinalIgnoreCase))
-                    bucket.Add(mac);
+                if (!wired.Contains(mac, StringComparer.OrdinalIgnoreCase))
+                    wired.Add(mac);
             }
         }
         catch
@@ -114,8 +127,36 @@ public static class WolSelfCheck
             // 取不到就当作未告知，安全侧
         }
 
-        return wired.Count > 0 ? wired : other;
+        return wired;
     }
+
+    /// <summary>真正能收魔术包的有线网卡。蓝牙 PAN / 虚拟口在 Windows 上也会报成 Ethernet。</summary>
+    internal static bool IsWakeableWiredNic(System.Net.NetworkInformation.NetworkInterface nic)
+    {
+        if (nic.NetworkInterfaceType is not (
+                System.Net.NetworkInformation.NetworkInterfaceType.Ethernet or
+                System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet))
+            return false;
+        if (nic.OperationalStatus is System.Net.NetworkInformation.OperationalStatus.Unknown)
+            return false;
+
+        var text = nic.Name + " " + nic.Description;
+        foreach (var key in NonWakeNicKeywords)
+        {
+            if (text.Contains(key, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static readonly string[] NonWakeNicKeywords =
+    [
+        "Bluetooth", "蓝牙", "Virtual", "vEthernet", "Hyper-V", "HyperV",
+        "VMware", "VirtualBox", "Docker", "WSL", "WAN Miniport", "Teredo",
+        "ISATAP", "Loopback", "Pseudo", "Npcap", "Wi-Fi Direct", "WiFi Direct",
+        "Kernel Debug", "TAP-Windows", "TAP Adapter"
+    ];
 
     public static async Task<WolCheckReport> CheckAsync(CancellationToken ct = default)
     {
@@ -237,6 +278,19 @@ public static class WolSelfCheck
                     Fixable: true,
                     Guide: Helpers.Localization.Loc.T("Help.Wol.Guide.S5Off", NicLabel(nic))));
             }
+
+            var pnp = await ReadPnpCapabilitiesAsync(nic, ct).ConfigureAwait(false);
+            var keepPowered = pnp is int bits && (bits & 0x18) == 0x18;
+            report.Items.Add(new WolCheckItem(
+                $"{Helpers.Localization.Loc.T("Help.Wol.NicStayOn")} · {nic.Name}",
+                keepPowered,
+                keepPowered
+                    ? Helpers.Localization.Loc.T("Help.Wol.NicStayOnOk")
+                    : Helpers.Localization.Loc.T("Help.Wol.NicStayOnFail"),
+                Fixable: !keepPowered,
+                Guide: keepPowered
+                    ? null
+                    : Helpers.Localization.Loc.T("Help.Wol.Guide.NicStayOn", NicLabel(nic))));
         }
 
         // —— Windows 允许该设备唤醒（powercfg 列出的是驱动描述名，不是「以太网 / WLAN」） ——
@@ -534,9 +588,23 @@ foreach ($a in $adapters) {
     Log "OK  $($a.Name) 允许魔术包唤醒"
   } catch { Log "FAIL $($a.Name) 允许魔术包唤醒 : $($_.Exception.Message)" }
   try {
-    Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -ErrorAction Stop
-    Log "OK  $($a.Name) 关闭节能断电"
-  } catch { Log "SKIP $($a.Name) 关闭节能断电 : $($_.Exception.Message)" }
+    $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+    $guid = [string]$a.InterfaceGuid
+    $hit = $false
+    Get-ChildItem $class -ErrorAction SilentlyContinue | ForEach-Object {
+      $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+      if (-not $p) { return }
+      if ($guid -and [string]$p.NetCfgInstanceId -eq $guid) {
+        $cur = 0
+        if ($null -ne $p.PnPCapabilities) { $cur = [int]$p.PnPCapabilities }
+        $next = $cur -bor 0x18
+        Set-ItemProperty -Path $_.PSPath -Name PnPCapabilities -Value $next -Type DWord -ErrorAction Stop
+        Log "OK  $($a.Name) 禁止Windows关闭网卡供电 PnPCapabilities=$next"
+        $hit = $true
+      }
+    }
+    if (-not $hit) { Log "FAIL $($a.Name) 关闭节能断电 : 找不到网卡注册表项" }
+  } catch { Log "FAIL $($a.Name) 关闭节能断电 : $($_.Exception.Message)" }
   $desc = [string]$a.InterfaceDescription
   powercfg.exe -deviceenablewake "$desc" | Out-Null
   if ($LASTEXITCODE -eq 0) { Log "OK  $($a.Name) 允许此设备唤醒计算机 ($desc)" }
@@ -661,6 +729,32 @@ Log '提到“网卡驱动不支持该设置”表示该网卡本身没有魔术
         catch
         {
             return "";
+        }
+    }
+
+    /// <summary>读网卡 PnPCapabilities。0x18 表示不允许 Windows 为节能关闭该设备。</summary>
+    private static async Task<int?> ReadPnpCapabilitiesAsync(NicSnap nic, CancellationToken ct)
+    {
+        try
+        {
+            var desc = nic.Description.Replace("'", "''");
+            var (_, stdout, _) = await RunPowerShellAsync(
+                "$class = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11ce-bfc1-08002be10318}'; " +
+                "$adapter = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | " +
+                "Where-Object { $_.InterfaceDescription -eq '" + desc + "' } | Select-Object -First 1; " +
+                "if (-not $adapter) { return }; " +
+                "$guid = [string]$adapter.InterfaceGuid; " +
+                "foreach ($key in Get-ChildItem $class -ErrorAction SilentlyContinue) { " +
+                "$p = Get-ItemProperty $key.PSPath -ErrorAction SilentlyContinue; " +
+                "if ($p -and [string]$p.NetCfgInstanceId -eq $guid) { " +
+                "if ($null -eq $p.PnPCapabilities) { '0' } else { [string][int]$p.PnPCapabilities }; return } }",
+                ct).ConfigureAwait(false);
+            var text = stdout.Trim();
+            return int.TryParse(text, out var value) ? value : 0;
+        }
+        catch
+        {
+            return null;
         }
     }
 

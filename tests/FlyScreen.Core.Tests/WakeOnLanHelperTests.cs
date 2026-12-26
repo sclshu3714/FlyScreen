@@ -69,4 +69,31 @@ public class WakeOnLanHelperTests
         var key = WakeOnLanHelper.GuessBiosSetupKey(new MotherboardInfo { SystemManufacturer = vendor });
         Assert.Equal(expected, key);
     }
+
+    [Fact]
+    public void LocalPhysicalMacs_AdvertisesWiredOnly()
+    {
+        var advertised = WolSelfCheck.LocalPhysicalMacs();
+        var wifi = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var wakeable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var nic in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+        {
+            var raw = nic.GetPhysicalAddress()?.ToString() ?? "";
+            if (raw.Length != 12) continue;
+            var mac = string.Join("-", Enumerable.Range(0, 6).Select(i => raw.Substring(i * 2, 2).ToUpperInvariant()));
+            if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211)
+                wifi.Add(mac);
+            if (WolSelfCheck.IsWakeableWiredNic(nic))
+                wakeable.Add(mac);
+            else if (nic.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
+                     or System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet)
+                ignored.Add(mac);
+        }
+
+        Assert.All(advertised, mac => Assert.Contains(mac, wakeable));
+        Assert.All(advertised, mac => Assert.DoesNotContain(mac, wifi));
+        Assert.All(advertised, mac => Assert.DoesNotContain(mac, ignored));
+        if (wakeable.Count > 0) Assert.NotEmpty(advertised);
+    }
 }

@@ -60,6 +60,9 @@ public sealed class RelayWireMessage
     /// <summary>hello（topology.v1）：网卡快照，供管理页拓扑分层。</summary>
     public List<RelayNicDescriptor>? Nics { get; set; }
 
+    /// <summary>本机有线网卡 MAC：目标离线后信令仍能代发唤醒。旧服务忽略。</summary>
+    public List<string>? WakeMacs { get; set; }
+
     /// <summary>设备角色：中继节点 / 被代注册。</summary>
     public RelayRolesInfo? Roles { get; set; }
 

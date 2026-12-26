@@ -508,17 +508,19 @@ public partial class LogPageView : Grid
     internal async void LogCopy_Clicked(object? sender, EventArgs e)
     {
         var selected = _logItems.Where(i => i.IsSelected).ToList();
-        if (selected.Count == 0)
+        var copyPage = selected.Count == 0;
+        var source = copyPage ? _logItems.ToList() : selected;
+        if (source.Count == 0)
         {
             Host!.SetStatusText(Loc.T("Log.CopyEmpty"));
             return;
         }
 
-        var text = string.Join(Environment.NewLine, selected.Select(i => i.Display));
+        var text = string.Join(Environment.NewLine, source.Select(i => i.Display));
         try
         {
             await Clipboard.Default.SetTextAsync(text).ConfigureAwait(true);
-            Host!.SetStatusText(string.Format(Loc.T("Log.CopyOk"), selected.Count));
+            Host!.SetStatusText(string.Format(Loc.T(copyPage ? "Log.CopyPageOk" : "Log.CopyOk"), source.Count));
         }
         catch (Exception ex)
         {

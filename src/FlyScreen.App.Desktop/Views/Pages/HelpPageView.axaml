@@ -34,7 +34,13 @@
     <Border Grid.Row="1" Classes="card" Padding="4">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                     Padding="12,10">
-        <StackPanel x:Name="HelpContent" x:FieldModifier="public" Spacing="0"/>
+        <StackPanel x:Name="HelpContent" x:FieldModifier="public" Spacing="0">
+          <StackPanel.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="复制" Click="HelpCopy_Click"/>
+            </ContextMenu>
+          </StackPanel.ContextMenu>
+        </StackPanel>
       </ScrollViewer>
     </Border>
   </Grid>
