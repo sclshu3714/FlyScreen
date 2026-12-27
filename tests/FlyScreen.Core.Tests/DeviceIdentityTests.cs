@@ -211,6 +211,37 @@ public sealed class DeviceIdentityTests : IDisposable
     }
 
     [Fact]
+    public void Service_snapshot_mac_is_merged_onto_discovery_row()
+    {
+        // 远程侧先从 UDP 发现桥看到设备（发现包不带 MAC），再收到信令设备列表。
+        // 两路合成一行时必须带上服务快照 MAC，否则目标睡眠后远程无法唤醒。
+        const string id = "ffffffffffffffffffffffffffffffff";
+        var rows = Build(
+            [new DiscoveredPeer
+            {
+                MachineName = "SLEEP-PC",
+                DeviceId = id,
+                Ip = "192.168.31.50",
+                ObservedIp = "192.168.31.50",
+                TcpPort = 15155,
+                Origin = DiscoveryOrigin.Service
+            }],
+            Ctx(),
+            [ServiceWith(new RelayDiscoveredDevice
+            {
+                Id = id,
+                Name = "SLEEP-PC",
+                Online = true,
+                Macs = ["AA-BB-CC-DD-EE-FF"],
+                CandidateAddresses = ["192.168.31.50:15155"]
+            })]);
+
+        var row = Assert.Single(rows, r => r.Name == "SLEEP-PC");
+        Assert.Contains("AA-BB-CC-DD-EE-FF", row.Macs);
+        Assert.Equal("ep-service", row.EndpointId);
+    }
+
+    [Fact]
     public void Ledger_keeps_two_machines_with_same_name_apart_by_device_id()
     {
         var ledger = new DeviceLedger(_ledgerPath);

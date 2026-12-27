@@ -29,6 +29,8 @@
 
 同网/VPN 下还可周期广播。设备须先经边缘 `/ws` `hello` 注册，否则列表为空。
 
+远程唤醒：已注册客户端发 `wol.request`（或 `POST /api/wol`），中继在自身局域网代发魔术包。跨网电脑/手机唤醒同网段睡眠机走这条；中继须与目标机同网段，Docker 需 host 网络。详见工程 README「远程唤醒」。
+
 ## 连接建议
 
 客户端绑定远程后应：先 P2P（IPv6 / host / STUN srflx），失败再 `relay.open`。详见工程内 `README.md`。

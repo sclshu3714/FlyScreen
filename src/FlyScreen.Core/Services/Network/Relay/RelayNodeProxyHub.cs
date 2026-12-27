@@ -27,7 +27,8 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
         string proxyNodeId,
         string proxyNodeName,
         Func<CancellationToken, Task<System.Net.Sockets.TcpClient?>>? peerDial,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<string>? wakeMacs = null)
     {
         peerName = (peerName ?? "").Trim();
         serviceAddress = (serviceAddress ?? "").Trim();
@@ -75,7 +76,7 @@ public sealed class RelayNodeProxyHub : IAsyncDisposable
                 ServiceAddress = serviceAddress
             };
         var result = await session.EnsureRegisteredAsync(
-            wsUrl, roomKey, machineName, platform, tcpPort, candidates, proxyNode, ct).ConfigureAwait(false);
+            wsUrl, roomKey, machineName, platform, tcpPort, candidates, proxyNode, ct, wakeMacs).ConfigureAwait(false);
         if (!result.Ok)
         {
             if (_sessions.TryRemove(key, out var failed) && ReferenceEquals(failed, session))

@@ -279,6 +279,8 @@ public sealed class RelayNodeRegisterRequestPayload
     public string RoomKey { get; set; } = "";
     public int TcpPort { get; set; }
     public List<FlyScreen.Services.Network.Relay.RelayAddressCandidate>? Candidates { get; set; }
+    /// <summary>请求方有线网卡 MAC：节点代注册时写入 hello.wakeMacs，目标睡眠后信令仍能代发唤醒。旧端忽略。</summary>
+    public List<string>? Macs { get; set; }
 }
 
 /// <summary>经中继节点代注册信令：中继节点 → 请求方。</summary>

@@ -39,6 +39,8 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     private volatile string _lastError = "";
     private int? _lastRttMs;
     private List<RelayDiscoveredDevice> _devices = [];
+    /// <summary>被代注册对端的有线 MAC：写入 hello，目标睡眠后服务端仍能代发唤醒。</summary>
+    private List<string> _wakeMacs = [];
 
     public string PeerName { get; }
     public string ServiceAddress { get; }
@@ -130,7 +132,8 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         int tcpPort,
         List<RelayAddressCandidate>? candidates,
         ProxyNodeRefInfo? proxyNode,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<string>? wakeMacs = null)
     {
         if (string.IsNullOrWhiteSpace(wsUrl))
             return RelayConnectResult.Fail("地址为空");
@@ -139,6 +142,7 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         _lastError = "";
         _registered = false;
         _devices = [];
+        _wakeMacs = Wol.WolSender.NormalizeMacs(wakeMacs);
         _runCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = _runCts.Token;
         _runTask = Task.Run(
@@ -244,6 +248,7 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
                 Platform = string.IsNullOrWhiteSpace(platform) ? null : platform,
                 TcpPort = tcpPort > 0 ? tcpPort : null,
                 Candidates = candidates is { Count: > 0 } ? candidates : null,
+                WakeMacs = _wakeMacs.Count > 0 ? [.. _wakeMacs] : null,
                 // 代注册标记：服务端据此允许「直连 + 代持」两条连接并存，并画出经节点访问的边
                 ProxyNode = proxyNode,
                 Roles = proxyNode is null

@@ -3324,7 +3324,8 @@ public sealed class ConnectionManager : IAsyncDisposable
             MachineName = LocalMachine,
             RoomKey = roomKey,
             TcpPort = tcpPort,
-            Candidates = candidates.Count > 0 ? candidates : null
+            Candidates = candidates.Count > 0 ? candidates : null,
+            Macs = Wol.WolSelfCheck.LocalPhysicalMacs() is { Count: > 0 } localMacs ? localMacs : null
         };
 
         try
@@ -3426,6 +3427,14 @@ public sealed class ConnectionManager : IAsyncDisposable
         var tcpPort = req.TcpPort is > 0 and <= 65535 ? req.TcpPort : (_settings.TcpPort > 0 ? _settings.TcpPort : 15155);
         // 对端平台未知时留空而不是套用节点自身平台（否则中继侧把 Android 显示成 Windows）
         var peerPlatform = GetPeerRemoteInfo(peerName)?.Platform?.Trim();
+        var wakeMacs = Wol.WolSender.NormalizeMacs(req.Macs);
+        if (wakeMacs.Count == 0)
+        {
+            var discovered = _discovery.GetPeers()
+                .FirstOrDefault(p => string.Equals(p.MachineName, peerName, StringComparison.OrdinalIgnoreCase));
+            wakeMacs = Wol.WolSender.NormalizeMacs(discovered?.Macs);
+        }
+
         var ct = _cts?.Token ?? CancellationToken.None;
         try
         {
@@ -3443,7 +3452,8 @@ public sealed class ConnectionManager : IAsyncDisposable
                 _settings.EnsureRelayDeviceId(),
                 LocalMachine,
                 dialCt => DialProxiedPeerAsync(peerName, dialCandidates, tcpPort, dialCt),
-                ct).ConfigureAwait(false);
+                ct,
+                wakeMacs).ConfigureAwait(false);
 
             List<RelayDeviceDto>? dtos = null;
             if (result.Ok)
@@ -3566,6 +3576,9 @@ public sealed class ConnectionManager : IAsyncDisposable
                 macs.Add(arp);
         }
 
+        var targetOnLocalLan = !string.IsNullOrWhiteSpace(host)
+            && NicService.IsOnLocalPhysicalSubnet(host);
+
         Wol.WolSendResult? local = null;
         if (macs.Count > 0)
         {
@@ -3574,13 +3587,17 @@ public sealed class ConnectionManager : IAsyncDisposable
                 AppLog.Info($"唤醒：本机广播 → {item.Name} · {string.Join(",", macs)} · {local.Sent} 包");
         }
 
-        if (!string.IsNullOrWhiteSpace(item.EndpointId))
+        var endpointId = (item.EndpointId ?? "").Trim();
+        if (endpointId.Length == 0)
+            endpointId = FindRelayEndpointIdForWake(item) ?? "";
+
+        if (endpointId.Length > 0)
         {
-            var result = await WakeEndpointAsync(item.EndpointId, item.Name, ct, macs)
+            var result = await WakeEndpointAsync(endpointId, item.Name, ct, macs)
                 .ConfigureAwait(false);
             if (result.Ok) return result;
-            // 端点路径失败时，本机广播已发出仍算发送成功（关机后的电脑只能靠局域网魔术包）
-            if (local is { Ok: true })
+            // 同网段：本机广播已发出仍算成功。跨网段本机广播到不了目标局域网，不能把失败说成成功。
+            if (local is { Ok: true } && targetOnLocalLan)
             {
                 return WolWakeResult.Success(
                     string.Format(Helpers.Localization.Loc.T("Net.WakeSent"), item.Name, local.Sent), local.Sent);
@@ -3596,6 +3613,28 @@ public sealed class ConnectionManager : IAsyncDisposable
             ? WolWakeResult.Success(
                 string.Format(Helpers.Localization.Loc.T("Net.WakeSent"), item.Name, local.Sent), local.Sent)
             : WolWakeResult.Fail(local?.Error ?? "魔术包发送失败");
+    }
+
+    /// <summary>历史行丢了 EndpointId 时，用仍在线的信令服务行把唤醒交给中继代发。</summary>
+    private string? FindRelayEndpointIdForWake(Models.DeviceInventoryItem item)
+    {
+        _settings.EnsureCollections();
+        var name = (item.Name ?? "").Trim();
+        var deviceId = (item.DeviceId ?? "").Trim();
+        ConnectionEndpoint? fallback = null;
+        foreach (var ep in _settings.ConnectionEndpoints ?? [])
+        {
+            if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
+            if (ep.State != ConnectionEndpoint.StateConnected) continue;
+            fallback ??= ep;
+            var known = ep.KnownDevices.Concat(ep.DiscoveredDevices ?? []);
+            if (known.Any(d =>
+                    (deviceId.Length > 0 && string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase))
+                    || (name.Length > 0 && string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase))))
+                return ep.Id;
+        }
+
+        return item.Kind == Models.DeviceInventoryItem.KindService ? fallback?.Id : null;
     }
 
     /// <summary>

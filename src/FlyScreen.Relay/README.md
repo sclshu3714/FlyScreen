@@ -153,6 +153,18 @@ docker compose up -d
 { "type": "devices", "devices": [ { "id": "…", "name": "公司笔记本", "online": true, "tcpPort": 15155, "candidates": [ … ] } ] }
 ```
 
+### 1.3.1 远程唤醒（`wol.v1`）
+
+跨网段客户端自己的 UDP 广播到不了目标机所在局域网。已注册设备可发：
+
+```json
+{ "type": "wol.request", "requestId": "…", "deviceId": "目标设备 Id", "macs": ["AA-BB-CC-DD-EE-FF"] }
+```
+
+服务端在**自己所在广播域**代发魔术包，并回 `wol.result`。`macs` 可空：目标离线后按注册库里上次保存的有线 MAC 兜底。`welcome.capabilities` 含 `wol.v1`。HTTP 等价接口：边缘口 `POST /api/wol`。
+
+部署要求：中继进程必须与被唤醒电脑同网段；Docker 需 `network_mode: host`（桥接网络广播出不去）。目标机须先成功注册过一次，hello 带上 `wakeMacs`。
+
 ### 1.4 PowerShell 最小注册示例
 
 ```powershell

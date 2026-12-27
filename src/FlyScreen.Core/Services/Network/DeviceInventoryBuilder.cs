@@ -450,6 +450,18 @@ public static class DeviceInventoryBuilder
                         listedPathKeys.Add("dev:" + devId);
                     }
 
+                    // 服务快照里的 MAC / 端点必须并进已有行，否则远程侧睡眠后没有唤醒入口
+                    var relayMacs = Wol.WolSender.NormalizeMacs(d.Macs);
+                    if (relayMacs.Count > 0)
+                    {
+                        var union = Wol.WolSender.NormalizeMacs(sameName.Macs.Concat(relayMacs));
+                        if (union.Count != sameName.Macs.Count)
+                            sameName.Macs = union;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(sameName.EndpointId))
+                        sameName.EndpointId = ep.Id;
+
                     continue;
                 }
 
@@ -959,6 +971,8 @@ public static class DeviceInventoryBuilder
         {
             if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
             var hit = ep.DiscoveredDevices?.FirstOrDefault(d =>
+                string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase));
+            hit ??= ep.KnownDevices?.FirstOrDefault(d =>
                 string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase));
             if (hit == null) continue;
             device = hit;

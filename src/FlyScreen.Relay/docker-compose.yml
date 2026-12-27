@@ -9,6 +9,8 @@ services:
     image: flyscreen-relay:latest
     container_name: flyscreen-relay
     restart: unless-stopped
+    # 代发 WOL 需要容器与目标机同一二层广播域：Linux 上请改用 network_mode: host
+    #（并去掉 ports 映射）。桥接网络下魔术包只到 Docker 网桥，局域网睡眠机收不到。
     ports:
       - "8443:8443"       # 边缘：HTTP + WebSocket（注册/信令/中继）
       - "9080:9080"       # 管理：网页 + REST
