@@ -113,8 +113,8 @@ public static class AutoStartHelper
 
             if (!TryCreateLogonTask(exe, out error))
             {
-                // 任务失败不撤回登录前登记：登录后守护仍会用用户令牌拉起主程序
-                AppLog.Warn($"开机自启：创建登录计划任务失败（{error}），登录后改由守护用用户身份拉起");
+                // 任务失败不撤回登录前登记：登录后仍只走计划任务独立启动，守护不代为拉起。
+                AppLog.Warn($"开机自启：创建登录计划任务失败（{error}），登录后无法独立启动主程序");
                 error = "";
             }
             else
@@ -188,6 +188,35 @@ public static class AutoStartHelper
         catch
         {
             // ignore
+        }
+    }
+
+    /// <summary>
+    /// 登录计划任务未能按时启动时的补救：仍由任务计划服务拉起主程序，保持独立启动。
+    /// 正常路径应等待系统在用户登录时自行触发该任务，守护不得抢先拉起。
+    /// </summary>
+    public static bool TryRunLogonTask(out string error)
+    {
+        error = "";
+        try
+        {
+            if (!TaskExists() || IsTaskDisabled())
+            {
+                error = "登录计划任务不存在或已禁用";
+                return false;
+            }
+
+            var (ok, output) = RunSchTasks($"/Run /TN \"{TaskName}\"");
+            if (ok)
+                return true;
+
+            error = Describe(ok, output);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
         }
     }
 

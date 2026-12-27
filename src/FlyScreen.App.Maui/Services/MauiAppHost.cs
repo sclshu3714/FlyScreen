@@ -360,7 +360,16 @@ public sealed class MauiAppHost : IAsyncDisposable
         if (FlyScreen.Helpers.AutoStartHelper.IsPrelogonLaunch(args))
         {
             FlyScreen.Helpers.ConsoleSessionWatcher.WhenLoggedOn(() =>
-                MainThread.BeginInvokeOnMainThread(() => _ = YieldPrelogonToUserAppAsync()));
+            {
+                MainThread.BeginInvokeOnMainThread(() => _ = YieldPrelogonToUserAppAsync());
+                // 主线程泵不动时也必须退出，释放单实例，否则登录计划任务拉起的主程序会立刻退出。
+                _ = Task.Run(async () =>
+                {
+                    try { await Task.Delay(2500).ConfigureAwait(false); }
+                    catch { /* ignore */ }
+                    try { Environment.Exit(0); } catch { /* ignore */ }
+                });
+            });
         }
         else if (!FlyScreen.Helpers.ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
         {

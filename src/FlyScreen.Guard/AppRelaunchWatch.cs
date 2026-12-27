@@ -87,7 +87,15 @@ internal static class AppRelaunchWatch
             return;
         }
 
-        if (!SessionAgent.TryLaunchInConsoleSession(exePath, PrelogonHost.BuildAppArgs(), out _))
+        var session = SessionAgent.ActiveConsoleSessionId();
+        var loggedOn = session != 0xFFFFFFFF && FlyScreen.Helpers.ConsoleSessionWatcher.IsSessionLoggedOn(session);
+        if (loggedOn)
+        {
+            // 登录后主程序必须由计划任务独立启动，异常拉起也不得由守护 CreateProcess。
+            if (!FlyScreen.Helpers.AutoStartHelper.TryRunLogonTask(out _))
+                return;
+        }
+        else if (!SessionAgent.TryLaunchInConsoleSession(exePath, PrelogonHost.BuildAppArgs(), out _))
             return;
 
         GuardRuntimeState.ClearCrashMarker();

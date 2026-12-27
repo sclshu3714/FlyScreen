@@ -148,8 +148,8 @@ public partial class MainWindow : FluentWindow
             WindowState = WindowState.Minimized;
         }
         Loaded += OnLoaded;
-        // 登录前实例可能走不到 OnLoaded。让位必须在构造时就登记，否则登录后仍是 SYSTEM 进程、没有托盘。
-        EnsurePrelogonHandoff();
+        // 登录前实例可能走不到 OnLoaded。让位和托盘必须在构造时就绪，否则登录后仍是 SYSTEM 进程、没有托盘。
+        EnsureStartupHosted();
         Closing += OnClosing;
         SourceInitialized += (_, _) =>
         {
@@ -4636,9 +4636,30 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
         }
     }
 
+    /// <summary>启动即挂托盘并登记让位。登录前实例可能走不到 OnLoaded，不能等主窗 Loaded。</summary>
+    internal void EnsureStartupHosted()
+    {
+        EnsurePrelogonHandoff();
+        if (!AutoStartHelper.IsAutostartLaunch(Environment.GetCommandLineArgs()))
+            return;
+
+        InitTray();
+        if (!AutoStartHelper.IsPrelogonLaunch(Environment.GetCommandLineArgs()))
+            ScheduleNotifyIconRetry();
+    }
+
     private void InitTray()
     {
-        _trayIcon = LoadAppIcon();
+        if (_desktopTray != null)
+            return;
+
+        if (_tray != null)
+        {
+            try { _tray.Visible = true; } catch { /* ignore */ }
+            return;
+        }
+
+        _trayIcon ??= LoadAppIcon();
         _tray = new WinForms.NotifyIcon
         {
             Text = Loc.T("Tray.Tip"),
@@ -4652,6 +4673,23 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
             if (e.Button != WinForms.MouseButtons.Right) return;
             Dispatcher.BeginInvoke(new Action(ShowTrayContextMenu));
         };
+    }
+
+    /// <summary>登录后 Explorer 托盘可能尚未就绪，隔几秒把图标再显示一次。</summary>
+    private void ScheduleNotifyIconRetry()
+    {
+        try { _trayAfterLogonRetry?.Stop(); } catch { /* ignore */ }
+        var left = 3;
+        _trayAfterLogonRetry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _trayAfterLogonRetry.Tick += (_, _) =>
+        {
+            left--;
+            try { InitTray(); } catch { /* ignore */ }
+            if (left > 0) return;
+            try { _trayAfterLogonRetry?.Stop(); } catch { /* ignore */ }
+            _trayAfterLogonRetry = null;
+        };
+        _trayAfterLogonRetry.Start();
     }
 
     private void ShowFromTray()
@@ -4672,12 +4710,41 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
 
         if (AutoStartHelper.IsPrelogonLaunch(Environment.GetCommandLineArgs()))
         {
-            ConsoleSessionWatcher.WhenLoggedOn(() => Dispatcher.BeginInvoke(new Action(() => _ = YieldPrelogonToUserAppAsync())));
+            ConsoleSessionWatcher.WhenLoggedOn(BeginYieldPrelogonToUserApp);
             return;
         }
 
         if (!ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
-            ConsoleSessionWatcher.WhenLoggedOn(() => Dispatcher.BeginInvoke(new Action(RebuildTrayAfterLogon)));
+            ConsoleSessionWatcher.WhenLoggedOn(() => PostToUi(RebuildTrayAfterLogon));
+    }
+
+    /// <summary>登录后让位：先投到 UI 线程，若主窗泵不动则由后台兜底强制退出。</summary>
+    private void BeginYieldPrelogonToUserApp()
+    {
+        try { _host.SkipDisarmOnDispose = true; } catch { /* ignore */ }
+        PostToUi(() => _ = YieldPrelogonToUserAppAsync());
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(2500).ConfigureAwait(false); }
+            catch { /* ignore */ }
+            try { Environment.Exit(0); } catch { /* ignore */ }
+        });
+    }
+
+    private void PostToUi(Action action)
+    {
+        try
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher;
+            if (dispatcher.CheckAccess())
+                action();
+            else
+                dispatcher.BeginInvoke(action);
+        }
+        catch
+        {
+            try { action(); } catch { /* ignore */ }
+        }
     }
 
     /// <summary>登录前会话宿主退出，把座位让给随后启动的用户主程序。</summary>
@@ -4688,14 +4755,16 @@ internal void WallpaperClear_Click(object sender, RoutedEventArgs e)
             _host.SkipDisarmOnDispose = true;
             DisposeTray();
             AppLog.Info("用户已登录：登录前会话宿主退出，改由当前用户身份的主程序接管");
-            await _host.DisposeAsync();
+            var dispose = _host.DisposeAsync().AsTask();
+            await Task.WhenAny(dispose, Task.Delay(2000)).ConfigureAwait(true);
         }
         catch
         {
             // 让位失败时仍尽量退出，避免占着端口
         }
 
-        System.Windows.Application.Current.Shutdown();
+        try { System.Windows.Application.Current?.Shutdown(); } catch { /* ignore */ }
+        try { Environment.Exit(0); } catch { /* ignore */ }
     }
 
     /// <summary>

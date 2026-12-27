@@ -49,6 +49,16 @@ public partial class App : System.Windows.Application
 
         base.OnStartup(e);
 
+        // 登录前实例可能走不到主窗 Loaded：让位与托盘必须在应用启动阶段就绪。
+        try
+        {
+            if (MainWindow is MainWindow mw)
+                mw.EnsureStartupHosted();
+            else if (Windows.OfType<MainWindow>().FirstOrDefault() is { } existing)
+                existing.EnsureStartupHosted();
+        }
+        catch { /* 让位/托盘失败不挡启动 */ }
+
         // 安装包布局：补写「应用和功能 → 修改」入口（旧安装可能为灰色）
         FlyScreen.Services.Update.ArpModifyRegistration.EnsureIfInstallerLayout();
 

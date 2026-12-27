@@ -30,6 +30,13 @@ internal static class PrelogonHost
     private const int MaxConsecutiveFailures = 3;
     private static bool _skipAutoLaunch;
     private static string _lastNote = "";
+    /// <summary>本控制台会话是否经历过未登录。用于区分「刚登录、应等计划任务」和「服务启动时已经登录」。</summary>
+    private static bool _sawLoggedOff;
+    /// <summary>登录计划任务超时后，是否已做过一次独立补启动。</summary>
+    private static bool _logonTaskRun;
+    private static long _logonTaskTick;
+    /// <summary>登录后等待计划任务独立启动的时限。任务本身延迟 5 秒，需留出启动时间。</summary>
+    private const int LogonTaskWaitMs = 25000;
 
     /// <summary>周期调用（2 秒一次）：读取登记 → 判断是否该由服务托管 → 拉起/让位。</summary>
     public static void Tick()
@@ -56,13 +63,15 @@ internal static class PrelogonHost
         }
     }
 
-    /// <summary>用户登录：登录前会话宿主让位，随后用用户身份启动主程序。</summary>
+    /// <summary>用户登录：登录前会话宿主让位，随后由登录计划任务独立启动主程序。</summary>
     public static void OnLogon()
     {
         lock (Gate)
         {
             _awaitingUserInstance = true;
             _logonTick = Environment.TickCount64;
+            _logonTaskRun = false;
+            _logonTaskTick = 0;
             _started = false;
             if (IsAlive(_child) && _childIsPrelogon)
                 Note("用户已登录：等待登录前会话宿主退出，随后启动当前用户身份的主程序");
@@ -110,17 +119,20 @@ internal static class PrelogonHost
         }
 
         var loggedOn = ConsoleSessionWatcher.IsSessionLoggedOn(session);
+        if (!loggedOn)
+            _sawLoggedOff = true;
 
         // 登录后登录前宿主必须让位。不能只等 OnLogon：服务漏事件、或子进程标记丢失时，
         // SYSTEM 宿主会一直留着，用户桌面没有托盘，登录页投影也对不上。
-        // 用户主程序还没起来之前不能先杀 SYSTEM：主程序清单 requireAdministrator，
-        // 过滤令牌拉起会失败；先杀再拉失败就会变成「开启无法启动、局域网也发现不了」。
+        // 让位后由登录计划任务独立启动用户主程序，守护不再代为拉起。
         if (loggedOn && HasPrelogonApp(session, exe))
         {
             if (!_awaitingUserInstance || _logonTick == 0)
             {
                 _awaitingUserInstance = true;
                 _logonTick = Environment.TickCount64;
+                _logonTaskRun = false;
+                _logonTaskTick = 0;
                 Note("用户已登录：等待登录前会话宿主退出，随后启动当前用户身份的主程序");
             }
 
@@ -132,14 +144,17 @@ internal static class PrelogonHost
                 return;
             }
 
-            if (Environment.TickCount64 - _logonTick < 4000)
+            // 必须赶在登录计划任务（延迟 5 秒）之前让出单实例，否则任务拉起的主程序会因已有实例立刻退出。
+            if (Environment.TickCount64 - _logonTick < 2000)
                 return;
 
-            // 先结束 SYSTEM 宿主释放单实例互斥，下一轮再用提升后的用户令牌拉起主程序。
+            // 先结束 SYSTEM 宿主释放单实例互斥，随后由登录计划任务独立启动用户主程序。
             KillPrelogonApps(session, exe);
             DisposeChild();
             _childIsPrelogon = false;
             _started = false;
+            _logonTaskRun = false;
+            _logonTaskTick = 0;
             Note("登录前会话宿主未及时退出，已结束以便启动用户主程序");
             return;
         }
@@ -207,17 +222,54 @@ internal static class PrelogonHost
         {
             _started = true;
             _awaitingUserInstance = false;
+            _logonTaskRun = false;
             _consecutiveFailures = 0;
             return;
         }
 
-        // 登录后先给计划任务几秒，避免和任务抢着拉起两份
-        if (loggedOn && _awaitingUserInstance && Environment.TickCount64 - _logonTick < 8000)
-            return;
-
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
             Note($"主程序路径无效，暂不启动：{exe}");
+            return;
+        }
+
+        // 登录后主程序必须独立启动：由登录计划任务拉起，守护不得抢先 CreateProcess。
+        if (loggedOn)
+        {
+            if (!_awaitingUserInstance || _logonTick == 0)
+            {
+                _awaitingUserInstance = true;
+                _logonTick = Environment.TickCount64;
+            }
+
+            var waited = Environment.TickCount64 - _logonTick;
+            if (_sawLoggedOff && waited < LogonTaskWaitMs)
+            {
+                Note("用户已登录：等待登录计划任务独立启动主程序");
+                return;
+            }
+
+            if (!_logonTaskRun)
+            {
+                if (AutoStartHelper.TryRunLogonTask(out var runError))
+                {
+                    _logonTaskRun = true;
+                    _logonTaskTick = Environment.TickCount64;
+                    Note(_sawLoggedOff
+                        ? "登录计划任务超时，已再触发一次独立启动"
+                        : "服务启动时用户已登录，已触发登录计划任务独立启动主程序");
+                    return;
+                }
+
+                Note("登录计划任务未能启动：" + runError);
+                return;
+            }
+
+            if (Environment.TickCount64 - _logonTaskTick < 12000)
+                return;
+
+            _logonTaskRun = false;
+            Note("登录计划任务仍未独立启动主程序，准备再触发一次");
             return;
         }
 
@@ -270,6 +322,8 @@ internal static class PrelogonHost
         _started = false;
         _awaitingUserInstance = false;
         _childIsPrelogon = false;
+        _logonTaskRun = false;
+        _logonTaskTick = 0;
 
         if (_child == null)
             return;
