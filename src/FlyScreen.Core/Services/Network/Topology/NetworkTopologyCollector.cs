@@ -92,6 +92,30 @@ public static class NetworkTopologyCollector
             // 网卡枚举失败：拓扑降级为服务端推断，不影响主流程
         }
 
+        // Android 等平台枚举网卡常失败或拿不到掩码：用 Wifi 提示地址补一条，WOL 才能打到子网广播
+        try
+        {
+            var hint = NicService.PreferredIpv4Hint?.Invoke();
+            if (!string.IsNullOrWhiteSpace(hint)
+                && IPAddress.TryParse(hint, out var hintIp)
+                && hintIp.AddressFamily == AddressFamily.InterNetwork
+                && !IPAddress.IsLoopback(hintIp)
+                && !list.Any(n => string.Equals(n.Ipv4, hint, StringComparison.OrdinalIgnoreCase)))
+            {
+                list.Add(new RelayNicDescriptor
+                {
+                    Kind = "wifi",
+                    Name = "wlan",
+                    Ipv4 = hint,
+                    Prefix = 24
+                });
+            }
+        }
+        catch
+        {
+            // 提示地址不可用时仍返回已枚举结果
+        }
+
         return list
             .GroupBy(n => n.Ipv4 ?? "", StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())

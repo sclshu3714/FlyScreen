@@ -266,17 +266,20 @@ public partial class LayoutPageView : Grid
             ];
         }
 
-        // 名称* / 类型 / 地址 / 状态 / 操作；隐藏列宽为 0
+        // 名称 / 类型 / 地址 / 状态 / 操作；隐藏列宽为 0
+        // 窄屏状态改走星号列：历史设备「离线 · 历史设备 · 上次在线 …」不能再被固定 100 宽裁掉
         var kind = m.DevHideKind ? 0d : 56d;
         var addr = m.DevHideAddr ? 0d : 72d;
-        var status = m.DevHideStatus ? 0d : (m.DevStatusCol > 0 ? m.DevStatusCol : 96d);
+        var status = m.DevHideStatus
+            ? new GridLength(0)
+            : new GridLength(1.6, GridUnitType.Star);
         return
         [
-            new(GridLength.Star),
+            new(new GridLength(1.1, GridUnitType.Star)),
             new(new GridLength(kind)),
             new(new GridLength(addr)),
-            new(new GridLength(status)),
-            new(new GridLength(m.DevOpCol))
+            new(status),
+            new(new GridLength(Math.Max(m.DevOpCol, 80)))
         ];
     }
 

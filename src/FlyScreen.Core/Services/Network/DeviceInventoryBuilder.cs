@@ -771,6 +771,9 @@ public static class DeviceInventoryBuilder
         var macs = TryFindRelayDevice(name, endpoints, out var relayDevice) && relayDevice != null
             ? Wol.WolSender.NormalizeMacs(relayDevice.Macs)
             : [];
+        // 局域网宣告里的 MAC 同样可唤醒；服务快照没带 MAC 时不能把历史行判成不可唤醒
+        if (macs.Count == 0)
+            macs = Wol.WolSender.NormalizeMacs(path.PeerView.Macs);
 
         return new DeviceInventoryItem
         {

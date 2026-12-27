@@ -56,6 +56,15 @@ public static class WolSender
         try
         {
             using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
+            try
+            {
+                udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, true);
+            }
+            catch
+            {
+                // 部分平台 EnableBroadcast 已足够
+            }
+
             TryBindLocal(udp, nics ?? SafeCollectNics(), unicastHost);
             for (var round = 0; round < rounds; round++)
             {
@@ -239,7 +248,25 @@ public static class WolSender
         }
 
         var pick = sameSubnet ?? first;
-        return pick is not null && IPAddress.TryParse(pick.Ipv4, out var local) ? local : null;
+        if (pick is not null && IPAddress.TryParse(pick.Ipv4, out var local))
+            return local;
+
+        // Android 枚举网卡失败时，仍用 Wifi 提示地址绑定，否则广播包发不出去
+        try
+        {
+            var hint = NicService.PreferredIpv4Hint?.Invoke();
+            if (!string.IsNullOrWhiteSpace(hint)
+                && IPAddress.TryParse(hint, out var hintIp)
+                && hintIp.AddressFamily == AddressFamily.InterNetwork
+                && !IPAddress.IsLoopback(hintIp))
+                return hintIp;
+        }
+        catch
+        {
+            // ignore
+        }
+
+        return null;
     }
 
     private static bool SameSubnet(string? localIpv4, int? prefix, IPAddress target)

@@ -3546,8 +3546,9 @@ public sealed class ConnectionManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// 唤醒设备管理里的一行（历史台账行同样适用）：
-    /// 有连接配置 → 走 <see cref="WakeEndpointAsync"/>；否则本机直发（台账 MAC 优先，其次 ARP 反查）。
+    /// 唤醒设备管理里的一行（历史台账行同样适用）。
+    /// 同网段必须先由本机直发魔术包：服务行经信令代发成功并不等于目标机所在局域网收到了包。
+    /// 台账 MAC 优先，其次 ARP 反查；有连接配置时再叠加端点唤醒。
     /// </summary>
     public async Task<WolWakeResult> WakeInventoryDeviceAsync(
         Models.DeviceInventoryItem item,
@@ -3555,14 +3556,6 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         if (item is null) return WolWakeResult.Fail("缺少设备信息");
         if (item.IsLocalMachine) return WolWakeResult.Fail("不能唤醒本机");
-
-        if (!string.IsNullOrWhiteSpace(item.EndpointId))
-        {
-            var result = await WakeEndpointAsync(item.EndpointId, item.Name, ct, item.Macs)
-                .ConfigureAwait(false);
-            if (result.Ok) return result;
-            // 服务行不可用时继续按本机广播兜底（同网段仍可能成功）
-        }
 
         var host = item.WakeHost?.ToString();
         var macs = Wol.WolSender.NormalizeMacs(item.Macs);
@@ -3573,14 +3566,36 @@ public sealed class ConnectionManager : IAsyncDisposable
                 macs.Add(arp);
         }
 
+        Wol.WolSendResult? local = null;
+        if (macs.Count > 0)
+        {
+            local = await Wol.WolSender.SendAsync(macs, host, ct: ct).ConfigureAwait(false);
+            if (local.Ok)
+                AppLog.Info($"唤醒：本机广播 → {item.Name} · {string.Join(",", macs)} · {local.Sent} 包");
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.EndpointId))
+        {
+            var result = await WakeEndpointAsync(item.EndpointId, item.Name, ct, macs)
+                .ConfigureAwait(false);
+            if (result.Ok) return result;
+            // 端点路径失败时，本机广播已发出仍算发送成功（关机后的电脑只能靠局域网魔术包）
+            if (local is { Ok: true })
+            {
+                return WolWakeResult.Success(
+                    string.Format(Helpers.Localization.Loc.T("Net.WakeSent"), item.Name, local.Sent), local.Sent);
+            }
+
+            return result;
+        }
+
         if (macs.Count == 0)
             return WolWakeResult.Fail("没有 MAC 地址：请先让该设备在线一次，或在其连接配置里填 MAC");
 
-        var send = await Wol.WolSender.SendAsync(macs, host, ct: ct).ConfigureAwait(false);
-        return send.Ok
+        return local is { Ok: true }
             ? WolWakeResult.Success(
-                string.Format(Helpers.Localization.Loc.T("Net.WakeSent"), item.Name, send.Sent), send.Sent)
-            : WolWakeResult.Fail(send.Error ?? "魔术包发送失败");
+                string.Format(Helpers.Localization.Loc.T("Net.WakeSent"), item.Name, local.Sent), local.Sent)
+            : WolWakeResult.Fail(local?.Error ?? "魔术包发送失败");
     }
 
     /// <summary>

@@ -131,7 +131,7 @@
                                                     <ui:TextBlock Grid.Column="2" Text="{Binding Address}" TextColor="{DynamicResource Muted}"
                                                        LineBreakMode="TailTruncation" VerticalOptions="Center" />
                                                     <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
-                                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                                       LineBreakMode="WordWrap" MaxLines="2" VerticalOptions="Center" />
                                                     <!-- 两颗正方形小按钮槽：0=投影/唤醒（互斥），2=移除；只剩一颗时它独占整宽 -->
                                                     <Grid Grid.Column="4" ColumnDefinitions="*,6,*" HorizontalOptions="Fill"
                                                       VerticalOptions="Center" HeightRequest="32">

@@ -42,7 +42,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         ChipShape = FlyScreen.Ui.Navigation.CapsuleChipShape.Borderless,
         Separator = FlyScreen.Ui.Navigation.CapsuleSeparatorStyle.Custom,
         SeparatorText = "※",
-        SeparatorSpacing = 8,
+        SeparatorSpacing = 5,
         ChipWidthChars = 4,
         ShowIdleStroke = false
     };
