@@ -55,6 +55,13 @@
     <Style Selector="Border.devRow:pointerover">
       <Setter Property="Background" Value="{DynamicResource BlueHover}"/>
     </Style>
+    <Style Selector="Border.channelRow">
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    </Style>
+    <Style Selector="Border.channelRow.last">
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
     <Style Selector="TextBlock.kindRemote">
       <Setter Property="Foreground" Value="{DynamicResource Blue}"/>
     </Style>

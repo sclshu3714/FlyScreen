@@ -278,7 +278,7 @@ public sealed class DeviceLedgerTests : IDisposable
 
     /// <summary>
     /// 历史设备页：发现过的一台一条（跨发现路径已合并），在线与否按本次实时发现判定；
-    /// 在线那台不给删除（删了下一轮又入库），离线那台可删除、可唤醒。
+    /// 状态只有在线或离线，操作只有删除与唤醒。
     /// </summary>
     [Fact]
     public void History_ListsEveryDiscoveredDeviceOnce_OnlineMarkedAndNotDeletable()
@@ -297,7 +297,8 @@ public sealed class DeviceLedgerTests : IDisposable
         Assert.True(a.IsHistorical);
         Assert.True(a.IsOnline);
         Assert.False(a.WakeVisible);
-        Assert.Equal("", a.SecondaryActionText);
+        Assert.Equal("删除", a.SecondaryActionText);
+        Assert.Equal("在线", a.StatusText);
 
         var b = Assert.Single(rows, r => r.Name == "PC-B");
         Assert.True(b.IsHistorical);
@@ -305,8 +306,59 @@ public sealed class DeviceLedgerTests : IDisposable
         Assert.Equal("12-34-56-78-90-AB", string.Join("|", b.Macs));
         Assert.True(b.CanWake);
         Assert.Equal("删除", b.SecondaryActionText);
+        Assert.Equal("离线", b.StatusText);
         // 在线的排前面
         Assert.Equal("PC-A", rows[0].Name);
+        Assert.NotEmpty(a.ChannelRows);
+        Assert.True(a.ChannelRows[0].ShowDeviceChrome);
+    }
+
+    [Fact]
+    public void History_OnlineRow_KeepsLiveChannelsAsSplitRows()
+    {
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto([Live("lan:dev1", "DUAL-PC", kind: DeviceInventoryItem.KindLocal, mac: "AA-BB-CC-DD-EE-FF")]);
+
+        var liveItem = Live("lan:dev1", "DUAL-PC", kind: DeviceInventoryItem.KindLocal, mac: "AA-BB-CC-DD-EE-FF");
+        liveItem.Kinds = [DeviceChannelKind.WiredLocal, DeviceChannelKind.Virtual];
+        liveItem.Address = "10.10.1.40:15155";
+
+        var rows = ledger.History([liveItem]);
+        var row = Assert.Single(rows);
+        Assert.True(row.IsOnline);
+        Assert.Contains(DeviceChannelKind.WiredLocal, row.Kinds);
+        Assert.Contains(DeviceChannelKind.Virtual, row.Kinds);
+        Assert.True(row.ChannelRows.Count >= 2);
+        Assert.Contains(row.ChannelRows, c => c.Channel == DeviceChannelKind.WiredLocal);
+        Assert.Contains(row.ChannelRows, c => c.KindLabel == "虚拟");
+        Assert.True(row.ChannelRows[0].ShowDeviceChrome);
+        Assert.All(row.ChannelRows.Skip(1), c => Assert.False(c.ShowDeviceChrome));
+    }
+
+    [Fact]
+    public void History_SameDeviceId_KeepsLatestRecordOnly()
+    {
+        var ledger = new DeviceLedger(_path);
+        var older = Live("peer:Mi 10:172.16.3.58", "Mi 10");
+        older.DeviceId = "cbabfbf11a2541e8a98cbfa58aef5eea";
+        older.Address = "172.16.3.58:15155";
+        ledger.MergeInto([older]);
+
+        var newer = Live("dev:cbabfbf11a2541e8a98cbfa58aef5eea", "Mi 10");
+        newer.DeviceId = "cbabfbf11a2541e8a98cbfa58aef5eea";
+        newer.Address = "192.168.31.80:15155";
+        ledger.MergeInto([newer]);
+
+        Assert.Equal(1, ledger.Count);
+        var rows = ledger.History([newer]);
+        var row = Assert.Single(rows);
+        Assert.Equal("cbabfbf11a2541e8a98cbfa58aef5eea", row.DeviceId);
+        Assert.Equal("Mi 10", row.Name);
+        Assert.Equal("192.168.31.80:15155", row.Address);
+        Assert.True(row.IsOnline);
+        Assert.Equal("在线", row.StatusText);
+        Assert.Equal("删除", row.SecondaryActionText);
+        Assert.False(row.WakeVisible);
     }
 
     [Fact]
@@ -339,8 +391,80 @@ public sealed class DeviceLedgerTests : IDisposable
         Assert.Single(ledger.History());
     }
 
+    [Fact]
+    public void MergeInto_AndHistory_SkipSignalingServer()
+    {
+        SignalingServerIdentity.ResetForTests();
+        var ledger = new DeviceLedger(_path);
+        ledger.MergeInto(
+        [
+            Live("peer:flyscreen-relay", "flyscreen-relay"),
+            Live("svc-dev:ep1:dev1", "PC-A", mac: "AA-BB-CC-DD-EE-FF")
+        ]);
+
+        Assert.Equal(1, ledger.Count);
+        Assert.DoesNotContain(ledger.History(), r => r.Name == "flyscreen-relay");
+        Assert.Single(ledger.History(), r => r.Name == "PC-A");
+    }
+
+    [Fact]
+    public void MergeInto_DropsAnonymousSameNameWhenOneIdentifiedDeviceExists()
+    {
+        var ledger = new DeviceLedger(_path);
+        var identified = Live("dev:cbabfbf11a2541e8a98cbfa58aef5eea", "Mi 10", DeviceInventoryItem.KindLocal);
+        identified.DeviceId = "cbabfbf11a2541e8a98cbfa58aef5eea";
+        var anonymous = Live("peer:Mi 10:172.16.3.58", "Mi 10", DeviceInventoryItem.KindLocal);
+        ledger.MergeInto([identified, anonymous]);
+
+        Assert.Equal(1, ledger.Count);
+        var row = Assert.Single(ledger.History());
+        Assert.Equal("cbabfbf11a2541e8a98cbfa58aef5eea", row.DeviceId);
+        Assert.Equal("Mi 10", row.Name);
+    }
+
+    [Fact]
+    public void Normalize_RemovesPersistedAnonymousSameNameShadow()
+    {
+        File.WriteAllText(_path, """
+            [
+              {
+                "Id": "dev:cbabfbf11a2541e8a98cbfa58aef5eea",
+                "DeviceId": "cbabfbf11a2541e8a98cbfa58aef5eea",
+                "Name": "Mi 10",
+                "Kind": 0,
+                "Address": "192.168.31.80:15155",
+                "AddressSource": 1,
+                "EndpointId": "",
+                "Macs": [],
+                "LastSeenUtc": "2026-12-28T12:04:11Z"
+              },
+              {
+                "Id": "peer:Mi 10:172.16.3.58",
+                "DeviceId": "",
+                "Name": "Mi 10",
+                "Kind": 0,
+                "Address": "172.16.3.58:15155",
+                "AddressSource": 3,
+                "EndpointId": "",
+                "Macs": [],
+                "LastSeenUtc": "2026-12-28T11:56:40Z"
+              }
+            ]
+            """);
+
+        var ledger = new DeviceLedger(_path);
+        var identified = Live("dev:cbabfbf11a2541e8a98cbfa58aef5eea", "Mi 10", DeviceInventoryItem.KindLocal);
+        identified.DeviceId = "cbabfbf11a2541e8a98cbfa58aef5eea";
+        ledger.MergeInto([identified]);
+
+        Assert.Equal(1, ledger.Count);
+        Assert.DoesNotContain(ledger.Entries, e => e.Id.StartsWith("peer:Mi 10", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(ledger.History());
+    }
+
     public void Dispose()
     {
+        SignalingServerIdentity.ResetForTests();
         try { if (File.Exists(_path)) File.Delete(_path); }
         catch { /* ignore */ }
     }

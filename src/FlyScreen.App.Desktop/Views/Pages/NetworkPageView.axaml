@@ -152,11 +152,28 @@
   </Border>
   <Border x:Name="PanelDeviceMgmt" x:FieldModifier="public" Classes="card" IsVisible="False">
     <Grid RowDefinitions="Auto,Auto,Auto,*">
-      <StackPanel Margin="0,0,0,4">
-        <ui:TextBlock x:Name="DiscoveryTitleText" x:FieldModifier="public" Text="设备管理" FontWeight="SemiBold" FontSize="15"/>
-        <ui:TextBlock x:Name="DiscoveryHintText" x:FieldModifier="public"
-                   Text="只列本机当前发现的设备：局域网发现、中继节点发现、信令中继服务发现、中继节点 + 信令服务发现，能发现即可连接。布局里有、但本机还没发现的电脑不在这里（去「电脑布局」看）；发现过的去「历史设备」。布局最多 4 台。"
-                   Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+      <StackPanel Margin="0,0,0,8">
+        <StackPanel Orientation="Horizontal">
+          <ui:TextBlock x:Name="DiscoveryTitleText" x:FieldModifier="public" Text="设备管理" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+          <ui:Button x:Name="DiscoveryHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                     Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                     VerticalAlignment="Center" ToolTip.Tip="说明" Click="DiscoveryHelp_Click">
+            <ui:Button.Icon>
+              <ui:SymbolIcon Symbol="Help" IconSize="14"/>
+            </ui:Button.Icon>
+          </ui:Button>
+        </StackPanel>
+        <ui:TextBlock x:Name="DiscoveryHintText" x:FieldModifier="public" IsVisible="False"
+                   Text="只列本机当前发现的设备。一台设备多名通道时，设备名称与操作合并显示，每一行对应一条发现通道，各显示一个类型、一个地址与状态。本机有线与无线各占一行，类型分别显示有线本地 / 无线本地，地址只写对应网卡。"
+                   Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+        <Popup x:Name="DiscoveryHelpPopup" x:FieldModifier="public" Placement="Bottom"
+               PlacementTarget="{Binding #DiscoveryHelpBtn}" IsLightDismissEnabled="True">
+          <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                  BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+            <ui:TextBlock x:Name="DiscoveryHelpBody" x:FieldModifier="public"
+                          Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+          </Border>
+        </Popup>
       </StackPanel>
       <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" VerticalAlignment="Center">
         <ui:Button x:Name="RefreshDiscoveryBtn" x:FieldModifier="public" Content="刷新发现" Appearance="Secondary" Padding="12,0" Height="28"
@@ -200,7 +217,14 @@
       </StackPanel>
       <Border Grid.Row="2" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
               BorderThickness="1" CornerRadius="8,8,0,0" Padding="12,8">
-        <Grid ColumnDefinitions="1.3*,66,1.1*,1.5*,62">
+        <Grid x:Name="DevListHeaderGrid" x:FieldModifier="public">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1.3*"/>
+            <ColumnDefinition Width="80"/>
+            <ColumnDefinition Width="1.1*"/>
+            <ColumnDefinition Width="1.5*"/>
+            <ColumnDefinition Width="62"/>
+          </Grid.ColumnDefinitions>
           <ui:TextBlock x:Name="DevColName" x:FieldModifier="public" Text="设备名称" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
           <ui:TextBlock x:Name="DevColKind" x:FieldModifier="public" Grid.Column="1" Text="类型" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
           <ui:TextBlock x:Name="DevColAddr" x:FieldModifier="public" Grid.Column="2" Text="地址" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
@@ -208,41 +232,54 @@
           <ui:TextBlock x:Name="DevColOp" x:FieldModifier="public" Grid.Column="4" Text="操作" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextAlignment="Right"/>
         </Grid>
       </Border>
-      <ui:ListBox x:Name="DeviceInventoryList" x:FieldModifier="public" Grid.Row="3"
-               BorderBrush="{DynamicResource Line}" BorderThickness="1,0,1,1"
-               Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"
-               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-        <ListBox.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel/>
-          </ItemsPanelTemplate>
-        </ListBox.ItemsPanel>
-        <ListBox.ItemContainerTheme>
-          <ControlTheme TargetType="ListBoxItem">
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-          </ControlTheme>
-        </ListBox.ItemContainerTheme>
-        <ListBox.ItemTemplate>
+      <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,1,1"
+              Background="{DynamicResource ListBg}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="DeviceInventoryList" x:FieldModifier="public" HorizontalAlignment="Stretch">
+            <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="models:DeviceInventoryItem">
-            <Border Classes="devRow" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10">
-              <Grid ColumnDefinitions="1.3*,66,1.1*,1.5*,62">
+            <Border Classes="devRow" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,10"
+                    MinHeight="48" HorizontalAlignment="Stretch">
+              <Grid HorizontalAlignment="Stretch">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="1.3*"/>
+                  <ColumnDefinition Width="80"/>
+                  <ColumnDefinition Width="1.1*"/>
+                  <ColumnDefinition Width="1.5*"/>
+                  <ColumnDefinition Width="62"/>
+                </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
-                  <ui:TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                  <!-- 同名多台：名称下方小字标 IP，显示名本身不变 -->
+                  <ui:TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                   <ui:TextBlock Text="{Binding NameHint}" FontSize="10" Foreground="{DynamicResource Muted}"
                                 TextTrimming="CharacterEllipsis" IsVisible="{Binding HasNameHint}"/>
                 </StackPanel>
-                <ui:TextBlock Grid.Column="1" Text="{Binding KindLabel}" VerticalAlignment="Center" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Success}"
-                           Classes.kindRemote="{Binding IsKindRemote}"
-                           Classes.kindService="{Binding IsKindService}"/>
-                <ui:TextBlock Grid.Column="2" Text="{Binding Address}" Foreground="{DynamicResource Muted}"
-                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" FontSize="12"/>
-                <Grid Grid.Column="4" ColumnDefinitions="*,6,*" HorizontalAlignment="Stretch">
+                <ItemsControl Grid.Column="1" Grid.ColumnSpan="3" ItemsSource="{Binding ChannelRows}"
+                              HorizontalAlignment="Stretch">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:DeviceChannelRow">
+                      <Border Classes="channelRow" Classes.last="{Binding IsLast}" Padding="0,10">
+                        <Grid HorizontalAlignment="Stretch">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="80"/>
+                            <ColumnDefinition Width="1.1*"/>
+                            <ColumnDefinition Width="1.5*"/>
+                          </Grid.ColumnDefinitions>
+                          <ui:TextBlock Text="{Binding KindLabel}" FontSize="12" VerticalAlignment="Center" FontWeight="SemiBold"
+                                     TextWrapping="NoWrap" Margin="0,0,12,0"
+                                     Foreground="{DynamicResource Success}"
+                                     Classes.kindRemote="{Binding IsKindRemote}"
+                                     Classes.kindService="{Binding IsKindService}"/>
+                          <ui:TextBlock Grid.Column="1" Text="{Binding AddressDisplay}" FontSize="12" Foreground="{DynamicResource Muted}"
+                                     TextWrapping="Wrap" VerticalAlignment="Center"/>
+                          <ui:TextBlock Grid.Column="2" Text="{Binding StatusText}" VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" FontSize="12"/>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid Grid.Column="4" ColumnDefinitions="*,6,*" HorizontalAlignment="Stretch"
+                      VerticalAlignment="Center">
                   <ui:Button Classes="netIconOp"
                           ToolTip.Tip="{Binding PrimaryActionText}"
                           Click="DevicePrimaryAction_Click" Tag="{Binding}"
@@ -282,8 +319,10 @@
               </Grid>
             </Border>
           </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ui:ListBox>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
     </Grid>
   </Border>
 </Grid>

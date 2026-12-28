@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.Models;
 
 namespace FlyScreen.Services.Network;
@@ -40,7 +41,10 @@ public static class DeviceInventoryBuilder
         DeviceLedger? ledger = null)
     {
         var paths = pathContext ?? PeerPathContext.Empty;
-        var peerList = peers as IReadOnlyList<DiscoveredPeer> ?? peers?.ToList() ?? [];
+        SignalingServerIdentity.SyncEndpoints(endpoints);
+        var peerList = (peers as IReadOnlyList<DiscoveredPeer> ?? peers?.ToList() ?? [])
+            .Where(p => !SignalingServerIdentity.IsServerPeer(p.MachineName, p.DeviceId))
+            .ToList();
         var projecting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (projectingPeerNames != null)
         {
@@ -97,6 +101,9 @@ public static class DeviceInventoryBuilder
                 continue;
             }
 
+            if (SignalingServerIdentity.IsServerPeer(name, peer.DeviceId))
+                continue;
+
             if (MatchesRemoteEndpoint(name, peer, endpoints))
                 continue;
 
@@ -112,10 +119,12 @@ public static class DeviceInventoryBuilder
                 continue;
             if (inService || peer.Origin == DiscoveryOrigin.Service)
                 continue;
-            if (peer.Origin == DiscoveryOrigin.Remote || IsCrossNetworkPeer(peer))
+            if (peer.Origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Virtual || IsCrossNetworkPeer(peer))
                 continue;
 
-            if (peer.Origin == DiscoveryOrigin.Lan || peer.AlternateOrigin == DiscoveryOrigin.Lan)
+            if ((peer.Origin == DiscoveryOrigin.Lan || peer.AlternateOrigin == DiscoveryOrigin.Lan)
+                && (PeerNetworkPaths.HasPhysicalLanEvidence(peer, paths.LocallyHeardEpochs)
+                    || paths.PhysicalLanPeers.Contains(name)))
                 localNames.Add(name);
         }
         foreach (var name in slotByName.Keys)
@@ -129,6 +138,9 @@ public static class DeviceInventoryBuilder
                 localNames.Add(name);
                 continue;
             }
+
+            if (SignalingServerIdentity.IsServerName(name))
+                continue;
 
             if (peerByName.TryGetValue(name, out var p))
             {
@@ -146,17 +158,14 @@ public static class DeviceInventoryBuilder
                     continue;
                 if (inService
                     || p.Origin == DiscoveryOrigin.Service
-                    || p.Origin == DiscoveryOrigin.Remote
+                    || p.Origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Virtual
                     || IsCrossNetworkPeer(p))
                     continue;
             }
             else if (paths.PhysicalLanPeers.Contains(name))
             {
                 localNames.Add(name);
-                continue;
             }
-
-            localNames.Add(name);
         }
 
         foreach (var name in localNames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
@@ -169,6 +178,8 @@ public static class DeviceInventoryBuilder
             if (!hasSlot) hasSlot = slotByName.TryGetValue(name, out slotInfo);
             var slot = hasSlot ? slotInfo.Slot : null;
             var deviceId = ResolvePeerDeviceId(isLocal, peer, slot, name, paths);
+            if (deviceId.Length == 0)
+                deviceId = UniqueServiceDeviceId(name, endpoints);
             var nameKey = PeerId.For(deviceId, name);
             var inLayout = slot != null;
             var online = peer != null || (inLayout && (slot!.OutboundOk || slot.InboundOk || isLocal));
@@ -210,6 +221,9 @@ public static class DeviceInventoryBuilder
                 : (!string.IsNullOrWhiteSpace(liveHost)
                     ? DeviceAddressSource.Link
                     : DeviceAddressSource.SelfReported);
+            var addressDisplay = address;
+            if (isLocal)
+                addressDisplay = FormatLocalMachineAddressDisplay(address);
 
             var status = online ? "在线" : "离线";
             if (inLayout)
@@ -228,6 +242,7 @@ public static class DeviceInventoryBuilder
                 DeviceId = deviceId,
                 Kind = DeviceInventoryItem.KindLocal,
                 Address = address,
+                AddressDisplay = addressDisplay,
                 AddressSource = addressSource,
                 StatusText = status,
                 IsOnline = online,
@@ -267,6 +282,7 @@ public static class DeviceInventoryBuilder
             var peerName = (peer.MachineName ?? "").Trim();
             if (peerName.Length == 0) continue;
             if (string.Equals(peerName, localMachineName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (SignalingServerIdentity.IsServerPeer(peerName, peer.DeviceId)) continue;
             if (peerByName.TryGetValue(peerName, out var primary) && ReferenceEquals(primary, peer)) continue;
 
             var rowKey = RowKey(peer);
@@ -295,6 +311,17 @@ public static class DeviceInventoryBuilder
                     !i.IsLocalMachine
                     && string.Equals(DisplayNameKey(i), peerName, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(AddressHost(i.Address), twinHost, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            // 服务候选 IP / 握手自报地址常常和局域网实测地址不同，但只要设备 Id 不冲突就是同一台。
+            var twinProbe = new DeviceInventoryItem
+            {
+                Name = peerName,
+                DeviceId = twinDeviceId,
+                Address = twinAddress,
+                Macs = twinMacs
+            };
+            if (list.Any(i => IsSameDevice(i, twinProbe) || IsIncompleteSameDevice(i, twinProbe, list)))
                 continue;
 
             var twinStatus = "在线";
@@ -330,18 +357,26 @@ public static class DeviceInventoryBuilder
         foreach (var (name, peer) in peerByName.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
         {
             if (listedNames.Contains(name)) continue;
+            if (SignalingServerIdentity.IsServerPeer(name, peer.DeviceId)) continue;
 
-            var remoteConfigured = MatchesRemoteEndpoint(name, peer, endpoints)
-                                   || MatchesRemoteEndpointName(name, endpoints);
+            var overlayHit = PeerNetworkPaths.HasVirtualOverlayEvidence(peer)
+                             || peer.Origin == DiscoveryOrigin.Virtual
+                             || peer.AlternateOrigin == DiscoveryOrigin.Virtual;
+            // 旧配置若把虚拟局域网地址填进「远程」，仍按虚拟处理，远程只留给真正可直连的设备
+            var remoteConfigured = !overlayHit
+                                   && (MatchesRemoteEndpoint(name, peer, endpoints)
+                                       || MatchesRemoteEndpointName(name, endpoints));
             var serviceConfigured = !remoteConfigured && IsServiceConfiguredPeer(name, peer, endpoints, paths);
             var pathKind = paths.Resolve(name, peer, serviceConfigured);
             if (pathKind == PeerPathKind.PhysicalLan)
                 continue;
 
-            var overlayRemote = !remoteConfigured && !serviceConfigured
-                                && (pathKind == PeerPathKind.VirtualOverlay
-                                    || peer.Origin == DiscoveryOrigin.Remote
-                                    || IsCrossNetworkPeer(peer));
+            var overlayVirtual = !remoteConfigured && !serviceConfigured
+                                 && (pathKind == PeerPathKind.VirtualOverlay || overlayHit);
+            var overlayRemote = overlayVirtual
+                                || (!remoteConfigured && !serviceConfigured
+                                    && (peer.Origin == DiscoveryOrigin.Remote
+                                        || IsCrossNetworkPeer(peer)));
             if (!remoteConfigured && !serviceConfigured && !overlayRemote)
                 continue;
 
@@ -392,18 +427,25 @@ public static class DeviceInventoryBuilder
                     slots, bindings, endpoints, projecting, addressOverride: address,
                     deviceId: deviceId, addressSource: addressSource);
             }
-            else if (serviceConfigured && pathKind != PeerPathKind.VirtualOverlay)
+            else if (serviceConfigured)
             {
                 item = BuildNonLocalFromPath(
                     name, path, DeviceInventoryItem.KindService, "来自服务",
                     slots, bindings, endpoints, projecting, addressOverride: address,
                     deviceId: deviceId, addressSource: addressSource);
             }
-            else
+            else if (overlayVirtual || overlayHit)
             {
-                // 虚拟局域网等跨网发现：类型远程，文案区分「未手动配置远程」
+                // 虚拟局域网自动发现：类型「虚拟」，仍属远程一类，不能加入电脑布局
                 item = BuildNonLocalFromPath(
                     name, path, DeviceInventoryItem.KindRemote, "来自组网",
+                    slots, bindings, endpoints, projecting, addressOverride: address,
+                    deviceId: deviceId, addressSource: addressSource);
+            }
+            else
+            {
+                item = BuildNonLocalFromPath(
+                    name, path, DeviceInventoryItem.KindRemote, "来自远程",
                     slots, bindings, endpoints, projecting, addressOverride: address,
                     deviceId: deviceId, addressSource: addressSource);
             }
@@ -424,6 +466,7 @@ public static class DeviceInventoryBuilder
             {
                 if (string.IsNullOrWhiteSpace(d.Name)) continue;
                 var key = d.Name.Trim();
+                if (SignalingServerIdentity.IsServerPeer(key, d.Id)) continue;
                 peerByName.TryGetValue(key, out var knownPeer);
                 // 本机已有 PhysicalLan 路径：不进服务数据（勿用 RFC1918 数字重合）
                 if (paths.ShouldOmitFromServiceList(key, knownPeer)) continue;
@@ -523,6 +566,7 @@ public static class DeviceInventoryBuilder
             if (string.IsNullOrWhiteSpace(b.RemoteName) && string.IsNullOrWhiteSpace(b.Endpoint))
                 continue;
             var name = string.IsNullOrWhiteSpace(b.RemoteName) ? b.Endpoint : b.RemoteName;
+            if (SignalingServerIdentity.IsServerName(name)) continue;
             if (listedNames.Contains(name)) continue;
             if (list.Any(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase)
                               && i.Kind != DeviceInventoryItem.KindLocal))
@@ -564,14 +608,575 @@ public static class DeviceInventoryBuilder
             });
         }
 
-        // 同一台设备只留一行：局域网优先于远程，远程优先于服务。
+        // 同一台设备只留一行，通道取并集（本地 + 远程 + 信令可同时存在）。
         var collapsed = CollapseSameDevice(list);
+        collapsed = MergeIncompleteSameDevice(collapsed);
+        ApplyDeviceChannels(collapsed, peerList, endpoints, paths, localMachineName);
         ApplyNameHints(collapsed);
         var merged = ledger is null ? collapsed : ledger.MergeInto(collapsed);
         merged = CollapseSameDevice(merged);
+        merged = MergeIncompleteSameDevice(merged);
+        merged.RemoveAll(i => SignalingServerIdentity.IsServerInventoryItem(i));
+        ApplyDeviceChannels(merged, peerList, endpoints, paths, localMachineName);
+        ApplyAddressDisplay(merged);
+        ApplyChannelRows(merged, peerList, paths, endpoints);
         // 台账会补进离线行：合并后再算一次，实时行与历史行同名也要能靠小字区分
         ApplyNameHints(merged);
         return merged;
+    }
+
+    /// <summary>历史页等没有完整发现上下文时，按行上已有通道/地址补拆行。</summary>
+    public static void EnsureChannelRows(IEnumerable<DeviceInventoryItem>? items)
+    {
+        if (items is null) return;
+        ApplyChannelRows(items as List<DeviceInventoryItem> ?? items.ToList(), [], PeerPathContext.Empty, null);
+    }
+
+    /// <summary>把一台设备拆成「一通道一行」：类型、地址、状态各占一格。</summary>
+    internal static void ApplyChannelRows(
+        List<DeviceInventoryItem> list,
+        IReadOnlyList<DiscoveredPeer> peers,
+        PeerPathContext paths,
+        IReadOnlyList<ConnectionEndpoint>? endpoints = null)
+    {
+        foreach (var item in list)
+        {
+            var name = DisplayNameKey(item);
+            var peer = item.Peer ?? peers.FirstOrDefault(p =>
+                (!string.IsNullOrWhiteSpace(item.DeviceId)
+                 && string.Equals(p.DeviceId, item.DeviceId, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(p.MachineName, name, StringComparison.OrdinalIgnoreCase));
+            item.Peer ??= peer;
+
+            var channels = item.IsLocalMachine
+                ? LocalDisplayChannels()
+                : DeviceChannelKind.DisplayChannels(item.Kinds);
+            var rows = new List<DeviceChannelRow>(channels.Length);
+            foreach (var channel in channels)
+            {
+                var address = ResolveChannelAddress(item, peer, channel, paths, endpoints);
+                var label = DeviceChannelKind.RowLabel(channel, item.IsLocalMachine, item.Kinds);
+                rows.Add(new DeviceChannelRow
+                {
+                    Device = item,
+                    Channel = channel,
+                    KindLabel = label,
+                    Kind = ChannelLegacyKind(channel),
+                    Address = address,
+                    AddressDisplay = FormatChannelAddressDisplay(item, channel, address, label),
+                    StatusText = item.StatusText
+                });
+            }
+
+            item.SetChannelRows(rows);
+        }
+    }
+
+    private static int[] LocalDisplayChannels()
+    {
+        var (wired, wireless) = NicService.LocalMediumIpv4s();
+        var list = new List<int>();
+        if (!string.IsNullOrWhiteSpace(wired)) list.Add(DeviceChannelKind.WiredLocal);
+        if (!string.IsNullOrWhiteSpace(wireless)) list.Add(DeviceChannelKind.WirelessLocal);
+        return list.Count == 0 ? NicService.LocalChannelsOfThisMachine() : [.. list];
+    }
+
+    private static int ChannelLegacyKind(int channel) => channel switch
+    {
+        DeviceChannelKind.WiredLocal or DeviceChannelKind.WirelessLocal => DeviceInventoryItem.KindLocal,
+        DeviceChannelKind.Remote or DeviceChannelKind.Virtual or DeviceChannelKind.Relay => DeviceInventoryItem.KindRemote,
+        _ => DeviceInventoryItem.KindService
+    };
+
+    private static string ResolveChannelAddress(
+        DeviceInventoryItem item,
+        DiscoveredPeer? peer,
+        int channel,
+        PeerPathContext paths,
+        IReadOnlyList<ConnectionEndpoint>? endpoints)
+    {
+        if (item.IsLocalMachine)
+        {
+            var port = TryExtractPort(item.Address) ?? 15155;
+            var (wired, wireless) = NicService.LocalMediumIpv4s();
+            if (channel == DeviceChannelKind.WiredLocal)
+                return FormatPeerAddress(wired, port);
+            if (channel == DeviceChannelKind.WirelessLocal)
+                return FormatPeerAddress(wireless, port);
+        }
+
+        if (channel is DeviceChannelKind.Signaling or DeviceChannelKind.RelaySignaling)
+        {
+            // 服务地址只认本机到该设备的实测链路，不采用对端自报候选，也不借用虚拟网地址
+            var live = LiveHostOf(paths, PeerId.For(item.DeviceId, DisplayNameKey(item)), DisplayNameKey(item));
+            if (!string.IsNullOrWhiteSpace(live)
+                && !IsUnusablePeerHost(live, endpoints)
+                && !SignalingServerIdentity.IsServerHost(live)
+                && !PeerNetworkPaths.IsPeerDirectPhysicalLanHost(live))
+            {
+                var livePort = peer is { TcpPort: > 0 } ? peer.TcpPort : (TryExtractPort(item.Address) ?? 15155);
+                return FormatPeerAddress(live, livePort);
+            }
+
+            return "—";
+        }
+
+        var picked = PickPeerChannelHost(peer, channel, paths, DisplayNameKey(item), item.DeviceId, endpoints);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            var port = peer is { TcpPort: > 0 } ? peer.TcpPort : (TryExtractPort(item.Address) ?? 15155);
+            if (channel == DeviceChannelKind.WirelessLocal && peer is { AlternateTcpPort: > 0 }
+                && AddressHost(peer.AlternateIp) == picked)
+                port = peer.AlternateTcpPort;
+            return FormatPeerAddress(picked, port);
+        }
+
+        var fallback = string.IsNullOrWhiteSpace(item.Address) ? "—" : item.Address.Trim();
+        if (IsUnusablePeerHost(fallback, endpoints))
+            fallback = "—";
+        var localFallbackHost = AddressHost(fallback);
+        if (DeviceChannelKind.IsLocal(channel)
+            && (PeerNetworkPaths.IsOverlayIp(localFallbackHost)
+                || NicService.IsTailscaleCgNat(localFallbackHost)
+                || SignalingServerIdentity.IsServerHost(localFallbackHost)
+                || (!PeerNetworkPaths.IsPeerPhysicalLanHost(localFallbackHost)
+                    && LanNeighborScanner.MediaOfResolvedNeighbor(localFallbackHost).Count == 0)))
+            return "—";
+        if (channel == DeviceChannelKind.Virtual)
+        {
+            // 虚拟行只用对端自己的 overlay 地址，信令服务 IP / 物理局域网地址都不能冒充
+            var overlay = peer == null ? "" : FirstOverlayHost(peer, endpoints);
+            if (overlay.Length > 0)
+            {
+                var port = peer is { TcpPort: > 0 } ? peer.TcpPort : (TryExtractPort(item.Address) ?? 15155);
+                return FormatPeerAddress(overlay, port);
+            }
+
+            if (fallback == "—"
+                || IsUnusablePeerHost(fallback, endpoints)
+                || (!PeerNetworkPaths.IsOverlayIp(fallback) && !NicService.IsTailscaleCgNat(fallback)))
+                return "—";
+        }
+
+        if (channel is DeviceChannelKind.Signaling or DeviceChannelKind.RelaySignaling)
+        {
+            var overlay = peer == null ? "" : FirstOverlayHost(peer, endpoints);
+            if (overlay.Length > 0)
+            {
+                var port = peer is { TcpPort: > 0 } ? peer.TcpPort : (TryExtractPort(item.Address) ?? 15155);
+                return FormatPeerAddress(overlay, port);
+            }
+
+            var fallbackHost = AddressHost(fallback);
+            if (fallbackHost.Length > 0 && PeerNetworkPaths.IsPeerDirectPhysicalLanHost(fallbackHost))
+                return "—";
+        }
+
+        return fallback;
+    }
+
+    private static bool IsUnusablePeerHost(string? address, IReadOnlyList<ConnectionEndpoint>? endpoints)
+        => SignalingServerIdentity.IsServerHost(address) || IsEndpointHost(address, endpoints);
+
+    private static string FirstOverlayHost(DiscoveredPeer peer, IReadOnlyList<ConnectionEndpoint>? endpoints)
+    {
+        foreach (var raw in new[] { peer.Ip, peer.ObservedIp, peer.AlternateIp, peer.AlternateObservedIp })
+        {
+            var host = AddressHost(raw);
+            if (host.Length == 0 || IsUnusablePeerHost(host, endpoints)) continue;
+            if (PeerNetworkPaths.IsOverlayIp(host) || NicService.IsTailscaleCgNat(host))
+                return host;
+        }
+
+        return "";
+    }
+
+    private static string PickPeerChannelHost(
+        DiscoveredPeer? peer,
+        int channel,
+        PeerPathContext paths,
+        string name,
+        string? deviceId,
+        IReadOnlyList<ConnectionEndpoint>? endpoints)
+    {
+        var candidates = new List<string>();
+        void Add(string? ip)
+        {
+            var host = AddressHost(ip);
+            if (host.Length == 0 || host == "—" || candidates.Contains(host, StringComparer.OrdinalIgnoreCase))
+                return;
+            if (IsUnusablePeerHost(host, endpoints))
+                return;
+            candidates.Add(host);
+        }
+
+        if (peer != null)
+        {
+            Add(peer.ObservedIp);
+            Add(peer.Ip);
+            Add(peer.AlternateObservedIp);
+            Add(peer.AlternateIp);
+        }
+
+        if (paths.LivePeerAddresses.TryGetValue(name, out var live))
+            Add(live);
+        if (!string.IsNullOrWhiteSpace(deviceId)
+            && paths.LivePeerAddresses.TryGetValue("dev:" + deviceId, out var liveId))
+            Add(liveId);
+
+        foreach (var host in candidates)
+        {
+            if (ChannelMatchesHost(peer, channel, host, paths, name, endpoints))
+                return host;
+        }
+
+        return "";
+    }
+
+    private static bool ChannelMatchesHost(
+        DiscoveredPeer? peer,
+        int channel,
+        string host,
+        PeerPathContext paths,
+        string name,
+        IReadOnlyList<ConnectionEndpoint>? endpoints)
+    {
+        if (IsUnusablePeerHost(host, endpoints))
+            return false;
+
+        if (DeviceChannelKind.IsLocal(channel))
+        {
+            if (PeerNetworkPaths.IsOverlayIp(host) || NicService.IsTailscaleCgNat(host))
+                return false;
+            if (SignalingServerIdentity.IsServerHost(host))
+                return false;
+            var neighbor = LanNeighborScanner.MediaOfResolvedNeighbor(host);
+            var liveLan = paths.LivePeerAddresses.TryGetValue(name, out var liveHost)
+                          && HostEquals(liveHost, host)
+                          && (PeerNetworkPaths.IsPeerPhysicalLanHost(liveHost)
+                              || LanNeighborScanner.MediaOfResolvedNeighbor(liveHost).Count > 0);
+            if (!PeerNetworkPaths.IsPeerPhysicalLanHost(host) && neighbor.Count == 0 && !liveLan)
+                return false;
+
+            var media = neighbor;
+            var want = channel == DeviceChannelKind.WirelessLocal
+                ? NicService.LocalMedium.Wireless
+                : NicService.LocalMedium.Wired;
+            if (peer is { IsMobileDevice: true })
+                want = NicService.LocalMedium.Wireless;
+            if (media.Contains(want)) return true;
+            if (peer is { IsMobileDevice: true } && media.Count > 0) return true;
+            if (peer != null)
+            {
+                if (channel == DeviceChannelKind.WiredLocal && peer is not { IsMobileDevice: true }
+                    && peer.HasRecentWiredArrival
+                    && PeerNetworkPaths.HasRecentPeerLanArrival(peer)
+                    && (HostEquals(peer.ObservedIp, host) || HostEquals(peer.Ip, host)))
+                    return true;
+                if (channel == DeviceChannelKind.WirelessLocal
+                    && (peer.HasRecentWirelessArrival
+                        || (peer.IsMobileDevice && PeerNetworkPaths.HasRecentPeerLanArrival(peer)))
+                    && (HostEquals(peer.ObservedIp, host) || HostEquals(peer.Ip, host)))
+                    return true;
+            }
+
+            if (paths.LiveLocalAddresses.TryGetValue(name, out var liveLocal)
+                && NicService.ToLocalChannel(NicService.MediumOfLocalIp(liveLocal)) == channel
+                && paths.LivePeerAddresses.TryGetValue(name, out var livePeer)
+                && HostEquals(livePeer, host)
+                && !PeerNetworkPaths.IsOverlayIp(livePeer))
+                return true;
+            return media.Count == 0
+                   && PeerNetworkPaths.HasRecentPeerLanArrival(peer)
+                   && !PeerNetworkPaths.IsOverlayOnlyPeer(peer)
+                   && PeerNetworkPaths.IsPeerPhysicalLanHost(host);
+        }
+
+        if (channel == DeviceChannelKind.Virtual)
+            return PeerNetworkPaths.IsOverlayIp(host) || NicService.IsTailscaleCgNat(host);
+
+        if (channel == DeviceChannelKind.Remote)
+            return !PeerNetworkPaths.IsOverlayIp(host) && !NicService.IsTailscaleCgNat(host);
+
+        if (channel is DeviceChannelKind.Signaling or DeviceChannelKind.RelaySignaling)
+        {
+            // 服务行不占用本地通道地址；同网 Wi-Fi 地址留给「无线本地」
+            if (PeerNetworkPaths.IsPeerDirectPhysicalLanHost(host))
+                return false;
+            // 候选地址是对端自报网卡，不是本机与它的实测通路
+            if (PeerNetworkPaths.IsOverlayIp(host) || NicService.IsTailscaleCgNat(host))
+                return true;
+            if (paths.LivePeerAddresses.TryGetValue(name, out var live)
+                && HostEquals(live, host)
+                && !SignalingServerIdentity.IsServerHost(live))
+                return true;
+            var peerId = (peer?.DeviceId ?? "").Trim();
+            if (peerId.Length > 0
+                && paths.LivePeerAddresses.TryGetValue("dev:" + peerId, out var liveId)
+                && HostEquals(liveId, host)
+                && !SignalingServerIdentity.IsServerHost(liveId))
+                return true;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool HostEquals(string? a, string? b)
+        => string.Equals(AddressHost(a), AddressHost(b), StringComparison.OrdinalIgnoreCase)
+           && AddressHost(a).Length > 0;
+
+    private static string FormatChannelAddressDisplay(
+        DeviceInventoryItem item,
+        int channel,
+        string address,
+        string rowLabel)
+    {
+        _ = item;
+        _ = channel;
+        _ = rowLabel;
+        return string.IsNullOrWhiteSpace(address) || address == "—" ? "—" : address.Trim();
+    }
+
+    /// <summary>
+    /// 地址列只展示 host:port。有线 / 无线属于类型列，不写进地址。
+    /// <see cref="DeviceInventoryItem.Address"/> 仍保持规范 ip:port。
+    /// </summary>
+    private static void ApplyAddressDisplay(List<DeviceInventoryItem> list)
+    {
+        foreach (var item in list)
+        {
+            item.AddressDisplay = item.IsLocalMachine
+                ? FormatLocalMachineAddressDisplay(item.Address)
+                : FormatPeerAddressDisplay(item);
+        }
+    }
+
+    /// <summary>
+    /// 组装本机展示地址。两口都在时分行给出有线与无线地址，不加介质前缀。
+    /// </summary>
+    internal static string FormatLocalMachineAddressDisplay(string? canonicalAddress)
+    {
+        var port = TryExtractPort(canonicalAddress) ?? 15155;
+        var (wired, wireless) = NicService.LocalMediumIpv4s();
+        var wiredAddr = FormatPeerAddress(wired, port);
+        var wirelessAddr = FormatPeerAddress(wireless, port);
+        var hasWired = wiredAddr != "—";
+        var hasWireless = wirelessAddr != "—";
+        if (hasWired && hasWireless)
+            return wiredAddr + "\n" + wirelessAddr;
+
+        if (hasWired) return wiredAddr;
+        if (hasWireless) return wirelessAddr;
+        return string.IsNullOrWhiteSpace(canonicalAddress) ? "—" : canonicalAddress.Trim();
+    }
+
+    /// <summary>对端地址列只留规范 host:port，有线 / 无线不写进地址。</summary>
+    internal static string FormatPeerAddressDisplay(DeviceInventoryItem item)
+    {
+        var address = string.IsNullOrWhiteSpace(item.Address) ? "—" : item.Address.Trim();
+        return address;
+    }
+
+    /// <summary>按本机真实发现证据填写通道数组，并同步兼容 Kind。</summary>
+    private static void ApplyDeviceChannels(
+        List<DeviceInventoryItem> list,
+        IReadOnlyList<DiscoveredPeer> peers,
+        IReadOnlyList<ConnectionEndpoint>? endpoints,
+        PeerPathContext paths,
+        string localMachineName)
+    {
+        foreach (var item in list)
+        {
+            if (item.IsLocalMachine
+                || string.Equals(DisplayNameKey(item), localMachineName, StringComparison.OrdinalIgnoreCase))
+            {
+                item.Kinds = NicService.LocalChannelsOfThisMachine();
+                continue;
+            }
+
+            var name = DisplayNameKey(item);
+            var peer = ResolveChannelPeer(peers, item, name);
+            item.Peer ??= peer;
+
+            item.Kinds = CollectDeviceChannels(name, peer, item, endpoints, paths, peers);
+        }
+    }
+
+    private static DiscoveredPeer? ResolveChannelPeer(
+        IReadOnlyList<DiscoveredPeer> peers,
+        DeviceInventoryItem item,
+        string name)
+    {
+        var id = (item.DeviceId ?? "").Trim();
+        DiscoveredPeer? byId = null;
+        DiscoveredPeer? mobile = null;
+        DiscoveredPeer? named = null;
+        foreach (var peer in peers)
+        {
+            if (!string.Equals(peer.MachineName, name, StringComparison.OrdinalIgnoreCase)
+                && (id.Length == 0
+                    || !string.Equals(peer.DeviceId, id, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            if (id.Length > 0
+                && string.Equals(peer.DeviceId, id, StringComparison.OrdinalIgnoreCase))
+                byId ??= peer;
+            if (peer.IsMobileDevice)
+                mobile ??= peer;
+            if (string.Equals(peer.MachineName, name, StringComparison.OrdinalIgnoreCase))
+                named ??= peer;
+        }
+
+        // 同名副条目可能还没握手类别；优先用已经认出手机的那条，避免以太网收包被标成有线本地。
+        if (byId is { IsMobileDevice: true }) return byId;
+        if (mobile != null && (id.Length == 0 || string.IsNullOrWhiteSpace(mobile.DeviceId)
+                               || string.Equals(mobile.DeviceId, id, StringComparison.OrdinalIgnoreCase)))
+            return mobile;
+        return byId ?? named;
+    }
+
+    private static bool PeerGroupIsMobile(
+        IReadOnlyList<DiscoveredPeer>? peers,
+        DeviceInventoryItem item,
+        string name,
+        DiscoveredPeer? peer)
+    {
+        if (peer is { IsMobileDevice: true }) return true;
+        if (peers == null) return false;
+        var id = (item.DeviceId ?? "").Trim();
+        foreach (var other in peers)
+        {
+            if (!other.IsMobileDevice) continue;
+            if (id.Length > 0
+                && string.Equals(other.DeviceId, id, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (!string.Equals(other.MachineName, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var otherId = (other.DeviceId ?? "").Trim();
+            if (id.Length == 0 || otherId.Length == 0
+                || string.Equals(otherId, id, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int[] CollectDeviceChannels(
+        string name,
+        DiscoveredPeer? peer,
+        DeviceInventoryItem item,
+        IReadOnlyList<ConnectionEndpoint>? endpoints,
+        PeerPathContext paths,
+        IReadOnlyList<DiscoveredPeer>? peers = null)
+    {
+        var set = new SortedSet<int>();
+        var mobile = PeerGroupIsMobile(peers, item, name, peer);
+
+        var overlayOnly = (PeerNetworkPaths.IsOverlayOnlyPeer(peer)
+                           || PeerNetworkPaths.MobileOverlayDefersPhysicalLan(peer))
+                          && !paths.PhysicalLanPeers.Contains(name);
+        var physical = paths.PhysicalLanPeers.Contains(name)
+                       || (!overlayOnly
+                           && (PeerNetworkPaths.HasPhysicalLanEvidence(peer, paths.LocallyHeardEpochs)
+                               || PeerNetworkPaths.HasRecentPeerLanArrival(peer)
+                               || PeerNetworkPaths.IsPeerDirectPhysicalLanHost(peer?.ObservedIp)
+                               || PeerNetworkPaths.IsPeerDirectPhysicalLanHost(peer?.Ip)));
+        if (physical)
+        {
+            paths.LivePeerAddresses.TryGetValue(name, out var livePeer);
+            if (string.IsNullOrWhiteSpace(livePeer)
+                && !string.IsNullOrWhiteSpace(item.DeviceId))
+                paths.LivePeerAddresses.TryGetValue("dev:" + item.DeviceId, out livePeer);
+
+            paths.LiveLocalAddresses.TryGetValue(name, out var liveLocal);
+            if (string.IsNullOrWhiteSpace(liveLocal)
+                && !string.IsNullOrWhiteSpace(item.DeviceId))
+                paths.LiveLocalAddresses.TryGetValue("dev:" + item.DeviceId, out liveLocal);
+            if (string.IsNullOrWhiteSpace(liveLocal)
+                && paths.PhysicalLanPeers.Count == 1
+                && paths.PhysicalLanPeers.Contains(name))
+                liveLocal = paths.LiveLocalAddress;
+
+            foreach (var channel in PeerNetworkPaths.CollectLocalChannels(peer, livePeer, liveLocal))
+                set.Add(channel);
+
+            if (peer?.Channels != null)
+            {
+                foreach (var channel in peer.Channels)
+                {
+                    if (DeviceChannelKind.IsLocal(channel))
+                        set.Add(channel);
+                }
+            }
+        }
+
+        if (paths.RelayDirectPeers.Contains(name)
+            || peer is { Origin: DiscoveryOrigin.RelayNode }
+            || peer is { AlternateOrigin: DiscoveryOrigin.RelayNode }
+            || DeviceChannelKind.Contains(peer?.Channels, DeviceChannelKind.Relay))
+            set.Add(DeviceChannelKind.Relay);
+
+        // 虚拟只来自虚拟局域网本身：overlay 地址或虚拟口发现。服务、远程、跨网连接都不能记成虚拟。
+        var overlay = paths.VirtualOverlayPeers.Contains(name)
+                      || PeerNetworkPaths.HasVirtualOverlayEvidence(peer)
+                      || PeerNetworkPaths.IsOverlayIp(peer?.Ip)
+                      || PeerNetworkPaths.IsOverlayIp(peer?.ObservedIp)
+                      || PeerNetworkPaths.IsOverlayIp(peer?.AlternateIp)
+                      || PeerNetworkPaths.IsOverlayIp(peer?.AlternateObservedIp);
+        if (overlay)
+            set.Add(DeviceChannelKind.Virtual);
+
+        var remoteConfigured = peer != null && MatchesRemoteEndpoint(name, peer, endpoints)
+                               || MatchesRemoteEndpointName(name, endpoints);
+        var listedDirect = false;
+        var listedViaNode = false;
+        foreach (var ep in endpoints ?? Array.Empty<ConnectionEndpoint>())
+        {
+            if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
+            if (!RelayEndpointListsDevice(ep, name, item.DeviceId)) continue;
+            if (ep.RegisteredViaRelayNode) listedViaNode = true;
+            else listedDirect = true;
+        }
+
+        // 远程只来自远程配置。服务设备即使握手来源被标成 Remote，也不能改记成远程。
+        if (remoteConfigured && !overlay)
+            set.Add(DeviceChannelKind.Remote);
+        else if (!overlay
+                 && !listedDirect
+                 && !listedViaNode
+                 && (peer is { Origin: DiscoveryOrigin.Remote }
+                     || peer is { AlternateOrigin: DiscoveryOrigin.Remote }))
+            set.Add(DeviceChannelKind.Remote);
+
+        // 服务只来自当前房间名单。KnownDevices 与发现来源会在对端取消注册后残留，不能再记成服务通道。
+        if (listedDirect)
+            set.Add(listedViaNode && !listedDirect
+                ? DeviceChannelKind.RelaySignaling
+                : DeviceChannelKind.Signaling);
+
+        if (listedViaNode)
+            set.Add(DeviceChannelKind.RelaySignaling);
+
+        // 同网电脑若只在局域网出现，服务发现不另起一行。
+        // 手机或已经走虚拟局域网的设备，本地 / 虚拟 / 服务按实际发现并存。
+        var keepRemoteChannels = set.Contains(DeviceChannelKind.Virtual) || mobile;
+        if (set.Any(DeviceChannelKind.IsLocal) && !keepRemoteChannels)
+        {
+            set.Remove(DeviceChannelKind.Signaling);
+            set.Remove(DeviceChannelKind.RelaySignaling);
+        }
+
+        // 手机/平板没有有线口：即便收包落在本机以太网，也只记无线本地
+        if (mobile && set.Remove(DeviceChannelKind.WiredLocal))
+            set.Add(DeviceChannelKind.WirelessLocal);
+
+        if (set.Count == 0)
+            set.Add(item.IsHistorical
+                ? DeviceChannelKind.FromLegacyKind(item.Kind)[0]
+                : DeviceChannelKind.Other);
+
+        return [.. set];
     }
 
     /// <summary>
@@ -602,10 +1207,102 @@ public static class DeviceInventoryBuilder
             }
 
             if (PreferDeviceRow(item, kept[hit]))
+            {
+                item.Kinds = DeviceChannelKind.Union(item.Kinds, kept[hit].Kinds);
                 kept[hit] = item;
+            }
+            else
+            {
+                kept[hit].Kinds = DeviceChannelKind.Union(kept[hit].Kinds, item.Kinds);
+            }
         }
 
         return kept;
+    }
+
+    /// <summary>
+    /// 同名且最多只有一个设备 Id 时，把缺 Id 的候选地址行并回去。
+    /// 两个不同设备 Id 的同名机器不能靠这条规则合并。
+    /// </summary>
+    private static List<DeviceInventoryItem> MergeIncompleteSameDevice(List<DeviceInventoryItem> list)
+    {
+        if (list.Count <= 1) return list;
+
+        var kept = new List<DeviceInventoryItem>(list.Count);
+        foreach (var item in list)
+        {
+            var hit = -1;
+            for (var i = 0; i < kept.Count; i++)
+            {
+                if (!IsIncompleteSameDevice(kept[i], item, list))
+                    continue;
+                hit = i;
+                break;
+            }
+
+            if (hit < 0)
+            {
+                kept.Add(item);
+                continue;
+            }
+
+            if (PreferDeviceRow(item, kept[hit]))
+            {
+                item.Kinds = DeviceChannelKind.Union(item.Kinds, kept[hit].Kinds);
+                if (string.IsNullOrWhiteSpace(item.DeviceId))
+                    item.DeviceId = kept[hit].DeviceId;
+                kept[hit] = item;
+            }
+            else
+            {
+                kept[hit].Kinds = DeviceChannelKind.Union(kept[hit].Kinds, item.Kinds);
+                if (string.IsNullOrWhiteSpace(kept[hit].DeviceId))
+                    kept[hit].DeviceId = item.DeviceId;
+            }
+        }
+
+        return kept;
+    }
+
+    private static bool IsIncompleteSameDevice(
+        DeviceInventoryItem a,
+        DeviceInventoryItem b,
+        IReadOnlyList<DeviceInventoryItem> scope)
+    {
+        if (a.IsLocalMachine || b.IsLocalMachine) return false;
+        if (a.IsHistorical != b.IsHistorical) return false;
+
+        var nameA = DisplayNameKey(a);
+        var nameB = DisplayNameKey(b);
+        if (nameA.Length == 0 || !string.Equals(nameA, nameB, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var idA = (a.DeviceId ?? "").Trim();
+        var idB = (b.DeviceId ?? "").Trim();
+        if (idA.Length > 0 && idB.Length > 0)
+            return false;
+        if (idA.Length == 0 && idB.Length == 0)
+            return false;
+        if (!MacsCompatible(a.Macs, b.Macs))
+            return false;
+
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in scope)
+        {
+            if (row.IsHistorical != a.IsHistorical) continue;
+            if (!string.Equals(DisplayNameKey(row), nameA, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var id = (row.DeviceId ?? "").Trim();
+            if (id.Length > 0) ids.Add(id);
+        }
+
+        return ids.Count <= 1;
+    }
+
+    private static bool MacsCompatible(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
+    {
+        if (a is not { Count: > 0 } || b is not { Count: > 0 }) return true;
+        return a.Intersect(b, StringComparer.OrdinalIgnoreCase).Any();
     }
 
     private static bool IsSameDevice(DeviceInventoryItem a, DeviceInventoryItem b)
@@ -691,18 +1388,15 @@ public static class DeviceInventoryBuilder
     /// </summary>
     private static void ApplyNameHints(List<DeviceInventoryItem> list)
     {
-        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in list)
-        {
-            var name = (item.Name ?? "").Trim();
-            if (name.Length == 0) continue;
-            counts[name] = counts.TryGetValue(name, out var count) ? count + 1 : 1;
-        }
+        // 设备管理只展示实时行。历史台账里的同名影子不能让唯一在线设备名称下冒出 IP。
+        var liveCounts = CountDisplayNames(list, historical: false);
+        var historyCounts = CountDisplayNames(list, historical: true);
 
         foreach (var item in list)
         {
             var name = (item.Name ?? "").Trim();
-            if (name.Length == 0 || counts[name] <= 1)
+            var counts = item.IsHistorical ? historyCounts : liveCounts;
+            if (item.IsSlotOnly || name.Length == 0 || !counts.TryGetValue(name, out var count) || count <= 1)
             {
                 item.NameHint = "";
                 continue;
@@ -722,6 +1416,20 @@ public static class DeviceInventoryBuilder
 
             item.NameHint = hint;
         }
+    }
+
+    private static Dictionary<string, int> CountDisplayNames(List<DeviceInventoryItem> list, bool historical)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in list)
+        {
+            if (item.IsSlotOnly || item.IsHistorical != historical) continue;
+            var name = (item.Name ?? "").Trim();
+            if (name.Length == 0) continue;
+            counts[name] = counts.TryGetValue(name, out var count) ? count + 1 : 1;
+        }
+
+        return counts;
     }
 
     private static string FormatProjectStatus(
@@ -864,6 +1572,28 @@ public static class DeviceInventoryBuilder
         if (id.Length == 0) id = (peer?.DeviceId ?? "").Trim().ToLowerInvariant();
         if (id.Length == 0) id = PeerId.DeviceIdOf(slot?.DeviceId);
         return id;
+    }
+
+    /// <summary>服务名单里该名字只有一台时，把设备 Id 补到本地/发现行，避免台账再拆出无 Id 影子。</summary>
+    private static string UniqueServiceDeviceId(string name, IReadOnlyList<ConnectionEndpoint>? endpoints)
+    {
+        string found = "";
+        foreach (var ep in endpoints ?? Array.Empty<ConnectionEndpoint>())
+        {
+            if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
+            foreach (var device in (ep.DiscoveredDevices ?? []).Concat(ep.KnownDevices ?? []))
+            {
+                if (!string.Equals((device.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var id = (device.Id ?? "").Trim().ToLowerInvariant();
+                if (id.Length == 0) continue;
+                if (found.Length > 0 && !string.Equals(found, id, StringComparison.OrdinalIgnoreCase))
+                    return "";
+                found = id;
+            }
+        }
+
+        return found;
     }
 
     /// <summary>
@@ -1195,18 +1925,31 @@ public static class DeviceInventoryBuilder
         if (paths.ShouldOmitFromServiceList(name, peer))
             return false;
 
-        var hasRelay = false;
         foreach (var ep in endpoints ?? Array.Empty<ConnectionEndpoint>())
         {
             if (ep.Kind != ConnectionEndpoint.KindRelay) continue;
-            hasRelay = true;
-            if (ep.DiscoveredDevices?.Any(d =>
-                    string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) == true)
+            if (RelayEndpointListsDevice(ep, name, peer.DeviceId))
                 return true;
         }
 
-        return hasRelay && peer.Origin == DiscoveryOrigin.Service
-               && peer.AlternateOrigin != DiscoveryOrigin.Lan;
+        return false;
+    }
+
+    /// <summary>只认当前房间名单。历史 KnownDevices 在对端取消注册后仍可能标在线，不能当成服务通道。</summary>
+    private static bool RelayEndpointListsDevice(ConnectionEndpoint ep, string name, string? deviceId)
+    {
+        var id = (deviceId ?? "").Trim();
+        bool Hit(RelayDiscoveredDevice? device)
+        {
+            if (device == null) return false;
+            if (!string.IsNullOrWhiteSpace(name)
+                && string.Equals((device.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                return true;
+            return id.Length > 0
+                   && string.Equals((device.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return ep.DiscoveredDevices?.Any(Hit) == true;
     }
 
     private static bool MatchesRemoteEndpointName(string name, IReadOnlyList<ConnectionEndpoint>? endpoints)

@@ -37,7 +37,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
 
     public bool HasNameHint => !string.IsNullOrWhiteSpace(_nameHint);
 
-    /// <summary>0=本地 1=远程 2=服务。</summary>
+    /// <summary>0=本地 1=远程 2=服务。由 <see cref="Kinds"/> 的最优通道推导，兼容旧操作逻辑。</summary>
     private int _kind;
     public int Kind
     {
@@ -45,15 +45,66 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         set
         {
             if (!Set(ref _kind, value)) return;
+            if (_kinds.Length == 0)
+                _kinds = DeviceChannelKind.FromLegacyKind(value);
             Notify(nameof(KindLabel));
+            Notify(nameof(Kinds));
+            Notify(nameof(HasLocalChannel));
             Notify(nameof(IsKindRemote));
             Notify(nameof(IsKindService));
             NotifyActions();
         }
     }
 
+    /// <summary>
+    /// 本机与该设备之间真实发现到的通道（可多条）：
+    /// 1 有线本地 / 2 无线本地 / 3 中继 / 4 远程 / 5 服务 / 6 中继 · 服务 / 7 其他。
+    /// </summary>
+    private int[] _kinds = [];
+    public int[] Kinds
+    {
+        get => _kinds.Length > 0 ? _kinds : DeviceChannelKind.FromLegacyKind(_kind);
+        set
+        {
+            var next = DeviceChannelKind.Normalize(value);
+            if (_kinds.SequenceEqual(next)) return;
+            _kinds = next;
+            var legacy = DeviceChannelKind.ToLegacyKind(next);
+            _kind = legacy;
+            Notify(nameof(Kinds));
+            Notify(nameof(Kind));
+            Notify(nameof(KindLabel));
+            Notify(nameof(HasLocalChannel));
+            Notify(nameof(IsKindRemote));
+            Notify(nameof(IsKindService));
+            NotifyActions();
+        }
+    }
+
+    /// <summary>只要存在本地通道，就可以加入电脑布局。</summary>
+    public bool HasLocalChannel => DeviceChannelKind.HasLocal(Kinds);
+
     private string _address = "—";
-    public string Address { get => _address; set => Set(ref _address, value); }
+    /// <summary>规范地址（ip:port）。身份去重与台账仍用它，不掺展示用的有线/无线分行。</summary>
+    public string Address
+    {
+        get => _address;
+        set
+        {
+            if (!Set(ref _address, value)) return;
+            Notify(nameof(AddressDisplay));
+        }
+    }
+
+    private string _addressDisplay = "";
+    /// <summary>
+    /// 地址列展示。只留 host:port；本机双网时两行分别是有线与无线地址。
+    /// </summary>
+    public string AddressDisplay
+    {
+        get => string.IsNullOrWhiteSpace(_addressDisplay) ? _address : _addressDisplay;
+        set => Set(ref _addressDisplay, value ?? "");
+    }
 
     private string _statusText = "";
     public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
@@ -76,6 +127,8 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         set
         {
             if (!Set(ref _isLocalMachine, value)) return;
+            Notify(nameof(KindLabel));
+            Notify(nameof(AddressDisplay));
             NotifyActions();
         }
     }
@@ -205,15 +258,49 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     /// <summary>地址不是链路实测（可能指向虚拟网卡或 NAT 出口），UI 可加提示。</summary>
     public bool AddressUnverified => AddressSource >= DeviceAddressSource.SelfReported;
 
-    public string KindLabel => Kind switch
-    {
-        KindRemote => "远程",
-        KindService => "服务",
-        _ => "本地"
-    };
+    /// <summary>界面「类型」列。本机无论接了几口都显示「本地」，其它设备按发现通道格式化。</summary>
+    public string KindLabel => IsLocalMachine
+        ? Loc.T("Net.Channel.Local")
+        : DeviceChannelKind.FormatLabel(Kinds);
 
-    public bool IsKindRemote => Kind == KindRemote;
-    public bool IsKindService => Kind == KindService;
+    public bool IsKindRemote => !HasLocalChannel && Kind == KindRemote;
+    public bool IsKindService => !HasLocalChannel && Kind == KindService;
+
+    public bool MatchesDeviceFilter(int filterIndex)
+        => DeviceChannelKind.MatchesFilter(Kinds, filterIndex);
+
+    private readonly ObservableCollection<DeviceChannelRow> _channelRows = [];
+    /// <summary>设备管理拆行：一台设备的每个发现通道各占一行。</summary>
+    public ObservableCollection<DeviceChannelRow> ChannelRows => _channelRows;
+
+    public void SetChannelRows(IEnumerable<DeviceChannelRow> rows)
+    {
+        var next = rows?.ToList() ?? [];
+        for (var i = 0; i < next.Count; i++)
+        {
+            next[i].Device = this;
+            next[i].IsFirst = i == 0;
+            next[i].IsLast = i == next.Count - 1;
+        }
+
+        if (_channelRows.Count == next.Count
+            && _channelRows.Zip(next).All(p => DeviceChannelRow.RowEqual(p.First, p.Second)))
+            return;
+
+        _channelRows.Clear();
+        foreach (var row in next)
+            _channelRows.Add(row);
+        Notify(nameof(ChannelRows));
+    }
+
+    /// <summary>筛选时只保留命中的通道行；设备名仍合并显示。</summary>
+    public void RestrictChannelRows(int filterIndex)
+    {
+        if (filterIndex <= 0 || _channelRows.Count == 0) return;
+        var kept = _channelRows.Where(r => r.MatchesFilter(filterIndex)).ToList();
+        if (kept.Count == 0) return;
+        SetChannelRows(kept);
+    }
 
     /// <summary>
     /// 主操作按钮文案（ToolTip / 无障碍）。
@@ -224,7 +311,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         get
         {
             if (IsHistorical) return "";
-            if (Kind == KindLocal)
+            if (HasLocalChannel)
             {
                 if (IsLocalMachine) return "定位";
                 // 已在布局：控制端可主动请对端投影（与远程/服务同一套 Toggle）
@@ -232,9 +319,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
                     return IsProjecting ? "停止投影" : "投影";
                 return "添加";
             }
-            if (Kind is KindRemote or KindService)
-                return IsProjecting ? "停止投影" : "投影";
-            return "测试";
+            return IsProjecting ? "停止投影" : "投影";
         }
     }
 
@@ -242,13 +327,12 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     {
         get
         {
-            // 台账里的离线设备：只提供「删除台账」，下次再被发现会重新入库。
-            // 历史页里当前仍在线的一台不提供删除（删了下一轮发现又会入库，等于按钮无效）。
-            if (IsHistorical) return IsOnline ? "" : "删除";
-            if (Kind == KindLocal && LayoutSlotIndex >= 0 && !IsLocalMachine)
+            // 历史页只提供删除与唤醒。删除后若设备管理再次发现，会重新记一条。
+            if (IsHistorical) return "删除";
+            if (HasLocalChannel && LayoutSlotIndex >= 0 && !IsLocalMachine)
                 return "移除";
             // 设备管理直接投影不再走布局绑定；旧绑定仍可「解除」
-            if ((Kind == KindRemote || Kind == KindService) && IsBound && !IsProjecting)
+            if (!HasLocalChannel && IsBound && !IsProjecting)
                 return "解除";
             return "";
         }
@@ -260,16 +344,14 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         get
         {
             if (IsHistorical) return "";
-            if (Kind == KindLocal)
+            if (HasLocalChannel)
             {
                 if (IsLocalMachine) return Ui.Icons.IconCodes.Target;
                 if (LayoutSlotIndex >= 0)
                     return IsProjecting ? Ui.Icons.IconCodes.Stop : Ui.Icons.IconCodes.CircleOutline;
                 return Ui.Icons.IconCodes.Add;
             }
-            if (Kind is KindRemote or KindService)
-                return IsProjecting ? Ui.Icons.IconCodes.Stop : Ui.Icons.IconCodes.CircleOutline;
-            return Ui.Icons.IconCodes.Bolt;
+            return IsProjecting ? Ui.Icons.IconCodes.Stop : Ui.Icons.IconCodes.CircleOutline;
         }
     }
 
@@ -286,7 +368,7 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
     /// 主操作（投影/加入布局）：离线时让位给唤醒——一个槽位只放一颗，永远不会出现三颗。
     /// </summary>
     public bool PrimaryActionVisible =>
-        !WakeVisible && !IsHistorical && (Kind != KindLocal || !IsLocalMachine || LayoutSlotIndex >= 0);
+        !WakeVisible && !IsHistorical && (!HasLocalChannel || !IsLocalMachine || LayoutSlotIndex >= 0);
 
     public bool SecondaryActionVisible => !string.IsNullOrEmpty(SecondaryActionText);
 
@@ -377,8 +459,10 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         Id = other.Id;
         Name = other.Name;
         NameHint = other.NameHint;
+        Kinds = other.Kinds;
         Kind = other.Kind;
         Address = other.Address;
+        AddressDisplay = other.AddressDisplay;
         StatusText = other.StatusText;
         IsOnline = other.IsOnline;
         IsHistorical = other.IsHistorical;
@@ -397,6 +481,13 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         RttMs = other.RttMs;
         Peer = other.Peer;
         IsSlotOnly = other.IsSlotOnly;
+        SetChannelRows(other.ChannelRows.Select(r =>
+        {
+            var copy = new DeviceChannelRow();
+            copy.CopyFrom(r);
+            copy.Device = this;
+            return copy;
+        }));
         NotifyActions();
     }
 
@@ -407,70 +498,65 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
         ObservableCollection<DeviceInventoryItem> dest,
         IReadOnlyList<DeviceInventoryItem> next)
     {
-        if (RowsEqual(dest, next))
-            return false;
-
+        // 发现结果每次顺序可能不同。已在列表里的行保持原位，只更新内容；新设备追加到末尾。
         var changed = false;
-        for (var i = 0; i < next.Count; i++)
+        var matchedDest = new bool[dest.Count];
+        var matchedNext = new bool[next.Count];
+
+        int FindDest(DeviceInventoryItem incoming)
         {
-            var incoming = next[i];
-            if (i < dest.Count && string.Equals(dest[i].Id, incoming.Id, StringComparison.Ordinal))
+            for (var i = 0; i < dest.Count; i++)
             {
-                if (!RowEqual(dest[i], incoming))
-                {
-                    dest[i].CopyFrom(incoming);
-                    changed = true;
-                }
-                continue;
+                if (matchedDest[i]) continue;
+                if (!string.IsNullOrWhiteSpace(incoming.Id)
+                    && string.Equals(dest[i].Id, incoming.Id, StringComparison.Ordinal))
+                    return i;
             }
 
-            var found = -1;
-            for (var j = i + 1; j < dest.Count; j++)
+            var incomingDev = (incoming.DeviceId ?? "").Trim();
+            if (incomingDev.Length > 0)
             {
-                if (string.Equals(dest[j].Id, incoming.Id, StringComparison.Ordinal))
+                for (var i = 0; i < dest.Count; i++)
                 {
-                    found = j;
-                    break;
+                    if (matchedDest[i]) continue;
+                    if (string.Equals((dest[i].DeviceId ?? "").Trim(), incomingDev, StringComparison.OrdinalIgnoreCase))
+                        return i;
                 }
             }
 
-            if (found >= 0)
-            {
-                var item = dest[found];
-                dest.RemoveAt(found);
-                if (!RowEqual(item, incoming))
-                    item.CopyFrom(incoming);
-                dest.Insert(i, item);
-            }
-            else if (i < dest.Count)
-                dest[i] = incoming;
-            else
-                dest.Add(incoming);
+            return -1;
+        }
 
+        for (var n = 0; n < next.Count; n++)
+        {
+            var incoming = next[n];
+            var idx = FindDest(incoming);
+            if (idx < 0) continue;
+            matchedDest[idx] = true;
+            matchedNext[n] = true;
+            if (!RowEqual(dest[idx], incoming)
+                || !string.Equals(dest[idx].Id, incoming.Id, StringComparison.Ordinal))
+            {
+                dest[idx].CopyFrom(incoming);
+                changed = true;
+            }
+        }
+
+        for (var i = dest.Count - 1; i >= 0; i--)
+        {
+            if (matchedDest[i]) continue;
+            dest.RemoveAt(i);
             changed = true;
         }
 
-        while (dest.Count > next.Count)
+        for (var n = 0; n < next.Count; n++)
         {
-            dest.RemoveAt(dest.Count - 1);
+            if (matchedNext[n]) continue;
+            dest.Add(next[n]);
             changed = true;
         }
 
         return changed;
-    }
-
-    private static bool RowsEqual(
-        IReadOnlyList<DeviceInventoryItem> a,
-        IReadOnlyList<DeviceInventoryItem> b)
-    {
-        if (a.Count != b.Count) return false;
-        for (var i = 0; i < a.Count; i++)
-        {
-            if (!RowEqual(a[i], b[i]))
-                return false;
-        }
-
-        return true;
     }
 
     private static bool RowEqual(DeviceInventoryItem x, DeviceInventoryItem y)
@@ -478,7 +564,9 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
            && string.Equals(x.Name, y.Name, StringComparison.Ordinal)
            && string.Equals(x.NameHint, y.NameHint, StringComparison.Ordinal)
            && x.Kind == y.Kind
+           && x.Kinds.SequenceEqual(y.Kinds)
            && string.Equals(x.Address, y.Address, StringComparison.Ordinal)
+           && string.Equals(x.AddressDisplay, y.AddressDisplay, StringComparison.Ordinal)
            && string.Equals(x.StatusText, y.StatusText, StringComparison.Ordinal)
            && x.IsOnline == y.IsOnline
            && x.IsHistorical == y.IsHistorical
@@ -493,7 +581,9 @@ public sealed class DeviceInventoryItem : INotifyPropertyChanged
            && x.LayoutSlotIndex == y.LayoutSlotIndex
            && x.IsLocalMachine == y.IsLocalMachine
            && string.Equals(x.PrimaryActionText, y.PrimaryActionText, StringComparison.Ordinal)
-           && string.Equals(x.SecondaryActionText, y.SecondaryActionText, StringComparison.Ordinal);
+           && string.Equals(x.SecondaryActionText, y.SecondaryActionText, StringComparison.Ordinal)
+           && x.ChannelRows.Count == y.ChannelRows.Count
+           && x.ChannelRows.Zip(y.ChannelRows).All(p => DeviceChannelRow.RowEqual(p.First, p.Second));
 
     private void NotifyActions()
     {

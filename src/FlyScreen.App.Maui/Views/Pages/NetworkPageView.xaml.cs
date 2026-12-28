@@ -609,8 +609,12 @@ public partial class NetworkPageView : Grid
         {
             if (tap.CommandParameter is DeviceInventoryItem fromParam)
                 return fromParam;
+            if (tap.CommandParameter is DeviceChannelRow fromRowParam)
+                return fromRowParam.Device;
             if (tap.Parent is BindableObject { BindingContext: DeviceInventoryItem fromParent })
                 return fromParent;
+            if (tap.Parent is BindableObject { BindingContext: DeviceChannelRow fromParentRow })
+                return fromParentRow.Device;
         }
 
         if (sender is Button btn)
@@ -619,10 +623,14 @@ public partial class NetworkPageView : Grid
                 return fromCmd;
             if (btn.BindingContext is DeviceInventoryItem fromBtn)
                 return fromBtn;
+            if (btn.BindingContext is DeviceChannelRow fromBtnRow)
+                return fromBtnRow.Device;
         }
 
         if (sender is BindableObject { BindingContext: DeviceInventoryItem fromBo })
             return fromBo;
+        if (sender is BindableObject { BindingContext: DeviceChannelRow fromBoRow })
+            return fromBoRow.Device;
 
         if (sender is Element el)
         {
@@ -630,6 +638,8 @@ public partial class NetworkPageView : Grid
             {
                 if (n.BindingContext is DeviceInventoryItem item)
                     return item;
+                if (n.BindingContext is DeviceChannelRow channel)
+                    return channel.Device;
             }
         }
 
@@ -639,35 +649,31 @@ public partial class NetworkPageView : Grid
     internal void RunDevicePrimaryAction(DeviceInventoryItem? item)
     {
         if (item == null) return;
-        switch (item.Kind)
+        if (item.HasLocalChannel)
         {
-            case DeviceInventoryItem.KindLocal:
-                // 布局中的其它电脑：与远程/服务一样，请对端作 Host!._host 推到所选 Sink
-                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
-                {
-                    _ = Host!.PageNetwork.ToggleDeviceProjectAsync(item);
-                    break;
-                }
-
-                if (item.LayoutSlotIndex >= 0)
-                {
-                    Host!.Nav.ShowPage(0);
-                    if (item.LayoutSlotIndex < Host!.PageBasic.Slots.Count)
-                    {
-                        foreach (var s in Host!.PageBasic.Slots) s.IsSelected = false;
-                        Host!.PageBasic.Slots[item.LayoutSlotIndex].IsSelected = true;
-                        Host!.PageBasic.Selected = Host!.PageBasic.Slots[item.LayoutSlotIndex];
-                    }
-                    Host!.StatusMarquee.Text = string.Format(Loc.T("Net.LocatedSlot"), item.LayoutPositionLabel);
-                }
-                else if (item.Peer != null)
-                    Host!.PageTransfer.TryAddPeer(item.Peer.MachineName, item.DeviceId, item.Peer.Ip);
-                break;
-            case DeviceInventoryItem.KindRemote:
-            case DeviceInventoryItem.KindService:
+            if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
+            {
                 _ = Host!.PageNetwork.ToggleDeviceProjectAsync(item);
-                break;
+                return;
+            }
+
+            if (item.LayoutSlotIndex >= 0)
+            {
+                Host!.Nav.ShowPage(0);
+                if (item.LayoutSlotIndex < Host!.PageBasic.Slots.Count)
+                {
+                    foreach (var s in Host!.PageBasic.Slots) s.IsSelected = false;
+                    Host!.PageBasic.Slots[item.LayoutSlotIndex].IsSelected = true;
+                    Host!.PageBasic.Selected = Host!.PageBasic.Slots[item.LayoutSlotIndex];
+                }
+                Host!.StatusMarquee.Text = string.Format(Loc.T("Net.LocatedSlot"), item.LayoutPositionLabel);
+            }
+            else if (item.Peer != null)
+                Host!.PageTransfer.TryAddPeer(item.Peer.MachineName, item.DeviceId, item.Peer.Ip);
+            return;
         }
+
+        _ = Host!.PageNetwork.ToggleDeviceProjectAsync(item);
     }
 
     internal void RunDeviceSecondaryAction(DeviceInventoryItem? item)
@@ -684,12 +690,12 @@ public partial class NetworkPageView : Grid
             return;
         }
 
-        if (item.Kind == DeviceInventoryItem.KindLocal && item.LayoutSlotIndex >= 0 && !item.IsLocalMachine)
+        if (item.HasLocalChannel && item.LayoutSlotIndex >= 0 && !item.IsLocalMachine)
         {
             var slot = Host!.PageBasic.Slots.ElementAtOrDefault(item.LayoutSlotIndex);
             if (slot != null) Host!.PageTransfer.RemoveSlot(slot);
         }
-        else if (item.Kind is DeviceInventoryItem.KindRemote or DeviceInventoryItem.KindService)
+        else if (!item.HasLocalChannel)
             _ = Host!.PageNetwork.PromptUnbindDeviceAsync(item);
     }
 
@@ -701,6 +707,13 @@ public partial class NetworkPageView : Grid
         if (text.Contains(endpoint, StringComparison.Ordinal)
             || text.Contains(Host!._host.Connections.BindIp, StringComparison.Ordinal))
             Host!.StatusMarquee.Text = Loc.T("Status.Listening", endpoint);
+    }
+
+    internal async void DiscoveryHelp_Clicked(object? sender, EventArgs e)
+    {
+        var title = Host!.PageNetwork.DiscoveryTitleText?.Text ?? Loc.T("Net.DeviceMgmtTitle");
+        var hint = Host!.PageNetwork.DiscoveryHintText?.Text ?? Loc.T("Net.DeviceMgmtHint");
+        await Host!.ShowAlertAsync(title, hint, "确定");
     }
 
     internal async void RefreshDiscovery_Clicked(object? sender, EventArgs e)
@@ -739,21 +752,15 @@ public partial class NetworkPageView : Grid
             Host!._host.Connections.BuildPeerPathContext(),
             DeviceLedger.Current);
 
-        var filter = Host!._devFilterIndex switch
-        {
-            2 => DeviceInventoryItem.KindRemote,
-            3 => DeviceInventoryItem.KindService,
-            1 => DeviceInventoryItem.KindLocal,
-            _ => (int?)null
-        };
-
         // 设备管理只列本机发现的数据（台账离线行归「历史设备」，布局槽位占位不是本机发现，也不列）
         var liveItems = items.Where(i => !i.IsHistorical && !i.IsSlotOnly).ToList();
-        var filtered = filter is int kind
-            ? liveItems.Where(i => i.Kind == kind).ToList()
-            : liveItems;
+        var filtered = Host!._devFilterIndex <= 0
+            ? liveItems
+            : liveItems.Where(i => i.MatchesDeviceFilter(Host!._devFilterIndex)).ToList();
+        foreach (var item in filtered)
+            item.RestrictChannelRows(Host!._devFilterIndex);
         DeviceInventoryItem.ReplaceIfChanged(Host!._deviceInventory, filtered);
-        // 历史设备：整本台账（已合并去重），在线与否按本次实时发现判定
+        // 历史设备：只读台账。在线与否按设备管理当前清单判定，这里不再发起发现。
         DeviceInventoryItem.ReplaceIfChanged(Host!._deviceHistory, DeviceLedger.Current.History(liveItems));
         // BindableLayout 重建行后按当前档位收窄列
         ApplyDeviceListSource();
@@ -819,8 +826,10 @@ public partial class NetworkPageView : Grid
         ApplyDevicePageChrome();
         ApplyDeviceListSource();
         Host!.PageNetwork.RefreshNetworkBreadcrumb();
-        // 先切面板再排队刷清单，避免网卡枚举堵在点击同步路径上
-        if (onDevicePanel)
+        // 历史页不刷新发现：台账由设备管理写入，这里只按当前清单重算在线/离线。
+        if (onHistory)
+            Host!.PageNetwork.RefreshHistory();
+        else if (onDevicePanel)
             Host!.PageNetwork.QueueDiscoveryRefresh();
     }
 
@@ -828,6 +837,10 @@ public partial class NetworkPageView : Grid
     internal void ApplyDevicePageChrome()
     {
         var onHistory = Host!._networkSubPage == "history";
+        if (Host!.PageNetwork.DeviceMgmtToolBar != null)
+            Host!.PageNetwork.DeviceMgmtToolBar.IsVisible = !onHistory;
+        if (Host!.PageNetwork.RefreshDiscoveryBtn != null)
+            Host!.PageNetwork.RefreshDiscoveryBtn.IsVisible = !onHistory;
         if (Host!.PageNetwork.DeviceFilterToolBar != null)
             Host!.PageNetwork.DeviceFilterToolBar.IsVisible = !onHistory;
         if (Host!.PageNetwork.DeviceToolbarDivider != null)
@@ -873,14 +886,20 @@ public partial class NetworkPageView : Grid
         if (IsLoaded) Host!.PageNetwork.QueueDiscoveryRefresh();
     }
 
+    /// <summary>历史设备页只按设备管理当前清单重算在线/离线，不扫描网络。</summary>
+    internal void RefreshHistory()
+    {
+        // 设备管理列表可能被筛选过，在线判定必须用未筛选的当前发现结果。
+        RefreshDiscovery();
+        ApplyDeviceListSource();
+    }
+
     internal void QueueDiscoveryRefresh()
     {
-        if (Interlocked.Exchange(ref Host!._discoveryRefreshQueued, 1) != 0)
-            return;
-        // 让出当前点击帧，面板先可见再刷
-        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), () =>
+        var gen = Interlocked.Increment(ref Host!._discoveryRefreshQueued);
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(DiscoveryService.UiSettleMs), () =>
         {
-            Interlocked.Exchange(ref Host!._discoveryRefreshQueued, 0);
+            if (gen != Host!._discoveryRefreshQueued) return;
             Host!.PageNetwork.RefreshDiscovery();
         });
     }

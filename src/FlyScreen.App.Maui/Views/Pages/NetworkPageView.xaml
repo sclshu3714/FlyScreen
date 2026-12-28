@@ -26,10 +26,19 @@
             </Border>
             <Border x:Name="PanelDeviceMgmt" x:FieldModifier="public" Style="{StaticResource Card}" IsVisible="False">
                 <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
-                    <VerticalStackLayout Spacing="4">
-                        <ui:TextBlock x:Name="DiscoveryTitleText" x:FieldModifier="public" Text="设备管理" FontSize="15" FontAttributes="Bold" />
-                        <ui:TextBlock x:Name="DiscoveryHintText" x:FieldModifier="public"
-                           Text="只列本机当前发现的设备：局域网发现、中继节点发现、信令中继服务发现、中继节点 + 信令服务发现，能发现即可连接。布局里有、但本机还没发现的电脑不在这里（去「电脑布局」看）；发现过的去「历史设备」。布局最多 4 台。"
+                    <VerticalStackLayout Spacing="0">
+                        <HorizontalStackLayout Spacing="6">
+                            <ui:TextBlock x:Name="DiscoveryTitleText" x:FieldModifier="public" Text="设备管理" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
+                            <ui:Button x:Name="DiscoveryHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                                       WidthRequest="28" HeightRequest="28" MinimumWidthRequest="0" Padding="0"
+                                       VerticalOptions="Center" Clicked="DiscoveryHelp_Clicked">
+                                <ui:Button.Icon>
+                                    <ui:SymbolIcon Symbol="Help" IconSize="14" />
+                                </ui:Button.Icon>
+                            </ui:Button>
+                        </HorizontalStackLayout>
+                        <ui:TextBlock x:Name="DiscoveryHintText" x:FieldModifier="public" IsVisible="False"
+                           Text="只列本机当前发现的设备。一台设备多名通道时，设备名称与操作合并显示，每一行对应一条发现通道，各显示一个类型、一个地址与状态。本机有线与无线各占一行，类型分别显示有线本地 / 无线本地，地址只写对应网卡。"
                            TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
                     <!-- Auto：图文 → 仅图标 → 更多（窄屏不再裁切「服务」等） -->
@@ -85,7 +94,7 @@
                         BackgroundColor="{DynamicResource ListBg}"
                         StrokeShape="RoundRectangle 8" Padding="0">
                         <Grid RowDefinitions="Auto,Auto,*">
-                            <Grid x:Name="DevListHeaderGrid" x:FieldModifier="public" Padding="12,8" ColumnDefinitions="1.3*,66,1.1*,1.5*,70"
+                            <Grid x:Name="DevListHeaderGrid" x:FieldModifier="public" Padding="12,8" ColumnDefinitions="1.3*,160,1.1*,1.5*,96"
                               BackgroundColor="{DynamicResource ListBg}">
                                 <ui:TextBlock x:Name="DevColName" x:FieldModifier="public" Text="设备名称" FontSize="12" FontAttributes="Bold"
                                    TextColor="{DynamicResource Muted}" VerticalOptions="Center" />
@@ -105,36 +114,49 @@
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate>
                                             <VerticalStackLayout Spacing="0">
-                                                <Grid Padding="12,10" ColumnDefinitions="1.3*,66,1.1*,1.5*,70">
+                                                <Grid ClassId="DeviceInventoryRow" Padding="12,10" ColumnDefinitions="1.3*,160,1.1*,1.5*,96">
                                                     <Grid.Behaviors>
                                                         <helpers:RowHoverBehavior />
                                                     </Grid.Behaviors>
-                                                    <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center">
-                                                        <ui:TextBlock Text="{Binding Name}" FontAttributes="Bold" LineBreakMode="TailTruncation" />
-                                                        <!-- 同名多台：名称下方小字标 IP，显示名本身不变 -->
+                                                    <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center" Padding="0,10">
+                                                        <ui:TextBlock Text="{Binding Name}" FontSize="12" FontAttributes="Bold" LineBreakMode="TailTruncation" />
                                                         <ui:TextBlock Text="{Binding NameHint}" FontSize="10" LineBreakMode="TailTruncation"
                                                                       TextColor="{DynamicResource Muted}" IsVisible="{Binding HasNameHint}" />
                                                     </VerticalStackLayout>
-                                                    <ui:TextBlock Grid.Column="1" Text="{Binding KindLabel}" FontAttributes="Bold"
-                                                       TextColor="{DynamicResource Success}" VerticalOptions="Center">
-                                                        <Label.Triggers>
-                                                            <DataTrigger TargetType="Label" Binding="{Binding Kind}"
-                                                                     Value="{x:Static models:DeviceInventoryItem.KindRemote}">
-                                                                <Setter Property="TextColor" Value="{DynamicResource Blue}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger TargetType="Label" Binding="{Binding Kind}"
-                                                                     Value="{x:Static models:DeviceInventoryItem.KindService}">
-                                                                <Setter Property="TextColor" Value="{DynamicResource Warn}" />
-                                                            </DataTrigger>
-                                                        </Label.Triggers>
-                                                    </ui:TextBlock>
-                                                    <ui:TextBlock Grid.Column="2" Text="{Binding Address}" TextColor="{DynamicResource Muted}"
-                                                       LineBreakMode="TailTruncation" VerticalOptions="Center" />
-                                                    <ui:TextBlock Grid.Column="3" Text="{Binding StatusText}" FontSize="12"
-                                                       LineBreakMode="WordWrap" MaxLines="2" VerticalOptions="Center" />
-                                                    <!-- 两颗正方形小按钮槽：0=投影/唤醒（互斥），2=移除；只剩一颗时它独占整宽 -->
+                                                    <VerticalStackLayout Grid.Column="1" Grid.ColumnSpan="3" Spacing="0"
+                                                                         BindableLayout.ItemsSource="{Binding ChannelRows}">
+                                                        <BindableLayout.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <VerticalStackLayout Spacing="0">
+                                                                    <Grid ClassId="DeviceChannelRow" Padding="0,10" ColumnDefinitions="160,1.1*,1.5*">
+                                                                        <ui:TextBlock Text="{Binding KindLabel}" FontSize="12" FontAttributes="Bold"
+                                                                           TextColor="{DynamicResource Success}" VerticalOptions="Center" LineBreakMode="NoWrap"
+                                                                           Margin="0,0,12,0">
+                                                                            <Label.Triggers>
+                                                                                <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                                         Value="{x:Static models:DeviceInventoryItem.KindRemote}">
+                                                                                    <Setter Property="TextColor" Value="{DynamicResource Blue}" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger TargetType="Label" Binding="{Binding Kind}"
+                                                                                         Value="{x:Static models:DeviceInventoryItem.KindService}">
+                                                                                    <Setter Property="TextColor" Value="{DynamicResource Warn}" />
+                                                                                </DataTrigger>
+                                                                            </Label.Triggers>
+                                                                        </ui:TextBlock>
+                                                                        <ui:TextBlock Grid.Column="1" Text="{Binding AddressDisplay}" FontSize="12" TextColor="{DynamicResource Muted}"
+                                                                           LineBreakMode="WordWrap" VerticalOptions="Center" />
+                                                                        <ui:TextBlock Grid.Column="2" Text="{Binding StatusText}" FontSize="12"
+                                                                           LineBreakMode="WordWrap" MaxLines="2" VerticalOptions="Center" />
+                                                                    </Grid>
+                                                                    <Border HeightRequest="1" StrokeThickness="0"
+                                                                        BackgroundColor="{DynamicResource Line}" HorizontalOptions="Fill"
+                                                                        IsVisible="{Binding HasChannelSeparator}" />
+                                                                </VerticalStackLayout>
+                                                            </DataTemplate>
+                                                        </BindableLayout.ItemTemplate>
+                                                    </VerticalStackLayout>
                                                     <Grid Grid.Column="4" ColumnDefinitions="*,6,*" HorizontalOptions="Fill"
-                                                      VerticalOptions="Center" HeightRequest="32">
+                                                      VerticalOptions="Center" MinimumHeightRequest="32">
                                                         <Border IsVisible="{Binding PrimaryActionVisible}"
                                                             Grid.Column="0" Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}"
                                                             HorizontalOptions="Fill"
@@ -144,7 +166,7 @@
                                                             HeightRequest="32"
                                                             Padding="0">
                                                             <Border.GestureRecognizers>
-                                                                <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                <TapGestureRecognizer CommandParameter="{Binding .}"
                                                                                   Tapped="DevicePrimaryAction_Tapped" />
                                                             </Border.GestureRecognizers>
                                                             <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
@@ -153,7 +175,6 @@
                                                               HorizontalOptions="Center" VerticalOptions="Center"
                                                               Data="{Binding PrimaryActionIcon, Converter={StaticResource IconCodeToGeometry}}" />
                                                         </Border>
-                                                        <!-- 唤醒：仅离线显示；对端没告知可唤醒时置灰，点它给出提示 -->
                                                         <Border Grid.Column="0" Grid.ColumnSpan="{Binding PrimaryOpColumnSpan}"
                                                             HorizontalOptions="Fill"
                                                             IsVisible="{Binding WakeVisible}"
@@ -164,7 +185,7 @@
                                                             HeightRequest="32"
                                                             Padding="0">
                                                             <Border.GestureRecognizers>
-                                                                <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                <TapGestureRecognizer CommandParameter="{Binding .}"
                                                                                   Tapped="DeviceWake_Tapped" />
                                                             </Border.GestureRecognizers>
                                                             <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"
@@ -182,7 +203,7 @@
                                                             HeightRequest="32"
                                                             Padding="0">
                                                             <Border.GestureRecognizers>
-                                                                <TapGestureRecognizer CommandParameter="{Binding}"
+                                                                <TapGestureRecognizer CommandParameter="{Binding .}"
                                                                                   Tapped="DeviceSecondaryAction_Tapped" />
                                                             </Border.GestureRecognizers>
                                                             <Path HeightRequest="16" WidthRequest="16" Aspect="Uniform"

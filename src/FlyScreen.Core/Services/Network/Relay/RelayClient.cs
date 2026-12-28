@@ -516,6 +516,8 @@ public sealed class RelayClient : IAsyncDisposable
         if (!string.Equals(msg?.Type, RelayMessageTypes.Welcome, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("未收到 welcome");
 
+        SignalingServerIdentity.RememberServerName(msg!.ServerName);
+
         lock (_stateGate)
         {
             _serverCapabilities.Clear();

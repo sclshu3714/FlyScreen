@@ -17,7 +17,8 @@ public static class DiscoveryIdentityProbe
         string? LocalIp,
         int? RttMs,
         string Message,
-        string? Platform = null);
+        string? Platform = null,
+        string? DeviceClass = null);
 
     public static async Task<Result> ProbeAsync(
         string host,
@@ -79,7 +80,8 @@ public static class DiscoveryIdentityProbe
                 string.IsNullOrWhiteSpace(ack.LocalIp) ? null : ack.LocalIp.Trim(),
                 (int)Math.Max(1, sw.ElapsedMilliseconds),
                 "ok",
-                string.IsNullOrWhiteSpace(ack.Platform) ? null : ack.Platform.Trim());
+                string.IsNullOrWhiteSpace(ack.Platform) ? null : ack.Platform.Trim(),
+                string.IsNullOrWhiteSpace(ack.DeviceClass) ? null : ack.DeviceClass.Trim());
         }
         catch (SocketException ex)
         {
@@ -112,6 +114,13 @@ public static class DiscoveryIdentityProbe
     {
         if (!result.Ok || string.IsNullOrWhiteSpace(result.MachineName))
             return;
+        // 信令服务 ProbeOnly 回报服务名，不是客户端，不得写入发现表
+        if (SignalingServerIdentity.IsHandshakeServer(result.Platform, result.DeviceClass)
+            || SignalingServerIdentity.IsServerName(result.MachineName))
+        {
+            SignalingServerIdentity.RememberServerName(result.MachineName);
+            return;
+        }
 
         var advertised = DiscoveryService.IsUsableLanIpv4(result.LocalIp) ? result.LocalIp! : null;
         var observed = DiscoveryService.IsUsableLanIpv4(probeHost) ? probeHost : null;

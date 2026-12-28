@@ -7,8 +7,8 @@ namespace FlyScreen.Models;
 
 /// <summary>
 /// 连接配置表中的可添加行。
-/// 远程=一对一探测地址（Tailscale/VPN 等）；「测试」仅测连通，不进设备管理。
-/// 刷新发现时把远程地址当作 UDP/握手探测目标，对端以「本地」出现在设备管理。
+/// 远程=真正远程、可直接访问的一对一地址；「测试」仅测连通。
+/// 虚拟局域网由本机 overlay 网卡自动发现，不必在此配置。
 /// 服务=一对多；仅扫描到的真实设备可进设备管理。
 /// </summary>
 public sealed class ConnectionEndpoint : INotifyPropertyChanged
@@ -171,6 +171,33 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     [JsonIgnore]
     public string MacTip => Loc.T("Net.MacTip");
 
+    /// <summary>
+    /// 用完整房间快照刷新历史缓存：仍在房间的更新在线态，已离开/离线的只标离线，条目留给唤醒。
+    /// 不能拿过滤后的 DiscoveredDevices 调用：局域网设备会被滤掉，会被误标成离线。
+    /// </summary>
+    public void ApplyRoomSnapshot(IEnumerable<RelayDiscoveredDevice>? devices)
+    {
+        var snapshot = devices?.Where(d => d != null).ToList() ?? [];
+        RememberDevices(snapshot);
+        MarkKnownDevicesMissingFromRoom(snapshot);
+    }
+
+    /// <summary>服务断开后，历史缓存全部离线；MAC/地址仍保留给唤醒。</summary>
+    public void MarkAllKnownDevicesOffline()
+    {
+        var changed = false;
+        foreach (var known in _knownDevices ?? [])
+        {
+            if (!known.Online) continue;
+            known.Online = false;
+            changed = true;
+        }
+
+        if (!changed) return;
+        OnPropertyChanged(nameof(KnownDevices));
+        OnPropertyChanged(nameof(CanWake));
+    }
+
     /// <summary>把一次发现的设备并入历史缓存：同名/同 Id 更新地址与 MAC，从不删除。</summary>
     public void RememberDevices(IEnumerable<RelayDiscoveredDevice>? devices)
     {
@@ -239,6 +266,32 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
         _knownDevices = list;
         OnPropertyChanged(nameof(KnownDevices));
         OnPropertyChanged(nameof(CanWake));
+    }
+
+    private void MarkKnownDevicesMissingFromRoom(IReadOnlyList<RelayDiscoveredDevice> snapshot)
+    {
+        var changed = false;
+        foreach (var known in _knownDevices ?? [])
+        {
+            var live = snapshot.FirstOrDefault(d => SameRelayDevice(known, d));
+            var online = live is { Online: true };
+            if (known.Online == online) continue;
+            known.Online = online;
+            changed = true;
+        }
+
+        if (!changed) return;
+        OnPropertyChanged(nameof(KnownDevices));
+        OnPropertyChanged(nameof(CanWake));
+    }
+
+    private static bool SameRelayDevice(RelayDiscoveredDevice left, RelayDiscoveredDevice right)
+    {
+        if (left.Id.Length > 0 && right.Id.Length > 0
+            && string.Equals(left.Id, right.Id, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return left.Name.Length > 0
+               && string.Equals(left.Name, right.Name, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>按机名从历史缓存里选一台设备作唤醒目标；不指定则取最近一次看到的那台。</summary>
@@ -426,6 +479,7 @@ public sealed class ConnectionEndpoint : INotifyPropertyChanged
     {
         VerifiedPeerName = "";
         DiscoveredDevices = [];
+        MarkAllKnownDevicesOffline();
         LastRttMs = null;
         RegisteredViaRelayNode = false;
     }

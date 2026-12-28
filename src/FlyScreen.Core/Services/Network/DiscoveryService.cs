@@ -40,14 +40,50 @@ public sealed class DiscoveredPeer
     public int AlternateOrigin { get; set; } = DiscoveryOrigin.Lan;
     public DateTime AlternateLastSeenUtc { get; set; }
 
+    /// <summary>
+    /// 本机实际观测到的发现通道集合（可多条并存，不再用单一 Origin 互相覆盖）。
+    /// 取值见 <see cref="Models.DeviceChannelKind"/>。
+    /// </summary>
+    public int[] Channels { get; set; } = [];
+
     /// <summary>对端在 UDP 宣告中携带的广播域世代 Id（旧端为空）。</summary>
     public List<string> LanEpochIds { get; set; } = [];
+
+    /// <summary>最近一次在本机有线口收到该对端发现包的时间；虚拟网转发不得写入。</summary>
+    public DateTime WiredLastSeenUtc { get; set; }
+
+    /// <summary>最近一次在本机无线口收到该对端发现包的时间；虚拟网转发不得写入。</summary>
+    public DateTime WirelessLastSeenUtc { get; set; }
+
+    public bool HasRecentWiredArrival
+        => WiredLastSeenUtc != default
+           && (DateTime.UtcNow - WiredLastSeenUtc).TotalSeconds <= 8;
+
+    public bool HasRecentWirelessArrival
+        => WirelessLastSeenUtc != default
+           && (DateTime.UtcNow - WirelessLastSeenUtc).TotalSeconds <= 8;
+
+    /// <summary>有线或无线口发现仍在存活窗口内（与发现表 8s prune 对齐）。</summary>
+    public bool HasRecentPhysicalArrival
+        => HasRecentWiredArrival || HasRecentWirelessArrival;
 
     /// <summary>
     /// 对端宣告的物理网卡 MAC（仅在对端自检通过后随发现包带来）。
     /// 空 = 对端未告知可唤醒能力，界面不得提供可用唤醒入口。
     /// </summary>
     public List<string> Macs { get; set; } = [];
+
+    /// <summary>握手得知的平台（android / windows 等）。发现包本身不带该字段。</summary>
+    public string Platform { get; set; } = "";
+
+    /// <summary>握手得知的设备类别：Phone / Tablet / Desktop。手机不得显示「有线本地」。</summary>
+    public string DeviceClass { get; set; } = "";
+
+    public bool IsMobileDevice
+        => string.Equals(DeviceClass, PeerDeviceClass.Phone, StringComparison.OrdinalIgnoreCase)
+           || string.Equals(DeviceClass, PeerDeviceClass.Tablet, StringComparison.OrdinalIgnoreCase)
+           || string.Equals(Platform, PeerPlatform.Android, StringComparison.OrdinalIgnoreCase)
+           || string.Equals(Platform, PeerPlatform.HarmonyOS, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>发现来源（写入 DiscoveredPeer.Origin）。</summary>
@@ -56,11 +92,56 @@ public static class DiscoveryOrigin
     public const int Lan = 0;
     public const int Remote = 1;
     public const int Service = 2;
+    /// <summary>经中继节点直接发现（非信令房间列表）。</summary>
+    public const int RelayNode = 3;
+    /// <summary>虚拟局域网自动发现（Tailscale / 蒲公英等），不是连接配置里的真正远程。</summary>
+    public const int Virtual = 4;
+
+    public static int ToChannel(int origin) => origin switch
+    {
+        Remote => Models.DeviceChannelKind.Remote,
+        Virtual => Models.DeviceChannelKind.Virtual,
+        Service => Models.DeviceChannelKind.Signaling,
+        RelayNode => Models.DeviceChannelKind.Relay,
+        _ => Models.DeviceChannelKind.WiredLocal
+    };
+
+    public static int[] MergeChannels(IEnumerable<int>? existing, int origin)
+        => MergeChannels(existing, origin, localChannel: 0);
+
+    public static int[] MergeChannels(IEnumerable<int>? existing, int origin, int localChannel)
+    {
+        var set = new SortedSet<int>();
+        if (existing != null)
+        {
+            foreach (var c in existing)
+            {
+                if (Models.DeviceChannelKind.IsKnown(c))
+                    set.Add(c);
+            }
+        }
+
+        if (origin == Lan)
+        {
+            if (Models.DeviceChannelKind.IsLocal(localChannel))
+                set.Add(localChannel);
+        }
+        else
+        {
+            set.Add(ToChannel(origin));
+        }
+
+        return [.. set];
+    }
 
     public static int Parse(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return Lan;
         raw = raw.Trim();
+        if (raw.Equals("relaynode", StringComparison.OrdinalIgnoreCase)
+            || raw.Equals("relay-node", StringComparison.OrdinalIgnoreCase)
+            || raw.Equals("3", StringComparison.Ordinal))
+            return RelayNode;
         if (raw.Equals("service", StringComparison.OrdinalIgnoreCase)
             || raw.Equals("relay", StringComparison.OrdinalIgnoreCase)
             || raw.Equals("2", StringComparison.Ordinal))
@@ -68,6 +149,10 @@ public static class DiscoveryOrigin
         if (raw.Equals("remote", StringComparison.OrdinalIgnoreCase)
             || raw.Equals("1", StringComparison.Ordinal))
             return Remote;
+        if (raw.Equals("virtual", StringComparison.OrdinalIgnoreCase)
+            || raw.Equals("overlay", StringComparison.OrdinalIgnoreCase)
+            || raw.Equals("4", StringComparison.Ordinal))
+            return Virtual;
         if (raw.Equals("local", StringComparison.OrdinalIgnoreCase)
             || raw.Equals("lan", StringComparison.OrdinalIgnoreCase)
             || raw.Equals("0", StringComparison.Ordinal))
@@ -76,36 +161,36 @@ public static class DiscoveryOrigin
     }
 
     /// <summary>
-    /// 合并来源：
-    /// 远程探测可纠正误标的局域网；已是远程则不被普通局域网包降级；
-    /// 服务与远程叠在一起时保留服务（跨网猜测也会标成远程）；
-    /// 局域网仍优先于中转（同机双路径时避免被中继标成服务）。
+    /// 合并来源：物理局域网优先；服务与远程并存时 Origin 记服务，通道数组另存全部路径。
     /// </summary>
     public static int Prefer(int existing, int incoming)
     {
-        if (existing is not (Lan or Remote or Service)) existing = Lan;
-        if (incoming is not (Lan or Remote or Service)) incoming = Lan;
+        if (existing is not (Lan or Remote or Service or RelayNode or Virtual)) existing = Lan;
+        if (incoming is not (Lan or Remote or Service or RelayNode or Virtual)) incoming = Lan;
 
-        // 服务宣告与远程探测叠在一起时保留服务。跨网地址猜测也会标成远程，不能把服务设备盖掉。
-        // 真正的「远程」由连接配置行匹配决定，不靠来源合并。
-        if ((existing == Service && incoming == Remote) || (existing == Remote && incoming == Service))
+        if (existing == RelayNode || incoming == RelayNode)
+        {
+            if (existing == Lan || incoming == Lan) return Lan;
+            return RelayNode;
+        }
+
+        // 物理局域网优先：同机多通道时 Origin 仍记本地，通道数组另存全部路径
+        if (existing == Lan || incoming == Lan)
+            return Lan;
+
+        // 服务宣告与远程/虚拟叠在一起时保留服务。真正路径由 Channels / 路径证据补齐。
+        if ((existing == Service && incoming is Remote or Virtual)
+            || (incoming == Service && existing is Remote or Virtual))
             return Service;
 
-        // 远程配置探测 ↔ 误标 Lan：以远程为准
         if (existing == Remote || incoming == Remote)
-        {
-            if (existing == Lan || incoming == Lan)
-                return Remote;
             return Remote;
-        }
 
-        // 中转 ↔ 局域网：局域网优先（同机在局域网出现）
+        if (existing == Virtual || incoming == Virtual)
+            return Virtual;
+
         if (existing == Service || incoming == Service)
-        {
-            if (existing == Lan || incoming == Lan)
-                return Lan;
             return Service;
-        }
 
         return Lan;
     }
@@ -118,9 +203,13 @@ public sealed class DiscoveryService : IAsyncDisposable
 {
     private readonly object _gate = new();
     private UdpClient? _udp;
+    private bool _usePacketInfo = true;
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private readonly Dictionary<string, DiscoveredPeer> _peers = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>握手学到的设备类别。发现键重建后仍要能认出手机，避免被标成有线本地。</summary>
+    private readonly Dictionary<string, (string Class, string Platform)> _peerClassByName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (string Class, string Platform)> _peerClassById = new(StringComparer.OrdinalIgnoreCase);
     private IPAddress? _subnetBroadcast;
     private bool _announceAllUsable;
     private string[] _probeHosts = [];
@@ -128,6 +217,10 @@ public sealed class DiscoveryService : IAsyncDisposable
     private Dictionary<string, int> _probeHostOrigins = new(StringComparer.OrdinalIgnoreCase);
     private int _probeHostTick;
     private AppSettings? _settings;
+    private readonly object _notifyGate = new();
+    private CancellationTokenSource? _notifyCts;
+    /// <summary>发现合并窗口：多路发现先在后台收齐，再通知 UI，避免行闪现。</summary>
+    public const int UiSettleMs = 450;
     /// <summary>本机在广播域内听过的对端 LanEpoch（epoch → 最后听到 UTC）。</summary>
     private readonly Dictionary<string, DateTime> _heardLanEpochs = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan HeardEpochTtl = TimeSpan.FromMinutes(10);
@@ -158,6 +251,7 @@ public sealed class DiscoveryService : IAsyncDisposable
         bool announceAllUsable = false)
     {
         Stop();
+        _usePacketInfo = true;
         BoundIp = string.IsNullOrWhiteSpace(announceIp) ? "0.0.0.0" : announceIp;
         UdpPort = udpPort;
         // 默认局域网发现：始终按「全网卡」宣告（含 overlay）；参数保留兼容旧调用
@@ -213,6 +307,16 @@ public sealed class DiscoveryService : IAsyncDisposable
             // ignore
         }
 
+        try
+        {
+            // 收包时带上接口索引，用来区分物理口直达和蒲公英等虚拟网转发
+            udp.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, true);
+        }
+        catch
+        {
+            // 部分平台不支持 PKTINFO，退回邻居表判定
+        }
+
         EnsureLocalLanEpochs();
 
         _udp = udp;
@@ -225,11 +329,52 @@ public sealed class DiscoveryService : IAsyncDisposable
             {
                 while (!ct.IsCancellationRequested)
                 {
-                    UdpReceiveResult result;
+                    byte[] buffer;
+                    IPEndPoint remote;
+                    NicService.PacketArrivalKind arrival;
                     try
                     {
-                        // 不向 ReceiveAsync 传入 ct：停止时通过 Close() 解除阻塞
-                        result = await udp.ReceiveAsync().ConfigureAwait(false);
+                        // 不向接收传入 ct：停止时通过 Close() 解除阻塞
+                        var packetBuffer = new byte[65535];
+                        EndPoint remoteEp = new IPEndPoint(IPAddress.Any, 0);
+                        if (_usePacketInfo)
+                        {
+                            try
+                            {
+                                var received = await udp.Client.ReceiveMessageFromAsync(
+                                    packetBuffer, SocketFlags.None, remoteEp).ConfigureAwait(false);
+                                remote = received.RemoteEndPoint as IPEndPoint
+                                         ?? new IPEndPoint(IPAddress.Any, 0);
+                                buffer = packetBuffer.AsSpan(0, received.ReceivedBytes).ToArray();
+                                var dest = received.PacketInformation.Address?.ToString();
+                                arrival = NicService.ClassifyPacketArrival(
+                                    received.PacketInformation.Interface, dest);
+                            }
+                            catch (SocketException)
+                            {
+                                throw;
+                            }
+                            catch (ObjectDisposedException)
+                            {
+                                throw;
+                            }
+                            catch
+                            {
+                                // 平台不支持 PKTINFO 时退回普通收包，本地判定改走邻居表
+                                _usePacketInfo = false;
+                                var fallback = await udp.ReceiveAsync().ConfigureAwait(false);
+                                buffer = fallback.Buffer;
+                                remote = fallback.RemoteEndPoint;
+                                arrival = NicService.PacketArrivalKind.Unknown;
+                            }
+                        }
+                        else
+                        {
+                            var fallback = await udp.ReceiveAsync().ConfigureAwait(false);
+                            buffer = fallback.Buffer;
+                            remote = fallback.RemoteEndPoint;
+                            arrival = NicService.PacketArrivalKind.Unknown;
+                        }
                     }
                     catch (ObjectDisposedException)
                     {
@@ -243,7 +388,7 @@ public sealed class DiscoveryService : IAsyncDisposable
                     }
 
                     if (ct.IsCancellationRequested) break;
-                    HandlePacket(result.Buffer, result.RemoteEndPoint);
+                    HandlePacket(buffer, remote, arrival);
                 }
             }
             finally
@@ -476,7 +621,7 @@ public sealed class DiscoveryService : IAsyncDisposable
         {
             var host = (hostRaw ?? "").Trim();
             if (string.IsNullOrWhiteSpace(host)) continue;
-            var origin = originRaw is DiscoveryOrigin.Remote or DiscoveryOrigin.Service
+            var origin = originRaw is DiscoveryOrigin.Remote or DiscoveryOrigin.Service or DiscoveryOrigin.Virtual
                 ? originRaw
                 : DiscoveryOrigin.Remote;
             if (!map.ContainsKey(host))
@@ -632,7 +777,10 @@ public sealed class DiscoveryService : IAsyncDisposable
         }
     }
 
-    private void HandlePacket(byte[] buffer, IPEndPoint remote)
+    private void HandlePacket(
+        byte[] buffer,
+        IPEndPoint remote,
+        NicService.PacketArrivalKind arrival = NicService.PacketArrivalKind.Unknown)
     {
         try
         {
@@ -648,12 +796,19 @@ public sealed class DiscoveryService : IAsyncDisposable
                         return;
                     if (string.Equals(sync.SourceMachine, LocalMachine, StringComparison.OrdinalIgnoreCase))
                         return;
+                    if (SignalingServerIdentity.IsServerName(sync.SourceMachine))
+                        return;
                     var observed = ObservedIpv4(remote);
                     if (string.IsNullOrWhiteSpace(sync.Ip))
                         sync.Ip = observed ?? "";
                     var advertised = IsUsableLanIpv4(sync.Ip) ? sync.Ip! : (observed ?? "");
                     if (!string.IsNullOrWhiteSpace(advertised))
-                        RememberPeer(sync.SourceMachine, advertised, sync.TcpPort, observed);
+                    {
+                        var sender = SenderIpv4(remote) ?? observed;
+                        RememberPeer(sync.SourceMachine, advertised, sync.TcpPort, observed,
+                            origin: ResolvePacketOrigin(null, sender, arrival),
+                            localArrival: ResolveLocalArrival(arrival, sender));
+                    }
                     try { SecurityKeySyncPacketReceived?.Invoke(sync); } catch { /* ignore */ }
                     return;
                 }
@@ -665,10 +820,17 @@ public sealed class DiscoveryService : IAsyncDisposable
                         return;
                     if (string.Equals(dial.SourceMachine, LocalMachine, StringComparison.OrdinalIgnoreCase))
                         return;
+                    if (SignalingServerIdentity.IsServerName(dial.SourceMachine))
+                        return;
                     var observed = ObservedIpv4(remote);
                     var advertised = IsUsableLanIpv4(dial.Ip) ? dial.Ip! : (observed ?? "");
                     if (!string.IsNullOrWhiteSpace(advertised))
-                        RememberPeer(dial.SourceMachine, advertised, dial.TcpPort, observed);
+                    {
+                        var sender = SenderIpv4(remote) ?? observed;
+                        RememberPeer(dial.SourceMachine, advertised, dial.TcpPort, observed,
+                            origin: ResolvePacketOrigin(null, sender, arrival),
+                            localArrival: ResolveLocalArrival(arrival, sender));
+                    }
                     var connectIp = OrderConnectIps(advertised, observed).FirstOrDefault() ?? "";
                     if (string.IsNullOrWhiteSpace(connectIp))
                         return;
@@ -689,9 +851,15 @@ public sealed class DiscoveryService : IAsyncDisposable
             // 本机多网卡逐口宣告会带回 VPN/旁路 IP；一律忽略本机名，避免本机行地址被刷成 172.x
             if (string.Equals(pkt.MachineName, LocalMachine, StringComparison.OrdinalIgnoreCase))
                 return;
+            // 信令服务端不是客户端：即使出现在虚拟局域网发现包里也不入表
+            if (SignalingServerIdentity.IsServerPeer(pkt.MachineName, pkt.DeviceId))
+                return;
 
-            var origin = ResolvePacketOrigin(pkt.Origin, senderIp);
-            RememberHeardEpochs(pkt.LanEpochIds);
+            var origin = ResolvePacketOrigin(pkt.Origin, senderIp, arrival);
+            var localArrival = ResolveLocalArrival(arrival, senderIp ?? observedIp);
+            // 只把有线/无线局域网收到的 epoch 记成「本机广播域」；虚拟网转发的不得冒充同网
+            if (NicService.IsLocalArrival(localArrival))
+                RememberHeardEpochs(pkt.LanEpochIds);
             // 仅 IP/端口/来源等实质变化时通知，避免心跳刷 LastSeen 导致设备列表整表重绑闪烁
             UpsertPeer(
                 pkt.MachineName,
@@ -702,7 +870,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                 stickySeconds: 0,
                 lanEpochIds: pkt.LanEpochIds,
                 macs: pkt.Macs,
-                deviceId: pkt.DeviceId);
+                deviceId: pkt.DeviceId,
+                localArrival: localArrival);
         }
         catch
         {
@@ -710,29 +879,118 @@ public sealed class DiscoveryService : IAsyncDisposable
         }
     }
 
-    private int ResolvePacketOrigin(string? packetOrigin, string? senderIp)
+    private int ResolvePacketOrigin(
+        string? packetOrigin,
+        string? senderIp,
+        NicService.PacketArrivalKind arrival = NicService.PacketArrivalKind.Unknown)
     {
-        // 包内显式标记优先（中继宣告 Origin=service）
+        // 仅信任中继桥自己打的 Origin=service；对端自称 local/remote 不能覆盖本机观测路径
         if (!string.IsNullOrWhiteSpace(packetOrigin))
-            return DiscoveryOrigin.Parse(packetOrigin);
+        {
+            var parsed = DiscoveryOrigin.Parse(packetOrigin);
+            if (parsed == DiscoveryOrigin.Service)
+                return DiscoveryOrigin.Service;
+        }
 
         if (!string.IsNullOrWhiteSpace(senderIp)
             && _probeHostOrigins.TryGetValue(senderIp, out var byIp))
             return byIp;
 
-        // 探测目标可能是主机名：任意已登记的 host 键与 sender 无法直接比，退回看是否在探测列表的解析缓存式匹配
-        foreach (var kv in _probeHostOrigins)
-        {
-            if (IPAddress.TryParse(kv.Key, out _)) continue;
-            // 主机名目标：若宣告来自公网/跨网且我们正在探测该 host，无法在此解析；由 ConnectionManager 的 TCP Remember 补来源
-        }
+        // 虚拟网 / 蒲公英口收到的包一律「虚拟」，哪怕源地址碰巧落在本机 WLAN 网段数字里
+        if (arrival == NicService.PacketArrivalKind.OverlayOrVirtual)
+            return DiscoveryOrigin.Virtual;
 
-        // Tailscale CGNAT / 不在本机物理网卡同网段 → 远程（双方经 overlay 互通时互为远程）
+        if (NicService.IsLocalArrival(ResolveLocalArrival(arrival, senderIp)))
+            return DiscoveryOrigin.Lan;
+
+        // Tailscale / 蒲公英等虚拟网 → 虚拟；其它不在本机物理广播域直达 → 真正远程
         if (!string.IsNullOrWhiteSpace(senderIp)
-            && (NicService.IsTailscaleCgNat(senderIp) || !NicService.IsOnLocalPhysicalSubnet(senderIp)))
+            && (NicService.IsTailscaleCgNat(senderIp) || PeerNetworkPaths.IsOverlayIp(senderIp)))
+            return DiscoveryOrigin.Virtual;
+
+        if (!string.IsNullOrWhiteSpace(senderIp)
+            && !PeerNetworkPaths.IsPeerDirectPhysicalLanHost(senderIp))
             return DiscoveryOrigin.Remote;
 
         return DiscoveryOrigin.Lan;
+    }
+
+    /// <summary>非物理局域网：overlay 口或组网地址记虚拟，其余记真正远程。</summary>
+    internal static int ClassifyNonLanOrigin(
+        string? ip,
+        NicService.PacketArrivalKind arrival)
+    {
+        if (arrival == NicService.PacketArrivalKind.OverlayOrVirtual)
+            return DiscoveryOrigin.Virtual;
+        if (!string.IsNullOrWhiteSpace(ip)
+            && (NicService.IsTailscaleCgNat(ip) || PeerNetworkPaths.IsOverlayIp(ip)))
+            return DiscoveryOrigin.Virtual;
+        return DiscoveryOrigin.Remote;
+    }
+
+    /// <summary>有线/无线口收到，或收包口未知但邻居表已证明对端在对应广播域。</summary>
+    private static NicService.PacketArrivalKind ResolveLocalArrival(
+        NicService.PacketArrivalKind arrival,
+        string? senderIp)
+    {
+        if (arrival == NicService.PacketArrivalKind.OverlayOrVirtual)
+            return NicService.PacketArrivalKind.OverlayOrVirtual;
+
+        // 信令服务与本机同网时，它转发的发现包来源是服务端地址，不是对端自己在局域网出现
+        if (SignalingServerIdentity.IsServerHost(senderIp))
+            return NicService.PacketArrivalKind.Unknown;
+
+        if (NicService.IsLocalArrival(arrival))
+        {
+            // 必须落在该口自己的网段，或该口邻居已解析。
+            // 有线与无线可能同网：同网段时以实际收包口为准，不能把另一口排除掉。
+            if (string.IsNullOrWhiteSpace(senderIp))
+                return arrival;
+            var medium = arrival == NicService.PacketArrivalKind.Wired
+                ? NicService.LocalMedium.Wired
+                : NicService.LocalMedium.Wireless;
+            if (NicService.IsOnLocalMediumSubnet(senderIp, medium)
+                || LanNeighborScanner.HasResolvedNeighborOn(senderIp, medium))
+                return arrival;
+            return NicService.PacketArrivalKind.Unknown;
+        }
+
+        var media = LanNeighborScanner.MediaOfResolvedNeighbor(senderIp);
+        if (media.Count == 1)
+        {
+            return media[0] == NicService.LocalMedium.Wireless
+                ? NicService.PacketArrivalKind.Wireless
+                : NicService.PacketArrivalKind.Wired;
+        }
+
+        // 同网时邻居可能同时出现在有线口和无线口；收包口未知则不强行二选一
+        return NicService.PacketArrivalKind.Unknown;
+    }
+
+    /// <summary>物理握手/邻居探测成功后，按邻居口或唯一匹配网段判定有线或无线。</summary>
+    private static NicService.PacketArrivalKind InferPhysicalLocalArrival(string? ip)
+    {
+        if (SignalingServerIdentity.IsServerHost(ip))
+            return NicService.PacketArrivalKind.Unknown;
+
+        var resolved = ResolveLocalArrival(NicService.PacketArrivalKind.Unknown, ip);
+        if (NicService.IsLocalArrival(resolved))
+            return resolved;
+
+        return NicService.MediumOfPeerOnLocalSubnet(ip) switch
+        {
+            NicService.LocalMedium.Wired => NicService.PacketArrivalKind.Wired,
+            NicService.LocalMedium.Wireless => NicService.PacketArrivalKind.Wireless,
+            _ => NicService.PacketArrivalKind.Unknown
+        };
+    }
+
+    private static void MarkLocalArrival(DiscoveredPeer peer, NicService.PacketArrivalKind arrival, DateTime now)
+    {
+        if (arrival == NicService.PacketArrivalKind.Wired)
+            peer.WiredLastSeenUtc = now;
+        else if (arrival == NicService.PacketArrivalKind.Wireless)
+            peer.WirelessLastSeenUtc = now;
     }
 
     public const string SecurityKeySyncPayloadKind = "SecurityKeySync";
@@ -953,7 +1211,39 @@ public sealed class DiscoveryService : IAsyncDisposable
     public IReadOnlyList<DiscoveredPeer> GetPeers()
     {
         lock (_gate)
-            return _peers.Values.OrderBy(p => p.MachineName).ToList();
+            return _peers.Values
+                .Where(p => !SignalingServerIdentity.IsServerPeer(p.MachineName, p.DeviceId))
+                .OrderBy(p => p.MachineName)
+                .ToList();
+    }
+
+    /// <summary>握手得到的平台/类别写回发现表，供设备管理区分手机与电脑。</summary>
+    public void NotePeerDeviceClass(string? machineName, string? deviceClass, string? platform = null)
+    {
+        var name = (machineName ?? "").Trim();
+        var cls = (deviceClass ?? "").Trim();
+        var plat = (platform ?? "").Trim();
+        if (name.Length == 0 || (cls.Length == 0 && plat.Length == 0))
+            return;
+
+        lock (_gate)
+        {
+            _peerClassByName.TryGetValue(name, out var prev);
+            if (cls.Length == 0) cls = prev.Class ?? "";
+            if (plat.Length == 0) plat = prev.Platform ?? "";
+            _peerClassByName[name] = (cls, plat);
+
+            foreach (var peer in _peers.Values)
+            {
+                if (!string.Equals(peer.MachineName, name, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (cls.Length > 0) peer.DeviceClass = cls;
+                if (plat.Length > 0) peer.Platform = plat;
+                var id = (peer.DeviceId ?? "").Trim();
+                if (id.Length > 0)
+                    _peerClassById[id] = (peer.DeviceClass, peer.Platform);
+            }
+        }
     }
 
     public string? FindIp(string machineName)
@@ -1019,16 +1309,30 @@ public sealed class DiscoveryService : IAsyncDisposable
     /// 各平台通用，不依赖特定虚拟化环境。
     /// </summary>
     public void RememberPeer(string machineName, string ip, int tcpPort = 0, string? observedIp = null,
-        int stickySeconds = 0, int origin = DiscoveryOrigin.Lan, IEnumerable<string>? lanEpochIds = null)
+        int stickySeconds = 0, int origin = DiscoveryOrigin.Lan, IEnumerable<string>? lanEpochIds = null,
+        bool physicalArrival = false,
+        NicService.PacketArrivalKind localArrival = NicService.PacketArrivalKind.Unknown,
+        string? deviceId = null)
     {
         if (string.IsNullOrWhiteSpace(machineName) || string.IsNullOrWhiteSpace(ip))
+            return;
+        if (SignalingServerIdentity.IsServerPeer(machineName))
             return;
         if (!IsUsableLanIpv4(ip) && !IsUsableLanIpv4(observedIp))
             return;
         if (!IsUsableLanIpv4(ip))
             ip = observedIp!;
 
-        UpsertPeer(machineName, ip, tcpPort, observedIp, origin, stickySeconds, lanEpochIds);
+        if (!NicService.IsLocalArrival(localArrival) && physicalArrival)
+            localArrival = InferPhysicalLocalArrival(observedIp ?? ip);
+
+        if (origin == DiscoveryOrigin.Lan && !NicService.IsLocalArrival(localArrival)
+            && !PeerNetworkPaths.IsPeerDirectPhysicalLanHost(observedIp)
+            && !PeerNetworkPaths.IsPeerDirectPhysicalLanHost(ip))
+            origin = ClassifyNonLanOrigin(observedIp ?? ip, localArrival);
+
+        UpsertPeer(machineName, ip, tcpPort, observedIp, origin, stickySeconds, lanEpochIds,
+            deviceId: deviceId, localArrival: localArrival);
     }
 
     /// <summary>
@@ -1074,6 +1378,96 @@ public sealed class DiscoveryService : IAsyncDisposable
         return null;
     }
 
+    /// <summary>
+    /// 同名且只有一台身份相容的已有条目：无设备 Id 的后到路径并入已识别设备，
+    /// 避免服务候选 IP 再拆出一行。两台都有不同设备 Id 时不合并。
+    /// </summary>
+    private DiscoveredPeer? FindCompatibleSameNamePeer(
+        string machineName,
+        string deviceId,
+        IReadOnlyList<string> macs)
+    {
+        if (string.IsNullOrWhiteSpace(machineName)) return null;
+        DiscoveredPeer? hit = null;
+        foreach (var p in _peers.Values)
+        {
+            if (!string.Equals(p.MachineName, machineName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!PeerIdentityCompatible(p, deviceId, macs))
+                continue;
+            if (hit != null && !ReferenceEquals(hit, p))
+                return null;
+            hit = p;
+        }
+
+        return hit;
+    }
+
+    private static bool PeerIdentityCompatible(DiscoveredPeer peer, string deviceId, IReadOnlyList<string> macs)
+    {
+        var peerId = (peer.DeviceId ?? "").Trim();
+        if (deviceId.Length > 0 && peerId.Length > 0
+            && !string.Equals(deviceId, peerId, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (macs.Count > 0 && peer.Macs is { Count: > 0 }
+            && !peer.Macs.Intersect(macs, StringComparer.OrdinalIgnoreCase).Any())
+            return false;
+        // 至少一边已经有稳定身份，才允许跨地址认成同一台
+        return deviceId.Length > 0 || peerId.Length > 0
+               || macs.Count > 0 || peer.Macs is { Count: > 0 };
+    }
+
+    private void ApplyRememberedClass(DiscoveredPeer peer)
+    {
+        var id = (peer.DeviceId ?? "").Trim();
+        if (id.Length > 0 && _peerClassById.TryGetValue(id, out var byId))
+        {
+            if (string.IsNullOrWhiteSpace(peer.DeviceClass)) peer.DeviceClass = byId.Class;
+            if (string.IsNullOrWhiteSpace(peer.Platform)) peer.Platform = byId.Platform;
+        }
+
+        var name = (peer.MachineName ?? "").Trim();
+        if (name.Length > 0 && _peerClassByName.TryGetValue(name, out var byName))
+        {
+            if (string.IsNullOrWhiteSpace(peer.DeviceClass)) peer.DeviceClass = byName.Class;
+            if (string.IsNullOrWhiteSpace(peer.Platform)) peer.Platform = byName.Platform;
+        }
+    }
+
+    /// <summary>把同名、身份不冲突的无 Id 副条目并进当前这条，避免设备管理出现双行。</summary>
+    private bool AbsorbCompatibleSameNamePeers(DiscoveredPeer keep)
+    {
+        var name = (keep.MachineName ?? "").Trim();
+        if (name.Length == 0) return false;
+        var keepId = (keep.DeviceId ?? "").Trim();
+        if (keepId.Length == 0 && keep.Macs is not { Count: > 0 })
+            return false;
+
+        var removed = false;
+        foreach (var kv in _peers.ToList())
+        {
+            var other = kv.Value;
+            if (ReferenceEquals(other, keep)) continue;
+            if (!string.Equals(other.MachineName, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!PeerIdentityCompatible(other, keepId, keep.Macs ?? []))
+                continue;
+            var otherId = (other.DeviceId ?? "").Trim();
+            if (otherId.Length > 0 && keepId.Length > 0)
+                continue;
+            if (string.IsNullOrWhiteSpace(keep.DeviceClass) && !string.IsNullOrWhiteSpace(other.DeviceClass))
+                keep.DeviceClass = other.DeviceClass;
+            if (string.IsNullOrWhiteSpace(keep.Platform) && !string.IsNullOrWhiteSpace(other.Platform))
+                keep.Platform = other.Platform;
+            if (keepId.Length == 0 && otherId.Length > 0)
+                keep.DeviceId = otherId;
+            _peers.Remove(kv.Key);
+            removed = true;
+        }
+
+        return removed;
+    }
+
     private DiscoveredPeer? FindAdoptableLegacyPeer(string machineName, IReadOnlyList<string> macs)
     {
         if (string.IsNullOrWhiteSpace(machineName)) return null;
@@ -1099,16 +1493,28 @@ public sealed class DiscoveryService : IAsyncDisposable
         int stickySeconds,
         IEnumerable<string>? lanEpochIds = null,
         IEnumerable<string>? macs = null,
-        string? deviceId = null)
+        string? deviceId = null,
+        NicService.PacketArrivalKind localArrival = NicService.PacketArrivalKind.Unknown)
     {
         var changed = false;
         lock (_gate)
         {
             var now = DateTime.UtcNow;
             var stickyUntil = stickySeconds > 0 ? now.AddSeconds(stickySeconds) : DateTime.MinValue;
+            if (SignalingServerIdentity.IsServerPeer(machineName, deviceId))
+                return;
             var normOrigin = origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Service
+                or DiscoveryOrigin.RelayNode or DiscoveryOrigin.Virtual
                 ? origin
                 : DiscoveryOrigin.Lan;
+            if (!NicService.IsLocalArrival(localArrival))
+                localArrival = ResolveLocalArrival(localArrival, IsUsableLanIpv4(observedIp) ? observedIp : ip);
+            var localChannel = NicService.ToLocalChannel(localArrival);
+            if (normOrigin == DiscoveryOrigin.Lan
+                && !NicService.IsLocalArrival(localArrival)
+                && !PeerNetworkPaths.IsPeerDirectPhysicalLanHost(observedIp)
+                && !PeerNetworkPaths.IsPeerDirectPhysicalLanHost(ip))
+                normOrigin = ClassifyNonLanOrigin(observedIp ?? ip, localArrival);
             var nextPort = tcpPort > 0 ? tcpPort : AnnounceTcpPort;
             var nextObserved = IsUsableLanIpv4(observedIp) ? observedIp! : "";
             var epochList = NormalizeEpochList(lanEpochIds);
@@ -1123,6 +1529,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                 existing = FindAdoptableLegacyPeer(machineName, macList);
                 // 同一台机器的局域网宣告和服务快照可能分别带 DeviceId / MAC，键对不上就会拆成两行。
                 existing ??= FindSameEndpointPeer(machineName, ip, nextObserved, macList);
+                // 握手/候选地址常常不带设备 Id，且 IP 已换成另一块网卡。同名且身份不冲突时仍是同一台。
+                existing ??= FindCompatibleSameNamePeer(machineName, normDeviceId, macList);
                 if (existing is not null)
                 {
                     var oldKey = _peers.FirstOrDefault(kv => ReferenceEquals(kv.Value, existing)).Key;
@@ -1143,9 +1551,16 @@ public sealed class DiscoveryService : IAsyncDisposable
                     LastSeenUtc = now,
                     StickyUntilUtc = stickyUntil,
                     Origin = normOrigin,
+                    Channels = DiscoveryOrigin.MergeChannels(
+                        null,
+                        NicService.IsLocalArrival(localArrival) ? DiscoveryOrigin.Lan : normOrigin,
+                        localChannel),
                     LanEpochIds = epochList,
-                    Macs = macList
+                    Macs = macList,
+                    WiredLastSeenUtc = localArrival == NicService.PacketArrivalKind.Wired ? now : default,
+                    WirelessLastSeenUtc = localArrival == NicService.PacketArrivalKind.Wireless ? now : default
                 };
+                ApplyRememberedClass(_peers[key]);
                 changed = true;
             }
             else
@@ -1159,6 +1574,10 @@ public sealed class DiscoveryService : IAsyncDisposable
                     changed = true;
                 }
 
+                ApplyRememberedClass(existing);
+                if (AbsorbCompatibleSameNamePeers(existing))
+                    changed = true;
+
                 if (macList.Count > 0 && !macList.SequenceEqual(existing.Macs, StringComparer.OrdinalIgnoreCase))
                 {
                     existing.Macs = macList;
@@ -1170,6 +1589,23 @@ public sealed class DiscoveryService : IAsyncDisposable
 
                 if (MergePeerEpochs(existing, epochList))
                     changed = true;
+
+                if (NicService.IsLocalArrival(localArrival))
+                    MarkLocalArrival(existing, localArrival, now);
+                else if (DeviceChannelKind.HasLocal(existing.Channels))
+                {
+                    var kept = existing.Channels.Where(c =>
+                        c != DeviceChannelKind.WiredLocal || existing.HasRecentWiredArrival).Where(c =>
+                        c != DeviceChannelKind.WirelessLocal || existing.HasRecentWirelessArrival).ToArray();
+                    if (kept.Length != existing.Channels.Length)
+                    {
+                        existing.Channels = kept;
+                        if (!DeviceChannelKind.HasLocal(existing.Channels)
+                            && existing.Origin == DiscoveryOrigin.Lan)
+                            existing.Origin = DiscoveryOrigin.Remote;
+                        changed = true;
+                    }
+                }
 
                 if (PeerPathMatches(existing.Ip, existing.ObservedIp, ip, nextObserved))
                 {
@@ -1184,6 +1620,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                     existing.TcpPort = port;
                     existing.ObservedIp = observed;
                     existing.Origin = nextOrigin;
+                    existing.Channels = DiscoveryOrigin.MergeChannels(
+                        existing.Channels, NicService.IsLocalArrival(localArrival) ? DiscoveryOrigin.Lan : normOrigin, localChannel);
                 }
                 else if (PeerPathMatches(existing.AlternateIp, existing.AlternateObservedIp, ip, nextObserved))
                 {
@@ -1198,6 +1636,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                     existing.AlternateTcpPort = port;
                     existing.AlternateObservedIp = observed;
                     existing.AlternateOrigin = nextOrigin;
+                    existing.Channels = DiscoveryOrigin.MergeChannels(
+                        existing.Channels, NicService.IsLocalArrival(localArrival) ? DiscoveryOrigin.Lan : normOrigin, localChannel);
                     // 副路径刚见到：提升为主路径，旧主路径降为副路径（连接优先最新）
                     SwapPeerPaths(existing);
                     changed = true;
@@ -1220,6 +1660,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                     existing.ObservedIp = nextObserved;
                     existing.TcpPort = nextPort;
                     existing.Origin = DiscoveryOrigin.Prefer(existing.Origin, normOrigin);
+                    existing.Channels = DiscoveryOrigin.MergeChannels(
+                        existing.Channels, NicService.IsLocalArrival(localArrival) ? DiscoveryOrigin.Lan : normOrigin, localChannel);
                     existing.LastSeenUtc = now;
                     changed = true;
                 }
@@ -1242,6 +1684,9 @@ public sealed class DiscoveryService : IAsyncDisposable
                         existing.Origin = DiscoveryOrigin.Prefer(existing.Origin, normOrigin);
                         existing.LastSeenUtc = now;
                     }
+
+                    existing.Channels = DiscoveryOrigin.MergeChannels(
+                        existing.Channels, NicService.IsLocalArrival(localArrival) ? DiscoveryOrigin.Lan : normOrigin, localChannel);
 
                     changed = true;
                 }
@@ -1308,6 +1753,42 @@ public sealed class DiscoveryService : IAsyncDisposable
 
     private void RaisePeersUpdated()
     {
+        CancellationToken token;
+        lock (_notifyGate)
+        {
+            try { _notifyCts?.Cancel(); } catch { /* ignore */ }
+            try { _notifyCts?.Dispose(); } catch { /* ignore */ }
+            _notifyCts = new CancellationTokenSource();
+            token = _notifyCts.Token;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(UiSettleMs, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
+                PeersUpdated?.Invoke(GetPeers());
+            }
+            catch (OperationCanceledException)
+            {
+                // 窗口内又有新发现：等下一轮合并完成
+            }
+            catch
+            {
+                // ignore
+            }
+        }, token);
+    }
+
+    /// <summary>立刻把当前发现表推给订阅方（手动刷新发现后调用）。</summary>
+    public void FlushPeersUpdated()
+    {
+        lock (_notifyGate)
+        {
+            try { _notifyCts?.Cancel(); } catch { /* ignore */ }
+        }
+
         try { PeersUpdated?.Invoke(GetPeers()); }
         catch { /* ignore */ }
     }

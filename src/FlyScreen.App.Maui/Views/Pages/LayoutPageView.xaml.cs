@@ -215,7 +215,9 @@ public partial class LayoutPageView : Grid
         SetHint(Host!.PageBasic.LayoutHintText, show, m.HintFont);
         SetHint(Host!.PageSecurity.SecurityHintText, show, m.HintFont);
         SetHint(Host!.PageSecurity.SecuritySyncHintText, show && m.Kind != MauiUiProfileKind.PhoneLandscape, m.HintFont);
-        SetHint(Host!.PageNetwork.DiscoveryHintText, show, m.HintFont);
+        // 设备管理说明改由标题旁帮助按钮弹出，不再占列表上方高度
+        if (Host!.PageNetwork.DiscoveryHintText != null)
+            Host!.PageNetwork.DiscoveryHintText.IsVisible = false;
         SetHint(Host!.PageTransfer.XferHintText, show, m.HintFont);
         SetHint(Host!.PagePrograms.ProgHintText, show, m.HintFont);
         SetHint(Host!.PageTools.ToolsHintText, show, m.HintFont);
@@ -252,14 +254,15 @@ public partial class LayoutPageView : Grid
             ApplyDeviceRowColumns(child, cols, pad, m);
     }
 
-    internal static ColumnDefinitionCollection BuildDeviceColumns(MauiUiMetrics m)
+    internal ColumnDefinitionCollection BuildDeviceColumns(MauiUiMetrics m)
     {
+        var kind = m.DevHideKind ? 0d : MeasureDeviceKindColumnWidth();
         if (m.Kind == MauiUiProfileKind.Desktop)
         {
             return
             [
                 new(new GridLength(1.4, GridUnitType.Star)),
-                new(new GridLength(70)),
+                new(new GridLength(kind)),
                 new(new GridLength(1.2, GridUnitType.Star)),
                 new(new GridLength(1.6, GridUnitType.Star)),
                 new(new GridLength(96))
@@ -268,7 +271,6 @@ public partial class LayoutPageView : Grid
 
         // 名称 / 类型 / 地址 / 状态 / 操作；隐藏列宽为 0
         // 窄屏状态改走星号列：历史设备「离线 · 历史设备 · 上次在线 …」不能再被固定 100 宽裁掉
-        var kind = m.DevHideKind ? 0d : 56d;
         var addr = m.DevHideAddr ? 0d : 72d;
         var status = m.DevHideStatus
             ? new GridLength(0)
@@ -283,18 +285,85 @@ public partial class LayoutPageView : Grid
         ];
     }
 
+    /// <summary>类型列按当前表头与通道标签实测，保证各行列对齐。</summary>
+    double MeasureDeviceKindColumnWidth()
+    {
+        var texts = new HashSet<string>(StringComparer.Ordinal);
+        var header = Host!.PageNetwork.DevColKind?.Text;
+        texts.Add(string.IsNullOrEmpty(header) ? Loc.T("Net.Col.Kind") : header);
+
+        var source = string.Equals(Host!._networkSubPage, "history", StringComparison.Ordinal)
+            ? Host!._deviceHistory
+            : Host!._deviceInventory;
+        foreach (var item in source)
+        {
+            foreach (var row in item.ChannelRows)
+            {
+                if (!string.IsNullOrEmpty(row.KindLabel))
+                    texts.Add(row.KindLabel);
+            }
+        }
+
+        double max = 0;
+        foreach (var text in texts)
+        {
+            var probe = new Label
+            {
+                Text = text,
+                FontSize = 12,
+                FontAttributes = FontAttributes.Bold,
+                LineBreakMode = LineBreakMode.NoWrap
+            };
+            var size = probe.Measure(double.PositiveInfinity, double.PositiveInfinity);
+            var width = size.Width > 1 ? size.Width : EstimateKindLabelWidth(text);
+            if (width > max) max = width;
+        }
+
+        // 标签右边距 12，再留测量余量，避免末字被裁
+        return Math.Ceiling(max) + 12 + 8;
+    }
+
+    static double EstimateKindLabelWidth(string text)
+    {
+        double width = 0;
+        foreach (var ch in text)
+            width += ch > 0x7F ? 14 : 8;
+        return width;
+    }
+
     internal static void ApplyDeviceRowColumns(IView child, ColumnDefinitionCollection cols, Thickness pad, MauiUiMetrics m)
     {
-        if (child is not VerticalStackLayout stack) return;
-        foreach (var part in stack.Children)
+        if (child is Grid grid)
         {
-            if (part is not Grid row) continue;
-            row.ColumnDefinitions = CloneColumns(cols);
-            row.Padding = pad.Left == 12 ? new Thickness(12, 10) : new Thickness(pad.Left, 6);
-            if (row.Children.Count < 5) continue;
-            if (row.Children[1] is VisualElement kind) kind.IsVisible = !m.DevHideKind;
-            if (row.Children[2] is VisualElement addr) addr.IsVisible = !m.DevHideAddr;
-            if (row.Children[3] is VisualElement status) status.IsVisible = !m.DevHideStatus;
+            if (string.Equals(grid.ClassId, "DeviceInventoryRow", StringComparison.Ordinal))
+            {
+                grid.ColumnDefinitions = CloneColumns(cols);
+                grid.Padding = new Thickness(pad.Left, 0);
+            }
+            else if (string.Equals(grid.ClassId, "DeviceChannelRow", StringComparison.Ordinal))
+            {
+                var inner = new ColumnDefinitionCollection();
+                for (var i = 1; i <= 3 && i < cols.Count; i++)
+                    inner.Add(new ColumnDefinition(cols[i].Width));
+                grid.ColumnDefinitions = inner;
+                grid.Padding = pad.Left == 12 ? new Thickness(0, 10) : new Thickness(0, 6);
+                if (grid.Children.Count >= 3)
+                {
+                    if (grid.Children[0] is VisualElement kind) kind.IsVisible = !m.DevHideKind;
+                    if (grid.Children[1] is VisualElement addr) addr.IsVisible = !m.DevHideAddr;
+                    if (grid.Children[2] is VisualElement status) status.IsVisible = !m.DevHideStatus;
+                }
+            }
+
+            foreach (var part in grid.Children)
+                ApplyDeviceRowColumns(part, cols, pad, m);
+            return;
+        }
+
+        if (child is Layout layout)
+        {
+            foreach (var part in layout.Children)
+                ApplyDeviceRowColumns(part, cols, pad, m);
         }
     }
 

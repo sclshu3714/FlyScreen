@@ -75,6 +75,9 @@ public sealed class DeviceLedger
             var entries = LoadLocked();
             // 先收敛历史重复（旧版本按发现路径各记一条），再并入本次发现
             var changed = NormalizeByIdentity(entries);
+            var purged = entries.RemoveAll(e =>
+                SignalingServerIdentity.IsServerLedgerEntry(e.Name, e.DeviceId));
+            if (purged > 0) changed = true;
 
             foreach (var item in live)
             {
@@ -82,8 +85,26 @@ public sealed class DeviceLedger
                 // 只是（可能从对端同步来的）布局槽位占位、本机没发现也没连上：不是本机发现的数据，不入台账。
                 // 台账按机器各存各的：每台电脑只记自己发现过的设备，绝不共享别台的发现结果。
                 if (item.IsSlotOnly) continue;
+                // 信令服务是服务端，不是客户端：即使曾被虚拟局域网扫到，也不入台账
+                if (SignalingServerIdentity.IsServerInventoryItem(item)) continue;
 
                 var devId = (item.DeviceId ?? "").Trim().ToLowerInvariant();
+                // 无 Id 的同名实时行：当前只有一台带 DeviceId 时归到那一台，避免再写出 peer:名字:IP 副行
+                if (devId.Length == 0 && !string.IsNullOrWhiteSpace(item.Name))
+                {
+                    var owners = entries
+                        .Where(e => !string.IsNullOrWhiteSpace(e.DeviceId)
+                                    && string.Equals((e.Name ?? "").Trim(), item.Name.Trim(), StringComparison.OrdinalIgnoreCase)
+                                    && MacsCompatible(e, item))
+                        .ToList();
+                    if (owners.Count == 1)
+                    {
+                        item.DeviceId = owners[0].DeviceId.Trim().ToLowerInvariant();
+                        item.Id = "dev:" + item.DeviceId;
+                        devId = item.DeviceId;
+                    }
+                }
+
                 var entry = entries.FirstOrDefault(e =>
                     string.Equals(e.Id, item.Id, StringComparison.Ordinal));
                 if (entry is null && devId.Length > 0)
@@ -97,10 +118,14 @@ public sealed class DeviceLedger
                     // 新行有设备 Id → 只认领无 Id 的同名旧条目并升级；新行无 Id → 只匹配同样无 Id 的条目。
                     // 还必须 MAC 兼容：同名但 MAC 不同就是另一台机器，不能并成一条。
                     var name = item.Name.Trim();
+                    var sameNameOwners = entries.Count(e =>
+                        !string.IsNullOrWhiteSpace(e.DeviceId)
+                        && string.Equals((e.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
                     entry = entries.FirstOrDefault(e =>
                         (string.IsNullOrWhiteSpace(e.DeviceId)
-                         || (devId.Length > 0
-                             && string.Equals((e.DeviceId ?? "").Trim(), devId, StringComparison.OrdinalIgnoreCase)))
+                         || string.IsNullOrWhiteSpace(devId)
+                         || string.Equals((e.DeviceId ?? "").Trim(), devId, StringComparison.OrdinalIgnoreCase))
+                        && (devId.Length > 0 || string.IsNullOrWhiteSpace(e.DeviceId) || sameNameOwners == 1)
                         && string.Equals((e.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)
                         && MacsCompatible(e, item));
                 }
@@ -133,9 +158,10 @@ public sealed class DeviceLedger
                         changed = true;
                     }
                 }
-                else if (entry.Id != item.Id)
+                else if (string.IsNullOrWhiteSpace(entry.DeviceId) && entry.Id != item.Id)
                 {
-                    // 无设备 Id（旧端）时退化为跟随当前发现路径
+                    // 无设备 Id（旧端）时退化为跟随当前发现路径。
+                    // 已经识别出设备 Id 的条目不能被无 Id 影子改回 peer: 主键。
                     entry.Id = item.Id;
                     changed = true;
                 }
@@ -276,9 +302,13 @@ public sealed class DeviceLedger
                     IsHistorical = true,
                     IsOnline = false,
                     LastSeenUtc = entry.LastSeenUtc,
-                    StatusText = FormatOfflineStatus(entry.LastSeenUtc)
+                    StatusText = "离线"
                 });
             }
+
+            // 实时行可能又写出无 Id 副条目：合并后再收敛一次，避免台账留下同名影子
+            if (NormalizeByIdentity(entries))
+                changed = true;
 
             if (changed)
                 SaveLocked(entries);
@@ -317,9 +347,9 @@ public sealed class DeviceLedger
     }
 
     /// <summary>
-    /// 历史设备页：全部发现过的设备（含当前仍在线的一台一条，不重复）。
+    /// 历史设备页：设备管理发现过的设备，相同设备 Id 只留最新一条。
     /// 行一律 <c>IsHistorical=true</c>（只给删除 / 唤醒，不给投影与移出布局），
-    /// 当前仍在实时发现里的标 <c>IsOnline=true</c>（在线的不显示唤醒）。
+    /// 状态只区分当前在线或离线。
     /// </summary>
     /// <param name="live">本次实时发现的清单，仅用于判定在线；可为空。</param>
     public List<DeviceInventoryItem> History(IReadOnlyList<DeviceInventoryItem>? live = null)
@@ -340,12 +370,17 @@ public sealed class DeviceLedger
         {
             var entries = LoadLocked();
             // 旧版本按发现路径各记一条，展示前必须收敛，绝不能出现重复的两行
-            if (NormalizeByIdentity(entries))
+            var historyChanged = NormalizeByIdentity(entries);
+            if (entries.RemoveAll(e => SignalingServerIdentity.IsServerLedgerEntry(e.Name, e.DeviceId)) > 0)
+                historyChanged = true;
+            if (historyChanged)
                 SaveLocked(entries);
 
             foreach (var entry in entries)
             {
                 if (entry is null || string.IsNullOrWhiteSpace(entry.Id)) continue;
+                if (SignalingServerIdentity.IsServerLedgerEntry(entry.Name, entry.DeviceId))
+                    continue;
                 var devId = (entry.DeviceId ?? "").Trim().ToLowerInvariant();
                 var name = (entry.Name ?? "").Trim();
                 // 有设备 Id 的按设备 Id 认（同名两台机器各算一台）；无 Id 的旧条目才退化为按 Id/名字认
@@ -358,7 +393,8 @@ public sealed class DeviceLedger
                                      && HasSharedMac(entry, l)))
                     online = true;
 
-                rows.Add(new DeviceInventoryItem
+                var liveMatch = FindLiveMatch(live, entry, devId, name);
+                var item = new DeviceInventoryItem
                 {
                     Id = entry.Id,
                     Name = entry.Name ?? "",
@@ -371,23 +407,92 @@ public sealed class DeviceLedger
                     IsHistorical = true,
                     IsOnline = online,
                     LastSeenUtc = entry.LastSeenUtc,
-                    StatusText = online ? FormatOnlineHistoryStatus(entry.LastSeenUtc) : FormatOfflineStatus(entry.LastSeenUtc)
-                });
+                    StatusText = online ? "在线" : "离线"
+                };
+                if (liveMatch != null)
+                {
+                    item.Kinds = liveMatch.Kinds;
+                    item.Peer = liveMatch.Peer;
+                    if (!string.IsNullOrWhiteSpace(liveMatch.Address) && liveMatch.Address != "—")
+                        item.Address = liveMatch.Address;
+                    item.AddressDisplay = liveMatch.AddressDisplay;
+                    item.AddressSource = liveMatch.AddressSource;
+                }
+
+                rows.Add(item);
             }
         }
 
         // 在线的排前面，其次按最近在线时间倒序
-        return rows
+        var ordered = rows
             .OrderByDescending(r => r.IsOnline)
             .ThenByDescending(r => r.LastSeenUtc)
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        DeviceInventoryBuilder.EnsureChannelRows(ordered);
+        return CollapseHistoryByDeviceId(ordered);
     }
 
-    private static string FormatOnlineHistoryStatus(DateTime lastSeenUtc)
-        => lastSeenUtc == default
-            ? "在线"
-            : $"在线 · 最近发现 {lastSeenUtc.ToLocalTime():MM-dd HH:mm}";
+    /// <summary>相同设备 Id 只保留最近一条；没有设备 Id 的旧条目仍按自身主键保留。</summary>
+    private static List<DeviceInventoryItem> CollapseHistoryByDeviceId(List<DeviceInventoryItem> rows)
+    {
+        var kept = new List<DeviceInventoryItem>(rows.Count);
+        var indexById = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            var id = (row.DeviceId ?? "").Trim();
+            if (id.Length == 0)
+            {
+                kept.Add(row);
+                continue;
+            }
+
+            if (!indexById.TryGetValue(id, out var hit))
+            {
+                indexById[id] = kept.Count;
+                kept.Add(row);
+                continue;
+            }
+
+            if (row.LastSeenUtc > kept[hit].LastSeenUtc)
+                kept[hit] = row;
+        }
+
+        return kept;
+    }
+
+    private static DeviceInventoryItem? FindLiveMatch(
+        IReadOnlyList<DeviceInventoryItem> live,
+        DeviceLedgerEntry entry,
+        string devId,
+        string name)
+    {
+        foreach (var item in live)
+        {
+            var liveDevId = (item.DeviceId ?? "").Trim();
+            if (devId.Length > 0 && liveDevId.Length > 0
+                && string.Equals(devId, liveDevId, StringComparison.OrdinalIgnoreCase))
+                return item;
+            if (string.Equals(item.Id, entry.Id, StringComparison.Ordinal))
+                return item;
+            if (name.Length > 0
+                && string.Equals((item.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)
+                && HasSharedMac(entry, item))
+                return item;
+        }
+
+        // 无设备 Id 的旧影子：同名且当前只有一台实时设备时，跟那一台走，避免历史页再拆一行。
+        if (devId.Length == 0 && name.Length > 0)
+        {
+            var liveSameName = live.Where(i =>
+                    string.Equals((i.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (liveSameName.Count == 1 && MacsCompatible(entry, liveSameName[0]))
+                return liveSameName[0];
+        }
+
+        return null;
+    }
 
     /// <summary>台账归并优先级：服务优先，其次本地，最后远程（数值越小越优先）。</summary>
     private static int KindRank(int kind) => kind switch
@@ -407,6 +512,17 @@ public sealed class DeviceLedger
         if (entries.Count < 2) return false;
 
         var changed = false;
+
+        // 0) 已有设备 Id 的条目主键必须是 dev:，避免无 Id 影子把主键改回 peer:
+        foreach (var entry in entries)
+        {
+            var id = (entry.DeviceId ?? "").Trim().ToLowerInvariant();
+            if (id.Length == 0) continue;
+            var stableId = "dev:" + id;
+            if (string.Equals(entry.Id, stableId, StringComparison.Ordinal)) continue;
+            entry.Id = stableId;
+            changed = true;
+        }
 
         // 1) 同一设备 Id 的多条 → 一条（历史版本按发现路径各记一条留下的）
         var byDevice = entries
@@ -461,7 +577,10 @@ public sealed class DeviceLedger
                             groupList.AddRange(absorbed);
                             MergeFields(target, groupList);
                             foreach (var duplicate in absorbed)
+                            {
                                 rest.Remove(duplicate);
+                                entries.Remove(duplicate);
+                            }
                             changed = true;
                         }
                     }
@@ -577,16 +696,6 @@ public sealed class DeviceLedger
         var lastSeen = group.Max(e => e.LastSeenUtc);
         if (lastSeen > keep.LastSeenUtc)
             keep.LastSeenUtc = lastSeen;
-    }
-
-    private static string FormatOfflineStatus(DateTime lastSeenUtc)
-    {
-        var local = lastSeenUtc == default
-            ? (DateTime?)null
-            : lastSeenUtc.ToLocalTime();
-        return local is { } t
-            ? $"离线 · 历史设备 · 上次在线 {t:MM-dd HH:mm}"
-            : "离线 · 历史设备";
     }
 
     private List<DeviceLedgerEntry> LoadLocked()

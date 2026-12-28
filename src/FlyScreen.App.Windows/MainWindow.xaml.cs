@@ -918,28 +918,25 @@ internal void DeleteEndpoint_Click(object sender, RoutedEventArgs e)
 internal void DevicePrimaryAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: DeviceInventoryItem item }) return;
-        switch (item.Kind)
+        if (item.HasLocalChannel)
         {
-            case DeviceInventoryItem.KindLocal:
-                // 布局中的其它电脑：与远程/服务一样，请对端作 Host 推到所选 Sink
-                if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
-                {
-                    _ = ToggleDeviceProjectAsync(item);
-                    break;
-                }
-
-                if (item.LayoutSlotIndex >= 0)
-                    LocateLayoutSlot(item.LayoutSlotIndex);
-                else if (item.Peer != null)
-                    TryAddPeer(item.Peer);
-                else
-                    StatusText.Text = Loc.T("Net.NoPeerToAdd");
-                break;
-            case DeviceInventoryItem.KindRemote:
-            case DeviceInventoryItem.KindService:
+            // 布局中的其它电脑：与远程/服务一样，请对端作 Host 推到所选 Sink
+            if (!item.IsLocalMachine && item.LayoutSlotIndex >= 0)
+            {
                 _ = ToggleDeviceProjectAsync(item);
-                break;
+                return;
+            }
+
+            if (item.LayoutSlotIndex >= 0)
+                LocateLayoutSlot(item.LayoutSlotIndex);
+            else if (item.Peer != null)
+                TryAddPeer(item.Peer);
+            else
+                StatusText.Text = Loc.T("Net.NoPeerToAdd");
+            return;
         }
+
+        _ = ToggleDeviceProjectAsync(item);
     }
 internal void DeviceSecondaryAction_Click(object sender, RoutedEventArgs e)
     {
@@ -954,19 +951,15 @@ internal void DeviceSecondaryAction_Click(object sender, RoutedEventArgs e)
             return;
         }
 
-        switch (item.Kind)
+        if (item.HasLocalChannel && item.LayoutSlotIndex >= 0 && !item.IsLocalMachine)
         {
-            case DeviceInventoryItem.KindLocal when item.LayoutSlotIndex >= 0 && !item.IsLocalMachine:
-            {
-                var slot = _slots.ElementAtOrDefault(item.LayoutSlotIndex);
-                if (slot != null) TryRemoveSlot(slot);
-                break;
-            }
-            case DeviceInventoryItem.KindRemote:
-            case DeviceInventoryItem.KindService:
-                PromptUnbindDevice(item);
-                break;
+            var slot = _slots.ElementAtOrDefault(item.LayoutSlotIndex);
+            if (slot != null) TryRemoveSlot(slot);
+            return;
         }
+
+        if (!item.HasLocalChannel)
+            PromptUnbindDevice(item);
     }
 
     /// <summary>设备管理：选目标电脑投影 / 停止投影（不绑布局）。</summary>
@@ -2160,6 +2153,7 @@ internal void LayoutSegTwo_Click(object sender, RoutedEventArgs e) => SetLayoutS
         if (PageNetwork.DevColAddr != null) PageNetwork.DevColAddr.Text = Loc.T("Net.Col.Address");
         if (PageNetwork.DevColStatus != null) PageNetwork.DevColStatus.Text = Loc.T("Net.Col.Status");
         if (PageNetwork.DevColOp != null) PageNetwork.DevColOp.Text = Loc.T("Net.Col.Action");
+        PageNetwork.SyncDeviceListColumns();
         RefreshNetworkBreadcrumb();
 
         PageTransfer.XferTitleText.Text = Loc.T("Xfer.Title");
@@ -3297,8 +3291,10 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
         ApplyDevicePageChrome();
         ApplyDeviceListSource();
         RefreshNetworkBreadcrumb();
-        // 先切面板再 Background 刷清单，避免网卡枚举堵在点击同步路径上
-        if (onDevicePanel)
+        // 历史页不刷新发现：台账由设备管理写入，这里只按当前清单重算在线/离线。
+        if (onHistory)
+            RefreshHistory();
+        else if (onDevicePanel)
             QueueDiscoveryRefresh();
     }
 
@@ -3306,6 +3302,8 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
     private void ApplyDevicePageChrome()
     {
         var onHistory = _networkSubPage == "history";
+        if (PageNetwork?.RefreshDiscoveryBtn != null)
+            PageNetwork.RefreshDiscoveryBtn.Visibility = onHistory ? Visibility.Collapsed : Visibility.Visible;
         if (PageNetwork?.DevFilterSeg != null)
             PageNetwork.DevFilterSeg.Visibility = onHistory ? Visibility.Collapsed : Visibility.Visible;
         if (PageNetwork?.DeviceToolbarDivider != null)
@@ -3324,6 +3322,7 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
         var source = _networkSubPage == "history" ? _deviceHistory : _deviceInventory;
         if (!ReferenceEquals(list.ItemsSource, source))
             list.ItemsSource = source;
+        PageNetwork?.SyncDeviceListColumns();
     }
 internal void DevFilter_Click(object sender, RoutedEventArgs e)
     {
@@ -4212,10 +4211,9 @@ internal void RemoveSelectedMachine_Click(object sender, RoutedEventArgs e)
             return;
         }
 
-        if (_host.Connections.IsLayoutIneligiblePeer(peer.MachineName)
-            || peer.Origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Service)
+        if (_host.Connections.IsLayoutIneligiblePeer(peer.MachineName))
         {
-            StatusText.Text = $"{peer.MachineName} 是远程设备，不能加入电脑布局；请在设备管理中投影";
+            StatusText.Text = $"{peer.MachineName} 没有本地通道，不能加入电脑布局；请在设备管理中投影";
             return;
         }
 
@@ -5431,13 +5429,20 @@ internal async void RefreshDiscovery_Click(object sender, RoutedEventArgs e)
         StatusText.Text = Loc.T("Net.DeviceMgmtTitle") + " · " + Loc.T("Net.RefreshDiscovery");
     }
 
+    /// <summary>历史设备页只重算台账在线状态，不发起发现扫描。</summary>
+    private void RefreshHistory()
+    {
+        RefreshDiscovery();
+        ApplyDeviceListSource();
+    }
+
     private void QueueDiscoveryRefresh()
     {
-        if (Interlocked.Exchange(ref _discoveryRefreshQueued, 1) != 0)
-            return;
-        _ = Dispatcher.BeginInvoke(() =>
+        var gen = Interlocked.Increment(ref _discoveryRefreshQueued);
+        _ = Dispatcher.BeginInvoke(async () =>
         {
-            Interlocked.Exchange(ref _discoveryRefreshQueued, 0);
+            await Task.Delay(DiscoveryService.UiSettleMs).ConfigureAwait(true);
+            if (gen != _discoveryRefreshQueued) return;
             RefreshDiscovery();
         }, System.Windows.Threading.DispatcherPriority.Background);
     }
@@ -5504,22 +5509,17 @@ internal async void RefreshDiscovery_Click(object sender, RoutedEventArgs e)
             _host.Connections.BuildPeerPathContext(),
             DeviceLedger.Current);
 
-        var filter = _devFilterIndex switch
-        {
-            2 => DeviceInventoryItem.KindRemote,
-            3 => DeviceInventoryItem.KindService,
-            1 => DeviceInventoryItem.KindLocal,
-            _ => (int?)null
-        };
-
         // 设备管理只列本机发现的数据（台账离线行归「历史设备」，布局槽位占位不是本机发现，也不列）
-        var filtered = filter is int kind
-            ? items.Where(i => !i.IsHistorical && !i.IsSlotOnly && i.Kind == kind).ToList()
-            : items.Where(i => !i.IsHistorical && !i.IsSlotOnly).ToList();
+        var live = items.Where(i => !i.IsHistorical && !i.IsSlotOnly).ToList();
+        var filtered = _devFilterIndex <= 0
+            ? live
+            : live.Where(i => i.MatchesDeviceFilter(_devFilterIndex)).ToList();
+        foreach (var item in filtered)
+            item.RestrictChannelRows(_devFilterIndex);
 
         DeviceInventoryItem.ReplaceIfChanged(_deviceInventory, filtered);
-        // 历史设备：本机台账（已合并去重），在线与否按本次实时发现判定
-        DeviceInventoryItem.ReplaceIfChanged(_deviceHistory, DeviceLedger.Current.History(filtered));
+        // 历史设备：只读台账。在线与否按设备管理当前清单判定，不受本页筛选影响。
+        DeviceInventoryItem.ReplaceIfChanged(_deviceHistory, DeviceLedger.Current.History(live));
         ApplyDeviceListSource();
 
         // 兼容：旧 PageNetwork.DiscoveryList 仍可被其它路径引用（已折叠）

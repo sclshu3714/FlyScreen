@@ -246,6 +246,8 @@ public sealed class RelaySessionHub
         }
 
         ep.DiscoveredDevices = ApplyDeviceFilter(devices);
+        // 过滤列表会丢掉局域网设备；完整房间快照必须最后写入 KnownDevices。
+        ep.ApplyRoomSnapshot(devices);
         if (rttMs is int ms) ep.LastRttMs = ms;
         ep.State = ConnectionEndpoint.StateConnected;
         ep.LastError = "";
@@ -274,6 +276,7 @@ public sealed class RelaySessionHub
             ep.LastRttMs = result.RttMs;
             ep.VerifiedPeerName = "";
             ep.DiscoveredDevices = ApplyDeviceFilter(result.Devices);
+            ep.ApplyRoomSnapshot(result.Devices);
             ep.RegisteredViaRelayNode = false;
             ep.State = ConnectionEndpoint.StateConnected;
         }

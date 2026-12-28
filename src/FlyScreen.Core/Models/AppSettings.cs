@@ -194,6 +194,7 @@ public sealed class AppSettings
                 var json = File.ReadAllText(path);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
                 loaded.EnsureCollections();
+                loaded.MarkRelayKnownDevicesOfflineUntilSnapshot();
                 return loaded;
             }
         }
@@ -206,6 +207,16 @@ public sealed class AppSettings
         s.EnsureCollections();
         s.EnsureLocalMachineSlot();
         return s;
+    }
+
+    /// <summary>落盘的 KnownDevices.Online 可能是上次在线残留；进房间快照前不得当成当前「服务」。</summary>
+    public void MarkRelayKnownDevicesOfflineUntilSnapshot()
+    {
+        foreach (var ep in ConnectionEndpoints ?? [])
+        {
+            if (ep.Kind == ConnectionEndpoint.KindRelay)
+                ep.MarkAllKnownDevicesOffline();
+        }
     }
 
     /// <summary>反序列化后补齐新增集合，避免旧 JSON 缺字段导致 null。</summary>

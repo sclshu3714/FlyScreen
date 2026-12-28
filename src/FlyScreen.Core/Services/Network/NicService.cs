@@ -37,7 +37,9 @@ public static class NicService
     private static readonly string[] OverlayKeywords =
     [
         "Tailscale", "WireGuard", "ZeroTier", "Hamachi", "OpenVPN", "TUN",
-        "TAP-Windows", "TAP Adapter"
+        "TAP-Windows", "TAP Adapter",
+        // 蒲公英等虚拟局域网：要参与发现宣告，但仍不算本机物理口
+        "Oray", "OrayBox", "Pgyer", "蒲公英"
     ];
 
     /// <summary>平台注入的优先 IPv4（如 Android WifiManager），在枚举网卡之前采用。</summary>
@@ -145,6 +147,36 @@ public static class NicService
         }
 
         return false;
+    }
+
+    /// <summary>对端地址是否落在本机某块虚拟局域网（overlay）网卡同网段。</summary>
+    public static bool IsOnLocalOverlaySubnet(string? peerIp)
+    {
+        if (string.IsNullOrWhiteSpace(peerIp) || IsTailscaleCgNat(peerIp))
+            return IsTailscaleCgNat(peerIp);
+        foreach (var nic in ListAnnounceIpv4Nics(includeOverlay: true))
+        {
+            if (string.IsNullOrWhiteSpace(nic.IPv4) || string.IsNullOrWhiteSpace(nic.SubnetMask))
+                continue;
+            if (!IsOverlayNicInfo(nic)) continue;
+            if (SameSubnet(nic.IPv4, nic.SubnetMask, peerIp))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>网卡信息是否属于虚拟局域网 overlay（供地址判定，不参与物理口本地通道）。</summary>
+    public static bool IsOverlayNicInfo(NicInfo nic)
+    {
+        var text = nic.Name + " " + nic.Description;
+        foreach (var key in OverlayKeywords)
+        {
+            if (text.Contains(key, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return IsTailscaleCgNat(nic.IPv4);
     }
 
     /// <summary>设置页下拉：自动 + 可用物理/无线网卡（不含 Tailscale 等虚拟适配器）。</summary>
@@ -475,7 +507,7 @@ public static class NicService
 
     /// <summary>
     /// 对端地址是否落在本机某块物理/无线网卡同网段（用于设备管理「本地 vs 远程」）。
-    /// Tailscale CGNAT 一律视为跨网。
+    /// Tailscale CGNAT 一律视为跨网。网段数字重合只是必要条件，不能单独证明同局域网。
     /// </summary>
     public static bool IsOnLocalPhysicalSubnet(string? peerIp)
     {
@@ -497,6 +529,281 @@ public static class NicService
         }
 
         return false;
+    }
+
+    /// <summary>本机该 IPv4 是否属于物理/无线口（非 VPN / 虚拟网卡）。</summary>
+    public static bool IsPhysicalLocalIpv4(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip) || ip == "0.0.0.0") return false;
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            if (string.Equals(nic.IPv4, ip, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>本机物理接入介质。有线与无线可能同网，也可能分属不同局域网。</summary>
+    public enum LocalMedium : byte
+    {
+        None = 0,
+        Wired = 1,
+        Wireless = 2
+    }
+
+    /// <summary>UDP 收包落点：有线口 / 无线口 / 虚拟或 overlay 口 / 未知。</summary>
+    public enum PacketArrivalKind : byte
+    {
+        Unknown = 0,
+        Wired = 1,
+        Wireless = 2,
+        OverlayOrVirtual = 3
+    }
+
+    public static bool IsLocalArrival(PacketArrivalKind arrival)
+        => arrival is PacketArrivalKind.Wired or PacketArrivalKind.Wireless;
+
+    public static int ToLocalChannel(LocalMedium medium) => medium switch
+    {
+        LocalMedium.Wired => Models.DeviceChannelKind.WiredLocal,
+        LocalMedium.Wireless => Models.DeviceChannelKind.WirelessLocal,
+        _ => 0
+    };
+
+    public static int ToLocalChannel(PacketArrivalKind arrival) => arrival switch
+    {
+        PacketArrivalKind.Wired => Models.DeviceChannelKind.WiredLocal,
+        PacketArrivalKind.Wireless => Models.DeviceChannelKind.WirelessLocal,
+        _ => 0
+    };
+
+    /// <summary>单测可注入：有线与无线是否分属不同局域网。null 时读本机网卡。</summary>
+    internal static bool? LocalMediaNeedSplitLabelsForTests { get; set; }
+
+    /// <summary>
+    /// 本机同时接着有线与无线，且两口不在同一局域网时，类型才区分「有线本地 / 无线本地」。
+    /// 只接一口，或两口同网，一律显示「本地」。
+    /// </summary>
+    public static bool LocalMediaNeedSplitLabels()
+    {
+        if (LocalMediaNeedSplitLabelsForTests is bool forced)
+            return forced;
+
+        var wired = new List<NicInfo>();
+        var wireless = new List<NicInfo>();
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            var medium = MediumOfNic(nic);
+            if (medium == LocalMedium.Wired) wired.Add(nic);
+            else if (medium == LocalMedium.Wireless) wireless.Add(nic);
+        }
+
+        if (wired.Count == 0 || wireless.Count == 0)
+            return false;
+
+        foreach (var w in wired)
+        {
+            if (string.IsNullOrWhiteSpace(w.IPv4) || string.IsNullOrWhiteSpace(w.SubnetMask))
+                continue;
+            foreach (var f in wireless)
+            {
+                if (string.IsNullOrWhiteSpace(f.IPv4) || string.IsNullOrWhiteSpace(f.SubnetMask))
+                    continue;
+                if (SameSubnet(w.IPv4, w.SubnetMask, f.IPv4) || SameSubnet(f.IPv4, f.SubnetMask, w.IPv4))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>单测可注入本机有线 / 无线 IPv4。null 时读本机网卡。</summary>
+    internal static (string? Wired, string? Wireless)? LocalMediumAddressesForTests { get; set; }
+
+    /// <summary>
+    /// 本机当前有线、无线 IPv4，供设备管理本机行地址列展示。
+    /// 没有该介质或地址不可用时对应项为空串。
+    /// </summary>
+    public static (string Wired, string Wireless) LocalMediumIpv4s()
+    {
+        if (LocalMediumAddressesForTests is { } forced)
+            return ((forced.Wired ?? "").Trim(), (forced.Wireless ?? "").Trim());
+
+        return (PickLocalMediumIpv4(LocalMedium.Wired), PickLocalMediumIpv4(LocalMedium.Wireless));
+    }
+
+    /// <summary>在可用网卡里挑一块指定介质的 IPv4；同介质多块时优先以太网 / Wi‑Fi 名称。</summary>
+    private static string PickLocalMediumIpv4(LocalMedium medium)
+    {
+        NicInfo? best = null;
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            if (MediumOfNic(nic) != medium) continue;
+            var ip = (nic.IPv4 ?? "").Trim();
+            if (ip.Length == 0 || ip == "0.0.0.0" || IsApipa(ip)) continue;
+            if (best == null || (!PreferWifiOrEthernet(best) && PreferWifiOrEthernet(nic)))
+                best = nic;
+        }
+
+        return (best?.IPv4 ?? "").Trim();
+    }
+
+    /// <summary>本机当前已连接的有线 / 无线通道，供本机行展示。</summary>
+    public static int[] LocalChannelsOfThisMachine()
+    {
+        var set = new SortedSet<int>();
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            var medium = MediumOfNic(nic);
+            var channel = ToLocalChannel(medium);
+            if (channel > 0) set.Add(channel);
+        }
+
+        return set.Count == 0 ? [Models.DeviceChannelKind.WiredLocal] : [.. set];
+    }
+
+    public static LocalMedium MediumOfLocalIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return LocalMedium.None;
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            if (string.Equals(nic.IPv4, ip, StringComparison.OrdinalIgnoreCase))
+                return MediumOfNic(nic);
+        }
+
+        return LocalMedium.None;
+    }
+
+    /// <summary>对端是否落在指定介质（有线或无线）的本机网段。</summary>
+    public static bool IsOnLocalMediumSubnet(string? peerIp, LocalMedium medium)
+    {
+        if (medium == LocalMedium.None || string.IsNullOrWhiteSpace(peerIp) || IsTailscaleCgNat(peerIp))
+            return false;
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            if (string.IsNullOrWhiteSpace(nic.IPv4) || string.IsNullOrWhiteSpace(nic.SubnetMask))
+                continue;
+            if (MediumOfNic(nic) != medium) continue;
+            if (SameSubnet(nic.IPv4, nic.SubnetMask, peerIp))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>对端地址落在哪一块本机物理网段。有线、无线同时命中时不猜，返回 None。</summary>
+    public static LocalMedium MediumOfPeerOnLocalSubnet(string? peerIp)
+    {
+        if (string.IsNullOrWhiteSpace(peerIp) || IsTailscaleCgNat(peerIp))
+            return LocalMedium.None;
+
+        LocalMedium hit = LocalMedium.None;
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            if (string.IsNullOrWhiteSpace(nic.IPv4) || string.IsNullOrWhiteSpace(nic.SubnetMask))
+                continue;
+            if (!SameSubnet(nic.IPv4, nic.SubnetMask, peerIp))
+                continue;
+            var medium = MediumOfNic(nic);
+            if (medium == LocalMedium.None) continue;
+            if (hit == LocalMedium.None) hit = medium;
+            else if (hit != medium) return LocalMedium.None;
+        }
+
+        return hit;
+    }
+
+    public static LocalMedium MediumOfNic(NicInfo nic)
+    {
+        if (IsVirtualNicInfo(nic) || IsCellularAdapter(nic) || IsTailscaleCgNat(nic.IPv4))
+            return LocalMedium.None;
+        var text = nic.Name + " " + nic.Description;
+        if (text.Contains("Wi-Fi", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WiFi", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WLAN", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Wireless", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("无线", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("wlan", StringComparison.OrdinalIgnoreCase))
+            return LocalMedium.Wireless;
+        return LocalMedium.Wired;
+    }
+
+    public static LocalMedium MediumOfAdapter(NetworkInterface nic)
+    {
+        if (IsVirtualAdapter(nic) || IsOverlayAdapter(nic)
+            || nic.NetworkInterfaceType is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp)
+            return LocalMedium.None;
+        if (nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
+            return LocalMedium.Wireless;
+        var text = nic.Name + " " + nic.Description;
+        if (text.Contains("Wi-Fi", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WiFi", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WLAN", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Wireless", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("无线", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("wlan", StringComparison.OrdinalIgnoreCase))
+            return LocalMedium.Wireless;
+        if (nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet
+            or NetworkInterfaceType.GigabitEthernet
+            or NetworkInterfaceType.FastEthernetT
+            or NetworkInterfaceType.FastEthernetFx)
+            return LocalMedium.Wired;
+        return LocalMedium.Wired;
+    }
+
+    /// <summary>根据 PKTINFO 的接口索引或目的地址判断收包网卡类型。</summary>
+    public static PacketArrivalKind ClassifyPacketArrival(int interfaceIndex, string? destinationIp)
+    {
+        if (interfaceIndex > 0)
+        {
+            var nic = FindNicByIndex(interfaceIndex);
+            if (nic != null)
+            {
+                var medium = MediumOfAdapter(nic);
+                if (medium == LocalMedium.Wired) return PacketArrivalKind.Wired;
+                if (medium == LocalMedium.Wireless) return PacketArrivalKind.Wireless;
+                return PacketArrivalKind.OverlayOrVirtual;
+            }
+        }
+
+        var dest = (destinationIp ?? "").Trim();
+        if (dest.Length == 0 || dest == "0.0.0.0" || dest == "255.255.255.255")
+            return PacketArrivalKind.Unknown;
+
+        var localMedium = MediumOfLocalIp(dest);
+        if (localMedium == LocalMedium.Wired) return PacketArrivalKind.Wired;
+        if (localMedium == LocalMedium.Wireless) return PacketArrivalKind.Wireless;
+
+        var any = FindByIpv4(dest);
+        if (any != null)
+            return PacketArrivalKind.OverlayOrVirtual;
+
+        // 子网广播：目的地址落在某物理口网段
+        var subnetMedium = MediumOfPeerOnLocalSubnet(dest);
+        if (subnetMedium == LocalMedium.Wired) return PacketArrivalKind.Wired;
+        if (subnetMedium == LocalMedium.Wireless) return PacketArrivalKind.Wireless;
+
+        return PacketArrivalKind.Unknown;
+    }
+
+    private static NetworkInterface? FindNicByIndex(int index)
+    {
+        foreach (var nic in GetAllNetworkInterfacesCached())
+        {
+            try
+            {
+                var v4 = nic.GetIPProperties().GetIPv4Properties();
+                if (v4 != null && v4.Index == index)
+                    return nic;
+            }
+            catch
+            {
+                // 部分平台不提供 IPv4 索引
+            }
+        }
+
+        return null;
     }
 
     public static async Task<string?> ResolveHostAsync(string hostOrIp, CancellationToken ct = default)

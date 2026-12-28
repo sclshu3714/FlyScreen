@@ -207,6 +207,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// <summary>为本机视角构建设备路径快照（本地 / 组网 / 服务判定）。</summary>
     public PeerPathContext BuildPeerPathContext()
     {
+        SignalingServerIdentity.SyncEndpoints(_settings.ConnectionEndpoints);
         _discovery.EnsureLocalLanEpochs();
         var heard = _discovery.GetLocallyHeardEpochs();
         var physical = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -218,43 +219,108 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (name.Length == 0) continue;
             if (HasPhysicalLanControlLink(name)
                 || PeerNetworkPaths.HasPhysicalLanEvidence(peer, heard))
-            {
                 physical.Add(name);
-                continue;
-            }
 
-            if (PeerNetworkPaths.HasVirtualOverlayEvidence(peer))
+            if (PeerNetworkPaths.HasVirtualOverlayEvidence(peer)
+                || peer.Origin == DiscoveryOrigin.Virtual
+                || peer.AlternateOrigin == DiscoveryOrigin.Virtual)
                 overlay.Add(name);
         }
 
         foreach (var link in _links.Values)
         {
-            if (HasPhysicalLanControlLink(link.PeerIdKey))
+            if (HasPhysicalLanControlLink(link.PeerIdKey) || HasPhysicalLanControlLink(link.Name))
                 physical.Add(link.Name);
+            else if (HasOverlayControlLink(link.Name))
+                overlay.Add(link.Name);
         }
 
-        var (livePeers, liveDeviceIds, liveLocal) = CollectLiveLinkAddresses();
+        var relayDirect = CollectRelayDirectPeers(physical);
+        var (livePeers, liveDeviceIds, liveLocal, liveLocals) = CollectLiveLinkAddresses();
 
         return new PeerPathContext
         {
             PhysicalLanPeers = physical,
             VirtualOverlayPeers = overlay,
+            RelayDirectPeers = relayDirect,
             LocallyHeardEpochs = heard,
             LivePeerAddresses = livePeers,
             LivePeerDeviceIds = liveDeviceIds,
-            LiveLocalAddress = liveLocal
+            LiveLocalAddress = liveLocal,
+            LiveLocalAddresses = liveLocals
         };
+    }
+
+    /// <summary>控制面 socket 落在虚拟局域网（Tailscale / 蒲公英等）。跨网或经信令的连接不是虚拟通道。</summary>
+    private bool HasOverlayControlLink(string peerName)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return false;
+        if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
+            return false;
+
+        foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
+        {
+            if (session == null) continue;
+            var ip = session.PeerIp;
+            if (string.IsNullOrWhiteSpace(ip))
+                continue;
+            if (PeerNetworkPaths.IsOverlayIp(ip) || NicService.IsTailscaleCgNat(ip))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>TCP 本地端点在物理口，且对端落在同一介质网段：有线只认有线网，无线只认无线网。</summary>
+    private static bool IsPhysicalLanSession(PeerSession session)
+    {
+        var medium = NicService.MediumOfLocalIp(session.LocalIp);
+        if (medium == NicService.LocalMedium.None)
+            return false;
+        if (PeerNetworkPaths.IsOverlayIp(session.PeerIp))
+            return false;
+        // 连到本机旁边的信令服务，不等于对端电脑就在这个局域网
+        if (SignalingServerIdentity.IsServerHost(session.PeerIp))
+            return false;
+        return NicService.IsOnLocalMediumSubnet(session.PeerIp, medium);
+    }
+
+    /// <summary>
+    /// 布局内中继节点宣告可达、且本机没有局域网直达的对端：记为「中继」通道。
+    /// </summary>
+    private HashSet<string> CollectRelayDirectPeers(HashSet<string> physical)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in LayoutPeers())
+        {
+            if (!IsPeerReachable(name)) continue;
+            var info = GetPeerRemoteInfo(name);
+            if (info is not { IsRelayNode: true, ReachablePeers: { Length: > 0 } reach })
+                continue;
+            foreach (var raw in reach)
+            {
+                var peer = (raw ?? "").Trim();
+                if (peer.Length == 0) continue;
+                if (string.Equals(peer, LocalMachine, StringComparison.OrdinalIgnoreCase)) continue;
+                if (physical.Contains(peer)) continue;
+                set.Add(peer);
+            }
+        }
+
+        return set;
     }
 
     /// <summary>
     /// 已建立 TCP 链路的实测地址与对端设备 Id：设备管理列表用它，而不是对端自报的网卡 IP
     /// 或本机猜测的宣告网卡。物理局域网 socket 优先；中继节点地址/回环不算「对端真实地址」。
     /// </summary>
-    private (Dictionary<string, string> Peers, Dictionary<string, string> DeviceIds, string Local)
+    private (Dictionary<string, string> Peers, Dictionary<string, string> DeviceIds, string Local,
+        Dictionary<string, string> Locals)
         CollectLiveLinkAddresses()
     {
         var peers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var deviceIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var locals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var physicalLocal = "";
         var anyLocal = "";
 
@@ -268,7 +334,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             {
                 if (session is not { IsAlive: true, Authenticated: true }) continue;
                 if (IsRelayStylePeerIp(session.PeerIp) || IsRelayEndpointHost(session.PeerIp)) continue;
-                if (PeerNetworkPaths.IsPhysicalLanSocketIp(session.PeerIp))
+                if (IsPhysicalLanSession(session))
                 {
                     best = session;
                     break;
@@ -294,12 +360,14 @@ public sealed class ConnectionManager : IAsyncDisposable
             var local = (best.LocalIp ?? "").Trim();
             if (local.Length == 0 || local == "0.0.0.0" || local.StartsWith("127.", StringComparison.Ordinal))
                 continue;
+            locals[peerKey] = local;
+            if (!locals.ContainsKey(name)) locals[name] = local;
             if (anyLocal.Length == 0) anyLocal = local;
-            if (physicalLocal.Length == 0 && PeerNetworkPaths.IsPhysicalLanSocketIp(local))
+            if (physicalLocal.Length == 0 && NicService.IsPhysicalLocalIpv4(local))
                 physicalLocal = local;
         }
 
-        return (peers, deviceIds, physicalLocal.Length > 0 ? physicalLocal : anyLocal);
+        return (peers, deviceIds, physicalLocal.Length > 0 ? physicalLocal : anyLocal, locals);
     }
 
     /// <summary>该 IP 是否就是某个中继/信令服务端点（中继转发场景下 socket 对端是节点，不是设备）。</summary>
@@ -337,14 +405,11 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
             return null;
 
-        foreach (var ip in new[]
-                 {
-                     link.Inbound?.PeerIp, link.Outbound?.PeerIp,
-                     link.InboundBulk?.PeerIp, link.OutboundBulk?.PeerIp
-                 })
+        foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
         {
-            if (PeerNetworkPaths.IsPhysicalLanSocketIp(ip))
-                return ip!.Trim();
+            if (session == null) continue;
+            if (IsPhysicalLanSession(session))
+                return session.PeerIp.Trim();
         }
 
         return null;
@@ -376,13 +441,11 @@ public sealed class ConnectionManager : IAsyncDisposable
     private List<RelayDiscoveredDevice> FilterServiceDiscoveredDevices(
         IReadOnlyList<RelayDiscoveredDevice> devices)
     {
-        var ctx = BuildPeerPathContext();
-        var byName = _discovery.GetPeers()
-            .Where(p => !string.IsNullOrWhiteSpace(p.MachineName))
-            .GroupBy(p => p.MachineName.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastSeenUtc).First(),
-                StringComparer.OrdinalIgnoreCase);
-        return PeerNetworkPaths.WithoutPhysicalLanPeers(devices, ctx, byName);
+        // 设备管理按通道分行：同网设备若仍注册信令，服务快照要留着，才能同时显示本地与服务。
+        return (devices ?? [])
+            .Where(d => d != null && !string.IsNullOrWhiteSpace(d.Name))
+            .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     /// <summary>监听与维护循环是否已在运行（未 Stop）。</summary>
@@ -1130,11 +1193,20 @@ public sealed class ConnectionManager : IAsyncDisposable
                 return true;
         }
 
+        var ctx = BuildPeerPathContext();
         foreach (var p in _discovery.GetPeers())
         {
             if (!string.Equals(p.MachineName, name, StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (p.Origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Service)
+            // 只要本机真实看到局域网通道，就可以进布局（即使同时还有远程/信令）
+            if (ctx.PhysicalLanPeers.Contains(name)
+                || PeerNetworkPaths.HasPhysicalLanEvidence(p, ctx.LocallyHeardEpochs)
+                || p.HasRecentPhysicalArrival
+                || PeerNetworkPaths.IsDirectPhysicalLanHost(p.ObservedIp)
+                || PeerNetworkPaths.IsDirectPhysicalLanHost(p.Ip))
+                return false;
+            if (p.Origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Virtual
+                or DiscoveryOrigin.Service or DiscoveryOrigin.RelayNode)
                 return true;
             if (MatchesRemoteConfiguredEndpoint(name, p.Ip, p.ObservedIp))
                 return true;
@@ -1743,6 +1815,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     public void RefreshDiscoveryProbeHosts()
     {
         _settings.EnsureCollections();
+        SignalingServerIdentity.SyncEndpoints(_settings.ConnectionEndpoints);
         var tcpPort = _settings.TcpPort > 0 ? _settings.TcpPort : 15155;
         var targets = new List<(string Host, int Origin)>();
         foreach (var ep in _settings.ConnectionEndpoints ?? [])
@@ -1818,12 +1891,18 @@ public sealed class ConnectionManager : IAsyncDisposable
             var origin = ep.Kind == ConnectionEndpoint.KindRelay
                 ? DiscoveryOrigin.Service
                 : DiscoveryOrigin.Remote;
-            // 中继 ProbeOnly 回报服务名：整机记为服务入口；同地址 UDP 多设备宣告仍靠 Origin=service 包
-            if (!string.IsNullOrWhiteSpace(result.Platform)
-                && result.Platform.Equals("relay", StringComparison.OrdinalIgnoreCase))
-                origin = DiscoveryOrigin.Service;
+            // 信令服务是服务端：ProbeOnly 只证明入口可达，服务名不得写入发现表/设备管理
+            var signalingServer = ep.Kind == ConnectionEndpoint.KindRelay
+                || SignalingServerIdentity.IsHandshakeServer(result.Platform, result.DeviceClass);
+            if (signalingServer)
+            {
+                SignalingServerIdentity.RememberServerName(result.MachineName);
+            }
+            else
+            {
+                DiscoveryIdentityProbe.Remember(_discovery, result, host, port, origin);
+            }
 
-            DiscoveryIdentityProbe.Remember(_discovery, result, host, port, origin);
             if (!string.IsNullOrWhiteSpace(result.MachineName))
                 ep.VerifiedPeerName = result.MachineName!;
             if (result.RttMs is int ms)
@@ -1832,6 +1911,8 @@ public sealed class ConnectionManager : IAsyncDisposable
             ep.LastError = "";
         }
 
+        SignalingServerIdentity.SyncEndpoints(_settings.ConnectionEndpoints);
+
         // UDP 单边可达兜底：对端能收到我们的广播、我们收不到它的宣告时，
         // UDP 发现永远为空。这里对本网段 ARP 邻居补一次 TCP 短握手（ProbeOnly），
         // 成功的对端经 RememberPeer 进入发现表，设备管理即可列出。
@@ -1839,6 +1920,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             await ProbeLanNeighborsAsync(tcpPort, ct).ConfigureAwait(false);
 
         try { _settings.Save(); } catch { /* ignore */ }
+        _discovery.FlushPeersUpdated();
     }
 
     /// <summary>对本机各网段 ARP 邻居做 TCP 15155 ProbeOnly 短握手，学入发现表（Origin=局域网）。</summary>
@@ -1875,11 +1957,20 @@ public sealed class ConnectionManager : IAsyncDisposable
                         .ConfigureAwait(false);
                     if (result.Ok && !string.IsNullOrWhiteSpace(result.MachineName))
                     {
+                        // 邻居上若是信令服务探测口，回报的是服务名，不能当局域网电脑
+                        if (SignalingServerIdentity.IsHandshakeServer(result.Platform, result.DeviceClass)
+                            || SignalingServerIdentity.IsServerName(result.MachineName))
+                        {
+                            SignalingServerIdentity.RememberServerName(result.MachineName);
+                            return;
+                        }
+
                         // 对端宣告的 LocalIp 可能是它自己选错的虚拟网卡（如 WSL 172.x），
                         // 这里以「我们实测可达的邻居 IP」为主路径，避免列表与出站都指向不可达地址。
                         _discovery.RememberPeer(
                             result.MachineName!.Trim(), ip, tcpPort, ip,
-                            stickySeconds: 180, origin: DiscoveryOrigin.Lan);
+                            stickySeconds: 180, origin: DiscoveryOrigin.Lan,
+                            physicalArrival: true);
                     }
                 }
                 catch
@@ -2245,16 +2336,28 @@ public sealed class ConnectionManager : IAsyncDisposable
     {
         client = null;
         device = null;
-        if (RelayHub.TryFindDevice(peerName, out client, out device))
-            return true;
+        var ctx = BuildPeerPathContext();
+        // 本地 / 中继 / 远程通道优先于信令：有直连证据时不得把对端当成「只能走信令」
+        if (ctx.PhysicalLanPeers.Contains(peerName)
+            || ctx.RelayDirectPeers.Contains(peerName)
+            || ctx.VirtualOverlayPeers.Contains(peerName)
+            || HasPhysicalLanControlLink(peerName)
+            || HasOverlayControlLink(peerName))
+            return false;
 
         var origin = FindDiscoveryOrigin(peerName);
         if (origin == DiscoveryOrigin.Lan)
             return false;
+        if (origin is DiscoveryOrigin.Remote or DiscoveryOrigin.Virtual or DiscoveryOrigin.RelayNode)
+            return false;
+
+        if (RelayHub.TryFindDevice(peerName, out client, out device))
+            return true;
+
         if (origin == DiscoveryOrigin.Service)
             return true;
 
-        // 仅出现在连接配置 DiscoveredDevices（UI「来自服务」）时也走信令
+        // 仅出现在连接配置 DiscoveredDevices 时也走信令
         return IsListedInRelayEndpointSnapshot(peerName);
     }
 
@@ -2493,16 +2596,35 @@ public sealed class ConnectionManager : IAsyncDisposable
             {
                 if (!IPAddress.TryParse(ip, out var address))
                     return false;
-                client = new TcpClient(address.AddressFamily) { NoDelay = true };
-                if (address.AddressFamily == AddressFamily.InterNetwork)
-                    BindOutbound(client, ip);
 
-                if (!await ConnectWithTimeoutAsync(client, address, port, timeout, ct).ConfigureAwait(false))
+                var connectedOk = false;
+                foreach (var localIp in OutboundLocalBindIps(ip))
                 {
-                    client.Dispose();
+                    client = new TcpClient(address.AddressFamily) { NoDelay = true };
+                    try
+                    {
+                        if (address.AddressFamily == AddressFamily.InterNetwork)
+                            BindOutbound(client, ip, localIp);
+                    }
+                    catch
+                    {
+                        try { client.Dispose(); } catch { /* ignore */ }
+                        client = null;
+                        continue;
+                    }
+
+                    if (await ConnectWithTimeoutAsync(client, address, port, timeout, ct).ConfigureAwait(false))
+                    {
+                        connectedOk = true;
+                        break;
+                    }
+
+                    try { client.Dispose(); } catch { /* ignore */ }
                     client = null;
-                    return false;
                 }
+
+                if (!connectedOk || client == null)
+                    return false;
             }
 
             session = new PeerSession(client, isOutbound: true);
@@ -2563,10 +2685,11 @@ public sealed class ConnectionManager : IAsyncDisposable
             session.SetPeerIdentity(peerName, remote);
             await link.SetOutboundAsync(session).ConfigureAwait(false);
             link.UpdateRemoteInfo(remote);
+            _discovery.NotePeerDeviceClass(peerName, remote.DeviceClass, remote.Platform);
             // 对端宣告了设备 Id：把链路从「按名字」升级成 dev: 键，同名两台从此各自一条
             PromoteLink(link);
             if (rememberPeer)
-                RememberPeerAddress(peerName, ip, ack!.LocalIp);
+                RememberPeerAddress(peerName, ip, ack!.LocalIp, remote.DeviceId);
             AbsorbPeerLanEpochs(peerName, remote.LanEpochIds);
             session = null;
             NotifyLink(peerName, link);
@@ -2607,21 +2730,66 @@ public sealed class ConnectionManager : IAsyncDisposable
         }
     }
 
-    private void BindOutbound(TcpClient client, string? targetIp = null)
+    private void BindOutbound(TcpClient client, string? targetIp = null, string? localIp = null)
     {
-        // Android / 自动监听：交给系统选路（否则绑死 LAN 后连 Tailscale 100.x 必挂）。
-        if (_bindIp == "0.0.0.0" || OperatingSystem.IsAndroid())
-            return;
-        // 目标不在偏好网卡网段时也不强绑（跨网段 VPN / 双栈）
+        var bindIp = localIp;
+        if (string.IsNullOrWhiteSpace(bindIp))
+        {
+            // Android / 自动监听：交给系统选路（否则绑死 LAN 后连 Tailscale 100.x 必挂）。
+            if (_bindIp == "0.0.0.0" || OperatingSystem.IsAndroid())
+                return;
+            bindIp = _bindIp;
+        }
+
+        // 目标不在该网卡网段时也不强绑（跨网段 VPN / 双栈）
         if (!string.IsNullOrWhiteSpace(targetIp))
         {
-            var nic = NicService.ResolvePreferred(_settings.PreferredNicId, _settings.PreferredLocalIp);
+            var nic = NicService.FindByIpv4(bindIp)
+                      ?? NicService.ResolvePreferred(_settings.PreferredNicId, _settings.PreferredLocalIp);
             var mask = nic?.SubnetMask;
-            if (string.IsNullOrWhiteSpace(mask) || !NicService.SameSubnet(_bindIp, mask, targetIp))
+            if (string.IsNullOrWhiteSpace(mask) || string.IsNullOrWhiteSpace(bindIp)
+                || !NicService.SameSubnet(bindIp, mask, targetIp))
                 return;
         }
 
-        client.Client.Bind(new IPEndPoint(IPAddress.Parse(_bindIp), 0));
+        client.Client.Bind(new IPEndPoint(IPAddress.Parse(bindIp), 0));
+    }
+
+    /// <summary>
+    /// 出站本地口：指定网卡时仍用该口；自动监听且目标在本机物理网段时，先有线后无线。
+    /// 目标不在物理网段（蒲公英 / Tailscale）时不绑，交给系统选路。
+    /// </summary>
+    private IReadOnlyList<string?> OutboundLocalBindIps(string? targetIp)
+    {
+        if (OperatingSystem.IsAndroid())
+            return [null];
+
+        if (_bindIp != "0.0.0.0" && !string.IsNullOrWhiteSpace(_bindIp))
+            return [_bindIp];
+
+        if (string.IsNullOrWhiteSpace(targetIp))
+            return [null];
+
+        var wired = new List<string>();
+        var wireless = new List<string>();
+        foreach (var nic in NicService.ListUsableIpv4Nics())
+        {
+            if (string.IsNullOrWhiteSpace(nic.IPv4) || string.IsNullOrWhiteSpace(nic.SubnetMask))
+                continue;
+            if (!NicService.SameSubnet(nic.IPv4, nic.SubnetMask, targetIp))
+                continue;
+            var medium = NicService.MediumOfNic(nic);
+            if (medium == NicService.LocalMedium.Wired) wired.Add(nic.IPv4);
+            else if (medium == NicService.LocalMedium.Wireless) wireless.Add(nic.IPv4);
+        }
+
+        if (wired.Count == 0 && wireless.Count == 0)
+            return [null];
+
+        var list = new List<string?>(wired.Count + wireless.Count);
+        list.AddRange(wired);
+        list.AddRange(wireless);
+        return list;
     }
 
     /// <summary>同网段 3s；Tailscale/VPN/跨网段与探针一致 15s。</summary>
@@ -2703,7 +2871,69 @@ public sealed class ConnectionManager : IAsyncDisposable
                 Add(dns, defaultPort);
         }
 
+        // 通道优先级：有线本地 → 无线本地 → 中继/节点实测 → 远程/虚拟网 → 其它
+        list.Sort((a, b) => ConnectTargetRank(a.Ip).CompareTo(ConnectTargetRank(b.Ip)));
         return list;
+    }
+
+    /// <summary>
+    /// 出站候选排序：有线本地 1，无线本地 2，中继/节点实测 3，远程/组网 4，未知 7。
+    /// 网段数字重合但邻居未解析的地址不得排在本地前面。有线与无线可能同网也可能分网。
+    /// </summary>
+    private int ConnectTargetRank(string? ip)
+    {
+        if (PeerNetworkPaths.IsDirectPhysicalLanHost(ip)
+            || PeerNetworkPaths.IsPhysicalLanHost(ip) && HasPhysicalLanControlLinkByIp(ip))
+        {
+            var medium = LanNeighborScanner.MediumOfResolvedNeighbor(ip);
+            if (medium == NicService.LocalMedium.None)
+                medium = NicService.MediumOfPeerOnLocalSubnet(ip);
+            var channel = NicService.ToLocalChannel(medium);
+            return channel > 0 ? channel : DeviceChannelKind.WiredLocal;
+        }
+        if (IsRelayNodeAddress(ip))
+            return DeviceChannelKind.Relay;
+        if (NicService.IsTailscaleCgNat(ip) || PeerNetworkPaths.IsOverlayIp(ip))
+            return DeviceChannelKind.Remote;
+        if (!string.IsNullOrWhiteSpace(ip) && DiscoveryService.IsUsableLanIpv4(ip))
+            return DeviceChannelKind.Remote;
+        return DeviceChannelKind.Other;
+    }
+
+    private bool HasPhysicalLanControlLinkByIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return false;
+        foreach (var link in _links.Values)
+        {
+            foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
+            {
+                if (session != null
+                    && string.Equals(session.PeerIp, ip, StringComparison.OrdinalIgnoreCase)
+                    && IsPhysicalLanSession(session))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsRelayNodeAddress(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return false;
+        foreach (var name in LayoutPeers())
+        {
+            var info = GetPeerRemoteInfo(name);
+            if (info is not { IsRelayNode: true }) continue;
+            if (!TryGetLink(name, out var link)) continue;
+            foreach (var session in new[] { link.Inbound, link.Outbound })
+            {
+                if (session != null
+                    && string.Equals(session.PeerIp, ip, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>含点且非纯 IP → 才可能是 DNS 主机名；NetBIOS 计算机名不含点。</summary>
@@ -3352,18 +3582,19 @@ public sealed class ConnectionManager : IAsyncDisposable
                     ? "经中继节点注册失败"
                     : reply.Message);
 
-            var devices = FilterServiceDiscoveredDevices(
-                (reply.Devices ?? [])
-                    .Where(d => !string.IsNullOrWhiteSpace(d.Name))
-                    .Where(d => !string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase))
-                    .Select(RelayClient.ToDiscoveredDevice)
-                    .ToList());
+            var room = (reply.Devices ?? [])
+                .Where(d => !string.IsNullOrWhiteSpace(d.Name))
+                .Where(d => !string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase))
+                .Select(RelayClient.ToDiscoveredDevice)
+                .ToList();
+            var devices = FilterServiceDiscoveredDevices(room);
 
             var result = new RelayConnectResult(true, "已注册（经中继节点）", reply.RttMs, devices);
             ep.LastError = "";
             ep.LastRttMs = result.RttMs;
             ep.VerifiedPeerName = "";
             ep.DiscoveredDevices = devices;
+            ep.ApplyRoomSnapshot(room);
             ep.RegisteredViaRelayNode = true;
             ep.State = ConnectionEndpoint.StateConnected;
             RaiseConnectionEndpointsChanged();
@@ -3515,12 +3746,24 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             ct.ThrowIfCancellationRequested();
             if (!IPAddress.TryParse(ip, out var address)) continue;
-            var client = new TcpClient(address.AddressFamily) { NoDelay = true };
-            if (address.AddressFamily == AddressFamily.InterNetwork)
-                BindOutbound(client, ip);
-            if (await ConnectWithTimeoutAsync(client, address, p, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
-                return client;
-            try { client.Dispose(); } catch { /* ignore */ }
+            foreach (var localIp in OutboundLocalBindIps(ip))
+            {
+                var client = new TcpClient(address.AddressFamily) { NoDelay = true };
+                try
+                {
+                    if (address.AddressFamily == AddressFamily.InterNetwork)
+                        BindOutbound(client, ip, localIp);
+                }
+                catch
+                {
+                    try { client.Dispose(); } catch { /* ignore */ }
+                    continue;
+                }
+
+                if (await ConnectWithTimeoutAsync(client, address, p, TimeSpan.FromSeconds(3), ct).ConfigureAwait(false))
+                    return client;
+                try { client.Dispose(); } catch { /* ignore */ }
+            }
         }
 
         return null;
@@ -4008,16 +4251,17 @@ public sealed class ConnectionManager : IAsyncDisposable
         }
 
         var deviceId = _settings.EnsureRelayDeviceId();
-        var devices = FilterServiceDiscoveredDevices(
-            (reply.Devices ?? [])
-                .Where(d => !string.IsNullOrWhiteSpace(d.Name))
-                .Where(d => !string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase))
-                .Select(RelayClient.ToDiscoveredDevice)
-                .ToList());
+        var room = (reply.Devices ?? [])
+            .Where(d => !string.IsNullOrWhiteSpace(d.Name))
+            .Where(d => !string.Equals(d.Id, deviceId, StringComparison.OrdinalIgnoreCase))
+            .Select(RelayClient.ToDiscoveredDevice)
+            .ToList();
+        var devices = FilterServiceDiscoveredDevices(room);
 
         ep.LastError = "";
         if (reply.RttMs is int ms) ep.LastRttMs = ms;
         ep.DiscoveredDevices = devices;
+        ep.ApplyRoomSnapshot(room);
         ep.RegisteredViaRelayNode = true;
         ep.State = ConnectionEndpoint.StateConnected;
         RaiseConnectionEndpointsChanged();
@@ -4042,6 +4286,16 @@ public sealed class ConnectionManager : IAsyncDisposable
             return;
         }
 
+        if (SignalingServerIdentity.IsHandshakeServer(hs.Platform, hs.DeviceClass)
+            || SignalingServerIdentity.IsServerName(hs.MachineName))
+        {
+            SignalingServerIdentity.RememberServerName(hs.MachineName);
+            await session.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
+        _discovery.NotePeerDeviceClass(hs.MachineName, hs.DeviceClass, hs.Platform);
+
         // 刷新发现 / 连接配置探测：只回身份，不建链、不占布局
         if (hs.ProbeOnly && hs.Channel != PeerChannel.Bulk)
         {
@@ -4055,7 +4309,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 ProbeOnly = true
             }));
             await session.SendRawAndWaitAsync(probeAck).ConfigureAwait(false);
-            RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
+            RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp, hs.DeviceId);
             await session.DisposeAsync().ConfigureAwait(false);
             return;
         }
@@ -4076,7 +4330,7 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         // 不论是否加入布局，只要握手合法就先把对端地址学进发现表：
         // 多网卡/虚拟网卡导致 UDP 单向可达时，设备管理仍能列出真实存在的电脑。
-        RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
+        RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp, hs.DeviceId);
 
         // 布局成员 / 临时投影保活 / 布局加入请求；禁止无关主机入站占槽
         // bulk 不得触发布局加入；临时投影不写布局
@@ -4133,7 +4387,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (isBulk)
         {
             await link.SetInboundBulkAsync(session).ConfigureAwait(false);
-            RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
+            RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp, hs.DeviceId);
             StatusMessage?.Invoke($"已接受文件传输通道 ← {hs.MachineName}");
         }
         else
@@ -4143,7 +4397,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             PromoteLink(link);
             // 对端已主动连上：解除该对端的自动拨号暂停，否则会一直显示暂停且不再回拨
             ClearOutboundPause(hs.MachineName);
-            RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp);
+            RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp, hs.DeviceId);
             AbsorbPeerLanEpochs(hs.MachineName, remote.LanEpochIds);
             NotifyLink(hs.MachineName, link);
             StatusMessage?.Invoke(string.Format(
@@ -4236,8 +4490,10 @@ public sealed class ConnectionManager : IAsyncDisposable
         => !string.IsNullOrEmpty(key) &&
            string.Equals(key.Trim(), _settings.SecurityKey.Trim(), StringComparison.Ordinal);
 
-    private void RememberPeerAddress(string peerName, string? socketIp, string? advertisedIp)
+    private void RememberPeerAddress(string peerName, string? socketIp, string? advertisedIp, string? deviceId = null)
     {
+        if (SignalingServerIdentity.IsServerName(peerName))
+            return;
         var observed = DiscoveryService.IsUsableLanIpv4(socketIp) ? socketIp : null;
         var advertised = DiscoveryService.IsUsableLanIpv4(advertisedIp) ? advertisedIp : observed;
         if (string.IsNullOrWhiteSpace(advertised)) return;
@@ -4246,19 +4502,50 @@ public sealed class ConnectionManager : IAsyncDisposable
         // 实测来源地址在本机物理网段、而它自报的地址不在时，以实测地址为主路径。
         if (!string.IsNullOrWhiteSpace(observed)
             && !string.Equals(observed, advertised, StringComparison.OrdinalIgnoreCase)
-            && NicService.IsOnLocalPhysicalSubnet(observed)
-            && !NicService.IsOnLocalPhysicalSubnet(advertised))
+            && PeerNetworkPaths.IsPeerDirectPhysicalLanHost(observed)
+            && !PeerNetworkPaths.IsPeerDirectPhysicalLanHost(advertised))
         {
             advertised = observed;
         }
 
-        var origin = NicService.IsTailscaleCgNat(advertised)
-                     || NicService.IsTailscaleCgNat(observed)
-                     || (!NicService.IsOnLocalPhysicalSubnet(advertised)
-                         && !NicService.IsOnLocalPhysicalSubnet(observed))
-            ? DiscoveryOrigin.Remote
-            : DiscoveryOrigin.Lan;
-        _discovery.RememberPeer(peerName, advertised!, _settings.TcpPort, observed, origin: origin);
+        PeerSession? physicalSession = null;
+        if (TryGetLink(peerName, out var live))
+        {
+            physicalSession = new[] { live.Inbound, live.Outbound, live.InboundBulk, live.OutboundBulk }
+                .FirstOrDefault(s => s != null && IsPhysicalLanSession(s));
+        }
+
+        // 物理到达只认实测 socket：对端自报的局域网地址即使还在 ARP 表里，
+        // 也不能把组网入站改记成本地，否则设备管理会在「无线本地」和「服务/虚拟」之间来回跳。
+        var socketIsOverlay = PeerNetworkPaths.IsOverlayIp(observed);
+        if (socketIsOverlay
+            && !string.IsNullOrWhiteSpace(observed)
+            && !string.Equals(observed, advertised, StringComparison.OrdinalIgnoreCase))
+        {
+            advertised = observed;
+        }
+
+        var physical = physicalSession != null
+                       || (!socketIsOverlay && PeerNetworkPaths.IsPeerDirectPhysicalLanHost(observed));
+        var origin = physical
+            ? DiscoveryOrigin.Lan
+            : DiscoveryService.ClassifyNonLanOrigin(observed ?? advertised, NicService.PacketArrivalKind.Unknown);
+        var localArrival = NicService.PacketArrivalKind.Unknown;
+        if (physicalSession != null)
+        {
+            var medium = NicService.MediumOfLocalIp(physicalSession.LocalIp);
+            localArrival = medium == NicService.LocalMedium.Wireless
+                ? NicService.PacketArrivalKind.Wireless
+                : medium == NicService.LocalMedium.Wired
+                    ? NicService.PacketArrivalKind.Wired
+                    : NicService.PacketArrivalKind.Unknown;
+        }
+
+        // 组网握手被布局拒绝时也要留下对端，避免 8 秒 prune 后从设备管理消失
+        var stickySeconds = !physical && (socketIsOverlay || origin == DiscoveryOrigin.Virtual) ? 60 : 0;
+        _discovery.RememberPeer(peerName, advertised!, _settings.TcpPort, observed,
+            stickySeconds: stickySeconds, origin: origin, physicalArrival: physical, localArrival: localArrival,
+            deviceId: deviceId);
     }
 
     private static async Task<NetMessage?> WaitMessageAsync(

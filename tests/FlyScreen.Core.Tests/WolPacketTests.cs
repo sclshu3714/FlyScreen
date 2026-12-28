@@ -145,8 +145,10 @@ public class WolEndpointCacheTests
         ];
 
         ep.DiscoveredDevices = [];
+        ep.ApplyRoomSnapshot([]);
         var known = Assert.Single(ep.KnownDevices);
         Assert.Equal("WUXUEZHI", known.Name);
+        Assert.False(known.Online);
         Assert.True(ep.CanWake);
 
         ep.DiscoveredDevices =
@@ -160,6 +162,56 @@ public class WolEndpointCacheTests
         known = Assert.Single(ep.KnownDevices);
         Assert.True(known.Online);
         Assert.Equal(2, known.Macs.Count);
+    }
+
+    [Fact]
+    public void ApplyRoomSnapshot_Marks_Absent_Devices_Offline_But_Keeps_History()
+    {
+        var ep = new ConnectionEndpoint { Kind = ConnectionEndpoint.KindRelay, Address = "192.168.31.100:8443" };
+        ep.ApplyRoomSnapshot(
+        [
+            new RelayDiscoveredDevice
+            {
+                Id = "cbabfbf11a2541e8a98cbfa58aef5eea",
+                Name = "Mi 10",
+                Online = true,
+                Macs = ["AA-BB-CC-DD-EE-FF"],
+                CandidateAddresses = ["192.168.31.80:15155"]
+            },
+            new RelayDiscoveredDevice { Id = "d-pc", Name = "SCLSHU3714", Online = true }
+        ]);
+
+        ep.DiscoveredDevices = [];
+        ep.ApplyRoomSnapshot(
+        [
+            new RelayDiscoveredDevice { Id = "d-pc", Name = "SCLSHU3714", Online = true }
+        ]);
+
+        var phone = Assert.Single(ep.KnownDevices, d => d.Name == "Mi 10");
+        Assert.False(phone.Online);
+        Assert.Equal(["AA-BB-CC-DD-EE-FF"], phone.Macs);
+        Assert.Equal(["192.168.31.80:15155"], phone.CandidateAddresses);
+        Assert.True(ep.CanWake);
+        Assert.True(Assert.Single(ep.KnownDevices, d => d.Name == "SCLSHU3714").Online);
+    }
+
+    [Fact]
+    public void RememberDevices_Filtered_Lan_List_Does_Not_Offline_Missing_Phones()
+    {
+        var ep = new ConnectionEndpoint { Kind = ConnectionEndpoint.KindRelay, Address = "192.168.31.100:8443" };
+        ep.ApplyRoomSnapshot(
+        [
+            new RelayDiscoveredDevice { Id = "phone", Name = "Mi 10", Online = true, Macs = ["AA-BB-CC-DD-EE-FF"] },
+            new RelayDiscoveredDevice { Id = "pc", Name = "SCLSHU3714", Online = true }
+        ]);
+
+        // DiscoveredDevices 会丢掉局域网手机；这不是完整房间快照。
+        ep.DiscoveredDevices =
+        [
+            new RelayDiscoveredDevice { Id = "pc", Name = "SCLSHU3714", Online = true }
+        ];
+
+        Assert.True(Assert.Single(ep.KnownDevices, d => d.Name == "Mi 10").Online);
     }
 
     [Fact]

@@ -997,7 +997,7 @@ public partial class TransferPageView : Grid
     {
         if (Host!._host.Connections.IsLayoutIneligiblePeer(name))
         {
-            Host!.StatusMarquee.Text = $"{name} 是远程设备，不能加入电脑布局；请在设备管理中投影";
+            Host!.StatusMarquee.Text = $"{name} 没有本地通道，不能加入电脑布局；请在设备管理中投影";
             return;
         }
 
