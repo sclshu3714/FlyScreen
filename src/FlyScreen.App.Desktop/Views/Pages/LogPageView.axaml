@@ -14,8 +14,25 @@
 
 <Border Classes="card" Padding="16">
   <DockPanel>
-    <ui:TextBlock x:Name="LogTitleText" x:FieldModifier="public" DockPanel.Dock="Top" Text="日志" FontSize="15" FontWeight="SemiBold"
-               VerticalAlignment="Center" Margin="0,0,0,6"/>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+      <ui:TextBlock x:Name="LogTitleText" x:FieldModifier="public" Text="日志" FontSize="15" FontWeight="SemiBold"
+                 VerticalAlignment="Center"/>
+      <ui:Button x:Name="LogHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                 Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                 VerticalAlignment="Center" ToolTip.Tip="说明" Click="LogHelp_Click">
+        <ui:Button.Icon>
+          <ui:SymbolIcon Symbol="Help" IconSize="14"/>
+        </ui:Button.Icon>
+      </ui:Button>
+      <Popup x:Name="LogHelpPopup" x:FieldModifier="public" Placement="Bottom"
+             PlacementTarget="{Binding #LogHelpBtn}" IsLightDismissEnabled="True">
+        <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+          <ui:TextBlock x:Name="LogHelpBody" x:FieldModifier="public"
+                        Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+        </Border>
+      </Popup>
+    </StackPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
       <ui:ComboBox x:Name="LogLevelFilter" x:FieldModifier="public" MinWidth="72" Width="96" DockPanel.Dock="Left"
                 VerticalAlignment="Center" SelectionChanged="LogFilter_Changed"/>
@@ -26,7 +43,7 @@
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8" Spacing="2">
       <ui:TextBlock x:Name="LogPageText" x:FieldModifier="public" FontSize="12" Foreground="{DynamicResource Muted}"
                  TextWrapping="Wrap"/>
-      <ui:TextBlock x:Name="LogHintText" x:FieldModifier="public" Text="收录运行中的状态与错误。新记录在底部。"
+      <ui:TextBlock x:Name="LogHintText" x:FieldModifier="public" IsVisible="False" Text="收录运行中的状态与错误。新记录在底部。"
                  FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
     </StackPanel>
     <ui:ListBox x:Name="LogList" x:FieldModifier="public" Classes="logList" Background="{DynamicResource ListBg}" Foreground="{DynamicResource Text}"

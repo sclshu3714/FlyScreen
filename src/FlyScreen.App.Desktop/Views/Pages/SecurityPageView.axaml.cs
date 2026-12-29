@@ -16,6 +16,8 @@ public partial class SecurityPageView : Grid
     }
 
     private FlyScreen.DesktopUi.MainWindow? Host => this.FindAncestorOfType<FlyScreen.DesktopUi.MainWindow>();
+    private void SecurityHelp_Click(object? sender, RoutedEventArgs e)
+        => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(SecurityHelpPopup, SecurityHelpBody, SecurityHintText?.Text, SecuritySyncHintText?.Text);
     private void NewKey_Click(object? sender, RoutedEventArgs e) => Host?.NewKey_Click(sender, e);
     private void SyncKey_Click(object? sender, RoutedEventArgs e) => Host?.SyncKey_Click(sender, e);
 }

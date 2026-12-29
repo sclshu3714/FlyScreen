@@ -37,6 +37,8 @@ public partial class TransferPageView : Grid
         InitializeComponent();
     }
     private MainPage? Host => this.FindMainPage();
+    private async void XferHelp_Clicked(object? sender, EventArgs e)
+        => await PageHintHelp.ShowAsync(Host, XferTitleText?.Text, XferHintText?.Text);
     private void XferToolBarHost_SizeChanged(object? sender, EventArgs e) => Host?.PageBasic.XferToolBarHost_SizeChanged(sender, e);
     private void TransferListHost_SizeChanged(object? sender, EventArgs e) => Host?.PageBasic.TransferListHost_SizeChanged(sender, e);
 

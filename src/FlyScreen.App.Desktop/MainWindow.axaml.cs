@@ -3198,6 +3198,9 @@ public partial class MainWindow : Window
     private void ApplyDevicePageChrome()
     {
         var onHistory = _networkSubPage == "history";
+        // 历史设备没有刷新/过滤：整行工具条收起，列表顶上去填满剩余高度
+        if (PageNetwork?.DeviceToolbarHost != null)
+            PageNetwork.DeviceToolbarHost.IsVisible = !onHistory;
         if (PageNetwork?.RefreshDiscoveryBtn != null)
             PageNetwork.RefreshDiscoveryBtn.IsVisible = !onHistory;
         if (PageNetwork?.DevFilterSeg != null)
@@ -4920,7 +4923,9 @@ public partial class MainWindow : Window
 
         var ws = ToolService.Instance.Workspace;
         var hasTabs = ws.HasOpenTabs;
-        PageTools.ToolsHintText.IsVisible = !hasTabs || ws.IsShowingCatalog;
+        if (PageTools.ToolsHelpBtn != null)
+            PageTools.ToolsHelpBtn.IsVisible = !hasTabs || ws.IsShowingCatalog;
+        PageTools.ToolsHintText.IsVisible = false;
         PageTools.ToolsTitleText.IsVisible = !hasTabs;
 
         if (!_toolsBreadcrumbWired)

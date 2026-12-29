@@ -37,6 +37,8 @@ public partial class ProgramsPageView : Grid
         InitializeComponent();
     }
     private MainPage? Host => this.FindMainPage();
+    private async void ProgHelp_Clicked(object? sender, EventArgs e)
+        => await PageHintHelp.ShowAsync(Host, ProgTitleText?.Text, ProgHintText?.Text);
     private void ProgSelectAll_Changed(object? sender, CheckedChangedEventArgs e) => Host?.LogHost.ProgSelectAll_Changed(sender, e);
     internal void ProgListHost_SizeChanged(object? sender, EventArgs e)
         => ApplyProgListColumns();

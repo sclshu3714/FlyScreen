@@ -18,13 +18,28 @@
         <StackPanel Orientation="Horizontal" Spacing="0" DockPanel.Dock="Left">
           <ui:TextBlock x:Name="ToolsTitleText" x:FieldModifier="public" Text="工具" FontSize="15" FontWeight="SemiBold"
                      VerticalAlignment="Center"/>
+          <ui:Button x:Name="ToolsHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                     Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                     VerticalAlignment="Center" ToolTip.Tip="说明" Click="ToolsHelp_Click">
+            <ui:Button.Icon>
+              <ui:SymbolIcon Symbol="Help" IconSize="14"/>
+            </ui:Button.Icon>
+          </ui:Button>
           <StackPanel x:Name="ToolsWorkspaceNavPanel" x:FieldModifier="public" Orientation="Horizontal" Spacing="0"
                       VerticalAlignment="Center"/>
         </StackPanel>
         <ui:Button x:Name="ToolsImportBtn" x:FieldModifier="public" Content="导入" DockPanel.Dock="Right"
                 Padding="12,4" Click="ToolsImport_Click"/>
       </DockPanel>
-      <ui:TextBlock x:Name="ToolsHintText" x:FieldModifier="public" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+      <ui:TextBlock x:Name="ToolsHintText" x:FieldModifier="public" IsVisible="False" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+      <Popup x:Name="ToolsHelpPopup" x:FieldModifier="public" Placement="Bottom"
+             PlacementTarget="{Binding #ToolsHelpBtn}" IsLightDismissEnabled="True">
+        <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+          <ui:TextBlock x:Name="ToolsHelpBody" x:FieldModifier="public"
+                        Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+        </Border>
+      </Popup>
       <ScrollViewer x:Name="ToolsShortcutHost" x:FieldModifier="public" HorizontalScrollBarVisibility="Auto"
                     VerticalScrollBarVisibility="Disabled"
                     MinHeight="72" HorizontalAlignment="Stretch">

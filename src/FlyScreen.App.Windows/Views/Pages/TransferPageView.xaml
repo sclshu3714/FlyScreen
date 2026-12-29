@@ -14,9 +14,28 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <StackPanel Margin="0,0,0,10">
-            <ui:TextBlock x:Name="XferTitleText" x:FieldModifier="public" Text="传输列表" FontWeight="SemiBold" FontSize="15"/>
-            <ui:TextBlock x:Name="XferHintText" x:FieldModifier="public" Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
-           Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal">
+                <ui:TextBlock x:Name="XferTitleText" x:FieldModifier="public" Text="传输列表" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                <ui:Button x:Name="XferHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                           Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                           VerticalAlignment="Center" ToolTip="说明" Click="XferHelp_Click">
+                    <ui:Button.Icon>
+                        <ui:SymbolIcon Symbol="Help" FontSize="14"/>
+                    </ui:Button.Icon>
+                </ui:Button>
+            </StackPanel>
+            <ui:TextBlock x:Name="XferHintText" x:FieldModifier="public" Visibility="Collapsed"
+                       Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
+                       Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+            <Popup x:Name="XferHelpPopup" x:FieldModifier="public" Placement="Bottom"
+                   PlacementTarget="{Binding ElementName=XferHelpBtn}" StaysOpen="False"
+                   AllowsTransparency="True" PopupAnimation="Fade">
+                <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                        BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+                    <ui:TextBlock x:Name="XferHelpBody" x:FieldModifier="public"
+                                  Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
+            </Popup>
         </StackPanel>
         <!-- 传输操作：库工具条，无底色无边框 -->
         <ui:ToolBar Grid.Row="1" DisplayMode="Auto" Margin="0,0,0,8" HorizontalAlignment="Stretch"

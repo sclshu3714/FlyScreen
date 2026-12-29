@@ -37,6 +37,8 @@ public partial class LayoutPageView : Grid
         InitializeComponent();
     }
     private MainPage? Host => this.FindMainPage();
+    private async void LayoutHelp_Clicked(object? sender, EventArgs e)
+        => await PageHintHelp.ShowAsync(Host, LayoutTitleText?.Text, LayoutHintText?.Text);
     private void LayoutSegOne_Clicked(object? sender, EventArgs e) => Host!.Nav.LayoutSegOne_Clicked(sender, e);
     private void LayoutSegTwo_Clicked(object? sender, EventArgs e) => Host!.Nav.LayoutSegTwo_Clicked(sender, e);
     private void AddPeer_Clicked(object? sender, EventArgs e) => Host?.PageTransfer.AddPeer_Clicked(sender, e);
@@ -211,17 +213,16 @@ public partial class LayoutPageView : Grid
 
     internal void ApplyPageHints(MauiUiMetrics m)
     {
-        var show = m.ShowPageHints;
-        SetHint(Host!.PageBasic.LayoutHintText, show, m.HintFont);
-        SetHint(Host!.PageSecurity.SecurityHintText, show, m.HintFont);
-        SetHint(Host!.PageSecurity.SecuritySyncHintText, show && m.Kind != MauiUiProfileKind.PhoneLandscape, m.HintFont);
-        // 设备管理说明改由标题旁帮助按钮弹出，不再占列表上方高度
+        // 各页说明改由标题旁帮助按钮弹出，不再占列表上方高度
+        SetHint(Host!.PageBasic.LayoutHintText, false, m.HintFont);
+        SetHint(Host!.PageSecurity.SecurityHintText, false, m.HintFont);
+        SetHint(Host!.PageSecurity.SecuritySyncHintText, false, m.HintFont);
         if (Host!.PageNetwork.DiscoveryHintText != null)
             Host!.PageNetwork.DiscoveryHintText.IsVisible = false;
-        SetHint(Host!.PageTransfer.XferHintText, show, m.HintFont);
-        SetHint(Host!.PagePrograms.ProgHintText, show, m.HintFont);
-        SetHint(Host!.PageTools.ToolsHintText, show, m.HintFont);
-        SetHint(Host!.PageLog.LogHintText, show, m.HintFont);
+        SetHint(Host!.PageTransfer.XferHintText, false, m.HintFont);
+        SetHint(Host!.PagePrograms.ProgHintText, false, m.HintFont);
+        SetHint(Host!.PageTools.ToolsHintText, false, m.HintFont);
+        SetHint(Host!.PageLog.LogHintText, false, m.HintFont);
     }
 
     internal static void SetHint(Label? label, bool show, double font)

@@ -15,6 +15,8 @@ public partial class ProgramsPageView : Grid
     {
         InitializeComponent();
     }
+    private void ProgHelp_Click(object sender, RoutedEventArgs e)
+        => FlyScreen.Helpers.PageHintHelp.Show(ProgHelpPopup, ProgHelpBody, ProgHintText?.Text);
     private void ProgAdd_Click(object sender, RoutedEventArgs e) => Host?.ProgAdd_Click(sender, e);
     private void ProgDelete_Click(object sender, RoutedEventArgs e) => Host?.ProgDelete_Click(sender, e);
     private void ProgStart_Click(object sender, RoutedEventArgs e) => Host?.ProgStart_Click(sender, e);

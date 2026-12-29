@@ -16,6 +16,8 @@ public partial class TransferPageView : Grid
     }
 
     private FlyScreen.DesktopUi.MainWindow? Host => this.FindAncestorOfType<FlyScreen.DesktopUi.MainWindow>();
+    private void XferHelp_Click(object? sender, RoutedEventArgs e)
+        => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(XferHelpPopup, XferHelpBody, XferHintText?.Text);
     private void DirectTransfer_Click(object? sender, RoutedEventArgs e) => Host?.DirectTransfer_Click(sender, e);
     private void OpenInbox_Click(object? sender, RoutedEventArgs e) => Host?.OpenInbox_Click(sender, e);
     private void ReceiveClipboardFiles_Click(object? sender, RoutedEventArgs e) => Host?.ReceiveClipboardFiles_Click(sender, e);

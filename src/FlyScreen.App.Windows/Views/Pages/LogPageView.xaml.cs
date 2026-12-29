@@ -15,6 +15,8 @@ public partial class LogPageView : Grid
     {
         InitializeComponent();
     }
+    private void LogHelp_Click(object sender, RoutedEventArgs e)
+        => FlyScreen.Helpers.PageHintHelp.Show(LogHelpPopup, LogHelpBody, LogHintText?.Text);
     private void LogFilter_Changed(object sender, SelectionChangedEventArgs e) => Host?.LogFilter_Changed(sender, e);
     private void LogPrev_Click(object sender, RoutedEventArgs e) => Host?.LogPrev_Click(sender, e);
     private void LogNext_Click(object sender, RoutedEventArgs e) => Host?.LogNext_Click(sender, e);

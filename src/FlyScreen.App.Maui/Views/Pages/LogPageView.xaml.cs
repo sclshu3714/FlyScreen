@@ -26,6 +26,8 @@ public partial class LogPageView : Grid
         InitializeComponent();
     }
     private MainPage? Host => this.FindMainPage();
+    private async void LogHelp_Clicked(object? sender, EventArgs e)
+        => await PageHintHelp.ShowAsync(Host, LogTitleText?.Text, LogHintText?.Text);
     private Task<bool> AskAsync(string title, string message, string accept, string cancel) =>
         Host!.ConfirmAsync(title, message, accept, cancel);
 

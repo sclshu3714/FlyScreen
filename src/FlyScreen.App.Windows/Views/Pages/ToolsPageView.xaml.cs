@@ -15,6 +15,8 @@ public partial class ToolsPageView : Grid
     {
         InitializeComponent();
     }
+    private void ToolsHelp_Click(object sender, RoutedEventArgs e)
+        => FlyScreen.Helpers.PageHintHelp.Show(ToolsHelpPopup, ToolsHelpBody, ToolsHintText?.Text);
     private void ToolsImport_Click(object sender, RoutedEventArgs e) => Host?.ToolsImport_Click(sender, e);
     private void ToolsCatalogHost_SizeChanged(object sender, SizeChangedEventArgs e) => Host?.ToolsCatalogHost_SizeChanged(sender, e);
     private void ToolCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => Host?.ToolCard_MouseLeftButtonDown(sender, e);

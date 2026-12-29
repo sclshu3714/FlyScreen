@@ -113,12 +113,10 @@ public partial class NetworkPageView : Grid
     private void DeleteEndpoint_Click(object? sender, RoutedEventArgs e) => Host?.DeleteEndpoint_Click(sender, e);
     private void RelayNode_Changed(object? sender, RoutedEventArgs e) => Host?.RelayNode_Changed(sender, e);
     private void RefreshDiscovery_Click(object? sender, RoutedEventArgs e) => Host?.RefreshDiscovery_Click(sender, e);
+    private void ConnConfigHelp_Click(object? sender, RoutedEventArgs e)
+        => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(ConnConfigHelpPopup, ConnConfigHelpBody, ConnConfigHintText?.Text);
     private void DiscoveryHelp_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DiscoveryHelpPopup == null || DiscoveryHelpBody == null) return;
-        DiscoveryHelpBody.Text = DiscoveryHintText?.Text ?? "";
-        DiscoveryHelpPopup.IsOpen = true;
-    }
+        => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(DiscoveryHelpPopup, DiscoveryHelpBody, DiscoveryHintText?.Text);
     private void DevFilter_Click(object? sender, RoutedEventArgs e) => Host?.DevFilter_Click(sender, e);
     private void DevicePrimaryAction_Click(object? sender, RoutedEventArgs e) => Host?.DevicePrimaryAction_Click(sender, e);
     private void DeviceSecondaryAction_Click(object? sender, RoutedEventArgs e) => Host?.DeviceSecondaryAction_Click(sender, e);

@@ -42,7 +42,7 @@
                            TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
                     <!-- Auto：图文 → 仅图标 → 更多（窄屏不再裁切「服务」等） -->
-                    <Grid Grid.Row="1" ColumnDefinitions="Auto,1,*" ColumnSpacing="8" HeightRequest="40">
+                    <Grid x:Name="DeviceToolbarHost" x:FieldModifier="public" Grid.Row="1" ColumnDefinitions="Auto,1,*" ColumnSpacing="8" HeightRequest="40">
                         <ui:ToolBar x:Name="DeviceMgmtToolBar" x:FieldModifier="public" HorizontalOptions="Start" Padding="0"
                                 DisplayMode="Auto" BackgroundColor="Transparent" ButtonAppearance="Secondary"
                                 VerticalOptions="Center">

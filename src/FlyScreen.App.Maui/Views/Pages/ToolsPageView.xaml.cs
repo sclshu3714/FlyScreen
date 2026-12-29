@@ -37,6 +37,8 @@ public partial class ToolsPageView : Grid
         InitializeComponent();
     }
     private MainPage? Host => this.FindMainPage();
+    private async void ToolsHelp_Clicked(object? sender, EventArgs e)
+        => await PageHintHelp.ShowAsync(Host, ToolsTitleText?.Text, ToolsHintText?.Text);
     internal async void ToolsImport_Clicked(object? sender, EventArgs e)
     {
         try
@@ -930,7 +932,9 @@ public partial class ToolsPageView : Grid
 
         var ws = ToolService.Instance.Workspace;
         var hasTabs = ws.HasOpenTabs;
-        ToolsHintText.IsVisible = Ui.ShowPageHints && (!hasTabs || ws.IsShowingCatalog);
+        ToolsHintText.IsVisible = false;
+        if (ToolsHelpBtn != null)
+            ToolsHelpBtn.IsVisible = !hasTabs || ws.IsShowingCatalog;
         ToolsTitleText.IsVisible = !hasTabs;
 
         if (!_toolsBreadcrumbWired)

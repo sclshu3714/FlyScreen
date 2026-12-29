@@ -12,7 +12,6 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
@@ -26,15 +25,32 @@
                         <ui:Button x:Name="LayoutSegTwoBtn" x:FieldModifier="public" Content="2×2" Appearance="Secondary"
                                    Padding="14,0" Click="LayoutSegTwo_Click"/>
                     </ui:ButtonGroup>
-                    <ui:TextBlock x:Name="LayoutTitleText" x:FieldModifier="public" Text="电脑布局" FontSize="15" FontWeight="SemiBold"
-               VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:TextBlock x:Name="LayoutTitleText" x:FieldModifier="public" Text="电脑布局" FontSize="15" FontWeight="SemiBold"
+                   VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                        <ui:Button x:Name="LayoutHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                                   Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                                   VerticalAlignment="Center" ToolTip="说明" Click="LayoutHelp_Click">
+                            <ui:Button.Icon>
+                                <ui:SymbolIcon Symbol="Help" FontSize="14"/>
+                            </ui:Button.Icon>
+                        </ui:Button>
+                    </StackPanel>
                 </DockPanel>
-
-                <ui:TextBlock x:Name="LayoutHintText" x:FieldModifier="public" Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"
-             Margin="0,0,0,10"
+                <ui:TextBlock x:Name="LayoutHintText" x:FieldModifier="public" Visibility="Collapsed"
+             TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"
              Text="格子代表真实摆放位置。拖拽互换；添加/移除后点「应用」会同步到已连接电脑。双击对端卡片可移除，之后可从发现再添加。"/>
+                <Popup x:Name="LayoutHelpPopup" x:FieldModifier="public" Placement="Bottom"
+                       PlacementTarget="{Binding ElementName=LayoutHelpBtn}" StaysOpen="False"
+                       AllowsTransparency="True" PopupAnimation="Fade">
+                    <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                            BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+                        <ui:TextBlock x:Name="LayoutHelpBody" x:FieldModifier="public"
+                                      Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+                </Popup>
 
-                <Grid Grid.Row="2">
+                <Grid Grid.Row="1">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>

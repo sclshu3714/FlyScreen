@@ -21,9 +21,21 @@
 
         <Border Style="{StaticResource Card}">
             <!-- 标题 / 提示 / 工具栏 / 卡片矩阵（工具栏在卡片上方，横屏不挤压） -->
-            <Grid x:Name="LayoutRootGrid" x:FieldModifier="public" RowDefinitions="Auto,Auto,Auto,*">
+            <Grid x:Name="LayoutRootGrid" x:FieldModifier="public" RowDefinitions="Auto,Auto,*">
                 <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
-                    <ui:TextBlock x:Name="LayoutTitleText" x:FieldModifier="public" Text="电脑布局" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
+                    <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
+                        <ui:TextBlock x:Name="LayoutTitleText" x:FieldModifier="public" Text="电脑布局" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
+                        <ui:Button x:Name="LayoutHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                                   WidthRequest="28" HeightRequest="28" MinimumWidthRequest="0" Padding="0"
+                                   VerticalOptions="Center" Clicked="LayoutHelp_Clicked">
+                            <ui:Button.Icon>
+                                <ui:SymbolIcon Symbol="Help" IconSize="14" />
+                            </ui:Button.Icon>
+                        </ui:Button>
+                    </HorizontalStackLayout>
+                    <ui:TextBlock x:Name="LayoutHintText" x:FieldModifier="public" IsVisible="False"
+                       Text="格子代表真实摆放位置。按住卡片拖到另一格可互换；添加/移除后点「应用」同步。双击对端卡片可移除。"
+                       TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                     <!-- 布局模式：库按钮组（1×4 / 2×2 二选一） -->
                     <ui:ButtonGroup x:Name="LayoutSeg" x:FieldModifier="public" Grid.Column="1" Orientation="Horizontal" Spacing="8"
                                 VerticalOptions="Center">
@@ -35,12 +47,8 @@
                         </ui:ButtonGroup.Items>
                     </ui:ButtonGroup>
                 </Grid>
-                <ui:TextBlock x:Name="LayoutHintText" x:FieldModifier="public" Grid.Row="1" Margin="0,0,0,8"
-                   Text="格子代表真实摆放位置。按住卡片拖到另一格可互换；添加/移除后点「应用」同步。双击对端卡片可移除。"
-                   TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
-
                 <!-- 布局操作：库工具条，置于矩阵上方左侧 -->
-                <Grid x:Name="LayoutActions" x:FieldModifier="public" Grid.Row="2" Margin="0,0,0,10">
+                <Grid x:Name="LayoutActions" x:FieldModifier="public" Grid.Row="1" Margin="0,0,0,10">
                     <ui:ToolBar Grid.Row="2" x:Name="LayoutActionsBar" x:FieldModifier="public" HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
                             DisplayMode="Auto" BackgroundColor="Transparent">
                         <ui:ToolBarItem x:Name="AddMachineBtn" x:FieldModifier="public" Header="添加" Clicked="AddPeer_Clicked">
@@ -68,7 +76,7 @@
                     </ui:ToolBar>
                 </Grid>
 
-                <Border x:Name="MatrixBorder" x:FieldModifier="public" Grid.Row="3" BackgroundColor="{DynamicResource MatrixBg}" Stroke="{DynamicResource Line}"
+                <Border x:Name="MatrixBorder" x:FieldModifier="public" Grid.Row="2" BackgroundColor="{DynamicResource MatrixBg}" Stroke="{DynamicResource Line}"
                     StrokeThickness="1" StrokeShape="RoundRectangle 10" Padding="4">
                     <Grid x:Name="MachineMatrix" x:FieldModifier="public" />
                 </Border>

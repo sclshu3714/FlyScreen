@@ -18,11 +18,18 @@
     <!-- 只做布局与绑定：文案、命令、集合全部来自 ConnectionConfigViewModel -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
 
-        <VerticalStackLayout Spacing="4">
-            <ui:TextBlock Text="{Binding Title}" FontSize="15" FontAttributes="Bold" />
-            <ui:TextBlock Text="{Binding Hint}" TextColor="{DynamicResource Muted}" FontSize="12"
-                          LineBreakMode="WordWrap" />
-        </VerticalStackLayout>
+        <HorizontalStackLayout Spacing="6">
+            <ui:TextBlock Text="{Binding Title}" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
+            <ui:Button x:Name="ConnConfigHelpBtn" Appearance="Transparent"
+                       WidthRequest="28" HeightRequest="28" MinimumWidthRequest="0" Padding="0"
+                       VerticalOptions="Center" Clicked="ConnConfigHelp_Clicked">
+                <ui:Button.Icon>
+                    <ui:SymbolIcon Symbol="Help" IconSize="14" />
+                </ui:Button.Icon>
+            </ui:Button>
+            <ui:TextBlock x:Name="ConnConfigHintText" Text="{Binding Hint}" IsVisible="False"
+                          TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+        </HorizontalStackLayout>
 
         <!-- 列表上方工具条：「添加」与「作为中继节点」（本机级开关，与是否配了服务/远程无关） -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="12">

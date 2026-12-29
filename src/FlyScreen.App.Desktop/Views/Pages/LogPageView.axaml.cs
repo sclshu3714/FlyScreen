@@ -16,6 +16,8 @@ public partial class LogPageView : Grid
     }
 
     private FlyScreen.DesktopUi.MainWindow? Host => this.FindAncestorOfType<FlyScreen.DesktopUi.MainWindow>();
+    private void LogHelp_Click(object? sender, RoutedEventArgs e)
+        => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(LogHelpPopup, LogHelpBody, LogHintText?.Text);
     private void LogFilter_Changed(object? sender, SelectionChangedEventArgs e) => Host?.LogFilter_Changed(sender, e);
     private void LogList_KeyDown(object? sender, KeyEventArgs e) => Host?.LogList_KeyDown(sender, e);
 }

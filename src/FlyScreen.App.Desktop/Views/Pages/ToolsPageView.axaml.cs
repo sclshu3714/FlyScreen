@@ -16,6 +16,8 @@ public partial class ToolsPageView : Grid
     }
 
     private FlyScreen.DesktopUi.MainWindow? Host => this.FindAncestorOfType<FlyScreen.DesktopUi.MainWindow>();
+    private void ToolsHelp_Click(object? sender, RoutedEventArgs e)
+        => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(ToolsHelpPopup, ToolsHelpBody, ToolsHintText?.Text);
     private void ToolsImport_Click(object? sender, RoutedEventArgs e) => Host?.ToolsImport_Click(sender, e);
     private void ToolsCatalogHost_SizeChanged(object? sender, SizeChangedEventArgs e) => Host?.ToolsCatalogHost_SizeChanged(sender, e);
     private void ToolCard_PointerPressed(object? sender, PointerPressedEventArgs e) => Host?.ToolCard_PointerPressed(sender, e);

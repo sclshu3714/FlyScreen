@@ -713,7 +713,7 @@ public partial class NetworkPageView : Grid
     {
         var title = Host!.PageNetwork.DiscoveryTitleText?.Text ?? Loc.T("Net.DeviceMgmtTitle");
         var hint = Host!.PageNetwork.DiscoveryHintText?.Text ?? Loc.T("Net.DeviceMgmtHint");
-        await Host!.ShowAlertAsync(title, hint, "确定");
+        await PageHintHelp.ShowAsync(Host, title, hint);
     }
 
     internal async void RefreshDiscovery_Clicked(object? sender, EventArgs e)
@@ -837,6 +837,13 @@ public partial class NetworkPageView : Grid
     internal void ApplyDevicePageChrome()
     {
         var onHistory = Host!._networkSubPage == "history";
+        // 历史设备没有刷新/过滤：整行工具条收起，列表顶上去填满剩余高度
+        if (Host!.PageNetwork.DeviceToolbarHost != null)
+        {
+            Host!.PageNetwork.DeviceToolbarHost.IsVisible = !onHistory;
+            // 历史页连 40 高工具条行一起收掉，避免空行把列表顶下去
+            Host!.PageNetwork.DeviceToolbarHost.HeightRequest = onHistory ? 0 : 40;
+        }
         if (Host!.PageNetwork.DeviceMgmtToolBar != null)
             Host!.PageNetwork.DeviceMgmtToolBar.IsVisible = !onHistory;
         if (Host!.PageNetwork.RefreshDiscoveryBtn != null)

@@ -16,10 +16,27 @@
   <Border x:Name="PanelConnConfig" x:FieldModifier="public" Classes="card">
     <Grid RowDefinitions="Auto,Auto,*,Auto">
       <StackPanel Margin="0,0,0,8">
-        <ui:TextBlock x:Name="ConnConfigTitleText" x:FieldModifier="public" Text="连接配置" FontWeight="SemiBold" FontSize="15"/>
-        <ui:TextBlock x:Name="ConnConfigHintText" x:FieldModifier="public"
+        <StackPanel Orientation="Horizontal">
+          <ui:TextBlock x:Name="ConnConfigTitleText" x:FieldModifier="public" Text="连接配置" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+          <ui:Button x:Name="ConnConfigHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                     Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                     VerticalAlignment="Center" ToolTip.Tip="说明" Click="ConnConfigHelp_Click">
+            <ui:Button.Icon>
+              <ui:SymbolIcon Symbol="Help" IconSize="14"/>
+            </ui:Button.Icon>
+          </ui:Button>
+        </StackPanel>
+        <ui:TextBlock x:Name="ConnConfigHintText" x:FieldModifier="public" IsVisible="False"
                    Text="本机网卡用于局域网；可添加远程设备或服务地址。"
-                   Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                   Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+        <Popup x:Name="ConnConfigHelpPopup" x:FieldModifier="public" Placement="Bottom"
+               PlacementTarget="{Binding #ConnConfigHelpBtn}" IsLightDismissEnabled="True">
+          <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                  BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+            <ui:TextBlock x:Name="ConnConfigHelpBody" x:FieldModifier="public"
+                          Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+          </Border>
+        </Popup>
       </StackPanel>
       <!-- 列表上方工具条：「添加」与「作为中继节点」本机级开关 -->
       <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,0,0,8">
@@ -175,7 +192,7 @@
           </Border>
         </Popup>
       </StackPanel>
-      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" VerticalAlignment="Center">
+      <StackPanel x:Name="DeviceToolbarHost" x:FieldModifier="public" Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" VerticalAlignment="Center">
         <ui:Button x:Name="RefreshDiscoveryBtn" x:FieldModifier="public" Content="刷新发现" Appearance="Secondary" Padding="12,0" Height="28"
                 VerticalAlignment="Center" Click="RefreshDiscovery_Click"
                 ToolTip.Tip="刷新发现">

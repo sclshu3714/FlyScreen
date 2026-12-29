@@ -13,22 +13,37 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <DockPanel Margin="0,0,0,4" LastChildFill="False">
+                <DockPanel Margin="0,0,0,8" LastChildFill="False">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" DockPanel.Dock="Left">
                         <ui:TextBlock x:Name="ToolsTitleText" x:FieldModifier="public" Text="工具" FontSize="15" FontWeight="SemiBold"
                                    VerticalAlignment="Center"/>
+                        <ui:Button x:Name="ToolsHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                                   Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                                   VerticalAlignment="Center" ToolTip="说明" Click="ToolsHelp_Click">
+                            <ui:Button.Icon>
+                                <ui:SymbolIcon Symbol="Help" FontSize="14"/>
+                            </ui:Button.Icon>
+                        </ui:Button>
                         <StackPanel x:Name="ToolsWorkspaceNavPanel" x:FieldModifier="public" Orientation="Horizontal"
                                     VerticalAlignment="Center" Margin="0,0,0,0"/>
                     </StackPanel>
                     <ui:Button x:Name="ToolsImportBtn" x:FieldModifier="public" Content="导入" DockPanel.Dock="Right"
                             Padding="12,4" Margin="8,0,0,0" Click="ToolsImport_Click"/>
                 </DockPanel>
-                <ui:TextBlock x:Name="ToolsHintText" x:FieldModifier="public" Grid.Row="1" TextWrapping="Wrap"
-                           Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,10"/>
-                <ScrollViewer x:Name="ToolsShortcutHost" x:FieldModifier="public" Grid.Row="2" Margin="0,0,0,12" MinHeight="72"
+                <ui:TextBlock x:Name="ToolsHintText" x:FieldModifier="public" Visibility="Collapsed" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Muted}" FontSize="12"/>
+                <Popup x:Name="ToolsHelpPopup" x:FieldModifier="public" Placement="Bottom"
+                       PlacementTarget="{Binding ElementName=ToolsHelpBtn}" StaysOpen="False"
+                       AllowsTransparency="True" PopupAnimation="Fade">
+                    <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                            BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+                        <ui:TextBlock x:Name="ToolsHelpBody" x:FieldModifier="public"
+                                      Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+                </Popup>
+                <ScrollViewer x:Name="ToolsShortcutHost" x:FieldModifier="public" Grid.Row="1" Margin="0,0,0,12" MinHeight="72"
                               HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Disabled"
                               HorizontalAlignment="Stretch">
@@ -36,7 +51,7 @@
                                 HorizontalAlignment="Left"/>
                 </ScrollViewer>
                 <!-- 目录与工作区同格叠放，工作区必须能撑满 * 行 -->
-                <Grid Grid.Row="3">
+                <Grid Grid.Row="2">
                     <ScrollViewer x:Name="ToolsCatalogHost" x:FieldModifier="public" VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   SizeChanged="ToolsCatalogHost_SizeChanged">

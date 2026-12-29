@@ -16,6 +16,8 @@ public partial class LayoutPageView : Grid
     }
 
     private FlyScreen.DesktopUi.MainWindow? Host => this.FindAncestorOfType<FlyScreen.DesktopUi.MainWindow>();
+    private void LayoutHelp_Click(object? sender, RoutedEventArgs e)
+        => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(LayoutHelpPopup, LayoutHelpBody, LayoutHintText?.Text);
     private void LayoutSegOne_Click(object? sender, RoutedEventArgs e) => Host?.LayoutSegOne_Click(sender, e);
     private void LayoutSegTwo_Click(object? sender, RoutedEventArgs e) => Host?.LayoutSegTwo_Click(sender, e);
     private void AddMachine_Click(object? sender, RoutedEventArgs e) => Host?.AddMachine_Click(sender, e);

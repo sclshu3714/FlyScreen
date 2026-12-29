@@ -19,11 +19,19 @@
         <converters:IconCodeToGeometryConverter x:Key="IconCodeToGeometry" />
     </Grid.Resources>
 
-        <VerticalStackLayout Spacing="4">
-            <ui:TextBlock x:Name="XferTitleText" x:FieldModifier="public" Text="传输列表" FontSize="15" FontAttributes="Bold" />
-            <ui:TextBlock x:Name="XferHintText" x:FieldModifier="public" Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
-     TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
-        </VerticalStackLayout>
+        <HorizontalStackLayout Spacing="6">
+            <ui:TextBlock x:Name="XferTitleText" x:FieldModifier="public" Text="传输列表" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
+            <ui:Button x:Name="XferHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                       WidthRequest="28" HeightRequest="28" MinimumWidthRequest="0" Padding="0"
+                       VerticalOptions="Center" Clicked="XferHelp_Clicked">
+                <ui:Button.Icon>
+                    <ui:SymbolIcon Symbol="Help" IconSize="14" />
+                </ui:Button.Icon>
+            </ui:Button>
+            <ui:TextBlock x:Name="XferHintText" x:FieldModifier="public" IsVisible="False"
+                       Text="剪贴板粘贴：仅传到粘贴机。直接传输：推送到指定电脑的指定目录。清除只删接收缓存。"
+                       TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
+        </HorizontalStackLayout>
         <!-- 传输操作：库工具条，无底色无边框 -->
         <ui:ToolBar Grid.Row="1" x:Name="XferToolBarHost" x:FieldModifier="public" HorizontalOptions="Fill" Padding="0"
                 MinimumHeightRequest="0" BackgroundColor="Transparent"

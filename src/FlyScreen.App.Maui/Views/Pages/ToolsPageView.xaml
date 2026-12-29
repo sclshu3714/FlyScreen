@@ -20,13 +20,20 @@
     </Grid.Resources>
 
         <Border Style="{StaticResource Card}" Padding="16">
-            <Grid RowDefinitions="Auto,Auto,Auto,*">
+            <Grid RowDefinitions="Auto,Auto,*">
                 <!-- 分列：避免与「导入」叠同一格时 PiP 缩窗后左侧量成 0 宽，面包屑消失 -->
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <HorizontalStackLayout Spacing="0" VerticalOptions="Center"
                                        HorizontalOptions="Fill">
                         <ui:TextBlock x:Name="ToolsTitleText" x:FieldModifier="public" Text="工具" FontSize="15" FontAttributes="Bold"
                            VerticalOptions="Center" />
+                        <ui:Button x:Name="ToolsHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                                   WidthRequest="28" HeightRequest="28" MinimumWidthRequest="0" Padding="0" Margin="6,0,0,0"
+                                   VerticalOptions="Center" Clicked="ToolsHelp_Clicked">
+                            <ui:Button.Icon>
+                                <ui:SymbolIcon Symbol="Help" IconSize="14" />
+                            </ui:Button.Icon>
+                        </ui:Button>
                         <HorizontalStackLayout x:Name="ToolsWorkspaceNavPanel" x:FieldModifier="public" Spacing="0"
                                            VerticalOptions="Center"
                                            HorizontalOptions="Fill" />
@@ -35,18 +42,16 @@
                         VerticalOptions="Center"
                         Padding="12,4" Clicked="ToolsImport_Clicked" />
                 </Grid>
-                <VerticalStackLayout Grid.Row="1" Spacing="8" Margin="0,4,0,8">
-                    <ui:TextBlock x:Name="ToolsHintText" x:FieldModifier="public"
-                       TextColor="{DynamicResource Muted}" FontSize="12" />
-                </VerticalStackLayout>
-                <ScrollView x:Name="ToolsShortcutHost" x:FieldModifier="public" Grid.Row="2" Orientation="Horizontal"
+                <ui:TextBlock x:Name="ToolsHintText" x:FieldModifier="public" IsVisible="False"
+                   TextColor="{DynamicResource Muted}" FontSize="12" />
+                <ScrollView x:Name="ToolsShortcutHost" x:FieldModifier="public" Grid.Row="1" Orientation="Horizontal"
                         Margin="0,0,0,12"
                         MinimumHeightRequest="72" HorizontalScrollBarVisibility="Default"
                         VerticalScrollBarVisibility="Never">
                     <HorizontalStackLayout x:Name="ToolsShortcutBar" x:FieldModifier="public" Spacing="10"
                                        HorizontalOptions="Start" />
                 </ScrollView>
-                <Grid Grid.Row="3">
+                <Grid Grid.Row="2">
                     <ScrollView x:Name="ToolsScroll" x:FieldModifier="public"
                             VerticalScrollBarVisibility="Default"
                             HorizontalScrollBarVisibility="Never">

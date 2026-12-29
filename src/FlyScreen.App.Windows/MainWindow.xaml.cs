@@ -3302,6 +3302,9 @@ internal async void ProgRowShare_Click(object sender, RoutedEventArgs e)
     private void ApplyDevicePageChrome()
     {
         var onHistory = _networkSubPage == "history";
+        // 历史设备没有刷新/过滤：整行工具条收起，列表顶上去填满剩余高度
+        if (PageNetwork?.DeviceToolbarHost != null)
+            PageNetwork.DeviceToolbarHost.Visibility = onHistory ? Visibility.Collapsed : Visibility.Visible;
         if (PageNetwork?.RefreshDiscoveryBtn != null)
             PageNetwork.RefreshDiscoveryBtn.Visibility = onHistory ? Visibility.Collapsed : Visibility.Visible;
         if (PageNetwork?.DevFilterSeg != null)
@@ -4988,7 +4991,9 @@ internal void ToolsCatalogHost_SizeChanged(object sender, SizeChangedEventArgs e
 
         var ws = ToolService.Instance.Workspace;
         var hasTabs = ws.HasOpenTabs;
-        PageTools.ToolsHintText.Visibility = hasTabs && !ws.IsShowingCatalog ? Visibility.Collapsed : Visibility.Visible;
+        if (PageTools.ToolsHelpBtn != null)
+            PageTools.ToolsHelpBtn.Visibility = hasTabs && !ws.IsShowingCatalog ? Visibility.Collapsed : Visibility.Visible;
+        PageTools.ToolsHintText.Visibility = Visibility.Collapsed;
         PageTools.ToolsTitleText.Visibility = hasTabs ? Visibility.Collapsed : Visibility.Visible;
 
         if (!_toolsBreadcrumbWired)

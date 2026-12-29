@@ -16,8 +16,26 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <ui:TextBlock x:Name="LogTitleText" x:FieldModifier="public" Text="日志" FontSize="15" FontWeight="SemiBold"
-                           VerticalAlignment="Center" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <ui:TextBlock x:Name="LogTitleText" x:FieldModifier="public" Text="日志" FontSize="15" FontWeight="SemiBold"
+                               VerticalAlignment="Center"/>
+                    <ui:Button x:Name="LogHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                               Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                               VerticalAlignment="Center" ToolTip="说明" Click="LogHelp_Click">
+                        <ui:Button.Icon>
+                            <ui:SymbolIcon Symbol="Help" FontSize="14"/>
+                        </ui:Button.Icon>
+                    </ui:Button>
+                </StackPanel>
+                <Popup x:Name="LogHelpPopup" x:FieldModifier="public" Placement="Bottom"
+                       PlacementTarget="{Binding ElementName=LogHelpBtn}" StaysOpen="False"
+                       AllowsTransparency="True" PopupAnimation="Fade">
+                    <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                            BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+                        <ui:TextBlock x:Name="LogHelpBody" x:FieldModifier="public"
+                                      Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+                </Popup>
                 <Grid x:Name="LogToolBarHost" x:FieldModifier="public" Grid.Row="1" Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -77,7 +95,8 @@
                 <StackPanel Grid.Row="2" Margin="0,0,0,8">
                     <ui:TextBlock x:Name="LogPageText" x:FieldModifier="public" FontSize="12" TextWrapping="Wrap"
                                Foreground="{DynamicResource Muted}" Margin="0,0,0,2"/>
-                    <ui:TextBlock x:Name="LogHintText" x:FieldModifier="public" Text="收录运行中的状态与错误。新记录在底部。"
+                    <ui:TextBlock x:Name="LogHintText" x:FieldModifier="public" Visibility="Collapsed"
+                               Text="收录运行中的状态与错误。新记录在底部。"
                                FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                 </StackPanel>
                 <ui:ListBox x:Name="LogList" x:FieldModifier="public" Grid.Row="3" BorderThickness="0"

@@ -14,9 +14,26 @@
 <Border Classes="card" Padding="16">
   <DockPanel>
     <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
-      <ui:TextBlock x:Name="ProgTitleText" x:FieldModifier="public" Text="程序" FontSize="15" FontWeight="SemiBold"/>
-      <ui:TextBlock x:Name="ProgHintText" x:FieldModifier="public" Text="管理可单文件运行的脚本与程序。"
+      <StackPanel Orientation="Horizontal">
+        <ui:TextBlock x:Name="ProgTitleText" x:FieldModifier="public" Text="程序" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <ui:Button x:Name="ProgHelpBtn" x:FieldModifier="public" Appearance="Transparent"
+                   Width="28" Height="28" MinWidth="0" Padding="0" Margin="6,0,0,0"
+                   VerticalAlignment="Center" ToolTip.Tip="说明" Click="ProgHelp_Click">
+          <ui:Button.Icon>
+            <ui:SymbolIcon Symbol="Help" IconSize="14"/>
+          </ui:Button.Icon>
+        </ui:Button>
+      </StackPanel>
+      <ui:TextBlock x:Name="ProgHintText" x:FieldModifier="public" IsVisible="False" Text="管理可单文件运行的脚本与程序。"
                  Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+      <Popup x:Name="ProgHelpPopup" x:FieldModifier="public" Placement="Bottom"
+             PlacementTarget="{Binding #ProgHelpBtn}" IsLightDismissEnabled="True">
+        <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}"
+                BorderThickness="1" CornerRadius="8" Padding="12" MaxWidth="420" Margin="0,6,0,0">
+          <ui:TextBlock x:Name="ProgHelpBody" x:FieldModifier="public"
+                        Foreground="{DynamicResource Text}" FontSize="12" TextWrapping="Wrap"/>
+        </Border>
+      </Popup>
       <ui:ToolBar x:Name="ProgToolBar" x:FieldModifier="public" DisplayMode="Auto" HorizontalAlignment="Stretch"
                   Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
                   Margin="0,0,0,6"/>

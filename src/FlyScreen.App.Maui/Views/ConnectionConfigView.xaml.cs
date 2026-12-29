@@ -1,5 +1,6 @@
 using FlyScreen.AppMaui.Helpers;
 using FlyScreen.AppMaui.Presentation.Network;
+using FlyScreen.Helpers.Localization;
 using FlyScreen.Ui.Icons;
 
 namespace FlyScreen.AppMaui.Views;
@@ -15,6 +16,13 @@ public partial class ConnectionConfigView : ContentView
         InitializeComponent();
         // 「添加」是工具条按钮（控件库 Button），软底外观用强调色图标
         AddEndpointBtn.Icon = MauiAppIcons.CreateThemedIcon(IconCodes.Add, "Blue", 16);
+    }
+
+    async void ConnConfigHelp_Clicked(object? sender, EventArgs e)
+    {
+        var title = ViewModel?.Title ?? Loc.T("Net.ConnConfigTitle");
+        var hint = ViewModel?.Hint ?? Loc.T("Net.ConnConfigHint");
+        await PageHintHelp.ShowAsync(this.FindMainPage(), title, hint);
     }
 
     public ConnectionConfigViewModel? ViewModel => BindingContext as ConnectionConfigViewModel;
