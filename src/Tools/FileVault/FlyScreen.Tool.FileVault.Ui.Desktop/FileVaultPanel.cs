@@ -1597,14 +1597,7 @@ public sealed class FileVaultPanel : UserControl
     private async Task Alert(string message)
     {
         if (VisualRoot is not Window wnd) return;
-        var win = new Window
-        {
-            Title = Loc.T("Tool.FileVault.Name"),
-            Width = 360,
-            Height = 140,
-            Content = new TextBlock { Text = message, Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap }
-        };
-        await win.ShowDialog(wnd);
+        await FileVaultDialogs.AlertAsync(wnd, message);
     }
 
     private static string FormatSize(long size)

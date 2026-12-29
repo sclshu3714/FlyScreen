@@ -32,10 +32,7 @@ public sealed class FileVaultMauiUiContributor : IToolUiContributor
                 var page = _vaultWindow?.Page
                            ?? Application.Current?.Windows.FirstOrDefault()?.Page;
                 if (page != null)
-                    await page.DisplayAlertAsync(
-                        Loc.T("Tool.FileVault.Name"),
-                        arg as string ?? "",
-                        Loc.T("Tool.FileVault.Ok"));
+                    await FileVaultMauiDialogs.AlertAsync(page, arg as string ?? "");
             });
             return null;
         });
@@ -150,10 +147,8 @@ public sealed class FileVaultMauiUiContributor : IToolUiContributor
             try
             {
                 var hostPage = Application.Current?.Windows.FirstOrDefault()?.Page;
-                _ = hostPage?.DisplayAlertAsync(
-                    Loc.T("Tool.FileVault.Name"),
-                    ex.Message,
-                    Loc.T("Tool.FileVault.Ok"));
+                if (hostPage != null)
+                    _ = FileVaultMauiDialogs.AlertAsync(hostPage, ex.Message);
             }
             catch { /* ignore */ }
         }

@@ -20,6 +20,11 @@ public partial class NetworkPageView : Grid
     {
         InitializeComponent();
         Loaded += (_, _) => SyncDeviceListColumns();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) SyncDeviceListColumns();
+        };
+        SizeChanged += (_, _) => SyncDeviceListColumns();
     }
 
     /// <summary>类型列按当前表头与通道标签实测，表头与各行共用同一宽度。</summary>
@@ -27,11 +32,22 @@ public partial class NetworkPageView : Grid
     {
         if (_syncingDeviceColumns) return;
         _syncingDeviceColumns = true;
+        try
+        {
+            ApplyMeasuredKindWidth();
+        }
+        finally
+        {
+            _syncingDeviceColumns = false;
+        }
+
         Dispatcher.BeginInvoke(() =>
         {
+            if (_syncingDeviceColumns) return;
+            _syncingDeviceColumns = true;
             try
             {
-                ApplyDeviceKindColumnWidth(MeasureDeviceKindColumnWidth());
+                ApplyMeasuredKindWidth();
                 if (DeviceInventoryList?.Items.Count > 0
                     && VisualTreeHelper.GetChildrenCount(DeviceInventoryList) == 0)
                 {
@@ -44,6 +60,9 @@ public partial class NetworkPageView : Grid
             }
         }, DispatcherPriority.Loaded);
     }
+
+    void ApplyMeasuredKindWidth()
+        => ApplyDeviceKindColumnWidth(MeasureDeviceKindColumnWidth());
 
     double MeasureDeviceKindColumnWidth()
     {

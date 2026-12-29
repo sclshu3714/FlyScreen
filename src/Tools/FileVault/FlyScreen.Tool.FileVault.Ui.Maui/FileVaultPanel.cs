@@ -956,20 +956,14 @@ public sealed class FileVaultPanel : ContentView
         if (_service == null) return;
         var page = GetPage();
         if (page == null) return;
-        var key = await page.DisplayPromptAsync(
-            Loc.T("Tool.FileVault.RecoveryPrompt"),
-            Loc.T("Tool.FileVault.RecoveryPrompt"),
-            Loc.T("Tool.FileVault.Ok"),
-            Loc.T("Tool.FileVault.Cancel"));
+        var key = await FileVaultMauiDialogs.PromptTextAsync(
+            page, Loc.T("Tool.FileVault.RecoveryPrompt"), Loc.T("Tool.FileVault.RecoveryPrompt"));
         if (string.IsNullOrWhiteSpace(key)) return;
         await _service.UnlockWithRecoveryAsync(key);
         if (_service.NeedsDeviceRebind)
         {
-            var pwd = await page.DisplayPromptAsync(
-                Loc.T("Tool.FileVault.RebindTitle"),
-                Loc.T("Tool.FileVault.RebindHint"),
-                Loc.T("Tool.FileVault.Ok"),
-                Loc.T("Tool.FileVault.Cancel"));
+            var pwd = await FileVaultMauiDialogs.PromptPasswordAsync(
+                page, Loc.T("Tool.FileVault.RebindTitle"), Loc.T("Tool.FileVault.RebindHint"));
             if (string.IsNullOrEmpty(pwd) || !VaultPasswordPolicy.IsAcceptable(pwd))
             {
                 await _service.LockAsync();
@@ -1017,8 +1011,8 @@ public sealed class FileVaultPanel : ContentView
         if (_service == null) return;
         var page = GetPage();
         if (page == null) return;
-        var text = await page.DisplayPromptAsync(Loc.T("Tool.FileVault.IdleLock"), "",
-            initialValue: _service.Settings.IdleLockMinutes.ToString(), keyboard: Keyboard.Numeric);
+        var text = await FileVaultMauiDialogs.PromptTextAsync(
+            page, Loc.T("Tool.FileVault.IdleLock"), initial: _service.Settings.IdleLockMinutes.ToString());
         if (text == null) return;
         if (!int.TryParse(text.Trim(), out var minutes)) minutes = 10;
         _service.UpdateSettings(s => s.IdleLockMinutes = Math.Clamp(minutes, 0, 24 * 60));
@@ -1087,7 +1081,7 @@ public sealed class FileVaultPanel : ContentView
         if (_service == null || CurrentRow is not EntryRow row || row.IsHeader) return;
         var page = GetPage();
         if (page == null) return;
-        var name = await page.DisplayPromptAsync(Loc.T("Tool.FileVault.Rename"), "", initialValue: row.Name);
+        var name = await FileVaultMauiDialogs.PromptTextAsync(page, Loc.T("Tool.FileVault.Rename"), initial: row.Name);
         if (string.IsNullOrWhiteSpace(name)) return;
         await _service.RenameAsync(row.Id, name.Trim());
         Refresh();
@@ -1139,7 +1133,7 @@ public sealed class FileVaultPanel : ContentView
         if (_service == null) return;
         var page = GetPage();
         if (page == null) return;
-        var name = await page.DisplayPromptAsync(Loc.T("Tool.FileVault.NewFolder"), "");
+        var name = await FileVaultMauiDialogs.PromptTextAsync(page, Loc.T("Tool.FileVault.NewFolder"));
         if (string.IsNullOrWhiteSpace(name)) return;
         await _service.NewFolderAsync(name);
         Refresh();
@@ -1184,7 +1178,7 @@ public sealed class FileVaultPanel : ContentView
     {
         var page = GetPage();
         if (page != null)
-            await page.DisplayAlertAsync(Loc.T("Tool.FileVault.Name"), message, Loc.T("Tool.FileVault.Ok"));
+            await FileVaultMauiDialogs.AlertAsync(page, message);
     }
 
     private static string FormatSize(long size)

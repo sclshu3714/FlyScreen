@@ -2,14 +2,15 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
+using FlyScreen.Ui.Controls;
 using FlyScreen.Uninstaller.Services;
 using Microsoft.Win32;
 
+using TextBlock = FlyScreen.Ui.Controls.TextBlock;
+
 namespace FlyScreen.Uninstaller;
 
-public partial class ModifyWindow : Window
+public partial class ModifyWindow : FlyWindow
 {
     private readonly UninstallContext _ctx;
     private readonly ModifyUpdateService _updater = new();
@@ -20,25 +21,15 @@ public partial class ModifyWindow : Window
     {
         InitializeComponent();
         _ctx = ctx;
-        Title = $"修改 {_ctx.ProductName}";
-        TitleRun.Text = $"修改 {_ctx.ProductName}";
-        VersionRun.Text = string.IsNullOrWhiteSpace(_ctx.Version) ? "" : $"v{_ctx.Version}";
+        var version = string.IsNullOrWhiteSpace(_ctx.Version) ? "" : $"  v{_ctx.Version}";
+        Title = $"修改 {_ctx.ProductName}{version}";
         PathText.Text = string.IsNullOrWhiteSpace(_ctx.InstallDir) ? "—" : _ctx.InstallDir;
     }
 
-    private void Window_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void SetStatus(string text, string brushKey)
     {
-        if (e.ChangedButton != MouseButton.Left) return;
-        if (e.OriginalSource is DependencyObject d)
-        {
-            while (d != null)
-            {
-                if (d is Button or RadioButton)
-                    return;
-                d = VisualTreeHelper.GetParent(d);
-            }
-        }
-        try { DragMove(); } catch { /* ignore */ }
+        StatusText.Text = text;
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e)
@@ -73,8 +64,7 @@ public partial class ModifyWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "无效目录：" + ex.Message;
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
+            SetStatus("无效目录：" + ex.Message, "DangerBrush");
             return;
         }
 
@@ -83,38 +73,32 @@ public partial class ModifyWindow : Window
                 Path.GetFullPath(_ctx.InstallDir).TrimEnd('\\', '/'),
                 StringComparison.OrdinalIgnoreCase))
         {
-            StatusText.Text = "所选目录与当前安装位置相同。";
-            StatusText.Foreground = (Brush)FindResource("MutedBrush");
+            SetStatus("所选目录与当前安装位置相同。", "TextSecondaryBrush");
             return;
         }
 
         if (Directory.Exists(dest)
             && Directory.EnumerateFileSystemEntries(dest).Any())
         {
-            var overwrite = MessageBox.Show(this,
-                $"目标目录非空：\n{dest}\n\n将复制并覆盖同名文件，是否继续？",
-                "更改安装路径",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (overwrite != MessageBoxResult.Yes) return;
+            if (!UninstallPrompt.Confirm(this,
+                    $"目标目录非空：\n{dest}\n\n将复制并覆盖同名文件，是否继续？",
+                    "更改安装路径"))
+                return;
         }
         else
         {
-            var go = MessageBox.Show(this,
-                $"将把 {_ctx.ProductName} 从：\n{_ctx.InstallDir}\n\n迁移到：\n{dest}\n\n" +
-                "会更新「应用和功能」卸载信息、桌面/开始菜单快捷方式及任务栏钉住项。\n" +
-                "个人配置（%AppData%）不会移动。是否继续？",
-                "更改安装路径",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (go != MessageBoxResult.Yes) return;
+            if (!UninstallPrompt.Confirm(this,
+                    $"将把 {_ctx.ProductName} 从：\n{_ctx.InstallDir}\n\n迁移到：\n{dest}\n\n" +
+                    "会更新「应用和功能」卸载信息、桌面/开始菜单快捷方式及任务栏钉住项。\n" +
+                    "个人配置（%AppData%）不会移动。是否继续？",
+                    "更改安装路径"))
+                return;
         }
 
         SetBusy(true);
         UpdateProgress.Visibility = Visibility.Visible;
         UpdateProgress.Value = 0;
-        StatusText.Text = "正在迁移…";
-        StatusText.Foreground = (Brush)FindResource("MutedBrush");
+        SetStatus("正在迁移…", "TextSecondaryBrush");
 
         try
         {
@@ -129,14 +113,12 @@ public partial class ModifyWindow : Window
             await ModifyService.MigrateInstallAsync(_ctx, dest, progress).ConfigureAwait(true);
 
             PathText.Text = _ctx.InstallDir;
-            StatusText.Text = "已迁移到新目录，相关路径已更新。";
-            StatusText.Foreground = (Brush)FindResource("AccentBrush");
+            SetStatus("已迁移到新目录，相关路径已更新。", "AccentBrush");
             UpdateProgress.Value = 100;
         }
         catch (Exception ex)
         {
-            StatusText.Text = "迁移失败：" + ex.Message;
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
+            SetStatus("迁移失败：" + ex.Message, "DangerBrush");
         }
         finally
         {
@@ -152,14 +134,12 @@ public partial class ModifyWindow : Window
         if (_pending is not { UpdateAvailable: true })
         {
             SetBusy(true);
-            StatusText.Text = "正在检查更新…";
-            StatusText.Foreground = (Brush)FindResource("MutedBrush");
+            SetStatus("正在检查更新…", "TextSecondaryBrush");
             try
             {
                 var result = await Task.Run(() => _updater.Check(_ctx)).ConfigureAwait(true);
                 _pending = result.UpdateAvailable ? result : null;
-                StatusText.Text = result.Message;
-                StatusText.Foreground = (Brush)FindResource(result.Success ? "AccentBrush" : "DangerBrush");
+                SetStatus(result.Message, result.Success ? "AccentBrush" : "DangerBrush");
                 UpdateCardTitle.Text = result.UpdateAvailable
                     ? $"更新到 v{result.RemoteVersion}"
                     : "检查并更新";
@@ -173,12 +153,10 @@ public partial class ModifyWindow : Window
         }
 
         var check = _pending;
-        var go = MessageBox.Show(this,
-            $"将下载并安装 {check.RemoteVersion}。\n\n{check.AssetName}\n\n安装程序启动后本窗口会关闭。是否继续？",
-            "更新",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-        if (go != MessageBoxResult.Yes) return;
+        if (!UninstallPrompt.Confirm(this,
+                $"将下载并安装 {check.RemoteVersion}。\n\n{check.AssetName}\n\n安装程序启动后本窗口会关闭。是否继续？",
+                "更新"))
+            return;
 
         SetBusy(true);
         UpdateProgress.Visibility = Visibility.Visible;
@@ -198,8 +176,7 @@ public partial class ModifyWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "更新失败：" + ex.Message;
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
+            SetStatus("更新失败：" + ex.Message, "DangerBrush");
             SetBusy(false);
         }
     }
@@ -225,20 +202,17 @@ public partial class ModifyWindow : Window
             var exe = ResolveExe();
             if (exe == null)
             {
-                StatusText.Text = "未找到主程序，无法创建快捷方式。";
-                StatusText.Foreground = (Brush)FindResource("DangerBrush");
+                SetStatus("未找到主程序，无法创建快捷方式。", "DangerBrush");
                 return;
             }
 
             var workDir = Path.GetDirectoryName(exe) ?? _ctx.InstallDir;
             ModifyService.RepairShortcuts(_ctx.ProductName, exe, workDir);
-            StatusText.Text = "已修复桌面与开始菜单快捷方式。";
-            StatusText.Foreground = (Brush)FindResource("AccentBrush");
+            SetStatus("已修复桌面与开始菜单快捷方式。", "AccentBrush");
         }
         catch (Exception ex)
         {
-            StatusText.Text = "修复快捷方式失败：" + ex.Message;
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
+            SetStatus("修复快捷方式失败：" + ex.Message, "DangerBrush");
         }
     }
 
@@ -250,13 +224,11 @@ public partial class ModifyWindow : Window
         {
             var exe = ResolveExe();
             ModifyService.RepairUninstallRegistry(_ctx, exe);
-            StatusText.Text = "已刷新「应用和功能」中的卸载/修改信息。";
-            StatusText.Foreground = (Brush)FindResource("AccentBrush");
+            SetStatus("已刷新「应用和功能」中的卸载/修改信息。", "AccentBrush");
         }
         catch (Exception ex)
         {
-            StatusText.Text = "修复卸载信息失败：" + ex.Message;
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
+            SetStatus("修复卸载信息失败：" + ex.Message, "DangerBrush");
         }
     }
 
@@ -266,8 +238,7 @@ public partial class ModifyWindow : Window
         {
             if (!Directory.Exists(_ctx.InstallDir))
             {
-                StatusText.Text = "安装目录不存在。";
-                StatusText.Foreground = (Brush)FindResource("DangerBrush");
+                SetStatus("安装目录不存在。", "DangerBrush");
                 return;
             }
 
@@ -279,8 +250,7 @@ public partial class ModifyWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "无法打开目录：" + ex.Message;
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
+            SetStatus("无法打开目录：" + ex.Message, "DangerBrush");
         }
     }
 

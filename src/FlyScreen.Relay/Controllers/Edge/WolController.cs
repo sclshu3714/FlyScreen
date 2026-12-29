@@ -26,7 +26,7 @@ public sealed class WolController(DeviceRegistry devices, ILogger<WolController>
             if (!macs.Contains(normalized, StringComparer.OrdinalIgnoreCase)) macs.Add(normalized);
         }
 
-        if (macs.Count == 0 && !string.IsNullOrWhiteSpace(body.DeviceId))
+        if (!string.IsNullOrWhiteSpace(body.DeviceId))
         {
             foreach (var mac in devices.FindWakeMacsAnyRoom(body.DeviceId) ?? [])
             {
@@ -37,7 +37,7 @@ public sealed class WolController(DeviceRegistry devices, ILogger<WolController>
         if (macs.Count == 0)
             return Ok(new { ok = false, sent = 0, message = "没有可用 MAC（请传 macs 或在线设备的 deviceId）", macs });
 
-        var (ok, sent, message) = await WolService.SendAsync(macs, body.Ports, body.Targets, ct: ct)
+        var (ok, sent, message) = await WolService.SendAsync(macs, body.Ports, body.Targets, ct: ct, log: log)
             .ConfigureAwait(false);
         log.LogInformation("HTTP WOL {Ok} {Sent} 包 MAC=[{Macs}] {Msg}", ok, sent, string.Join(",", macs), message);
         return Ok(new { ok, sent, message, macs });

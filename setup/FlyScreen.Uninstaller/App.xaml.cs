@@ -1,4 +1,7 @@
 using System.Windows;
+using FlyScreen.Models;
+using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Themes;
 using FlyScreen.Uninstaller.Services;
 
 namespace FlyScreen.Uninstaller;
@@ -7,6 +10,8 @@ public partial class App : Application
 {
     private void Application_Startup(object sender, StartupEventArgs e)
     {
+        ApplySavedTheme();
+
         var args = e.Args;
         var ctx = UninstallContext.Detect(args);
 
@@ -31,5 +36,26 @@ public partial class App : Application
         if (silent)
             uninstall.WindowState = WindowState.Minimized;
         uninstall.Show();
+    }
+
+    private static void ApplySavedTheme()
+    {
+        var theme = ApplicationTheme.Light;
+        try
+        {
+            theme = AppSettings.Load().UiTheme switch
+            {
+                "Dark" => ApplicationTheme.Dark,
+                "Custom" => ApplicationTheme.Wallpaper,
+                _ => ApplicationTheme.Light
+            };
+        }
+        catch
+        {
+            // 设置不可读时沿用浅色
+        }
+
+        ThemeService.Apply(theme);
+        WpfDialogTheme.ActiveTheme = theme;
     }
 }

@@ -74,12 +74,10 @@ public sealed class FileVaultWinUiContributor : IToolUiContributor
         {
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
-                MessageBox.Show(
+                FileVaultWinDialogTheme.Alert(
                     _vaultWindow ?? context.Owner as Window,
-                    arg as string ?? "",
                     Loc.T("Tool.FileVault.Name"),
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                    arg as string ?? "");
             });
             return null;
         });

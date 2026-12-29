@@ -224,12 +224,15 @@ internal static class GenericToolUninstallDialog
         };
         buttons.Children.Add(cancel);
         buttons.Children.Add(ok);
-        root.Children.Add(buttons);
-        win.Content = new ScrollViewer
+        var shell = new DockPanel { Margin = new Thickness(16) };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        shell.Children.Add(buttons);
+        shell.Children.Add(new ScrollViewer
         {
             Content = root,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-        };
+        });
+        win.Content = shell;
 
         await win.ShowDialog(owner).ConfigureAwait(true);
         return result;

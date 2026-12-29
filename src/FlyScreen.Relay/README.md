@@ -161,7 +161,9 @@ docker compose up -d
 { "type": "wol.request", "requestId": "…", "deviceId": "目标设备 Id", "macs": ["AA-BB-CC-DD-EE-FF"] }
 ```
 
-服务端在**自己所在广播域**代发魔术包，并回 `wol.result`。`macs` 可空：目标离线后按注册库里上次保存的有线 MAC 兜底。`welcome.capabilities` 含 `wol.v1`。HTTP 等价接口：边缘口 `POST /api/wol`。
+服务端在**自己所在广播域**代发魔术包，并回 `wol.result`。请求里的 `macs` 会与注册库里上次保存的有线 MAC 合并：跨网后客户端可能只看到虚拟口地址，睡眠唤醒仍打物理网卡。`welcome.capabilities` 含 `wol.v1`。HTTP 等价接口：边缘口 `POST /api/wol`。
+
+代发时按物理/无线网卡逐口绑定再发子网广播，跳过贝锐/蒲公英、Tailscale 等虚拟口。虚拟局域网只负责把 `wol.request` 送到中继，魔术包必须从中继机的物理口进入目标机所在二层网。
 
 部署要求：中继进程必须与被唤醒电脑同网段；Docker 需 `network_mode: host`（桥接网络广播出不去）。目标机须先成功注册过一次，hello 带上 `wakeMacs`。
 

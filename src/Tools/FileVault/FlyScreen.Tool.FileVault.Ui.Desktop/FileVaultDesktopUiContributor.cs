@@ -12,6 +12,8 @@ public sealed class FileVaultDesktopUiContributor : IToolUiContributor
 
     public void Register(IToolUiHost ui, IToolUiContext context)
     {
+        FileVaultDialogs.ApplyTheme = win => context.ApplyWindowTheme?.Invoke(win);
+
         ui.RegisterWorkspaceFactory(ToolIds.FileVault, () =>
             new TextBlock { Text = Loc.T("Tool.FileVault.Name"), Opacity = 0.01, Margin = new Avalonia.Thickness(12) });
 
@@ -46,34 +48,7 @@ public sealed class FileVaultDesktopUiContributor : IToolUiContributor
             {
                 var owner = _vaultWindow ?? context.Owner as Window;
                 if (owner == null) return;
-                var msg = arg as string ?? "";
-                var ok = new Button { Content = Loc.T("Tool.FileVault.Ok"), MinWidth = 80, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
-                var dlg = new Window
-                {
-                    Title = Loc.T("Tool.FileVault.Name"),
-                    Width = 420,
-                    SizeToContent = SizeToContent.Height,
-                    MinHeight = 140,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    CanResize = false
-                };
-                ok.Click += (_, _) => dlg.Close();
-                dlg.Content = new StackPanel
-                {
-                    Margin = new Avalonia.Thickness(16),
-                    Spacing = 12,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = msg,
-                            TextWrapping = Avalonia.Media.TextWrapping.Wrap
-                        },
-                        ok
-                    }
-                };
-                context.ApplyWindowTheme?.Invoke(dlg);
-                await dlg.ShowDialog(owner);
+                await FileVaultDialogs.AlertAsync(owner, arg as string ?? "");
             });
             return null;
         });

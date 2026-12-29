@@ -155,7 +155,9 @@ public static class WolSelfCheck
         "Bluetooth", "蓝牙", "Virtual", "vEthernet", "Hyper-V", "HyperV",
         "VMware", "VirtualBox", "Docker", "WSL", "WAN Miniport", "Teredo",
         "ISATAP", "Loopback", "Pseudo", "Npcap", "Wi-Fi Direct", "WiFi Direct",
-        "Kernel Debug", "TAP-Windows", "TAP Adapter"
+        "Kernel Debug", "TAP-Windows", "TAP Adapter",
+        "Tailscale", "ZeroTier", "WireGuard", "OpenVPN", "Hamachi",
+        "Oray", "OrayBox", "Pgyer", "PgyVisitor", "蒲公英", "VPN"
     ];
 
     public static async Task<WolCheckReport> CheckAsync(CancellationToken ct = default)

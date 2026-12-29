@@ -265,7 +265,8 @@ public sealed class EdgeWebSocketHandler
     }
 
     /// <summary>
-    /// 代发 WOL：优先用请求里带的 MAC（客户端缓存的历史设备），否则按同房间设备上报的网卡快照兜底。
+    /// 代发 WOL：请求 MAC 与同房间登记的物理网卡 MAC 取并集。
+    /// 跨网后客户端可能只看到虚拟口地址，睡眠唤醒必须打到有线物理 MAC。
     /// 只允许唤醒本房间的设备，避免跨房间探测。
     /// </summary>
     private async Task HandleWolAsync(DeviceConnection device, WireMessage msg, CancellationToken ct)
@@ -281,7 +282,7 @@ public sealed class EdgeWebSocketHandler
             if (!macs.Contains(normalized, StringComparer.OrdinalIgnoreCase)) macs.Add(normalized);
         }
 
-        if (macs.Count == 0 && !string.IsNullOrWhiteSpace(msg.DeviceId))
+        if (!string.IsNullOrWhiteSpace(msg.DeviceId))
         {
             foreach (var mac in _devices.FindWakeMacs(msg.DeviceId, device.RoomId) ?? [])
             {
@@ -303,7 +304,8 @@ public sealed class EdgeWebSocketHandler
         }
         else
         {
-            (ok, sent, message) = await WolService.SendAsync(macs, msg.Ports, ct: ct).ConfigureAwait(false);
+            (ok, sent, message) = await WolService.SendAsync(macs, msg.Ports, ct: ct, log: _log)
+                .ConfigureAwait(false);
         }
 
         _log.LogInformation("WOL 请求 {Request} ← {Device} MAC=[{Macs}] → {Ok} {Sent} 包 {Msg}",

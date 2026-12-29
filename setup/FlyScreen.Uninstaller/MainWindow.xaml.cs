@@ -1,14 +1,17 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using FlyScreen.ToolSdk;
+using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Controls;
 using FlyScreen.Uninstaller.Controls;
 using FlyScreen.Uninstaller.Services;
 
+using CheckBox = FlyScreen.Ui.Controls.CheckBox;
+using TextBlock = FlyScreen.Ui.Controls.TextBlock;
+
 namespace FlyScreen.Uninstaller;
 
-public partial class MainWindow : Window
+public partial class MainWindow : FlyWindow
 {
     private readonly UninstallContext _ctx;
     private readonly bool _silent;
@@ -17,6 +20,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, ToolUninstallSchemaPanel?> _schemaPanels = new(StringComparer.OrdinalIgnoreCase);
     private bool _busy;
     private bool _done;
+    private bool _allowClose;
     private CancellationTokenSource? _uninstallCts;
 
     public MainWindow(UninstallContext ctx, bool silent)
@@ -26,9 +30,8 @@ public partial class MainWindow : Window
         _silent = silent;
         _tools = InstalledToolsProbe.ListInstalled(ctx.InstallDir);
 
-        Title = $"卸载 {_ctx.ProductName}";
-        TitleRun.Text = $"卸载 {_ctx.ProductName}";
-        VersionRun.Text = string.IsNullOrWhiteSpace(_ctx.Version) ? "" : $"v{_ctx.Version}";
+        var version = string.IsNullOrWhiteSpace(_ctx.Version) ? "" : $"  v{_ctx.Version}";
+        Title = $"卸载 {_ctx.ProductName}{version}";
         PathText.Text = _ctx.InstallDir;
 
         BuildToolsList();
@@ -65,16 +68,15 @@ public partial class MainWindow : Window
             var block = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             var cb = new CheckBox
             {
-                Style = (Style)FindResource("ModernCheckBox"),
                 IsChecked = true,
-                Tag = tool.Id
-            };
-            cb.Content = new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(tool.Version)
-                    ? tool.DisplayName
-                    : $"{tool.DisplayName}  ({tool.Version})",
-                TextWrapping = TextWrapping.Wrap
+                Tag = tool.Id,
+                Content = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(tool.Version)
+                        ? tool.DisplayName
+                        : $"{tool.DisplayName}  ({tool.Version})",
+                    TextWrapping = TextWrapping.Wrap
+                }
             };
             cb.Checked += (_, _) => RefreshSchemaVisibility();
             cb.Unchecked += (_, _) => RefreshSchemaVisibility();
@@ -124,41 +126,28 @@ public partial class MainWindow : Window
             cb.IsChecked = false;
     }
 
-    private void Window_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left) return;
-        if (e.OriginalSource is DependencyObject d)
-        {
-            while (d != null)
-            {
-                if (d is Button or CheckBox or RadioButton or PasswordBox or TextBox)
-                    return;
-                d = VisualTreeHelper.GetParent(d);
-            }
-        }
-        try { DragMove(); } catch { /* ignore */ }
-    }
+        if (_allowClose) return;
 
-    private void Close_Click(object sender, RoutedEventArgs e)
-    {
         if (_busy)
         {
-            var abort = MessageBox.Show(this,
-                "正在卸载中，确定要中止吗？\n（已执行的步骤可能不会回滚）",
-                Title,
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-            if (abort != MessageBoxResult.Yes) return;
+            e.Cancel = true;
+            if (!UninstallPrompt.Confirm(this,
+                    "正在卸载中，确定要中止吗？\n（已执行的步骤可能不会回滚）",
+                    Title))
+                return;
             try { _uninstallCts?.Cancel(); } catch { /* ignore */ }
             StatusText.Text = "正在中止…";
-            StatusText.Foreground = (Brush)FindResource("MutedBrush");
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
             return;
         }
 
         if (_done)
             UninstallService.ScheduleSelfDelete();
-        Close();
     }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     private void ApplyProgress(ProgressReport report)
     {
@@ -174,6 +163,7 @@ public partial class MainWindow : Window
     {
         if (_done)
         {
+            _allowClose = true;
             UninstallService.ScheduleSelfDelete();
             Close();
             return;
@@ -211,8 +201,7 @@ public partial class MainWindow : Window
                     var missing = panel.Validate();
                     if (missing != null)
                     {
-                        MessageBox.Show(this, $"插件「{tool.DisplayName}」请填写：{missing}",
-                            Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                        UninstallPrompt.Alert(this, Title, $"插件「{tool.DisplayName}」请填写：{missing}");
                         return false;
                     }
                     foreach (var kv in panel.Values)
@@ -225,8 +214,7 @@ public partial class MainWindow : Window
 
         if (mode == UninstallMode.ToolsOnly && batch.Tools.Count == 0)
         {
-            MessageBox.Show(this, "请至少选择一个要卸载的插件。", Title,
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            UninstallPrompt.Alert(this, Title, "请至少选择一个要卸载的插件。");
             return false;
         }
 
@@ -283,15 +271,16 @@ public partial class MainWindow : Window
             _done = true;
             _busy = false;
             ApplyProgress(ProgressReport.Create(100, "完成"));
-            StatusText.Foreground = (Brush)FindResource("AccentBrush");
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
 
             CancelButton.Visibility = Visibility.Collapsed;
             UninstallButton.Content = "完成";
-            UninstallButton.Style = (Style)FindResource("PrimaryButton");
+            UninstallButton.Appearance = ControlAppearance.Primary;
             UninstallButton.IsEnabled = true;
 
             if (_silent)
             {
+                _allowClose = true;
                 UninstallService.ScheduleSelfDelete();
                 Close();
             }
@@ -299,7 +288,7 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             StatusText.Text = "已中止卸载。";
-            StatusText.Foreground = (Brush)FindResource("MutedBrush");
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
             UninstallButton.IsEnabled = true;
             CancelButton.IsEnabled = true;
             KeepDataBox.IsEnabled = true;
@@ -310,7 +299,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = "失败：" + ex.Message;
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
             UninstallButton.IsEnabled = true;
             CancelButton.IsEnabled = true;
             KeepDataBox.IsEnabled = true;

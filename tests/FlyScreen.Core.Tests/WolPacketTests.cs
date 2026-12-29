@@ -115,6 +115,52 @@ public class WolTargetTests
         Assert.Contains("192.168.31.100", addresses);
         Assert.Equal(3 * 2, targets.Count);
     }
+
+    [Fact]
+    public void BuildTargets_Skips_Overlay_Nic_Broadcast()
+    {
+        var targets = WolSender.BuildTargets(
+            [
+                new FlyScreen.Services.Network.Relay.RelayNicDescriptor
+                {
+                    Kind = "physical", Ipv4 = "192.168.31.20", Prefix = 24
+                },
+                new FlyScreen.Services.Network.Relay.RelayNicDescriptor
+                {
+                    Kind = "overlay", Overlay = true, Provider = "oray",
+                    Ipv4 = "172.16.8.20", Prefix = 24
+                }
+            ],
+            unicastHost: null,
+            [9]);
+
+        var addresses = targets.Select(t => t.Address.ToString()).Distinct().ToList();
+        Assert.Contains("192.168.31.255", addresses);
+        Assert.DoesNotContain("172.16.8.255", addresses);
+    }
+
+    [Fact]
+    public void SelectLanNics_Drops_Overlay_And_Vpn()
+    {
+        var lan = WolSender.SelectLanNics(
+        [
+            new FlyScreen.Services.Network.Relay.RelayNicDescriptor
+            {
+                Kind = "wifi", Ipv4 = "192.168.31.30", Prefix = 24
+            },
+            new FlyScreen.Services.Network.Relay.RelayNicDescriptor
+            {
+                Kind = "overlay", Overlay = true, Ipv4 = "172.16.8.30", Prefix = 24
+            },
+            new FlyScreen.Services.Network.Relay.RelayNicDescriptor
+            {
+                Kind = "vpn", Ipv4 = "10.8.0.2", Prefix = 24
+            }
+        ]);
+
+        Assert.Single(lan);
+        Assert.Equal("192.168.31.30", lan[0].Ipv4);
+    }
 }
 
 public class WolEndpointCacheTests

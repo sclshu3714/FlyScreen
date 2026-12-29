@@ -21,6 +21,12 @@ public partial class NetworkPageView : Grid
     {
         InitializeComponent();
         AttachedToVisualTree += (_, _) => SyncDeviceListColumns();
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty && IsVisible)
+                SyncDeviceListColumns();
+        };
+        SizeChanged += (_, _) => SyncDeviceListColumns();
     }
 
     private FlyScreen.DesktopUi.MainWindow? Host => this.FindAncestorOfType<FlyScreen.DesktopUi.MainWindow>();
@@ -30,8 +36,19 @@ public partial class NetworkPageView : Grid
     {
         if (_syncingDeviceColumns) return;
         _syncingDeviceColumns = true;
+        try
+        {
+            ApplyDeviceKindColumnWidth(MeasureDeviceKindColumnWidth());
+        }
+        finally
+        {
+            _syncingDeviceColumns = false;
+        }
+
         Dispatcher.UIThread.Post(() =>
         {
+            if (_syncingDeviceColumns) return;
+            _syncingDeviceColumns = true;
             try
             {
                 ApplyDeviceKindColumnWidth(MeasureDeviceKindColumnWidth());

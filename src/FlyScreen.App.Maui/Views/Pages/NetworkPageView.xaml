@@ -144,7 +144,7 @@
                                                                             </Label.Triggers>
                                                                         </ui:TextBlock>
                                                                         <ui:TextBlock Grid.Column="1" Text="{Binding AddressDisplay}" FontSize="12" TextColor="{DynamicResource Muted}"
-                                                                           LineBreakMode="WordWrap" VerticalOptions="Center" />
+                                                                           LineBreakMode="TailTruncation" VerticalOptions="Center" />
                                                                         <ui:TextBlock Grid.Column="2" Text="{Binding StatusText}" FontSize="12"
                                                                            LineBreakMode="WordWrap" MaxLines="2" VerticalOptions="Center" />
                                                                     </Grid>

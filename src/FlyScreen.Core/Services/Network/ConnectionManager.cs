@@ -3983,6 +3983,29 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         var label = DescribeWakeTarget(ep, target?.Name ?? deviceName);
         var deviceId = target?.Id ?? "";
+        string? relayError = null;
+
+        // 换网后 WS 可能已断：先重连再代发，避免误走本机广播
+        if (!RelayHub.TryGetClient(ep.Id, out var existing) || existing is not { IsConnected: true })
+        {
+            try
+            {
+                using var ensureCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                ensureCts.CancelAfter(TimeSpan.FromSeconds(8));
+                var ensured = await RelayHub.EnsureAsync(ep, _settings, ensureCts.Token).ConfigureAwait(false);
+                if (!ensured.Ok)
+                    relayError = string.IsNullOrWhiteSpace(ensured.Message) ? "信令未连接" : ensured.Message;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException)
+            {
+                relayError = "信令连接超时";
+            }
+            catch (Exception ex)
+            {
+                relayError = ex.Message;
+            }
+        }
 
         // 1) 直连信令：本机 WS 直接请服务端在其广播域代发（跨网段主路径）
         if (RelayHub.TryGetClient(ep.Id, out var client) && client is { IsConnected: true })
@@ -3992,6 +4015,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 .ConfigureAwait(false);
             if (viaRelay.Ok)
                 return await FinishRelayWakeAsync(ep, label, viaRelay, ct).ConfigureAwait(false);
+            relayError = viaRelay.Message;
             if (!ep.RegisteredViaRelayNode && macs.Count == 0)
                 return viaRelay;
         }
@@ -4051,8 +4075,17 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
         }
 
-        // 3) 兜底：本机与目标同网段时直接广播（服务行也允许）
+        // 3) 兜底：仅当目标仍在本机物理网段时才本机广播。跨网后本机广播到不了信令局域网。
         var unicast = target?.CandidateAddresses.FirstOrDefault() ?? ep.Address;
+        var host = WolSender.ResolveUnicast(unicast)?.ToString();
+        if (string.IsNullOrWhiteSpace(host) || !NicService.IsOnLocalPhysicalSubnet(host))
+        {
+            return WolWakeResult.Fail(
+                string.IsNullOrWhiteSpace(relayError)
+                    ? "信令不可用，且目标不在本机局域网，无法代发唤醒"
+                    : relayError);
+        }
+
         StatusMessage?.Invoke($"信令不可用，改由本机广播唤醒 {label}…");
         var local = await WolSender.SendAsync(macs, unicast, ct: ct).ConfigureAwait(false);
         if (!local.Ok) return WolWakeResult.Fail(local.Error ?? "魔术包发送失败");
@@ -4192,7 +4225,13 @@ public sealed class ConnectionManager : IAsyncDisposable
         }
 
         WolWakeResult result;
-        if (RelayHub.TryGetClient(localEp.Id, out var client) && client is { IsConnected: true })
+        if (!RelayHub.TryGetClient(localEp.Id, out var client) || client is not { IsConnected: true })
+        {
+            try { await RelayHub.EnsureAsync(localEp, _settings, _cts?.Token ?? CancellationToken.None).ConfigureAwait(false); }
+            catch { /* 下面再按是否连上分流 */ }
+        }
+
+        if (RelayHub.TryGetClient(localEp.Id, out client) && client is { IsConnected: true })
         {
             result = await client!.SendWakeAsync(req.DeviceId ?? "", macs, TimeSpan.FromSeconds(12),
                 _cts?.Token ?? CancellationToken.None).ConfigureAwait(false);

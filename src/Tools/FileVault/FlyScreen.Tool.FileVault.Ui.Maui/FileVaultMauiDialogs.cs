@@ -1,7 +1,12 @@
 using System.Runtime.InteropServices;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.FileVault.Store;
+using FlyScreen.Ui.Appearance;
 using FlyScreen.Ui.Maui;
+using UiButton = FlyScreen.Ui.Maui.Controls.Button;
+using UiPasswordBox = FlyScreen.Ui.Maui.Controls.PasswordBox;
+using UiTextBlock = FlyScreen.Ui.Maui.Controls.TextBlock;
+using UiTextBox = FlyScreen.Ui.Maui.Controls.TextBox;
 
 namespace FlyScreen.Tool.FileVault.Ui.Maui;
 
@@ -16,23 +21,18 @@ internal static class FileVaultMauiDialogs
         var tcs = new TaskCompletionSource<bool>();
         var closing = false;
 
-        var keyBox = new Editor
+        var keyBox = new UiTextBox
         {
             Text = material.FormattedKey,
-            IsReadOnly = true,
-            AutoSize = EditorAutoSizeOption.TextChanges,
-            FontFamily = "Consolas",
-            FontSize = 14,
+            IsEnabled = false,
             MinimumHeightRequest = 64
         };
-        var confirm = new Entry
+        var confirm = new UiTextBox
         {
-            Placeholder = Loc.T("Tool.FileVault.RecoveryConfirm"),
-            FontSize = 14,
-            HeightRequest = 40,
-            MaxLength = 12
+            PlaceholderText = Loc.T("Tool.FileVault.RecoveryConfirm"),
+            HeightRequest = 40
         };
-        var error = new Label
+        var error = new UiTextBlock
         {
             TextColor = Colors.IndianRed,
             FontSize = 12,
@@ -45,14 +45,14 @@ internal static class FileVaultMauiDialogs
             Spacing = 10,
             Children =
             {
-                new Label
+                new UiTextBlock
                 {
                     Text = Loc.T("Tool.FileVault.RecoveryHint"),
                     FontSize = 13,
                     LineBreakMode = LineBreakMode.WordWrap
                 },
                 keyBox,
-                new Label
+                new UiTextBlock
                 {
                     Text = Loc.T("Tool.FileVault.RecoveryConfirm"),
                     FontSize = 13,
@@ -63,14 +63,8 @@ internal static class FileVaultMauiDialogs
             }
         };
 
-        var ok = new Button { Text = Loc.T("Tool.FileVault.RecoveryContinue") };
-        var cancel = new Button { Text = Loc.T("Tool.FileVault.Cancel") };
-        if (Application.Current?.Resources.TryGetValue("DlgPrimaryBtn", out var primaryStyle) == true
-            && primaryStyle is Style ps)
-            ok.Style = ps;
-        if (Application.Current?.Resources.TryGetValue("DlgNormalBtn", out var normalStyle) == true
-            && normalStyle is Style ns)
-            cancel.Style = ns;
+        var ok = new UiButton { Text = Loc.T("Tool.FileVault.RecoveryContinue"), Appearance = ControlAppearance.Primary };
+        var cancel = new UiButton { Text = Loc.T("Tool.FileVault.Cancel"), Appearance = ControlAppearance.Secondary };
 
         var footer = new HorizontalStackLayout
         {
@@ -91,9 +85,9 @@ internal static class FileVaultMauiDialogs
         var dialogPage = new ContentPage
         {
             Title = shell.Title,
-            BackgroundColor = Colors.Transparent,
             Content = shell
         };
+        MauiDialogShell.PrepareOverlayPage(dialogPage);
 
         void ApplyShellSize()
         {
@@ -146,6 +140,124 @@ internal static class FileVaultMauiDialogs
         catch
         {
             return false;
+        }
+    }
+
+    public static Task AlertAsync(Page host, string message)
+        => ShowFormAsync(host, Loc.T("Tool.FileVault.Name"), message, initial: null, password: false, acceptOnly: true);
+
+    public static Task<string?> PromptTextAsync(Page host, string title, string? message = null, string? initial = null)
+        => ShowFormAsync(host, title, message, initial, password: false, acceptOnly: false);
+
+    public static Task<string?> PromptPasswordAsync(Page host, string title, string? message = null)
+        => ShowFormAsync(host, title, message, initial: null, password: true, acceptOnly: false);
+
+    private static async Task<string?> ShowFormAsync(
+        Page host, string title, string? message, string? initial, bool password, bool acceptOnly)
+    {
+        var tcs = new TaskCompletionSource<string?>();
+        var closing = false;
+        UiTextBox? text = null;
+        UiPasswordBox? secret = null;
+        var body = new VerticalStackLayout { Spacing = 10 };
+        if (!string.IsNullOrWhiteSpace(message) && !string.Equals(message, title, StringComparison.Ordinal))
+        {
+            body.Children.Add(new UiTextBlock
+            {
+                Text = message,
+                FontSize = 13,
+                LineBreakMode = LineBreakMode.WordWrap
+            });
+        }
+        if (!acceptOnly)
+        {
+            if (password)
+            {
+                secret = new UiPasswordBox
+                {
+                    PlaceholderText = Loc.T("Tool.FileVault.PasswordPlaceholder"),
+                    HeightRequest = 40
+                };
+                body.Children.Add(secret);
+            }
+            else
+            {
+                text = new UiTextBox
+                {
+                    Text = initial ?? "",
+                    HeightRequest = 40
+                };
+                body.Children.Add(text);
+            }
+        }
+
+        var ok = new UiButton { Text = Loc.T("Tool.FileVault.Ok"), Appearance = ControlAppearance.Primary };
+        var cancel = new UiButton { Text = Loc.T("Tool.FileVault.Cancel"), Appearance = ControlAppearance.Secondary };
+        var footer = new HorizontalStackLayout
+        {
+            Spacing = 8,
+            HorizontalOptions = LayoutOptions.End
+        };
+        if (!acceptOnly)
+            footer.Children.Add(cancel);
+        footer.Children.Add(ok);
+
+        var shell = new MauiDialogShell
+        {
+            Title = title,
+            ShowClose = true,
+            SizeMode = MauiDialogSize.Form,
+            Body = body,
+            Footer = footer
+        };
+        var dialogPage = new ContentPage { Title = title, Content = shell };
+        MauiDialogShell.PrepareOverlayPage(dialogPage);
+
+        void ApplyShellSize()
+        {
+            var w = dialogPage.Width > 1 ? dialogPage.Width : 420;
+            var h = dialogPage.Height > 1 ? dialogPage.Height : 240;
+            shell.ApplyHostSize(w, h);
+        }
+
+        dialogPage.SizeChanged += (_, _) => ApplyShellSize();
+        dialogPage.Appearing += (_, _) => ApplyShellSize();
+
+        async Task CloseAsync(string? result)
+        {
+            if (closing) return;
+            closing = true;
+            try
+            {
+                if (host.Navigation.ModalStack.Contains(dialogPage))
+                    await host.Navigation.PopModalAsync(animated: false).ConfigureAwait(true);
+            }
+            catch { /* ignore */ }
+            tcs.TrySetResult(result);
+        }
+
+        shell.CloseRequested += async (_, _) => await CloseAsync(acceptOnly ? "" : null).ConfigureAwait(true);
+        cancel.Clicked += async (_, _) => await CloseAsync(null).ConfigureAwait(true);
+        ok.Clicked += async (_, _) =>
+        {
+            var value = acceptOnly ? "" : password ? secret?.Password : text?.Text;
+            await CloseAsync(value).ConfigureAwait(true);
+        };
+        dialogPage.Disappearing += (_, _) =>
+        {
+            if (!closing)
+                tcs.TrySetResult(acceptOnly ? "" : null);
+        };
+
+        try
+        {
+            await host.Navigation.PushModalAsync(dialogPage, animated: false).ConfigureAwait(true);
+            ApplyShellSize();
+            return await tcs.Task.ConfigureAwait(true);
+        }
+        catch
+        {
+            return acceptOnly ? "" : null;
         }
     }
 

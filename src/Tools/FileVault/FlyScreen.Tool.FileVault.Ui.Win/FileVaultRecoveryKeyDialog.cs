@@ -3,7 +3,13 @@ using System.Windows;
 using System.Windows.Controls;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.Tool.FileVault.Store;
+using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Typography;
 using Microsoft.Win32;
+
+using TextBlock = FlyScreen.Ui.Controls.TextBlock;
+using TextBox = FlyScreen.Ui.Controls.TextBox;
+using Button = FlyScreen.Ui.Controls.Button;
 
 namespace FlyScreen.Tool.FileVault.Ui.Win;
 
@@ -12,16 +18,7 @@ internal static class FileVaultRecoveryKeyDialog
     /// <summary>展示恢复密钥并强制校验末 5 位。取消返回 false。</summary>
     public static bool ShowAndConfirm(Window? owner, VaultRecoveryMaterial material)
     {
-        var win = new Window
-        {
-            Title = Loc.T("Tool.FileVault.RecoveryTitle"),
-            Width = 480,
-            Height = 360,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ResizeMode = ResizeMode.NoResize,
-            Owner = owner,
-            ShowInTaskbar = false
-        };
+        var win = FileVaultWinDialogTheme.Create(owner, Loc.T("Tool.FileVault.RecoveryTitle"), 560, 320);
 
         var keyBox = new TextBox
         {
@@ -30,13 +27,24 @@ internal static class FileVaultRecoveryKeyDialog
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(16, 8, 16, 8),
             FontFamily = new System.Windows.Media.FontFamily("Consolas"),
-            FontSize = 14
+            FontSize = 14,
+            AcceptsReturn = true,
+            MinHeight = 64
         };
         var confirm = new TextBox { Margin = new Thickness(16, 8, 16, 8), MaxLength = 8 };
-        var error = new TextBlock { Foreground = System.Windows.Media.Brushes.IndianRed, Margin = new Thickness(16, 0, 16, 8) };
+        var error = new TextBlock
+        {
+            Margin = new Thickness(16, 0, 16, 8),
+            FontTypography = FontTypography.Caption
+        };
+        error.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
         var ok = false;
 
-        var save = new Button { Content = Loc.T("Tool.FileVault.RecoverySave"), Width = 110, Margin = new Thickness(0, 0, 8, 0) };
+        var save = new Button
+        {
+            Content = Loc.T("Tool.FileVault.RecoverySave"),
+            Appearance = ControlAppearance.Secondary
+        };
         save.Click += (_, _) =>
         {
             var dlg = new SaveFileDialog
@@ -48,7 +56,12 @@ internal static class FileVaultRecoveryKeyDialog
                 File.WriteAllText(dlg.FileName, material.FormattedKey + Environment.NewLine);
         };
 
-        var cont = new Button { Content = Loc.T("Tool.FileVault.RecoveryContinue"), IsDefault = true, Width = 140, Margin = new Thickness(0, 0, 8, 0) };
+        var cont = new Button
+        {
+            Content = Loc.T("Tool.FileVault.RecoveryContinue"),
+            Appearance = ControlAppearance.Primary,
+            IsDefault = true
+        };
         cont.Click += (_, _) =>
         {
             if (!ConfirmTail(material.FormattedKey, confirm.Text))
@@ -59,16 +72,25 @@ internal static class FileVaultRecoveryKeyDialog
             ok = true;
             win.DialogResult = true;
         };
-        var cancel = new Button { Content = Loc.T("Tool.FileVault.Cancel"), IsCancel = true, Width = 80 };
+        var cancel = new Button
+        {
+            Content = Loc.T("Tool.FileVault.Cancel"),
+            Appearance = ControlAppearance.Secondary,
+            IsCancel = true
+        };
         cancel.Click += (_, _) => win.DialogResult = false;
 
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(16),
-            Children = { save, cont, cancel }
+            Margin = new Thickness(16)
         };
+        save.Margin = new Thickness(0, 0, 8, 0);
+        cont.Margin = new Thickness(0, 0, 8, 0);
+        buttons.Children.Add(save);
+        buttons.Children.Add(cont);
+        buttons.Children.Add(cancel);
 
         win.Content = new StackPanel
         {
@@ -78,6 +100,7 @@ internal static class FileVaultRecoveryKeyDialog
                 {
                     Text = Loc.T("Tool.FileVault.RecoveryHint"),
                     TextWrapping = TextWrapping.Wrap,
+                    FontTypography = FontTypography.Body,
                     Margin = new Thickness(16, 16, 16, 8)
                 },
                 keyBox,
@@ -85,6 +108,7 @@ internal static class FileVaultRecoveryKeyDialog
                 {
                     Text = Loc.T("Tool.FileVault.RecoveryConfirm"),
                     TextWrapping = TextWrapping.Wrap,
+                    FontTypography = FontTypography.Body,
                     Margin = new Thickness(16, 8, 16, 0)
                 },
                 confirm,
@@ -98,34 +122,50 @@ internal static class FileVaultRecoveryKeyDialog
 
     public static string? PromptRecoveryKey(Window? owner)
     {
-        var win = new Window
+        var win = FileVaultWinDialogTheme.Create(owner, Loc.T("Tool.FileVault.RecoveryPrompt"), 420, 180);
+
+        var box = new TextBox
         {
-            Title = Loc.T("Tool.FileVault.RecoveryPrompt"),
-            Width = 420,
-            Height = 200,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ResizeMode = ResizeMode.NoResize,
-            Owner = owner,
-            ShowInTaskbar = false
+            Margin = new Thickness(16),
+            FontFamily = new System.Windows.Media.FontFamily("Consolas")
         };
-        var box = new TextBox { Margin = new Thickness(16), FontFamily = new System.Windows.Media.FontFamily("Consolas") };
         string? result = null;
-        var ok = new Button { Content = Loc.T("Tool.FileVault.Ok"), IsDefault = true, Width = 80, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button
+        {
+            Content = Loc.T("Tool.FileVault.Ok"),
+            Appearance = ControlAppearance.Primary,
+            IsDefault = true
+        };
         ok.Click += (_, _) => { result = box.Text; win.DialogResult = true; };
-        var cancel = new Button { Content = Loc.T("Tool.FileVault.Cancel"), IsCancel = true, Width = 80 };
+        ok.Margin = new Thickness(0, 0, 8, 0);
+        var cancel = new Button
+        {
+            Content = Loc.T("Tool.FileVault.Cancel"),
+            Appearance = ControlAppearance.Secondary,
+            IsCancel = true
+        };
         cancel.Click += (_, _) => win.DialogResult = false;
         win.Content = new StackPanel
         {
             Children =
             {
-                new TextBlock { Text = Loc.T("Tool.FileVault.RecoveryPrompt"), Margin = new Thickness(16, 16, 16, 0) },
+                new TextBlock
+                {
+                    Text = Loc.T("Tool.FileVault.RecoveryPrompt"),
+                    FontTypography = FontTypography.Body,
+                    Margin = new Thickness(16, 16, 16, 0)
+                },
                 box,
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     Margin = new Thickness(16),
-                    Children = { ok, cancel }
+                    Children =
+                    {
+                        ok,
+                        cancel
+                    }
                 }
             }
         };

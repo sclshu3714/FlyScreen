@@ -287,7 +287,7 @@
                                      Classes.kindRemote="{Binding IsKindRemote}"
                                      Classes.kindService="{Binding IsKindService}"/>
                           <ui:TextBlock Grid.Column="1" Text="{Binding AddressDisplay}" FontSize="12" Foreground="{DynamicResource Muted}"
-                                     TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                           <ui:TextBlock Grid.Column="2" Text="{Binding StatusText}" VerticalAlignment="Center"
                                      TextTrimming="CharacterEllipsis" FontSize="12"/>
                         </Grid>

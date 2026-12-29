@@ -13,6 +13,8 @@
 | [shared-devices.md](shared-devices.md) | **共享摄像头 / 麦克风 / 扬声器**：合并为 `shared-devices`；申请→授权流程（会话细节） |
 | [video-wall.md](video-wall.md) | **视频墙**：规格与分期；实现见 `src/Tools/VideoWall/`；配套 [可行性](video-wall-feasibility.md) / [原型](video-wall-prototype.md) / [源矩阵](video-wall-sources.md) |
 | [relay-service.md](relay-service.md) | **自托管信令中继摘要**；完整协议见 [../src/FlyScreen.Relay/README.md](../src/FlyScreen.Relay/README.md) |
+| [network-connections.md](network-connections.md) | **各端、中继节点与信令服务的连接清单**：长连接、短连接、临时连接 |
+| [file-transfer-optimization.md](file-transfer-optimization.md) | **文件传输问题与优化方案**：假完成、内存、卡住、续传、优先级 |
 | [remote-relay-architecture.md](remote-relay-architecture.md) | 跨网 NAT / 中继架构方案（背景） |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | **第三方依赖与许可**：开源清单、专有依赖（ML Kit）、Linux 字体 |
 | [../setup/README.md](../setup/README.md) | **Setup 发布工具**：各端客户端、`.flytool`、中继 zip / Docker tar |
@@ -34,4 +36,4 @@
 
 当前产品仍以 **Windows 桌面（WPF）** 为唯一 stable 交付；Mac / Linux / Android / 鸿蒙 / MAUI 按 ROADMAP 分期，独立工程与独立安装包。
 
-**UI 同构（Win / Avalonia Desktop / MAUI）：** 侧栏（基础·网络·共享·安全·高级·关于·帮助·程序·**工具**）、彩色 Path 图标、安全密钥在安全页（生成按钮在标题工具栏）、高级顶栏功能/行为/穿边三列（窄屏堆叠）、共享传输列表列对齐、关于/帮助为页内内容；三端均有**程序**编辑器与**工具**页。全铺表格容器用主题 **`CardList`**（直角边框，避免圆角被表头/行盖住断裂）；普通内容卡仍用 `Card`。Linux GUI 细节见 [runbooks/build-linux.md](runbooks/build-linux.md)。进度见 [status.md](status.md)。共享剪贴板见 [clipboard.md](clipboard.md)。穿边拖文件见 [edge-file-drag.md](edge-file-drag.md)。投影 / 扩展屏见 [extended-display.md](extended-display.md)（仍主程序内置，不经工具页）。工具系统见 [tools.md](tools.md)；取色 [color-picker.md](color-picker.md)；共享设备 [shared-devices.md](shared-devices.md)；视频墙 [video-wall.md](video-wall.md)。跨网中继见 [relay-service.md](relay-service.md)。
+**UI 同构（Win / Avalonia Desktop / MAUI）：** 侧栏（基础·网络·共享·安全·高级·关于·帮助·程序·**工具**）、彩色 Path 图标、安全密钥在安全页（生成按钮在标题工具栏）、高级顶栏功能/行为/穿边三列（窄屏堆叠）、共享传输列表列对齐、关于/帮助为页内内容；三端均有**程序**编辑器与**工具**页。全铺表格容器用主题 **`CardList`**（直角边框，避免圆角被表头/行盖住断裂）；普通内容卡仍用 `Card`。Linux GUI 细节见 [runbooks/build-linux.md](runbooks/build-linux.md)。进度见 [status.md](status.md)。共享剪贴板见 [clipboard.md](clipboard.md)。穿边拖文件见 [edge-file-drag.md](edge-file-drag.md)。投影 / 扩展屏见 [extended-display.md](extended-display.md)（仍主程序内置，不经工具页）。工具系统见 [tools.md](tools.md)；取色 [color-picker.md](color-picker.md)；共享设备 [shared-devices.md](shared-devices.md)；视频墙 [video-wall.md](video-wall.md)。跨网中继见 [relay-service.md](relay-service.md)。各端、中继节点与信令服务之间的连接见 [network-connections.md](network-connections.md)。文件传输的问题与优化方案见 [file-transfer-optimization.md](file-transfer-optimization.md)。

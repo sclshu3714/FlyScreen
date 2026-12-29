@@ -13,7 +13,7 @@ public sealed record WolSendResult(bool Ok, int Sent, IReadOnlyList<string> Targ
 
 /// <summary>
 /// 本机（或中继机）在同一二层广播域内发送 WOL 魔术包。
-/// 目标地址按「受限广播 + 每块网卡的子网广播 + 目标单播」三路并投，覆盖路由器丢广播的情况。
+/// 每块物理/无线网卡单独绑定后再向该口子网广播，避免虚拟局域网抢走出口。
 /// </summary>
 public static class WolSender
 {
@@ -46,7 +46,9 @@ public static class WolSender
         if (packets.Count == 0)
             return WolSendResult.Fail("没有可用的 MAC 地址");
 
-        var targets = BuildTargets(nics ?? SafeCollectNics(), unicastHost, ports);
+        var allNics = nics ?? SafeCollectNics();
+        var lanNics = SelectLanNics(allNics);
+        var targets = BuildTargets(lanNics.Count > 0 ? lanNics : allNics, unicastHost, ports);
         if (targets.Count == 0)
             return WolSendResult.Fail("没有可用的广播地址（请检查本机网卡）");
 
@@ -55,34 +57,41 @@ public static class WolSender
         string? error = null;
         try
         {
-            using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
-            try
+            if (lanNics.Count > 0)
             {
-                udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, true);
-            }
-            catch
-            {
-                // 部分平台 EnableBroadcast 已足够
-            }
-
-            TryBindLocal(udp, nics ?? SafeCollectNics(), unicastHost);
-            for (var round = 0; round < rounds; round++)
-            {
-                if (round > 0) await Task.Delay(Math.Clamp(gapMs, 0, 2000), ct).ConfigureAwait(false);
-                foreach (var packet in packets)
+                for (var round = 0; round < rounds; round++)
                 {
-                    foreach (var target in targets)
+                    if (round > 0) await Task.Delay(Math.Clamp(gapMs, 0, 2000), ct).ConfigureAwait(false);
+                    foreach (var nic in lanNics)
                     {
                         ct.ThrowIfCancellationRequested();
-                        try
+                        var n = await SendOnNicAsync(nic, packets, unicastHost, ports, ct).ConfigureAwait(false);
+                        sent += n.Sent;
+                        if (!string.IsNullOrWhiteSpace(n.Error)) error = n.Error;
+                    }
+                }
+            }
+            else
+            {
+                using var udp = CreateBroadcastClient();
+                TryBindLocal(udp, allNics, unicastHost);
+                for (var round = 0; round < rounds; round++)
+                {
+                    if (round > 0) await Task.Delay(Math.Clamp(gapMs, 0, 2000), ct).ConfigureAwait(false);
+                    foreach (var packet in packets)
+                    {
+                        foreach (var target in targets)
                         {
-                            await udp.SendAsync(packet.AsMemory(), target, ct).ConfigureAwait(false);
-                            sent++;
-                        }
-                        catch (Exception ex) when (ex is SocketException or IOException)
-                        {
-                            // Windows 上关掉「允许广播」或防火墙丢包时单发失败，继续尝试其余目标
-                            error = ex.Message;
+                            ct.ThrowIfCancellationRequested();
+                            try
+                            {
+                                await udp.SendAsync(packet.AsMemory(), target, ct).ConfigureAwait(false);
+                                sent++;
+                            }
+                            catch (Exception ex) when (ex is SocketException or IOException)
+                            {
+                                error = ex.Message;
+                            }
                         }
                     }
                 }
@@ -103,7 +112,7 @@ public static class WolSender
             : WolSendResult.Fail(error ?? "魔术包发送失败");
     }
 
-    /// <summary>计算投递目标：受限广播 + 各网卡子网广播 + 目标单播（去重）。</summary>
+    /// <summary>计算投递目标：受限广播 + 各网卡子网广播 + 目标单播（去重）。虚拟口不计入。</summary>
     public static IReadOnlyList<IPEndPoint> BuildTargets(
         IReadOnlyList<RelayNicDescriptor> nics,
         string? unicastHost,
@@ -127,7 +136,10 @@ public static class WolSender
 
         Add(IPAddress.Broadcast);
         foreach (var nic in nics)
+        {
+            if (!IsLanWakeNic(nic)) continue;
             Add(SubnetBroadcast(nic.Ipv4, nic.Prefix));
+        }
 
         Add(ResolveUnicast(unicastHost));
 
@@ -140,6 +152,23 @@ public static class WolSender
 
         return list;
     }
+
+    /// <summary>物理/无线网卡可发二层魔术包；overlay / VPN 不行。</summary>
+    public static bool IsLanWakeNic(RelayNicDescriptor nic)
+    {
+        if (nic is null) return false;
+        if (nic.Overlay == true) return false;
+        var kind = (nic.Kind ?? "").Trim();
+        if (kind.Equals("overlay", StringComparison.OrdinalIgnoreCase)
+            || kind.Equals("vpn", StringComparison.OrdinalIgnoreCase)
+            || kind.Equals("virtual", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return true;
+    }
+
+    /// <summary>筛出可代发魔术包的本机网卡；没有物理口时返回空，由调用方走提示地址兜底。</summary>
+    public static List<RelayNicDescriptor> SelectLanNics(IReadOnlyList<RelayNicDescriptor> nics)
+        => (nics ?? []).Where(n => IsLanWakeNic(n) && !string.IsNullOrWhiteSpace(n.Ipv4)).ToList();
 
     /// <summary>把 192.168.31.0/24 这类网卡折算成 192.168.31.255；前缀缺失按 /24 处理。</summary>
     public static IPAddress? SubnetBroadcast(string? ipv4, int? prefix)
@@ -209,6 +238,78 @@ public static class WolSender
         catch { return []; }
     }
 
+    private static async Task<(int Sent, string? Error)> SendOnNicAsync(
+        RelayNicDescriptor nic,
+        IReadOnlyList<byte[]> packets,
+        string? unicastHost,
+        IEnumerable<int>? ports,
+        CancellationToken ct)
+    {
+        var sent = 0;
+        string? error = null;
+        if (!IPAddress.TryParse(nic.Ipv4, out var local) || local.AddressFamily != AddressFamily.InterNetwork)
+            return (0, "网卡地址无效");
+
+        var nicTargets = BuildTargets([nic], SameSubnetHost(nic, unicastHost) ? unicastHost : null, ports);
+        try
+        {
+            using var udp = CreateBroadcastClient();
+            try { udp.Client.Bind(new IPEndPoint(local, 0)); }
+            catch
+            {
+                // 绑定失败仍从该套接字发，系统可能选错口，但其它网卡继续
+            }
+
+            foreach (var packet in packets)
+            {
+                foreach (var target in nicTargets)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        await udp.SendAsync(packet.AsMemory(), target, ct).ConfigureAwait(false);
+                        sent++;
+                    }
+                    catch (Exception ex) when (ex is SocketException or IOException)
+                    {
+                        error = ex.Message;
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        return (sent, error);
+    }
+
+    private static bool SameSubnetHost(RelayNicDescriptor nic, string? unicastHost)
+    {
+        var target = ResolveUnicast(unicastHost);
+        return target is not null && SameSubnet(nic.Ipv4, nic.Prefix, target);
+    }
+
+    private static UdpClient CreateBroadcastClient()
+    {
+        var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
+        try
+        {
+            udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, true);
+        }
+        catch
+        {
+            // 部分平台 EnableBroadcast 已足够
+        }
+
+        return udp;
+    }
+
     /// <summary>
     /// 绑到本机局域网 IPv4 再发广播。Android 不绑定时，广播可能走错接口或被系统丢掉。
     /// </summary>
@@ -232,7 +333,8 @@ public static class WolSender
     private static IPAddress? PickBindAddress(IReadOnlyList<RelayNicDescriptor> nics, string? unicastHost)
     {
         var target = ResolveUnicast(unicastHost);
-        RelayNicDescriptor? sameSubnet = null;
+        RelayNicDescriptor? sameSubnetLan = null;
+        RelayNicDescriptor? firstLan = null;
         RelayNicDescriptor? first = null;
         foreach (var nic in nics)
         {
@@ -240,14 +342,16 @@ public static class WolSender
             if (!IPAddress.TryParse(nic.Ipv4, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork)
                 continue;
             first ??= nic;
+            if (!IsLanWakeNic(nic)) continue;
+            firstLan ??= nic;
             if (target is not null && SameSubnet(nic.Ipv4, nic.Prefix, target))
             {
-                sameSubnet = nic;
+                sameSubnetLan = nic;
                 break;
             }
         }
 
-        var pick = sameSubnet ?? first;
+        var pick = sameSubnetLan ?? firstLan ?? first;
         if (pick is not null && IPAddress.TryParse(pick.Ipv4, out var local))
             return local;
 

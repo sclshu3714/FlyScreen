@@ -2,16 +2,16 @@ using System.Windows;
 using System.Windows.Controls;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
-using FlyScreen.Ui.Themes;
-using TextBlock = System.Windows.Controls.TextBlock;
-using MessageBoxButton = System.Windows.MessageBoxButton;
-using Button = System.Windows.Controls.Button;
+using FlyScreen.Ui.Appearance;
+using FlyScreen.Ui.Typography;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using Orientation = System.Windows.Controls.Orientation;
-using RadioButton = System.Windows.Controls.RadioButton;
-using TextBox = System.Windows.Controls.TextBox;
-using VerticalAlignment = System.Windows.VerticalAlignment;
 
+using TextBlock = FlyScreen.Ui.Controls.TextBlock;
+using TextBox = FlyScreen.Ui.Controls.TextBox;
+using Button = FlyScreen.Ui.Controls.Button;
+using RadioButton = FlyScreen.Ui.Controls.RadioButton;
+using ButtonGroup = FlyScreen.Ui.Controls.ButtonGroup;
 using SecurePasswordBox = FlyScreen.Ui.Controls.PasswordBox;
 using ButtonEdit = FlyScreen.Ui.Controls.ButtonEdit;
 using ButtonEditItem = FlyScreen.Ui.Controls.ButtonEditItem;
@@ -26,7 +26,7 @@ internal static class GenericToolUninstallDialog
     {
         var values = new Dictionary<string, string>(schema.Defaults, StringComparer.OrdinalIgnoreCase);
 
-        var win = new Window
+        var win = new FlyScreen.Ui.Controls.FlyWindow
         {
             Title = string.IsNullOrWhiteSpace(schema.Title) ? "卸载决策" : schema.Title,
             Width = 520,
@@ -38,8 +38,14 @@ internal static class GenericToolUninstallDialog
                 : WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             Owner = owner,
-            ShowInTaskbar = false
+            ShowInTaskbar = false,
+            ShowMinimize = false,
+            ShowMaximize = false,
+            FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI, Segoe UI"),
+            FontSize = 13
         };
+        FlyScreen.Helpers.ThemeService.ApplyToChildWindow(win);
+        win.Loaded += (_, _) => FlyScreen.Helpers.ThemeService.ApplyToChildWindow(win);
 
         var root = new StackPanel { Margin = new Thickness(16) };
         if (!string.IsNullOrWhiteSpace(schema.Description))
@@ -48,6 +54,7 @@ internal static class GenericToolUninstallDialog
             {
                 Text = schema.Description,
                 TextWrapping = TextWrapping.Wrap,
+                FontTypography = FontTypography.Body,
                 Margin = new Thickness(0, 0, 0, 12),
                 Opacity = 0.85
             });
@@ -55,6 +62,15 @@ internal static class GenericToolUninstallDialog
 
         var fieldHost = new StackPanel();
         root.Children.Add(fieldHost);
+
+        var hint = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            FontTypography = FontTypography.Caption,
+            Margin = new Thickness(0, 8, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
+        root.Children.Add(hint);
 
         var controls = new Dictionary<string, FrameworkElement>(StringComparer.OrdinalIgnoreCase);
         var rebuilding = false;
@@ -64,7 +80,6 @@ internal static class GenericToolUninstallDialog
             rebuilding = true;
             try
             {
-                // 重建前同步已有密码/目录，避免切选项后丢失
                 SyncControlValues();
 
                 fieldHost.Children.Clear();
@@ -78,8 +93,8 @@ internal static class GenericToolUninstallDialog
                     {
                         Text = field.Label,
                         TextWrapping = TextWrapping.Wrap,
-                        Margin = new Thickness(0, 8, 0, 4),
-                        FontWeight = FontWeights.SemiBold
+                        FontTypography = FontTypography.BodyStrong,
+                        Margin = new Thickness(0, 8, 0, 4)
                     });
 
                     switch (field.Type.ToLowerInvariant())
@@ -87,33 +102,41 @@ internal static class GenericToolUninstallDialog
                         case "choice":
                         {
                             var panel = new StackPanel();
+                            var radios = new List<RadioButton>();
                             foreach (var opt in field.Options ?? [])
                             {
                                 var rb = new RadioButton
                                 {
-                                    Content = opt.Label,
+                                    Content = new TextBlock
+                                    {
+                                        Text = opt.Label,
+                                        TextWrapping = TextWrapping.Wrap,
+                                        FontTypography = FontTypography.Body
+                                    },
                                     Tag = opt.Value,
                                     GroupName = "f_" + field.Id + "_" + toolId,
                                     Margin = new Thickness(0, 2, 0, 2)
                                 };
-                                rb.Checked += (_, _) =>
-                                {
-                                    if (rebuilding) return;
-                                    if (rb.Tag is string v)
-                                    {
-                                        values[field.Id] = v;
-                                        Rebuild();
-                                    }
-                                };
-                                rb.IsChecked = values.TryGetValue(field.Id, out var cur)
-                                    && string.Equals(cur, opt.Value, StringComparison.OrdinalIgnoreCase);
+                                radios.Add(rb);
                                 panel.Children.Add(rb);
                             }
                             if (!values.ContainsKey(field.Id) && field.Options is { Count: > 0 })
-                            {
                                 values[field.Id] = field.Options[0].Value;
-                                if (panel.Children[0] is RadioButton first)
-                                    first.IsChecked = true;
+                            values.TryGetValue(field.Id, out var selected);
+                            foreach (var rb in radios)
+                            {
+                                rb.IsChecked = rb.Tag is string v
+                                    && string.Equals(selected, v, StringComparison.OrdinalIgnoreCase);
+                                rb.Checked += (_, _) =>
+                                {
+                                    if (rebuilding) return;
+                                    if (rb.Tag is string chosen)
+                                    {
+                                        values[field.Id] = chosen;
+                                        hint.Visibility = Visibility.Collapsed;
+                                        Rebuild();
+                                    }
+                                };
                             }
                             controls[field.Id] = panel;
                             fieldHost.Children.Add(panel);
@@ -158,7 +181,12 @@ internal static class GenericToolUninstallDialog
                         }
                         case "confirm":
                         {
-                            var box = new TextBox { Margin = new Thickness(0, 0, 0, 4), MinHeight = 28 };
+                            var box = new TextBox
+                            {
+                                Margin = new Thickness(0, 0, 0, 4),
+                                MinHeight = 32,
+                                PlaceholderText = field.Label
+                            };
                             if (values.TryGetValue(field.Id, out var cv))
                                 box.Text = cv;
                             box.TextChanged += (_, _) => values[field.Id] = box.Text;
@@ -198,16 +226,34 @@ internal static class GenericToolUninstallDialog
             }
         }
 
+        void ShowHint(string text)
+        {
+            hint.Text = text;
+            hint.Visibility = Visibility.Visible;
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
+        }
+
         Rebuild();
 
-        var buttons = new StackPanel
+        var buttons = new ButtonGroup
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
             Margin = new Thickness(0, 16, 0, 0)
         };
-        var cancel = new Button { Content = "取消", Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(14, 6, 14, 6), IsCancel = true };
-        var ok = new Button { Content = "确定", Padding = new Thickness(14, 6, 14, 6), IsDefault = true };
+        var cancel = new Button
+        {
+            Content = "取消",
+            Appearance = ControlAppearance.Secondary,
+            IsCancel = true
+        };
+        var ok = new Button
+        {
+            Content = "确定",
+            Appearance = ControlAppearance.Primary,
+            IsDefault = true
+        };
         ToolUninstallAnswers result = ToolUninstallAnswers.Cancel();
         var closing = false;
 
@@ -227,11 +273,10 @@ internal static class GenericToolUninstallDialog
             var missing = ToolUninstallUiEvaluator.ValidateRequired(schema, values);
             if (missing != null)
             {
-                MessageBox.Show(win, $"请填写：{missing}", win.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowHint($"请填写：{missing}");
                 return;
             }
 
-            // 额外兜底：解密保留必须有目录（即使 schema 漏标 Required）
             if (values.TryGetValue("action", out var action)
                 && string.Equals(action, "decryptKeep", StringComparison.OrdinalIgnoreCase)
                 && schema.Fields.Any(f => string.Equals(f.Id, "decryptDir", StringComparison.OrdinalIgnoreCase)))
@@ -239,9 +284,7 @@ internal static class GenericToolUninstallDialog
                 values.TryGetValue("decryptDir", out var dir);
                 if (string.IsNullOrWhiteSpace(dir))
                 {
-                    MessageBox.Show(win,
-                        Loc.T("Tool.FileVault.PickDecryptDir"),
-                        win.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                    ShowHint(Loc.T("Tool.FileVault.PickDecryptDir"));
                     return;
                 }
             }
@@ -259,11 +302,14 @@ internal static class GenericToolUninstallDialog
                 result = ToolUninstallAnswers.Cancel();
         };
 
-        buttons.Children.Add(cancel);
-        buttons.Children.Add(ok);
-        root.Children.Add(buttons);
-        win.Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        WpfDialogTheme.ApplyTo(win);
+        buttons.Items.Add(cancel);
+        buttons.Items.Add(ok);
+        var shell = new DockPanel();
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        shell.Children.Add(buttons);
+        shell.Children.Add(new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        win.Content = shell;
+        FlyScreen.Helpers.ThemeService.ApplyToChildWindow(win);
 
         win.ShowDialog();
         return result;

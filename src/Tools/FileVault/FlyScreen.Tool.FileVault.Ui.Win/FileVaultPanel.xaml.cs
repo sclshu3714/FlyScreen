@@ -10,7 +10,6 @@ using FlyScreen.Services.Tools;
 using FlyScreen.Tool.FileVault.Store;
 using FlyScreen.Ui.Icons;
 using FlyScreen.Ui.Themes;
-using FlyScreen.Ui.Icons;
 using Microsoft.Win32;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -1214,8 +1213,7 @@ public partial class FileVaultPanel : UserControl
     private bool EnsureUnlocked()
     {
         if (_service?.IsUnlocked == true) return true;
-        MessageBox.Show(Window.GetWindow(this), Loc.T("Tool.FileVault.NeedUnlock"),
-            Loc.T("Tool.FileVault.Name"), MessageBoxButton.OK, MessageBoxImage.Information);
+        FileVaultWinDialogTheme.Alert(Window.GetWindow(this), Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.NeedUnlock"));
         GatePassword.FocusInput();
         return false;
     }
@@ -1271,8 +1269,7 @@ public partial class FileVaultPanel : UserControl
         if (_service == null || EntryList.SelectedItem is not EntryRow row || row.IsHeader) return;
         try
         {
-            if (MessageBox.Show(Loc.T("Tool.FileVault.Delete") + "?", Loc.T("Tool.FileVault.Name"),
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            if (!FileVaultWinDialogTheme.Confirm(Window.GetWindow(this), Loc.T("Tool.FileVault.Name"), Loc.T("Tool.FileVault.Delete") + "?"))
                 return;
             await _service.DeleteAsync(row.Id);
             RefreshUi();
@@ -1403,42 +1400,10 @@ public partial class FileVaultPanel : UserControl
     }
 
     private string? Prompt(string title, string? initial = null)
-    {
-        var win = new Window
-        {
-            Title = title,
-            Width = 360,
-            Height = 140,
-            Owner = Window.GetWindow(this),
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ResizeMode = ResizeMode.NoResize
-        };
-        var box = new TextBox { Margin = new Thickness(16), Text = initial ?? "" };
-        var ok = new Button { Content = Loc.T("Tool.FileVault.Ok"), Width = 80, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        string? result = null;
-        ok.Click += (_, _) => { result = box.Text; win.DialogResult = true; };
-        win.Content = new StackPanel
-        {
-            Children =
-            {
-                box,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Margin = new Thickness(16),
-                    Children = { ok, new Button { Content = Loc.T("Tool.FileVault.Cancel"), Width = 80, IsCancel = true } }
-                }
-            }
-        };
-        box.SelectAll();
-        box.Focus();
-        return win.ShowDialog() == true ? result : null;
-    }
+        => FileVaultPasswordDialog.PromptText(Window.GetWindow(this), title, initial);
 
     private void ShowErr(Exception ex)
-        => MessageBox.Show(Window.GetWindow(this), ex.Message, Loc.T("Tool.FileVault.Name"),
-            MessageBoxButton.OK, MessageBoxImage.Warning);
+        => FileVaultWinDialogTheme.Alert(Window.GetWindow(this), Loc.T("Tool.FileVault.Name"), ex.Message);
 
     private static string FormatSize(long size)
     {

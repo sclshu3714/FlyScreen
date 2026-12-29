@@ -610,7 +610,9 @@ public static class WakeOnLanHelper
                name.StartsWith("virbr", StringComparison.OrdinalIgnoreCase) ||
                name.StartsWith("tun", StringComparison.OrdinalIgnoreCase) ||
                name.StartsWith("tap", StringComparison.OrdinalIgnoreCase) ||
-               name.StartsWith("wg", StringComparison.OrdinalIgnoreCase);
+               name.StartsWith("wg", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("oray", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("pgy", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsMacInterfaceUp(string name)
