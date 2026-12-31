@@ -31,4 +31,5 @@
     <PackageReference Include="Vortice.MediaFoundation" Version="3.6.2" />
   </ItemGroup>
 
-  </Project>
+  <Import Project="..\..\build\FlyScreen.Version.targets" />
+</Project>

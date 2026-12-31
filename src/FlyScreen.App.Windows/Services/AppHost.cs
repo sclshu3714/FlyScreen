@@ -13,6 +13,7 @@ using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
 using FlyScreen.ToolSdk;
+using FlyScreen.WebGateway;
 
 namespace FlyScreen.Services;
 
@@ -28,6 +29,7 @@ public sealed class AppHost : IAsyncDisposable
     public ClipboardMonitor Clipboard { get; }
     public ScreenExtendService ScreenExtend { get; }
     public ScreenExtendController ScreenExtendUi { get; }
+    public BrowserProjectionGateway BrowserGateway { get; } = new();
     /// <summary>设备管理投影：Host 源机隐私屏保。</summary>
     public ProjectionHostPrivacy HostPrivacy { get; } = new();
 
@@ -140,7 +142,9 @@ public sealed class AppHost : IAsyncDisposable
                 }
             }
             catch { /* ignore */ }
+            _ = BrowserGateway.StopHostAsync();
         };
+        BrowserGateway.Attach(ScreenExtend, Connections, Settings, PublishStatus);
         // 从机收流时由 ShouldPauseEasyMouseForExtend 暂停穿边；主机仅 IsEdgeCrossExcluded 摘除 Sink。
         // 勿永久关掉 EasyMouseEnabled（否则会话异常结束时穿边会一直失效）
         Input.TryHandleLocalFilePasteHotkey = () => Clipboard.TryHandlePasteHotkey();
@@ -200,6 +204,7 @@ public sealed class AppHost : IAsyncDisposable
         Connections.StatusMessage += PublishStatus;
         Transfers.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.MessageReceived += (peer, msg) => BrowserGateway.HandlePeerMessage(peer, msg);
         Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
 
         // 鼠标回到本机：文件挂占位启用粘贴（粘贴时再传）；内联仍后台拉取
@@ -404,7 +409,14 @@ public sealed class AppHost : IAsyncDisposable
             return ProjectionStartResult.Fail("请选择目标");
 
         string peer;
-        if (target.Kind == ProjectionTargetKind.Peer)
+        var browser = target.Kind == ProjectionTargetKind.Browser;
+        if (browser)
+        {
+            peer = BrowserProjectionHub.PeerName;
+            if (string.IsNullOrWhiteSpace(Settings.SecurityKey))
+                return ProjectionStartResult.Fail("请先设置安全密码，浏览器观看必须输入安全密码");
+        }
+        else if (target.Kind == ProjectionTargetKind.Peer)
         {
             peer = target.Id.Trim();
             if (string.IsNullOrEmpty(peer))
@@ -431,7 +443,11 @@ public sealed class AppHost : IAsyncDisposable
         }
 
         var sameHostPeer = ScreenExtend.Role == ScreenExtendRole.Host
-            && string.Equals(ScreenExtend.Peer, peer, StringComparison.OrdinalIgnoreCase);
+            && (browser
+                ? ScreenExtend.IsBrowserHost
+                : string.Equals(ScreenExtend.Peer, peer, StringComparison.OrdinalIgnoreCase));
+        if (browser && ScreenExtend.Role == ScreenExtendRole.Host && !ScreenExtend.IsBrowserHost)
+            sameHostPeer = true;
         if (ScreenExtend.IsActive && !sameHostPeer)
         {
             return ProjectionStartResult.Fail(
@@ -500,6 +516,27 @@ public sealed class AppHost : IAsyncDisposable
             PublishStatus($"投影：采集 {bindInfo} → {peer}");
         }
 
+        if (browser && ScreenExtend.Role == ScreenExtendRole.Host)
+        {
+            var (bok, berr) = ScreenExtend.StartBrowserHost(
+                choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl, securityKey: Settings.SecurityKey);
+            if (!bok)
+                return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
+            try
+            {
+                await ConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return ProjectionStartResult.Fail("无法开启浏览器投影：" + ex.Message);
+            }
+            progress?.Report("⑤ 投影已开始");
+            return ProjectionStartResult.BrowserSuccess(Settings);
+        }
+
         if (sameHostPeer
             && ScreenExtend.AudioSync == audioSync
             && ScreenExtend.RemoteControl == remoteControl)
@@ -522,7 +559,28 @@ public sealed class AppHost : IAsyncDisposable
             await ScreenExtend.StopAsync("retarget").ConfigureAwait(false);
         }
 
-        progress?.Report("④ 向目标发起投影会话…");
+        progress?.Report(browser ? "④ 开启浏览器投影…" : "④ 向目标发起投影会话…");
+        if (browser)
+        {
+            var (bok, berr) = ScreenExtend.StartBrowserHost(
+                choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl, securityKey: Settings.SecurityKey);
+            if (!bok)
+                return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
+            try
+            {
+                await ConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return ProjectionStartResult.Fail("无法开启浏览器投影：" + ex.Message);
+            }
+            progress?.Report("⑤ 投影已开始");
+            return ProjectionStartResult.BrowserSuccess(Settings);
+        }
+
         var (ok, err) = await ScreenExtend.StartHostAsync(
                 peer, choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: audioSync, remoteControl: remoteControl)
@@ -602,6 +660,7 @@ public sealed class AppHost : IAsyncDisposable
         // 纯中继时 Role/Peer 为空，IsActive=false；仍须 TearDownRelay 通知投影端停推
         if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
+        await BrowserGateway.StopHostAsync().ConfigureAwait(false);
         // ReleaseHostDisplay 内：释放 VDD → /internal 收回窗口 → 恢复主屏快照
         await ScreenExtendUi.ReleaseHostDisplayAsync().ConfigureAwait(false);
         PublishStatus("投影：已停止");

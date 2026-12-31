@@ -247,6 +247,8 @@
   <!-- 仅 Windows 目标引用 Win32 适配；不引用 App.Windows（WPF stable 不动） -->
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
     <ProjectReference Include="..\FlyScreen.Windows\FlyScreen.Windows.csproj" />
+    <ProjectReference Include="..\FlyScreen.WebGateway\FlyScreen.WebGateway.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <!-- 托盘菜单 UpdateLayeredWindow 绘制（非 WinForms） -->
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
   </ItemGroup>

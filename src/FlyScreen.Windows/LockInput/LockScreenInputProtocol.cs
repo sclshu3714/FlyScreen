@@ -19,6 +19,15 @@ public static class LockScreenInputProtocol
         "玄鸟·守护：锁屏/UAC 控制增强、扩展拓扑收拢、主程序异常退出拉起";
     public const string ExeName = "FlyScreen.Guard.exe";
     public const string BinName = "FlyScreen.Guard.bin";
+    /// <summary>安装/输出目录中的守护运行文件夹。</summary>
+    public const string PayloadFolderName = "FlyScreen.Guard";
+    /// <summary>会话代理宿主：锁屏/UAC 抓屏与键鼠。任务管理器显示「玄鸟·锁屏输入」。</summary>
+    public const string AgentExeName = "FlyScreen.Guard.Agent.exe";
+    public const string AgentProcessName = "FlyScreen.Guard.Agent";
+    /// <summary>拓扑监视宿主。任务管理器显示「玄鸟·拓扑收拢」。</summary>
+    public const string TopologyExeName = "FlyScreen.Guard.Topology.exe";
+    public const string TopologyProcessName = "FlyScreen.Guard.Topology";
+    public const string ServiceProcessName = "FlyScreen.Guard";
     /// <summary>过渡兼容：旧嵌入资源名。</summary>
     public const string LegacyExeName = "FlyScreen.LockInputHelper.exe";
     public const string LegacyBinName = "FlyScreen.LockInputHelper.bin";

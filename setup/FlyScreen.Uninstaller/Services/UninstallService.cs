@@ -157,6 +157,8 @@ public sealed class UninstallService
             "FlyScreen",
             "FlyScreen.App.Maui",
             "FlyScreen.Guard",
+            "FlyScreen.Guard.Agent",
+            "FlyScreen.Guard.Topology",
             "FlyScreen.TopologyGuard",
             "FlyScreen.LockInputHelper",
             Path.GetFileNameWithoutExtension(ctx.ExeName)

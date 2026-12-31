@@ -54,4 +54,6 @@
   <ItemGroup>
     
     </ItemGroup>
+
+  <Import Project="..\..\build\FlyScreen.Version.targets" />
 </Project>

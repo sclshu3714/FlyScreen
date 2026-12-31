@@ -15,6 +15,7 @@ using FlyScreen.Services.Idle;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.WebGateway;
 
 namespace FlyScreen.Linux;
 
@@ -46,6 +47,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
     public SecurityKeySyncHelper SecurityKeySync { get; }
     public DisplayInfoService DisplayInfo { get; }
     public ScreenExtendService ScreenExtend { get; }
+    public BrowserProjectionGateway BrowserGateway { get; } = new();
     /// <summary>设备管理投影：Host 源机隐私屏保。</summary>
     public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public LinuxProjectionHost Projection { get; }
@@ -275,9 +277,12 @@ public sealed class LinuxAppHost : IAsyncDisposable
                 }
             }
             catch { /* ignore */ }
+            _ = BrowserGateway.StopHostAsync();
         };
+        BrowserGateway.Attach(ScreenExtend, Connections, Settings, PublishStatus);
         Connections.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+        Connections.MessageReceived += (peer, msg) => BrowserGateway.HandlePeerMessage(peer, msg);
         Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
     }
 

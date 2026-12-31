@@ -5,7 +5,8 @@ namespace FlyScreen.Guard;
 
 /// <summary>
 /// 服务在 Session 0；键鼠注入须在交互会话的 SYSTEM 进程中打开 Winlogon 桌面。
-/// 把同 exe 以 --session-agent 拉进活动控制台会话（SYSTEM 令牌 + TokenSessionId）。
+/// 把锁屏输入宿主拉进活动控制台会话（SYSTEM 令牌 + TokenSessionId）。
+/// 优先 FlyScreen.Guard.Agent.exe，旧部署回退同目录 FlyScreen.Guard.exe --session-agent。
 /// </summary>
 internal static class SessionAgent
 {
@@ -26,11 +27,16 @@ internal static class SessionAgent
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
                 return;
 
+            // 优先用独立宿主，任务管理器显示「玄鸟·锁屏输入」；旧部署仍回退同 exe。
+            var agentExe = FlyScreen.LockInput.GuardPayload.ResolveAgentExe(exe);
+            if (string.IsNullOrWhiteSpace(agentExe) || !File.Exists(agentExe))
+                agentExe = exe;
+
             // 本助手要在 winlogon 桌面上做键鼠注入，必须 SYSTEM：不走用户令牌分支。
             var sessionId = WTSGetActiveConsoleSessionId();
             if (sessionId == 0xFFFFFFFF)
                 return;
-            if (!TryLaunchSystemInSession(exe, "--session-agent", sessionId, out var proc) || proc == null)
+            if (!TryLaunchSystemInSession(agentExe, "--session-agent", sessionId, out var proc) || proc == null)
                 return;
 
             _agent = proc;

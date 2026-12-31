@@ -616,7 +616,9 @@ public partial class ProjectionDialog : Window
             var t = ReadTarget();
             string? warn = null;
             if (t == null)
-                warn = "暂无布局内电脑。请先把局域网电脑加入「电脑布局」（远程/中转请用设备管理投影）。";
+                warn = "请选择投影目标。";
+            else if (t.Kind == ProjectionTargetKind.Browser)
+                warn = "浏览器打开本机观看地址后，须先输入安全密码才能看桌面。";
             else if (t.Kind == ProjectionTargetKind.Peer
                      && !_host.Connections.GetPeerStatus(t.Id).Bidirectional)
                 warn = "该电脑在布局中但尚未连通，请等待连接后再投影。";
@@ -850,6 +852,10 @@ public partial class ProjectionDialog : Window
 
             if (StartProgress != null)
                 StartProgress.Text = "成功";
+            if (result.BrowserUrls is { Count: > 0 })
+                BrowserProjectionResultDialog.Show(this, result.BrowserUrls);
+            else if (!string.IsNullOrWhiteSpace(result.Message))
+                MessageBox.Show(this, result.Message, "投影", MessageBoxButton.OK, MessageBoxImage.Information);
             DialogResult = true;
             Close();
         }

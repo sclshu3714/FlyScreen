@@ -26,8 +26,9 @@
 | `FlyScreen.App.Desktop` | Avalonia 共用桌面壳，供 Mac / Linux 引用 |
 | `FlyScreen.Mac` + `FlyScreen.App.Mac` | macOS 适配与入口 |
 | `FlyScreen.Linux` + `FlyScreen.App.Linux` | Linux：有图形会话走 GUI，否则 CLI / Daemon |
-| `FlyScreen.Relay` | 自托管信令、STUN、房间发现、中继转发 |
-| `FlyScreen.Guard` | Windows 守护服务：保活、登录前拉起、锁屏输入协助。原 `LockInputHelper`、`TopologyGuard` 已并入 |
+| `FlyScreen.Relay` | 自托管信令、STUN、房间发现、中继转发。边缘口另提供浏览器投影页 |
+| `FlyScreen.WebGateway` | 浏览器投影 HTTP/WebSocket 网关。Core 不引用 ASP.NET Core |
+| `FlyScreen.Guard` | Windows 守护：服务本体「玄鸟·守护」，会话代理「玄鸟·锁屏输入」，拓扑监视「玄鸟·拓扑收拢」。原 `LockInputHelper`、`TopologyGuard` 已并入 |
 | `FlyScreen.ToolSdk` + `src/Tools/*` | 工具契约与插件 |
 | `FlyScreen.Ui`（旁路仓库） | 共享控件库，本仓通过本地 NuGet 引用 |
 | `setup/*` | 打包、安装、卸载 |
@@ -56,6 +57,7 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 | `8443` | TCP / WebSocket | 信令服务 | 注册、信令、中继、`/v1/*` |
 | `8443` | UDP | 信令服务 | STUN |
 | `9080` | HTTP | 信令服务 | 管理页与 REST |
+| `15157` | HTTP / WebSocket | 开启浏览器投影的主机或中继节点 | 安全密码页与观看通道。未开启不监听 |
 
 两台已连通设备之间最多三条同端口 TCP：
 
@@ -108,7 +110,7 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 
 ## 6. 内置能力与工具的边界
 
-键鼠穿边、布局、剪贴板、文件、投影、用户程序页是主程序内置能力，留在主程序。投影由标题栏入口发起，能力位为 `ScreenExtendHost` / `ScreenExtendSink`。
+键鼠穿边、布局、剪贴板、文件、投影、用户程序页是主程序内置能力，留在主程序。投影由标题栏入口发起，能力位为 `ScreenExtendHost` / `ScreenExtendSink`。浏览器投影是同一入口下的目标选项；观看前必须输入安全密码，密码不写入链接。
 
 工具页安装、启动、卸载 `.flytool`。安装校验公开的 `contentSha256`。跨屏工具两端都要安装。工具不能自己做无障碍或键鼠注入。组包脚本 `build/Pack-FlyTools.ps1`，产物在 `artifacts/flytools/`。
 
@@ -133,7 +135,7 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 
 Linux 有 `DISPLAY` 或 `WAYLAND_DISPLAY` 时默认 GUI，否则 CLI；`--daemon` 可后台运行。CLI 提供 `send` / `inbox` / `clip`。
 
-信令服务可 `dotnet run` 或 Docker。管理页默认 `http://服务器:9080/`。细节见 `src/FlyScreen.Relay/README.md`。打包说明见 `setup/README.md`、`build/README.md`。
+信令服务可 `dotnet run` 或 Docker。管理页默认 `http://服务器:9080/`。浏览器投影页在边缘口 `/view`，公网部署须在边缘口前加 HTTPS。细节见 `src/FlyScreen.Relay/README.md`。打包说明见 `setup/README.md`、`build/README.md`。
 
 ## 8. 第三方与字体
 

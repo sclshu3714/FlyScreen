@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Security.Principal;
 using System.ServiceProcess;
 using FlyScreen.Services;
@@ -77,6 +76,10 @@ public static class LockScreenInputServiceControl
             }
 
             MigrateLegacyServiceIfNeeded();
+
+            // 多文件守护升级时要覆盖被占用的宿主，先停服务再落地
+            if (!IsDeployedExeCurrent() && IsServiceRunning())
+                StopServiceOnly();
 
             var exe = EnsureDeployedExe();
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
@@ -227,108 +230,17 @@ public static class LockScreenInputServiceControl
 
     /// <summary>已部署守护 exe 路径。</summary>
     public static string DeployedExePath
-        => Path.Combine(GuardRuntimeState.GuardDirectory, LockScreenInputProtocol.ExeName);
-
-    /// <summary>部署标记文件：记录落地时的程序版本+资源长度。</summary>
-    private static string DeployMarkerPath => DeployedExePath + ".ver";
-
-    /// <summary>当前程序期望的守护组件标识（版本 + 内嵌资源长度，重新编译即变化）。</summary>
-    private static string CurrentGuardStamp()
-    {
-        var ver = typeof(LockScreenInputServiceControl).Assembly.GetName().Version?.ToString() ?? "0";
-        long len = 0;
-        try
-        {
-            using var s = OpenBundledStream();
-            if (s != null) len = s.Length;
-        }
-        catch { /* ignore */ }
-
-        return ver + ":" + len.ToString(System.Globalization.CultureInfo.InvariantCulture);
-    }
+        => GuardPayload.DeployedServiceExePath;
 
     /// <summary>
     /// 已部署组件是否就是当前程序要用的那份。用于「应用」时跳过重复重写 exe 与服务重启。
     /// 老版本没有标记文件时返回 false，只会多修复一次，之后即有标记。
     /// </summary>
     public static bool IsDeployedExeCurrent()
-    {
-        try
-        {
-            if (!File.Exists(DeployedExePath)) return false;
-            if (!File.Exists(DeployMarkerPath)) return false;
-            var marker = File.ReadAllText(DeployMarkerPath).Trim();
-            return string.Equals(marker, CurrentGuardStamp(), StringComparison.Ordinal);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static void WriteDeployMarker()
-    {
-        try
-        {
-            File.WriteAllText(DeployMarkerPath, CurrentGuardStamp());
-        }
-        catch { /* ignore */ }
-    }
+        => GuardPayload.IsDeployedCurrent();
 
     public static string? EnsureDeployedExe(bool forceRewrite = false)
-    {
-        try
-        {
-            var dir = GuardRuntimeState.GuardDirectory;
-            var dest = Path.Combine(dir, LockScreenInputProtocol.ExeName);
-
-            // 安装目录旁路优先（安装器落地的松散 exe）
-            var installBeside = FindBesideProcess(LockScreenInputProtocol.ExeName);
-            if (!string.IsNullOrWhiteSpace(installBeside) && File.Exists(installBeside))
-            {
-                if (forceRewrite || !File.Exists(dest) || !FilesLikelySame(installBeside, dest))
-                    TryCopyFile(installBeside, dest);
-                if (File.Exists(dest))
-                {
-                    WriteDeployMarker();
-                    return dest;
-                }
-                return installBeside;
-            }
-
-            using var src = OpenBundledStream();
-            if (src == null)
-                return File.Exists(dest) ? dest : null;
-
-            if (!forceRewrite && File.Exists(dest))
-            {
-                // 仍刷新一次更稳妥；force 时必写
-            }
-
-            var tmp = dest + ".tmp";
-            using (var fs = File.Create(tmp))
-                src.CopyTo(fs);
-
-            try
-            {
-                if (File.Exists(dest))
-                    File.Delete(dest);
-            }
-            catch
-            {
-                try { File.Delete(tmp); } catch { /* ignore */ }
-                return File.Exists(dest) ? dest : null;
-            }
-
-            File.Move(tmp, dest);
-            WriteDeployMarker();
-            return dest;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+        => GuardPayload.EnsureDeployed(forceRewrite);
 
     private static void MigrateLegacyServiceIfNeeded()
     {
@@ -344,125 +256,6 @@ public static class LockScreenInputServiceControl
 
         // 有旧服务：停删，改由新服务接管
         StopAndDeleteNamed(LockScreenInputProtocol.LegacyServiceName);
-    }
-
-    private static Stream? OpenBundledStream()
-    {
-        var names = new[]
-        {
-            LockScreenInputProtocol.BinName,
-            LockScreenInputProtocol.ExeName,
-            LockScreenInputProtocol.LegacyBinName,
-            LockScreenInputProtocol.LegacyExeName,
-            DisplayTopologyCompatBin,
-            DisplayTopologyCompatExe
-        };
-
-        foreach (var asm in new[] { Assembly.GetEntryAssembly(), typeof(LockScreenInputServiceControl).Assembly })
-        {
-            if (asm == null) continue;
-            try
-            {
-                foreach (var name in asm.GetManifestResourceNames())
-                {
-                    foreach (var want in names)
-                    {
-                        if (name.EndsWith(want, StringComparison.OrdinalIgnoreCase))
-                        {
-                            var s = asm.GetManifestResourceStream(name);
-                            if (s != null) return s;
-                        }
-                    }
-                }
-            }
-            catch { /* next */ }
-        }
-
-        var dirs = new List<string>();
-        void AddDir(string? d)
-        {
-            if (string.IsNullOrWhiteSpace(d)) return;
-            try
-            {
-                d = Path.GetFullPath(d);
-                if (!dirs.Contains(d, StringComparer.OrdinalIgnoreCase))
-                    dirs.Add(d);
-            }
-            catch { /* ignore */ }
-        }
-
-        AddDir(AppContext.BaseDirectory);
-        AddDir(Path.GetDirectoryName(Environment.ProcessPath));
-        try
-        {
-            AddDir(Path.GetDirectoryName(typeof(LockScreenInputServiceControl).Assembly.Location));
-        }
-        catch { /* ignore */ }
-
-        foreach (var dir in dirs)
-        {
-            foreach (var name in names)
-            {
-                var path = Path.Combine(dir, name);
-                if (File.Exists(path))
-                    return File.OpenRead(path);
-            }
-        }
-
-        return null;
-    }
-
-    private const string DisplayTopologyCompatBin = "FlyScreen.TopologyGuard.bin";
-    private const string DisplayTopologyCompatExe = "FlyScreen.TopologyGuard.exe";
-
-    private static string? FindBesideProcess(string fileName)
-    {
-        try
-        {
-            var dir = Path.GetDirectoryName(Environment.ProcessPath);
-            if (string.IsNullOrEmpty(dir)) return null;
-            var path = Path.Combine(dir, fileName);
-            return File.Exists(path) ? path : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static bool FilesLikelySame(string a, string b)
-    {
-        try
-        {
-            var fa = new FileInfo(a);
-            var fb = new FileInfo(b);
-            return fa.Exists && fb.Exists && fa.Length == fb.Length;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static void TryCopyFile(string src, string dest)
-    {
-        try
-        {
-            var tmp = dest + ".tmp";
-            File.Copy(src, tmp, overwrite: true);
-            try
-            {
-                if (File.Exists(dest)) File.Delete(dest);
-            }
-            catch
-            {
-                try { File.Delete(tmp); } catch { /* ignore */ }
-                return;
-            }
-
-            File.Move(tmp, dest);
-        }
-        catch { /* ignore */ }
     }
 
     private static bool CreateService(string exePath)

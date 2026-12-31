@@ -107,6 +107,22 @@ public sealed class ScreenExtendService : IDisposable
         _connections = connections ?? throw new ArgumentNullException(nameof(connections));
         _connections.MessageReceived += OnPeerMessage;
         _connections.PeerLinkChanged += OnPeerLinkChanged;
+        BrowserHub.InputReceived += OnBrowserInput;
+        BrowserHub.ClipboardFromBrowser += OnBrowserClipboard;
+        BrowserHub.StatusMessage += Publish;
+    }
+
+    /// <summary>浏览器观众会话。网页网关把画面和回控接到这里。</summary>
+    public BrowserProjectionHub BrowserHub { get; } = new();
+
+    public bool IsBrowserHost
+    {
+        get
+        {
+            lock (_gate)
+                return _hostPeer != null
+                       && string.Equals(_hostPeer, BrowserProjectionHub.PeerName, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>Host 优先，否则为当前激活 Sink。</summary>
@@ -593,6 +609,7 @@ public sealed class ScreenExtendService : IDisposable
         if (data == null || data.IsEmpty) return;
         string? peer;
         Guid sid;
+        var browserOnly = false;
         lock (_gate)
         {
             if (fromSink)
@@ -610,8 +627,14 @@ public sealed class ScreenExtendService : IDisposable
                 if (_hostPeer == null || !_hostRemoteControl) return;
                 peer = _hostPeer;
                 sid = _hostSessionId;
+                browserOnly = string.Equals(_hostPeer, BrowserProjectionHub.PeerName, StringComparison.Ordinal);
             }
         }
+
+        if (!fromSink)
+            BrowserHub.OfferClipboard(data);
+
+        if (browserOnly) return;
 
         try
         {
@@ -981,6 +1004,124 @@ public sealed class ScreenExtendService : IDisposable
         }
     }
 
+    /// <summary>
+    /// 本机作浏览器投影 Host。不向对端发 Offer。
+    /// 若已在向电脑投影，则把浏览器观众挂到同一路采集。
+    /// </summary>
+    public (bool Ok, string? Error) StartBrowserHost(
+        int preferredWidth = 1920, int preferredHeight = 1080, int fps = 12,
+        bool audioSync = false, bool remoteControl = false, string? securityKey = null)
+    {
+        if (string.IsNullOrWhiteSpace(securityKey))
+            return (false, "请先设置安全密码，浏览器观看必须输入安全密码");
+
+        var attached = false;
+        lock (_gate)
+        {
+            if (_relay != null)
+                return (false, "本机正在中继投影，请先结束");
+            if (_sinks.Count > 0)
+                return (false, ScreenExtendConflict.DescribeLocalBusy(ScreenExtendRole.Sink, _activeSinkPeer));
+            if (_hostPeer != null
+                && !string.Equals(_hostPeer, BrowserProjectionHub.PeerName, StringComparison.Ordinal))
+            {
+                attached = true;
+            }
+            else if (_hostPeer != null)
+            {
+                return (true, null);
+            }
+            else
+            {
+                _hostPeer = BrowserProjectionHub.PeerName;
+                _hostSessionId = Guid.NewGuid();
+                _hostAudioSync = audioSync;
+                _hostRemoteControl = remoteControl;
+                _hostAudioSyncAllowed = audioSync;
+                _hostRemoteControlAllowed = remoteControl;
+                _hostPrivacyShield = false;
+                _hostPreferredWidth = preferredWidth > 0 ? preferredWidth : 1920;
+                _hostPreferredHeight = preferredHeight > 0 ? preferredHeight : 1080;
+                _hostFps = fps > 0 ? fps : 12;
+                _hostVideoCodec = PickBrowserCodec_NoLock();
+                _frameSeq = 0;
+                _audioSeq = 0;
+                StartHostStatsTimer_NoLock();
+                SyncPublic_NoLock();
+            }
+        }
+
+        BrowserHub.Configure(securityKey, attached ? RemoteControl || remoteControl : remoteControl,
+            attached ? AudioSync || audioSync : audioSync, remoteControl || (attached && RemoteControl));
+
+        if (!attached)
+        {
+            Publish($"投影：浏览器投影已开启（{_hostVideoCodec}）");
+            try { HostSessionReady?.Invoke(); } catch { /* ignore */ }
+            _ = WatchFirstHostFrameAsync(SessionId);
+        }
+        else
+        {
+            Publish("投影：浏览器观众已挂到当前采集");
+        }
+
+        return (true, null);
+    }
+
+    public void SetHostVideoCodec(ScreenExtendVideoCodec codec)
+    {
+        lock (_gate) _hostVideoCodec = codec;
+    }
+
+    /// <summary>浏览器不支持 H.264 时，仅浏览器独占会话改回 JPEG 并重拉采集。</summary>
+    public void SwitchBrowserHostToJpeg()
+    {
+        if (!IsBrowserHost) return;
+        BrowserHub.RequestJpeg();
+        SetHostVideoCodec(ScreenExtendVideoCodec.Jpeg);
+        NotifyHostSessionReady();
+    }
+
+    private ScreenExtendVideoCodec PickBrowserCodec_NoLock()
+    {
+        if (BrowserHub.PreferJpeg) return ScreenExtendVideoCodec.Jpeg;
+        try
+        {
+            var caps = GetHostVideoCodecs?.Invoke() ?? ScreenExtendVideoCodecFlags.Jpeg;
+            if ((caps & ScreenExtendVideoCodecFlags.H264) != 0)
+                return ScreenExtendVideoCodec.H264;
+        }
+        catch { /* jpeg */ }
+
+        return ScreenExtendVideoCodec.Jpeg;
+    }
+
+    public void AcceptBrowserInput(ScreenExtendInputPayload input)
+        => OnBrowserInput(input);
+
+    private void OnBrowserInput(ScreenExtendInputPayload input)
+    {
+        if (input == null) return;
+        lock (_gate)
+        {
+            if (_hostPeer == null || !_hostRemoteControl) return;
+            input.SessionId = _hostSessionId.ToString("D");
+        }
+
+        EnqueueReverseInput(input);
+    }
+
+    private void OnBrowserClipboard(FlyScreen.Services.Clipboard.ClipboardInlineData data)
+    {
+        if (data == null || data.IsEmpty) return;
+        lock (_gate)
+        {
+            if (_hostPeer == null || !_hostRemoteControl) return;
+        }
+
+        try { ProjectionClipboardReceived?.Invoke(data, true); } catch { /* ignore */ }
+    }
+
     public async Task<(bool Ok, string? Error)> StartHostAsync(string peer,
         int preferredWidth = 1920, int preferredHeight = 1080, int fps = 12,
         bool audioSync = false,
@@ -1151,7 +1292,8 @@ public sealed class ScreenExtendService : IDisposable
                 return;
         }
 
-        await SendStopAsync(targetPeer!, sid, reason).ConfigureAwait(false);
+        if (!string.Equals(targetPeer, BrowserProjectionHub.PeerName, StringComparison.Ordinal))
+            await SendStopAsync(targetPeer!, sid, reason).ConfigureAwait(false);
 
         if (isHost)
             EndHostLocal(targetPeer!, reason);
@@ -1179,6 +1321,8 @@ public sealed class ScreenExtendService : IDisposable
 
         foreach (var t in targets)
         {
+            if (string.Equals(t.Peer, BrowserProjectionHub.PeerName, StringComparison.Ordinal))
+                continue;
             try { await SendStopAsync(t.Peer, t.Sid, reason).ConfigureAwait(false); }
             catch { /* ignore */ }
         }
@@ -1191,6 +1335,8 @@ public sealed class ScreenExtendService : IDisposable
                 endedPeers.Insert(0, _hostPeer);
             ResetAll_NoLock();
         }
+
+        BrowserHub.Stop();
 
         if (endedPeers.Count == 0)
         {
@@ -1227,12 +1373,31 @@ public sealed class ScreenExtendService : IDisposable
         string? peer;
         Guid sid;
         int seq;
+        var browserOnly = false;
         lock (_gate)
         {
             if (_hostPeer == null) return Task.CompletedTask;
             peer = _hostPeer;
             sid = _hostSessionId;
             seq = ++_frameSeq;
+            browserOnly = string.Equals(_hostPeer, BrowserProjectionHub.PeerName, StringComparison.Ordinal);
+        }
+
+        if (BrowserHub.IsPublishing)
+            BrowserHub.OfferFrame(body, width, height, capturedUnixMs, codec);
+
+        if (browserOnly)
+        {
+            if (seq == 1)
+            {
+                var key = codec == ScreenExtendVideoCodec.H264
+                          && ScreenExtendFrameCodec.IsH264KeyAccessUnit(body.Span);
+                Publish($"投影：已送出首帧 {width}x{height}（{codec}，{body.Length} B"
+                        + (codec == ScreenExtendVideoCodec.H264 ? (key ? "，关键帧" : "，非关键帧") : "")
+                        + $"）→ {peer}");
+            }
+
+            return Task.CompletedTask;
         }
 
         var payload = ScreenExtendFrameCodec.Encode(sid, width, height, seq, body.Span, capturedUnixMs, codec);
@@ -1278,13 +1443,18 @@ public sealed class ScreenExtendService : IDisposable
             string? peer;
             Guid sid;
             int seq;
+            var browserOnly = false;
             lock (_gate)
             {
                 if (_hostPeer == null || !_hostAudioSync) return;
                 peer = _hostPeer;
                 sid = _hostSessionId;
                 seq = ++_audioSeq;
+                browserOnly = string.Equals(_hostPeer, BrowserProjectionHub.PeerName, StringComparison.Ordinal);
             }
+
+            BrowserHub.OfferAudio(pcm, sampleRate, channels);
+            if (browserOnly) return;
 
             var payload = ScreenExtendAudioCodec.Encode(sid, sampleRate, channels, seq, pcm);
             await _connections.SendToAsync(peer!, MessageType.ScreenExtendAudio, payload)
@@ -2305,7 +2475,9 @@ public sealed class ScreenExtendService : IDisposable
         var endSink = false;
         lock (_gate)
         {
-            if (_hostPeer != null && string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase))
+            if (_hostPeer != null
+                && !string.Equals(_hostPeer, BrowserProjectionHub.PeerName, StringComparison.Ordinal)
+                && string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase))
             {
                 ResetHost_NoLock();
                 SyncPublic_NoLock();
@@ -2333,6 +2505,8 @@ public sealed class ScreenExtendService : IDisposable
             ResetHost_NoLock();
             SyncPublic_NoLock();
         }
+
+        BrowserHub.Stop();
     }
 
     private void EndHostLocal(string peer, string reason)
@@ -2343,6 +2517,7 @@ public sealed class ScreenExtendService : IDisposable
             SyncPublic_NoLock();
         }
 
+        BrowserHub.Stop();
         FinishSession(peer, reason);
     }
 
@@ -2945,6 +3120,10 @@ public sealed class ScreenExtendService : IDisposable
         }
         catch { /* ignore */ }
 
+        BrowserHub.InputReceived -= OnBrowserInput;
+        BrowserHub.ClipboardFromBrowser -= OnBrowserClipboard;
+        BrowserHub.StatusMessage -= Publish;
+        BrowserHub.Stop();
         _connections.MessageReceived -= OnPeerMessage;
         _connections.PeerLinkChanged -= OnPeerLinkChanged;
         lock (_gate)

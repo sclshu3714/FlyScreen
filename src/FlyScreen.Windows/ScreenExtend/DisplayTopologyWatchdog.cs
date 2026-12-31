@@ -1,14 +1,12 @@
 using System.Diagnostics;
-using System.Reflection;
-using System.Security.Cryptography;
 using FlyScreen.Services;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.ScreenExtend;
 
 /// <summary>
-/// 扩展拓扑收拢监视：宿主内嵌的 <c>FlyScreen.Guard.bin</c>（玄鸟·守护）
-/// 解压到 AppData 后以 <c>--topology &lt;pid&gt;</c> 独立进程监视父进程。
+/// 扩展拓扑收拢监视：宿主内嵌的守护运行包解压后，
+/// 以 <c>FlyScreen.Guard.Topology.exe --topology &lt;pid&gt;</c> 独立进程监视父进程。
 /// </summary>
 public static class DisplayTopologyWatchdog
 {
@@ -109,10 +107,11 @@ public static class DisplayTopologyWatchdog
                 // need start
             }
 
-            var exe = EnsureGuardOnDisk();
-            if (string.IsNullOrWhiteSpace(exe))
+            var serviceExe = FlyScreen.LockInput.GuardPayload.EnsureDeployed();
+            if (string.IsNullOrWhiteSpace(serviceExe))
                 return;
 
+            var exe = FlyScreen.LockInput.GuardPayload.ResolveTopologyExe(serviceExe);
             _child?.Dispose();
             _child = null;
             StartDetachedGuard(exe, pid.ToString());
@@ -133,150 +132,6 @@ public static class DisplayTopologyWatchdog
         catch
         {
             // ignore
-        }
-    }
-
-    /// <summary>
-    /// 从入口/本程序集嵌入资源（或调试旁路文件）固化到 AppData\FlyScreen\guard\。
-    /// </summary>
-    private static string? EnsureGuardOnDisk()
-    {
-        try
-        {
-            // 安装目录旁路
-            try
-            {
-                var beside = Path.Combine(AppContext.BaseDirectory, GuardExeName);
-                if (File.Exists(beside))
-                    return beside;
-                var procDir = Path.GetDirectoryName(Environment.ProcessPath);
-                if (!string.IsNullOrEmpty(procDir))
-                {
-                    var alt = Path.Combine(procDir, GuardExeName);
-                    if (File.Exists(alt))
-                        return alt;
-                }
-            }
-            catch { /* fall through */ }
-
-            // 与服务的守护组件同目录（ProgramData）：避免 %APPDATA% 再留一份 50MB 副本，
-            // 也避免用户态与服务各跑一个不同版本的守护
-            var dir = FlyScreen.LockInput.GuardRuntimeState.GuardDirectory;
-            Directory.CreateDirectory(dir);
-            var dest = Path.Combine(dir, GuardExeName);
-            var stampPath = Path.Combine(dir, "guard.sha256");
-            var tmp = dest + ".tmp";
-
-            using var src = OpenGuardSource();
-            if (src == null)
-                return File.Exists(dest) ? dest : null;
-
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore */ }
-
-            string hash;
-            using (var sha = SHA256.Create())
-            using (var fs = File.Create(tmp))
-            using (var crypto = new CryptoStream(fs, sha, CryptoStreamMode.Write))
-            {
-                src.CopyTo(crypto);
-                crypto.FlushFinalBlock();
-                hash = Convert.ToHexString(sha.Hash ?? Array.Empty<byte>()).ToLowerInvariant();
-            }
-
-            if (File.Exists(dest) && File.Exists(stampPath))
-            {
-                try
-                {
-                    if (string.Equals(File.ReadAllText(stampPath).Trim(), hash, StringComparison.OrdinalIgnoreCase))
-                    {
-                        try { File.Delete(tmp); } catch { /* ignore */ }
-                        return dest;
-                    }
-                }
-                catch { /* rewrite */ }
-            }
-
-            File.Copy(tmp, dest, overwrite: true);
-            try { File.Delete(tmp); } catch { /* ignore */ }
-            File.WriteAllText(stampPath, hash);
-            return dest;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static Stream? OpenGuardSource()
-    {
-        foreach (var asm in EnumerateGuardAssemblies())
-        {
-            try
-            {
-                var direct = asm.GetManifestResourceStream(GuardResourceName);
-                if (direct != null)
-                    return direct;
-
-                foreach (var name in asm.GetManifestResourceNames())
-                {
-                    if (name.Equals(GuardResourceName, StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith("." + GuardResourceName, StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith(GuardBinName, StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith(LegacyGuardBinName, StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith(LegacyGuardExeName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        var s = asm.GetManifestResourceStream(name);
-                        if (s != null)
-                            return s;
-                    }
-                }
-            }
-            catch
-            {
-                // try next
-            }
-        }
-
-        foreach (var name in new[]
-                 {
-                     GuardBinName, GuardExeName,
-                     LegacyGuardBinName, LegacyGuardExeName,
-                     LockInput.LockScreenInputProtocol.LegacyBinName,
-                     LockInput.LockScreenInputProtocol.LegacyExeName
-                 })
-        {
-            try
-            {
-                var beside = Path.Combine(AppContext.BaseDirectory, name);
-                if (File.Exists(beside))
-                    return File.OpenRead(beside);
-
-                var procDir = Path.GetDirectoryName(Environment.ProcessPath);
-                if (!string.IsNullOrEmpty(procDir))
-                {
-                    var alt = Path.Combine(procDir, name);
-                    if (File.Exists(alt))
-                        return File.OpenRead(alt);
-                }
-            }
-            catch
-            {
-                // try next
-            }
-        }
-
-        return null;
-    }
-
-    private static IEnumerable<Assembly> EnumerateGuardAssemblies()
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var asm in new[] { Assembly.GetEntryAssembly(), typeof(DisplayTopologyWatchdog).Assembly })
-        {
-            if (asm == null) continue;
-            var key = asm.FullName ?? asm.GetHashCode().ToString();
-            if (!seen.Add(key)) continue;
-            yield return asm;
         }
     }
 

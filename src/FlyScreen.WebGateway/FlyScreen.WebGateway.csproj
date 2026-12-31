@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>FlyScreen.WebGateway</RootNamespace>
+    <AssemblyName>FlyScreen.WebGateway</AssemblyName>
+    <Description>浏览器投影 HTTP/WebSocket 网关（主机、中继节点、信令共用页面）</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\FlyScreen.Core\FlyScreen.Core.csproj" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\FlyScreen.Version.targets" />
+</Project>

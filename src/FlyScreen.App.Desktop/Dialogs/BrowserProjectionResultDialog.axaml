@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FlyScreen.Ui.Avalonia.Controls"
+        xmlns:se="using:FlyScreen.Services.ScreenExtend"
+        x:Class="FlyScreen.DesktopUi.Dialogs.BrowserProjectionResultDialog"
+        Title="投影"
+        Width="560"
+        MinWidth="480"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False"
+        Background="{DynamicResource WinBg}"
+        Foreground="{DynamicResource Text}"
+        FontFamily="{DynamicResource UiFont}"
+        FontSize="13">
+  <Window.Styles>
+    <StyleInclude Source="avares://FlyScreen.Ui.Avalonia/Themes/BusinessDialogStyles.axaml"/>
+  </Window.Styles>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Classes="dlgTitleBar">
+      <ui:TextBlock Text="投影" Classes="dlgTitleText"/>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Classes="dlgFooter">
+      <ui:Button Classes="dlgPrimary" Content="确定" HorizontalAlignment="Right" Click="Ok_Click"/>
+    </Border>
+    <DockPanel Margin="20,16,20,8">
+      <ui:TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" LineHeight="22" Margin="0,0,0,12"
+                    Text="浏览器投影已开启。打开下列地址后须输入安全密码。点复制可单独拷贝一条。"/>
+      <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="UrlList">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="se:BrowserProjectionUrlItem">
+              <Border Classes="dlgCard" Padding="12,10" Margin="0,0,0,8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel>
+                    <ui:TextBlock Text="{Binding Group}" Opacity="0.7"/>
+                    <ui:TextBlock Text="{Binding Url}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                  </StackPanel>
+                  <ui:Button Grid.Column="1" Classes="dlgNormal" Content="复制"
+                             Margin="12,0,0,0" VerticalAlignment="Center"
+                             Tag="{Binding Url}" Click="Copy_Click"/>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+  </DockPanel>
+</Window>

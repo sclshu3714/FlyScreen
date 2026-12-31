@@ -30,6 +30,10 @@
     <ProjectReference Include="..\FlyScreen.Core\FlyScreen.Core.csproj" />
     <ProjectReference Include="..\FlyScreen.Linux\FlyScreen.Linux.csproj" />
     <ProjectReference Include="..\FlyScreen.App.Desktop\FlyScreen.App.Desktop.csproj" />
+    <ProjectReference Include="..\FlyScreen.WebGateway\FlyScreen.WebGateway.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <!-- 共用 tools\VddOffline 仅 README；不复制 Windows .exe -->

@@ -16,4 +16,5 @@
     <PackageReference Include="H264Sharp" Version="1.6.0" />
   </ItemGroup>
 
+  <Import Project="..\..\build\FlyScreen.Version.targets" />
 </Project>

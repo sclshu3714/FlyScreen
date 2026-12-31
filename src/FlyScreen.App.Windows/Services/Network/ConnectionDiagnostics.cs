@@ -211,6 +211,25 @@ public sealed class ConnectionDiagnostics
     public Task<(bool Ok, string Message)> EnsureListenRulesAsync()
         => EnsureFirewallRulesAsync(_host.Settings.TcpPort, _host.Settings.UdpPort);
 
+    /// <summary>放行浏览器投影 HTTP/WebSocket 入站。调试目录运行时，程序规则仍指向已安装路径。</summary>
+    public static async Task<(bool Ok, string Message)> EnsureBrowserGatewayRuleAsync()
+    {
+        try
+        {
+            var port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.DefaultPort;
+            await RunNetshAsync("advfirewall firewall delete rule name=\"玄鸟 HTTP\"").ConfigureAwait(false);
+            var r = await RunNetshAsync(
+                $"advfirewall firewall add rule name=\"玄鸟 HTTP\" dir=in action=allow protocol=TCP localport={port} profile=any").ConfigureAwait(false);
+            if (r.ExitCode == 0)
+                return (true, $"已放行浏览器投影 TCP {port}");
+            return (false, $"添加浏览器投影防火墙规则失败：{r.ExitCode}。请确认以管理员运行。");
+        }
+        catch (Exception ex)
+        {
+            return (false, FlyScreen.Helpers.Localization.Loc.T("Status.FirewallConfigFail", ex.Message));
+        }
+    }
+
     private static async Task<(bool Ok, string Message)> EnsureFirewallRulesAsync(int tcpPort, int udpPort)
     {
         try
@@ -219,12 +238,14 @@ public sealed class ConnectionDiagnostics
             await RunNetshAsync("advfirewall firewall delete rule name=\"玄鸟\"").ConfigureAwait(false);
             await RunNetshAsync("advfirewall firewall delete rule name=\"玄鸟 TCP\"").ConfigureAwait(false);
             await RunNetshAsync("advfirewall firewall delete rule name=\"玄鸟 UDP\"").ConfigureAwait(false);
+            await RunNetshAsync("advfirewall firewall delete rule name=\"玄鸟 HTTP\"").ConfigureAwait(false);
 
             var exe = Environment.ProcessPath ?? "";
             var r1 = await RunNetshAsync(
                 $"advfirewall firewall add rule name=\"玄鸟 TCP\" dir=in action=allow protocol=TCP localport={tcpPort} profile=any").ConfigureAwait(false);
             var r2 = await RunNetshAsync(
                 $"advfirewall firewall add rule name=\"玄鸟 UDP\" dir=in action=allow protocol=UDP localport={udpPort} profile=any").ConfigureAwait(false);
+            await EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
 
             if (!string.IsNullOrEmpty(exe))
             {

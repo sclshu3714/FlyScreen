@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using FlyScreen.Setup.Models;
@@ -1025,7 +1026,8 @@ public sealed class PublishService
             $"-c {configuration}",
             $"-o \"{outputDir}\"",
             "-p:DebugType=None",
-            "-p:DebugSymbols=false"
+            "-p:DebugSymbols=false",
+            "-p:DisableFastUpToDateCheck=true"
         };
 
         if (!string.IsNullOrWhiteSpace(target.Framework))
@@ -1120,6 +1122,8 @@ public sealed class PublishService
             .ConfigureAwait(false);
         if (exit == 0 && target.SupportsVddOffline && !options.IncludeVddOffline)
             StripVddOfflineFromDir(outputDir, log);
+        if (exit == 0)
+            EnsureFlyScreenAssemblyVersionsMatch(outputDir, log);
         return exit;
     }
 
@@ -1494,5 +1498,60 @@ public sealed class PublishService
         if (Directory.Exists(dir) && !TryDeleteDirectory(dir, retries: 6))
             throw new IOException($"无法清空目录（可能被占用）: {dir}");
         Directory.CreateDirectory(dir);
+    }
+
+    /// <summary>
+    /// 安装包是多文件布局。WebGateway 等库若编成 1.1.9，而 Core 仍是旧的 1.0.0，
+    /// 启动时会 FileNotFoundException。单文件发布目录里没有松散 Core.dll，跳过。
+    /// </summary>
+    private static void EnsureFlyScreenAssemblyVersionsMatch(string dir, Action<string> log)
+    {
+        if (!Directory.Exists(dir)) return;
+        var corePath = Path.Combine(dir, "FlyScreen.Core.dll");
+        if (!File.Exists(corePath)) return;
+
+        var versions = new Dictionary<string, Version>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(dir, "FlyScreen*.dll"))
+        {
+            try
+            {
+                var name = AssemblyName.GetAssemblyName(file);
+                if (!string.IsNullOrEmpty(name.Name) && name.Version != null)
+                    versions[name.Name] = name.Version;
+            }
+            catch
+            {
+                /* 非托管或损坏文件交给启动时暴露 */
+            }
+        }
+
+        foreach (var file in Directory.EnumerateFiles(dir, "FlyScreen*.dll"))
+        {
+            AssemblyName[] refs;
+            try
+            {
+                refs = Assembly.LoadFile(file).GetReferencedAssemblies();
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var reference in refs)
+            {
+                if (reference.Name == null
+                    || !reference.Name.StartsWith("FlyScreen.", StringComparison.OrdinalIgnoreCase)
+                    || reference.Version == null)
+                    continue;
+                if (!versions.TryGetValue(reference.Name, out var actual))
+                    throw new InvalidOperationException(
+                        $"发布目录缺少 {reference.Name}.dll（{Path.GetFileName(file)} 需要 {reference.Version}）");
+                if (!Equals(actual, reference.Version))
+                    throw new InvalidOperationException(
+                        $"{Path.GetFileName(file)} 引用 {reference.Name} {reference.Version}，发布目录里却是 {actual}");
+            }
+        }
+
+        log("已核对 FlyScreen 程序集引用版本");
     }
 }

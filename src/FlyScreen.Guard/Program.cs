@@ -8,6 +8,7 @@ namespace FlyScreen.Guard;
 /// <summary>
 /// 统一「玄鸟·守护」入口：
 /// --service / 无参服务模式；--session-agent；--topology &lt;pid&gt;；控制台调试。
+/// 独立宿主 FlyScreen.Guard.Agent / FlyScreen.Guard.Topology 按文件名进入对应角色。
 /// </summary>
 internal static class Program
 {
@@ -15,7 +16,11 @@ internal static class Program
     {
         WindowsAppUserModel.EnsureProcessId(WindowsAppUserModel.GuardAppId);
 
-        if (HasFlag(args, "--topology"))
+        var hostName = Path.GetFileNameWithoutExtension(Environment.ProcessPath) ?? "";
+        var topologyHost = hostName.Equals("FlyScreen.Guard.Topology", StringComparison.OrdinalIgnoreCase);
+        var agentHost = hostName.Equals("FlyScreen.Guard.Agent", StringComparison.OrdinalIgnoreCase);
+
+        if (HasFlag(args, "--topology") || topologyHost)
         {
             var pid = ReadIntAfter(args, "--topology");
             if (pid <= 0)
@@ -37,7 +42,7 @@ internal static class Program
             return 0;
         }
 
-        if (HasFlag(args, "--session-agent"))
+        if (HasFlag(args, "--session-agent") || agentHost)
             return RunSessionAgent();
 
         Console.WriteLine("玄鸟·守护 console mode. Ctrl+C to exit.");

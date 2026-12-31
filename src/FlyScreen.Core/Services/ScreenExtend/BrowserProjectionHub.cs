@@ -1,0 +1,332 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using FlyScreen.Services.Clipboard;
+using FlyScreen.Services.Network;
+
+namespace FlyScreen.Services.ScreenExtend;
+
+/// <summary>浏览器投影会话：安全密码、短期 token、多观众最新帧。</summary>
+public sealed class BrowserProjectionHub
+{
+    public const string PeerName = "浏览器";
+    public const int DefaultPort = 15157;
+
+    private readonly object _gate = new();
+    private readonly ConcurrentDictionary<string, Viewer> _viewers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, long> _tokens = new(StringComparer.Ordinal);
+    private string _securityKey = "";
+    private bool _publish;
+    private bool _remoteControl;
+    private bool _audioSync;
+    private bool _clipboardAllowed;
+    private int _failCount;
+    private long _failUntilMs;
+    private byte[]? _lastFrame;
+    private int _lastW;
+    private int _lastH;
+    private ScreenExtendVideoCodec _lastCodec;
+    private long _lastTs;
+
+    public bool IsPublishing
+    {
+        get { lock (_gate) return _publish; }
+    }
+
+    public bool RemoteControl
+    {
+        get { lock (_gate) return _remoteControl; }
+    }
+
+    public bool AudioSync
+    {
+        get { lock (_gate) return _audioSync; }
+    }
+
+    public event Action<ScreenExtendInputPayload>? InputReceived;
+    public event Action<ClipboardInlineData>? ClipboardFromBrowser;
+    public event Action<string>? StatusMessage;
+    /// <summary>已打包的 FSV1 帧或声音，供中继节点转发。</summary>
+    public event Action<byte[]>? PackedMedia;
+    public event Action<string>? ClipboardText;
+
+    public bool PreferJpeg { get; private set; }
+
+    public void RequestJpeg()
+    {
+        PreferJpeg = true;
+        try { StatusMessage?.Invoke("浏览器投影：观众端不支持 H.264，改用 JPEG"); } catch { /* ignore */ }
+    }
+
+    public void Configure(string securityKey, bool remoteControl, bool audioSync, bool clipboardAllowed)
+    {
+        lock (_gate)
+        {
+            _securityKey = securityKey ?? "";
+            _remoteControl = remoteControl;
+            _audioSync = audioSync;
+            _clipboardAllowed = clipboardAllowed && remoteControl;
+            _publish = true;
+            PreferJpeg = false;
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            _publish = false;
+            _tokens.Clear();
+            _lastFrame = null;
+        }
+
+        foreach (var v in _viewers.Values)
+            v.Close("投影已停止");
+        _viewers.Clear();
+    }
+
+    public bool TryAuth(string? password, out string token, out string error)
+    {
+        token = "";
+        error = "";
+        var now = Environment.TickCount64;
+        lock (_gate)
+        {
+            if (!_publish)
+            {
+                error = "浏览器投影未开启";
+                return false;
+            }
+
+            if (now < _failUntilMs)
+            {
+                error = "尝试过多，请稍后再试";
+                return false;
+            }
+        }
+
+        if (!PasswordMatches(password))
+        {
+            lock (_gate)
+            {
+                _failCount++;
+                if (_failCount >= 5)
+                {
+                    _failUntilMs = now + 30_000;
+                    _failCount = 0;
+                }
+            }
+
+            error = "安全密码不正确";
+            return false;
+        }
+
+        lock (_gate) _failCount = 0;
+        token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        _tokens[token] = now + 12 * 60 * 60 * 1000;
+        return true;
+    }
+
+    public bool TokenValid(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        if (!_tokens.TryGetValue(token, out var exp)) return false;
+        if (Environment.TickCount64 <= exp) return true;
+        _tokens.TryRemove(token, out _);
+        return false;
+    }
+
+    public Viewer AddViewer(string? remote)
+    {
+        var viewer = new Viewer(Guid.NewGuid().ToString("N"), remote ?? "");
+        _viewers[viewer.Id] = viewer;
+        PublishStatus($"浏览器投影：观众已接入 {viewer.Remote}（{_viewers.Count}）");
+        if (_lastFrame != null)
+            viewer.Offer(PackFrame(_lastFrame, _lastW, _lastH, _lastCodec, _lastTs));
+        return viewer;
+    }
+
+    public void RemoveViewer(Viewer viewer)
+    {
+        _viewers.TryRemove(viewer.Id, out _);
+        viewer.Close("已断开");
+        PublishStatus($"浏览器投影：观众已离开（{_viewers.Count}）");
+    }
+
+    public IReadOnlyList<(string Id, string Remote)> ListViewers()
+        => _viewers.Values.Select(v => (v.Id, v.Remote)).ToList();
+
+    public void Kick(string id)
+    {
+        if (_viewers.TryRemove(id, out var v))
+        {
+            v.Close("主机已断开该观众");
+            PublishStatus("浏览器投影：已踢下线一名观众");
+        }
+    }
+
+    public void OfferFrame(ReadOnlyMemory<byte> body, int width, int height, long capturedUnixMs,
+        ScreenExtendVideoCodec codec)
+    {
+        if (!IsPublishing || body.Length == 0) return;
+        var packed = PackFrame(body.ToArray(), width, height, codec, capturedUnixMs);
+        lock (_gate)
+        {
+            _lastFrame = body.ToArray();
+            _lastW = width;
+            _lastH = height;
+            _lastCodec = codec;
+            _lastTs = capturedUnixMs;
+        }
+
+        foreach (var v in _viewers.Values)
+            v.Offer(packed);
+        try { PackedMedia?.Invoke(packed); } catch { /* ignore */ }
+    }
+
+    public void OfferAudio(byte[] pcm, int sampleRate, int channels)
+    {
+        if (!IsPublishing || !AudioSync || pcm.Length == 0) return;
+        var packed = BrowserProjectionWire.Pack(BrowserProjectionWire.KindAudio, false, 0, 0,
+            sampleRate, channels, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), pcm);
+        foreach (var v in _viewers.Values)
+            v.Offer(packed);
+        try { PackedMedia?.Invoke(packed); } catch { /* ignore */ }
+    }
+
+    public void OfferClipboard(ClipboardInlineData data)
+    {
+        if (!IsPublishing || !_clipboardAllowed || data == null || data.IsEmpty) return;
+        var text = data.Text ?? "";
+        if (string.IsNullOrEmpty(text)) return;
+        foreach (var v in _viewers.Values)
+            v.OfferText(text);
+        try { ClipboardText?.Invoke(text); } catch { /* ignore */ }
+    }
+
+    public void AcceptInput(ScreenExtendInputPayload input)
+    {
+        if (!IsPublishing || !RemoteControl || input == null) return;
+        try { InputReceived?.Invoke(input); } catch { /* ignore */ }
+    }
+
+    public void AcceptClipboardText(string? text)
+    {
+        if (!IsPublishing || !_clipboardAllowed) return;
+        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            ClipboardFromBrowser?.Invoke(new ClipboardInlineData { Text = text });
+        }
+        catch { /* ignore */ }
+    }
+
+    public string HelloJson()
+    {
+        var remote = RemoteControl ? "true" : "false";
+        var audio = AudioSync ? "true" : "false";
+        var clip = _clipboardAllowed ? "true" : "false";
+        return "{\"type\":\"hello\",\"remoteControl\":" + remote
+               + ",\"audio\":" + audio
+               + ",\"clipboard\":" + clip + "}";
+    }
+
+    private bool PasswordMatches(string? password)
+    {
+        string key;
+        lock (_gate) key = _securityKey;
+        var a = SHA256.HashData(Encoding.UTF8.GetBytes(password ?? ""));
+        var b = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        return CryptographicOperations.FixedTimeEquals(a, b) && !string.IsNullOrEmpty(key);
+    }
+
+    private static byte[] PackFrame(byte[] body, int width, int height, ScreenExtendVideoCodec codec, long ts)
+    {
+        var kind = codec == ScreenExtendVideoCodec.H264 ? BrowserProjectionWire.KindH264 : BrowserProjectionWire.KindJpeg;
+        var key = codec != ScreenExtendVideoCodec.H264 || ScreenExtendFrameCodec.IsH264KeyAccessUnit(body);
+        return BrowserProjectionWire.Pack(kind, key, width, height, 0, 0, ts, body);
+    }
+
+    private void PublishStatus(string msg)
+    {
+        try { StatusMessage?.Invoke(msg); } catch { /* ignore */ }
+    }
+
+    public sealed class Viewer
+    {
+        private readonly object _gate = new();
+        private byte[]? _latest;
+        private string? _text;
+        private TaskCompletionSource _pulse = NewPulse();
+
+        public Viewer(string id, string remote)
+        {
+            Id = id;
+            Remote = remote;
+        }
+
+        public string Id { get; }
+        public string Remote { get; }
+        public bool Closed { get; private set; }
+        public string CloseReason { get; private set; } = "";
+
+        public void Offer(byte[] packet)
+        {
+            lock (_gate)
+            {
+                if (Closed) return;
+                _latest = packet;
+                _pulse.TrySetResult();
+            }
+        }
+
+        public void OfferText(string text)
+        {
+            lock (_gate)
+            {
+                if (Closed) return;
+                _text = text;
+                _pulse.TrySetResult();
+            }
+        }
+
+        public void Close(string reason)
+        {
+            lock (_gate)
+            {
+                Closed = true;
+                CloseReason = reason;
+                _pulse.TrySetResult();
+            }
+        }
+
+        public async Task<(byte[]? Binary, string? Text, bool Closed, string Reason)> WaitAsync(CancellationToken ct)
+        {
+            Task wait;
+            lock (_gate)
+            {
+                if (_latest != null || _text != null || Closed)
+                    return Take_NoLock();
+                wait = _pulse.Task;
+            }
+
+            try { await wait.WaitAsync(ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return (null, null, true, "cancelled"); }
+
+            lock (_gate) return Take_NoLock();
+        }
+
+        private (byte[]? Binary, string? Text, bool Closed, string Reason) Take_NoLock()
+        {
+            var bin = _latest;
+            var text = _text;
+            _latest = null;
+            _text = null;
+            _pulse = NewPulse();
+            return (bin, text, Closed, CloseReason);
+        }
+
+        private static TaskCompletionSource NewPulse()
+            => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+}

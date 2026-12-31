@@ -10,6 +10,9 @@ using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
 using FlyScreen.ToolSdk;
+#if WINDOWS
+using FlyScreen.WebGateway;
+#endif
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Dispatching;
 
@@ -55,6 +58,9 @@ public sealed class MauiAppHost : IAsyncDisposable
     public FileTransferService Transfers { get; }
     public EdgeFileDragService EdgeDrag { get; }
     public ScreenExtendService ScreenExtend { get; }
+#if WINDOWS
+    public BrowserProjectionGateway BrowserGateway { get; } = new();
+#endif
     /// <summary>设备管理投影：Host 源机隐私屏保（当前仅 Windows Host 生效）。</summary>
     public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public ScreenSaverBlockService ScreenSaverBlock { get; }
@@ -154,7 +160,13 @@ public sealed class MauiAppHost : IAsyncDisposable
                 }
             }
             catch { /* ignore */ }
+#if WINDOWS
+            _ = BrowserGateway.StopHostAsync();
+#endif
         };
+#if WINDOWS
+        BrowserGateway.Attach(ScreenExtend, Connections, Settings, PublishStatus);
+#endif
 #if !WINDOWS && !ANDROID
         // iOS / MacCatalyst 等：尚无 Sink 播放器
         ScreenExtend.ShouldAcceptOffer = (_, _) => false;
@@ -224,6 +236,9 @@ public sealed class MauiAppHost : IAsyncDisposable
         Connections.StatusMessage += PublishStatus;
         Transfers.StatusMessage += PublishStatus;
         Connections.MessageReceived += OnPeerMessage;
+#if WINDOWS
+        Connections.MessageReceived += (peer, msg) => BrowserGateway.HandlePeerMessage(peer, msg);
+#endif
         Connections.PeerLinkChanged += OnPeerLinkChangedForKeys;
 
         // 内联（文本/截图）：宣告后立即拉取写入，避免穿边后再拉与粘贴竞态
@@ -648,7 +663,18 @@ public sealed class MauiAppHost : IAsyncDisposable
             return ProjectionStartResult.Fail("请选择目标");
 
         string peer;
-        if (target.Kind == ProjectionTargetKind.Peer)
+        var browser = target.Kind == ProjectionTargetKind.Browser;
+        if (browser)
+        {
+#if !WINDOWS
+            return ProjectionStartResult.Fail("当前平台不支持浏览器投影");
+#else
+            peer = BrowserProjectionHub.PeerName;
+            if (string.IsNullOrWhiteSpace(Settings.SecurityKey))
+                return ProjectionStartResult.Fail("请先设置安全密码，浏览器观看必须输入安全密码");
+#endif
+        }
+        else if (target.Kind == ProjectionTargetKind.Peer)
         {
             peer = target.Id.Trim();
             if (string.IsNullOrEmpty(peer))
@@ -674,7 +700,11 @@ public sealed class MauiAppHost : IAsyncDisposable
         }
 
         var sameHostPeer = ScreenExtend.Role == ScreenExtendRole.Host
-            && string.Equals(ScreenExtend.Peer, peer, StringComparison.OrdinalIgnoreCase);
+            && (browser
+                ? ScreenExtend.IsBrowserHost
+                : string.Equals(ScreenExtend.Peer, peer, StringComparison.OrdinalIgnoreCase));
+        if (browser && ScreenExtend.Role == ScreenExtendRole.Host)
+            sameHostPeer = true;
         if (ScreenExtend.IsActive && !sameHostPeer)
         {
             return ProjectionStartResult.Fail(
@@ -779,6 +809,29 @@ public sealed class MauiAppHost : IAsyncDisposable
             return ProjectionStartResult.Fail(capErr ?? "屏幕录制授权失败");
 #endif
 
+#if WINDOWS
+        if (browser && ScreenExtend.Role == ScreenExtendRole.Host)
+        {
+            var (bok, berr) = ScreenExtend.StartBrowserHost(
+                choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl, securityKey: Settings.SecurityKey);
+            if (!bok)
+                return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
+            try
+            {
+                await MauiConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return ProjectionStartResult.Fail("无法开启浏览器投影：" + ex.Message);
+            }
+            progress?.Report("⑤ 投影已开始");
+            return ProjectionStartResult.BrowserSuccess(Settings);
+        }
+#endif
+
         if (sameHostPeer
             && ScreenExtend.AudioSync == audioSync
             && ScreenExtend.RemoteControl == remoteControl)
@@ -801,7 +854,29 @@ public sealed class MauiAppHost : IAsyncDisposable
             await ScreenExtend.StopAsync("retarget").ConfigureAwait(false);
         }
 
-        progress?.Report("④ 向目标发起投影会话…");
+        progress?.Report(browser ? "④ 开启浏览器投影…" : "④ 向目标发起投影会话…");
+#if WINDOWS
+        if (browser)
+        {
+            var (bok, berr) = ScreenExtend.StartBrowserHost(
+                choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
+                audioSync: audioSync, remoteControl: remoteControl, securityKey: Settings.SecurityKey);
+            if (!bok)
+                return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
+            try
+            {
+                await MauiConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return ProjectionStartResult.Fail("无法开启浏览器投影：" + ex.Message);
+            }
+            progress?.Report("⑤ 投影已开始");
+            return ProjectionStartResult.BrowserSuccess(Settings);
+        }
+#endif
         var (ok, err) = await ScreenExtend.StartHostAsync(
                 peer, choice.Width, choice.Height, fps: choice.Fps > 0 ? choice.Fps : 12,
                 audioSync: audioSync, remoteControl: remoteControl)
@@ -831,6 +906,9 @@ public sealed class MauiAppHost : IAsyncDisposable
         // 纯中继时 Role/Peer 为空，IsActive=false；仍须 TearDownRelay 通知投影端停推
         if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
+#if WINDOWS
+        await BrowserGateway.StopHostAsync().ConfigureAwait(false);
+#endif
         await Platform.ReleaseScreenExtendHostDisplayAsync().ConfigureAwait(false);
 #if WINDOWS
         PublishStatus("投影：已停止（已切回仅电脑屏幕）");

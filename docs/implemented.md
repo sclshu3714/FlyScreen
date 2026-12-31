@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |----|------|
 | 基准 | Windows WPF（`FlyScreen.App.Windows`）为 stable 交付 |
-| 统计日 | 2026-12-29 |
+| 统计日 | 2026-12-31 |
 | 总览 | [overview.md](overview.md) |
 | 未完成项 | [pending.md](pending.md) |
 
@@ -53,7 +53,7 @@
 
 各端共用 Core：双向 TCP、UDP 发现、心跳、同名去重、网卡绑定、安全密钥校验。设备管理区分本地、远程、服务。布局 1×4 / 2×2，应用后向已连通对端同步；远程和服务设备不进槽位。
 
-Windows 需要管理员权限才能装全局钩子。守护服务 `FlyScreen.Guard` 负责保活、登录前拉起，以及锁屏、UAC 下的注入协助。Mac / Linux 在辅助服务可用时宣告 `LockScreenInput`。
+Windows 需要管理员权限才能装全局钩子。守护服务 `FlyScreen.Guard` 负责保活、登录前拉起；会话代理 `FlyScreen.Guard.Agent` 负责锁屏、UAC 下的注入协助；拓扑监视 `FlyScreen.Guard.Topology` 在主程序异常退出时收回扩展屏。任务管理器分别显示「玄鸟·守护」「玄鸟·锁屏输入」「玄鸟·拓扑收拢」，后两者仍由服务或主程序拉起。Mac / Linux 在辅助服务可用时宣告 `LockScreenInput`。
 
 「阻止其他机器屏保」按全组空闲聚合：组内有一台在用则全组阻止；全组都不在用则按设置放行或只保连接。
 
@@ -136,6 +136,17 @@ Win / Maui-Win 用系统拖放钩子。Linux 用 XDND 边缘捕获。Mac / Linux
 | iOS / Catalyst | 不支持 | 不支持 |
 
 投影是主程序内置能力，入口固定在标题栏。
+
+### 浏览器投影
+
+主窗「选择目标电脑」含「浏览器」。选中后开始投影，本机作为 Host 采集，并在 `15157` 提供网页。开启后弹出地址列表，每条可单独复制。Windows 会放行入站 TCP `15157`，局域网设备可打开本机 IPv4 地址。观众打开局域网地址、信令 `/view` 或中继节点 `/?host=主机名` 后，必须先输入与本机安全密钥相同的安全密码；错误或空密码看不到画面。通过后发短期 token。勾选远程控制后，浏览器键鼠/触摸按画面内容区 `0..1` 回控。支持 WebCodecs 时走 H.264，否则回 JPEG。多观众共用一路采集。回控开启时可同步 PCM 声音和文本剪贴板。
+
+| 端 | 浏览器投影 Host |
+|----|-----------------|
+| Win / Maui-Win / Mac / Linux | 可用。网关工程 `FlyScreen.WebGateway` |
+| 信令 `FlyScreen.Relay` | 边缘口 `/view`、`/view/ws`、`/view/uplink`。管理口 `9080` 不提供投影页 |
+| 中继节点 | 收到主机宣告后，本机 `15157` 提供 `/?host=` 入口，经玄鸟会话向主机取流 |
+| Android / iOS / Catalyst | 不做 |
 
 ## 9. 用户程序
 

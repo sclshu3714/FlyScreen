@@ -16,6 +16,7 @@ using FlyScreen.Services.Idle;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.Programs;
 using FlyScreen.Services.ScreenExtend;
+using FlyScreen.WebGateway;
 
 namespace FlyScreen.Mac;
 
@@ -49,6 +50,7 @@ public sealed class MacAppHost : IAsyncDisposable
     public SecurityKeySyncHelper SecurityKeySync { get; }
     public DisplayInfoService DisplayInfo { get; }
     public ScreenExtendService ScreenExtend { get; }
+    public BrowserProjectionGateway BrowserGateway { get; } = new();
     /// <summary>设备管理投影：Host 源机隐私屏保。</summary>
     public ProjectionHostPrivacy HostPrivacy { get; } = new();
     public FlyScreen.Mac.ScreenExtend.MacProjectionHost Projection { get; }
@@ -282,7 +284,10 @@ public sealed class MacAppHost : IAsyncDisposable
                 }
             }
             catch { /* ignore */ }
+            _ = BrowserGateway.StopHostAsync();
         };
+        BrowserGateway.Attach(ScreenExtend, Connections, Settings, PublishStatus);
+        Connections.MessageReceived += (peer, msg) => BrowserGateway.HandlePeerMessage(peer, msg);
         ScreenExtend.GetSinkDisplayInfo = () =>
         {
             var d = DisplayInfo.GetLocalDisplayInfo?.Invoke();

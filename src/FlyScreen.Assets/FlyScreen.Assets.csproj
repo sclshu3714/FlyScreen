@@ -23,4 +23,5 @@
     <EmbeddedResource Include="Icons\**\*;Images\**\*;Installer\**\*" />
   </ItemGroup>
 
+  <Import Project="..\..\build\FlyScreen.Version.targets" />
 </Project>

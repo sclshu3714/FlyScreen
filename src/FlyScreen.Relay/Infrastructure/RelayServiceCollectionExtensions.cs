@@ -29,6 +29,7 @@ public static class RelayServiceCollectionExtensions
         services.AddSingleton<RelaySessionManager>();
         services.AddSingleton<RoomTopologyBuilder>();
         services.AddSingleton<EdgeWebSocketHandler>();
+        services.AddSingleton<BrowserViewBroker>();
 
         services.AddHostedService<StunServer>();
         services.AddHostedService<FlyScreenDiscoveryBridge>();

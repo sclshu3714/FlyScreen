@@ -166,7 +166,21 @@ public enum MessageType : byte
     /// <summary>接收端已落盘字节。旧端忽略。</summary>
     FileProgressAck = 112,
     /// <summary>接收端已核对长度并落到最终路径。旧端忽略。</summary>
-    FileCompleteAck = 113
+    FileCompleteAck = 113,
+    /// <summary>主机向中继节点宣告浏览器投影已开启或关闭。旧端忽略。</summary>
+    BrowserProjectionAnnounce = 114,
+    /// <summary>中继节点订阅主机浏览器投影媒体。旧端忽略。</summary>
+    BrowserProjectionSubscribe = 115,
+    /// <summary>中继节点把浏览器安全密码交给主机校验。旧端忽略。</summary>
+    BrowserProjectionAuth = 116,
+    /// <summary>主机对浏览器安全密码校验的回执。旧端忽略。</summary>
+    BrowserProjectionAuthResult = 117,
+    /// <summary>中继节点转发浏览器回控。旧端忽略。</summary>
+    BrowserProjectionInput = 118,
+    /// <summary>主机推给中继节点的浏览器画面/声音。走媒体通道。旧端忽略。</summary>
+    BrowserProjectionMedia = 119,
+    /// <summary>中继节点转发浏览器剪贴板文本。旧端忽略。</summary>
+    BrowserProjectionClipboard = 120
 }
 
 public readonly struct NetMessage
@@ -514,7 +528,8 @@ public static class MediaMessageTypes
 {
     public static bool IsMedia(MessageType type) => type switch
     {
-        MessageType.ScreenExtendFrame or MessageType.ScreenExtendAudio => true,
+        MessageType.ScreenExtendFrame or MessageType.ScreenExtendAudio
+            or MessageType.BrowserProjectionMedia => true,
         _ => false
     };
 }
@@ -1004,6 +1019,40 @@ public sealed class ScreenExtendClipboardPayload
     public string SessionId { get; set; } = "";
     public bool FromSink { get; set; }
     public string? PackedInlineBase64 { get; set; }
+}
+
+/// <summary>主机浏览器投影开关，供中继节点代为提供网页入口。旧端忽略。</summary>
+public sealed class BrowserProjectionAnnouncePayload
+{
+    public bool Active { get; set; }
+    public int Port { get; set; }
+    public string? DeviceId { get; set; }
+    public string? MachineName { get; set; }
+    public List<string>? LanUrls { get; set; }
+}
+
+public sealed class BrowserProjectionSubscribePayload
+{
+    public bool Active { get; set; }
+}
+
+public sealed class BrowserProjectionAuthPayload
+{
+    public string RequestId { get; set; } = "";
+    public string? Password { get; set; }
+}
+
+public sealed class BrowserProjectionAuthResultPayload
+{
+    public string RequestId { get; set; } = "";
+    public bool Ok { get; set; }
+    public string? Error { get; set; }
+    public string? Token { get; set; }
+}
+
+public sealed class BrowserProjectionClipboardPayload
+{
+    public string? Text { get; set; }
 }
 
 public sealed class ScreenExtendAcceptPayload

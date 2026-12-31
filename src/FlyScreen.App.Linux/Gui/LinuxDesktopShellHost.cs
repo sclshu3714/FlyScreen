@@ -164,7 +164,30 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
         if (!LinuxScreenCapture.CanCapture)
             return (false, "当前会话无法抓屏（需要 X11 或 Wayland+grim/ffmpeg）");
 
-        if (target == null || target.Kind != ProjectionTargetKind.Peer || string.IsNullOrWhiteSpace(target.Id))
+        if (target == null)
+            return (false, "请选择投影目标");
+        if (target.Kind == ProjectionTargetKind.Browser)
+        {
+            if (string.IsNullOrWhiteSpace(_host.Settings.SecurityKey))
+                return (false, "请先设置安全密码，浏览器观看必须输入安全密码");
+            var local = LinuxScreenCapture.FindPrimary();
+            _host.Projection.Configure(DisplayProjectionMode.Clone, new ProjectionDisplayChoice
+            {
+                Source = ProjectionDisplaySource.HostPrimary,
+                Width = local?.Width ?? 1920,
+                Height = local?.Height ?? 1080,
+                ScalePercent = 100
+            }, LayoutEdgeSide.Unknown);
+            _host.Projection.ReleaseExtend();
+            var (bok, berr) = ScreenExtend.StartBrowserHost(
+                local?.Width ?? 1920, local?.Height ?? 1080, 12, audioSync, remoteControl, _host.Settings.SecurityKey);
+            if (!bok) return (false, berr ?? "发起浏览器投影失败");
+            await _host.BrowserGateway.StartHostAsync(ScreenExtend, _host.Connections, _host.Settings, null)
+                .ConfigureAwait(false);
+            return (true, BrowserProjectionUrls.StartedHint);
+        }
+
+        if (target.Kind != ProjectionTargetKind.Peer || string.IsNullOrWhiteSpace(target.Id))
             return (false, "请选择一台双向已连接的电脑");
 
         var peer = target.Id.Trim();
@@ -246,6 +269,7 @@ internal sealed class LinuxDesktopShellHost : IDesktopShellHost
         // 纯中继时 IsActive=false，仍须拆除中继并通知投影端停推
         if (ScreenExtend.IsActive || ScreenExtend.IsRelaying)
             await ScreenExtend.StopAsync("stopped").ConfigureAwait(false);
+        await _host.BrowserGateway.StopHostAsync().ConfigureAwait(false);
     }
 
     public bool GetAutoStartEnabled() => false;

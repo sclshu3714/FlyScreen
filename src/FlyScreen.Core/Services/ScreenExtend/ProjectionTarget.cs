@@ -7,7 +7,9 @@ public enum ProjectionTargetKind
     /// <summary>本机副屏（扩展模式遗留；主窗投影不再混入）。</summary>
     LocalSecondaryMonitor = 0,
     /// <summary>电脑布局中的局域网电脑/大屏。</summary>
-    Peer = 1
+    Peer = 1,
+    /// <summary>本机投影，观众用浏览器打开，须先输入安全密码。</summary>
+    Browser = 2
 }
 
 /// <summary>主窗投影目标（非设备管理远程投影）。</summary>
@@ -18,6 +20,14 @@ public sealed class ProjectionTarget
     public string DisplayName { get; init; } = "";
 
     public string? PeerName => Kind == ProjectionTargetKind.Peer ? Id : null;
+
+    public static ProjectionTarget Browser()
+        => new()
+        {
+            Kind = ProjectionTargetKind.Browser,
+            Id = BrowserProjectionHub.PeerName,
+            DisplayName = "浏览器"
+        };
 
     public static ProjectionTarget Peer(string peerName, string? displayName = null)
     {
@@ -42,12 +52,15 @@ public static class ProjectionTargets
     public static IReadOnlyList<ProjectionTarget> ListForPicker(
         ConnectionManager connections,
         IReadOnlyList<(string Id, string Label)>? localSecondaryLabels = null,
-        string? preferPeer = null)
+        string? preferPeer = null,
+        bool includeBrowser = true)
     {
         _ = localSecondaryLabels; // 主窗投影不列本机副屏
 
         var names = ScreenExtendTargets.ListForPicker(connections, preferPeer);
-        var list = new List<ProjectionTarget>(names.Count);
+        var list = new List<ProjectionTarget>(names.Count + 1);
+        if (includeBrowser)
+            list.Add(ProjectionTarget.Browser());
         foreach (var name in names)
         {
             var st = connections.GetPeerStatus(name);
@@ -60,10 +73,17 @@ public static class ProjectionTargets
     }
 }
 
-public sealed record ProjectionStartResult(bool Ok, bool NeedEnvironmentRepair, string? Message)
+public sealed record ProjectionStartResult(
+    bool Ok,
+    bool NeedEnvironmentRepair,
+    string? Message,
+    IReadOnlyList<BrowserProjectionUrlItem>? BrowserUrls = null)
 {
     public static ProjectionStartResult Success(string? message = null)
         => new(true, false, message);
+
+    public static ProjectionStartResult BrowserSuccess(FlyScreen.Models.AppSettings settings)
+        => new(true, false, BrowserProjectionUrls.StartedHint, BrowserProjectionUrls.ListItems(settings));
 
     public static ProjectionStartResult Fail(string message)
         => new(false, false, message);

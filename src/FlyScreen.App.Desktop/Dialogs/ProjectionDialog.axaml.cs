@@ -297,6 +297,8 @@ public partial class ProjectionDialog : Window
         string? warn = null;
         if (t == null)
             warn = "暂无布局内电脑。请先把局域网电脑加入「电脑布局」（远程/中转请用设备管理投影）。";
+        else if (t.Kind == ProjectionTargetKind.Browser)
+            warn = "浏览器打开本机观看地址后，须先输入安全密码才能看桌面。";
         else if (t.Kind == ProjectionTargetKind.Peer
                  && !_host.Connections.GetPeerStatus(t.Id).Bidirectional)
             warn = "该电脑在布局中但尚未连通，请等待连接后再投影。";
@@ -464,6 +466,10 @@ public partial class ProjectionDialog : Window
                 return;
             }
 
+            if (ok && string.Equals(msg, BrowserProjectionUrls.StartedHint, StringComparison.Ordinal))
+                await BrowserProjectionResultDialog.ShowAsync(this, BrowserProjectionUrls.ListItems(_host.Settings));
+            else if (!string.IsNullOrWhiteSpace(msg))
+                await ConfirmDialog.ShowAsync(this, "投影", msg, primaryText: "确定", cancelText: null);
             Close(true);
         }
         finally

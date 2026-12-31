@@ -191,6 +191,7 @@ public sealed class MauiConnectionDiagnostics
             var udpIn = await Run($"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=UDP localport={udp} profile=any").ConfigureAwait(false);
             await Run($"advfirewall firewall add rule name=\"{name}\" dir=out action=allow protocol=TCP localport={tcp} profile=any").ConfigureAwait(false);
             await Run($"advfirewall firewall add rule name=\"{name}\" dir=out action=allow protocol=UDP localport={udp} profile=any").ConfigureAwait(false);
+            await EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
             if (tcpIn == 0 && udpIn == 0)
                 return (true, FlyScreen.Helpers.Localization.Loc.T("Status.FirewallAllowed", tcp, udp));
             return (false, "写入防火墙失败（需要管理员权限），对端将无法连入本机");
@@ -198,6 +199,42 @@ public sealed class MauiConnectionDiagnostics
         catch (Exception ex)
         {
             return (false, "写入防火墙失败（可能需要管理员权限）：" + ex.Message);
+        }
+    }
+
+    /// <summary>放行浏览器投影 HTTP/WebSocket 入站。</summary>
+    public static async Task<(bool Ok, string Message)> EnsureBrowserGatewayRuleAsync()
+    {
+        try
+        {
+            async Task<int> Run(string args)
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "netsh",
+                    Arguments = args,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var p = System.Diagnostics.Process.Start(psi);
+                if (p == null) return -1;
+                await p.WaitForExitAsync().ConfigureAwait(false);
+                return p.ExitCode;
+            }
+
+            const string name = "FlyScreen-XuanNiao-Http";
+            var port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.DefaultPort;
+            await Run($"advfirewall firewall delete rule name=\"{name}\"").ConfigureAwait(false);
+            var code = await Run($"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=TCP localport={port} profile=any").ConfigureAwait(false);
+            if (code == 0)
+                return (true, $"已放行浏览器投影 TCP {port}");
+            return (false, "写入浏览器投影防火墙失败（需要管理员权限）");
+        }
+        catch (Exception ex)
+        {
+            return (false, "写入浏览器投影防火墙失败：" + ex.Message);
         }
     }
 #endif

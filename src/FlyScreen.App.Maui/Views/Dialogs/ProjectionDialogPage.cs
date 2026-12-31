@@ -805,7 +805,7 @@ public sealed class ProjectionDialogPage : ContentPage
         _targets.Clear();
         _targetPicker.Items.Clear();
         // 主窗投影：仅电脑布局局域网电脑（不含设备管理远程/中转）
-        foreach (var t in ProjectionTargets.ListForPicker(_host.Connections, null, null))
+        foreach (var t in ProjectionTargets.ListForPicker(_host.Connections, null, null, includeBrowser: !_phoneOnlyClone))
         {
             _targets.Add(t);
             _targetPicker.Items.Add(t.DisplayName);
@@ -1192,6 +1192,8 @@ public sealed class ProjectionDialogPage : ContentPage
                 ? "暂无布局内电脑。请先把局域网电脑加入「电脑布局」并连通（远程/中转请用设备管理投影）。"
                 : "请选择目标电脑。";
         }
+        else if (t.Kind == ProjectionTargetKind.Browser)
+            warn = "浏览器打开本机观看地址后，须先输入安全密码才能看桌面。";
         else if (t.Kind == ProjectionTargetKind.Peer
                  && !_host.Connections.GetPeerStatus(t.Id).Bidirectional)
             warn = "该电脑尚未连通，请等待连接后再投影。";
@@ -1362,6 +1364,14 @@ public sealed class ProjectionDialogPage : ContentPage
 #if WINDOWS
             Platforms.Windows.MauiProjectionTitleBar.SetProjecting(true);
 #endif
+            if (result.BrowserUrls is { Count: > 0 })
+            {
+                var urlsPage = new BrowserProjectionResultPage(result.BrowserUrls);
+                await Navigation.PushModalAsync(urlsPage);
+                await urlsPage.WaitClosedAsync();
+            }
+            else if (!string.IsNullOrWhiteSpace(result.Message))
+                await DisplayAlertAsync("投影", result.Message, "确定");
             await Navigation.PopModalAsync();
         }
         finally

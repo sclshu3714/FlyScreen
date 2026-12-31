@@ -10,9 +10,13 @@
     <RootNamespace>FlyScreen.Guard</RootNamespace>
     <!-- 独立进程名，避免与主程序同组被任务管理器一并结束 -->
     <AssemblyName>FlyScreen.Guard</AssemblyName>
+    <AssemblyName Condition="'$(FlyScreenGuardAssemblyName)' != ''">$(FlyScreenGuardAssemblyName)</AssemblyName>
     <AssemblyTitle>玄鸟·守护</AssemblyTitle>
+    <AssemblyTitle Condition="'$(FlyScreenGuardTitle)' != ''">$(FlyScreenGuardTitle)</AssemblyTitle>
     <Product>玄鸟·守护</Product>
+    <Product Condition="'$(FlyScreenGuardTitle)' != ''">$(FlyScreenGuardTitle)</Product>
     <Description>玄鸟·守护：锁屏/UAC 控制增强、扩展拓扑收拢、主程序异常退出拉起。</Description>
+    <Description Condition="'$(FlyScreenGuardDescription)' != ''">$(FlyScreenGuardDescription)</Description>
     <ApplicationIcon>$(FlyScreenAppIco)</ApplicationIcon>
     <ApplicationIcon Condition="'$(FlyScreenGuardBmpIcon)' != ''">$(FlyScreenGuardBmpIcon)</ApplicationIcon>
     <UseAppHost>true</UseAppHost>

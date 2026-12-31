@@ -19,6 +19,43 @@ public static class SignalEndpointExtensions
             await handler.HandleAsync(ctx).ConfigureAwait(false);
         });
 
+        var views = app.ServiceProvider.GetRequiredService<Services.BrowserViewBroker>();
+        app.Map("/view", async (HttpContext ctx) =>
+        {
+            if (!ports.IsEdge(ctx))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            await views.HandleIndexAsync(ctx).ConfigureAwait(false);
+        });
+        app.MapGet("/view/hosts", (HttpContext ctx) =>
+        {
+            if (!ports.IsEdge(ctx)) return Results.NotFound();
+            return views.ListHosts();
+        });
+        app.Map("/view/ws", async (HttpContext ctx) =>
+        {
+            if (!ports.IsEdge(ctx))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            await views.HandleViewerAsync(ctx).ConfigureAwait(false);
+        });
+        app.Map("/view/uplink", async (HttpContext ctx) =>
+        {
+            if (!ports.IsEdge(ctx))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            await views.HandleUplinkAsync(ctx).ConfigureAwait(false);
+        });
+
         return app;
     }
 }

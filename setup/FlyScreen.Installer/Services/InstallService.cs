@@ -667,7 +667,15 @@ public sealed class InstallService
     /// <summary>服务进入 STOPPED 后进程可能仍在退出并持有文件句柄，需一并等待。</summary>
     private static bool GuardProcessAlive()
     {
-        try { return Process.GetProcessesByName("FlyScreen.Guard").Length > 0; }
+        try
+        {
+            foreach (var name in new[] { "FlyScreen.Guard", "FlyScreen.Guard.Agent", "FlyScreen.Guard.Topology" })
+            {
+                if (Process.GetProcessesByName(name).Length > 0)
+                    return true;
+            }
+            return false;
+        }
         catch { return false; }
     }
 
@@ -738,7 +746,12 @@ public sealed class InstallService
                 "FlyScreen", "guard");
             Directory.CreateDirectory(guardRoot);
             var dest = Path.Combine(guardRoot, "FlyScreen.Guard.exe");
-            try { File.Copy(guardExe, dest, overwrite: true); }
+            try
+            {
+                DeployGuardPayload(guardExe, guardRoot);
+                if (!File.Exists(dest))
+                    dest = guardExe;
+            }
             catch
             {
                 dest = guardExe; // 回退直接用安装目录
@@ -890,33 +903,82 @@ public sealed class InstallService
 
     private static string? FindGuardExe(string installDir)
     {
-        foreach (var name in new[] { "FlyScreen.Guard.exe", "FlyScreen.Guard.bin", "FlyScreen.LockInputHelper.bin" })
+        try
+        {
+            var folderExe = Path.Combine(installDir, "FlyScreen.Guard", "FlyScreen.Guard.exe");
+            if (File.Exists(folderExe))
+                return folderExe;
+
+            foreach (var path in Directory.EnumerateFiles(installDir, "FlyScreen.Guard.exe", SearchOption.AllDirectories))
+                return path;
+        }
+        catch { /* fall through */ }
+
+        foreach (var name in new[] { "FlyScreen.Guard.bin", "FlyScreen.LockInputHelper.bin" })
         {
             try
             {
                 foreach (var path in Directory.EnumerateFiles(installDir, name, SearchOption.AllDirectories))
                 {
-                    if (name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var exe = Path.Combine(Path.GetDirectoryName(path)!, "FlyScreen.Guard.exe");
-                        try
-                        {
-                            File.Copy(path, exe, overwrite: true);
-                            return exe;
-                        }
-                        catch
-                        {
-                            continue;
-                        }
-                    }
-
-                    return path;
+                    var extracted = TryMaterializeGuardBin(path);
+                    if (!string.IsNullOrWhiteSpace(extracted) && File.Exists(extracted))
+                        return extracted;
                 }
             }
             catch { /* next */ }
         }
 
         return null;
+    }
+
+    /// <summary>把安装目录中的守护运行包落到 ProgramData，兼容多文件目录与旧版单文件 exe/bin。</summary>
+    private static void DeployGuardPayload(string guardExe, string guardRoot)
+    {
+        Directory.CreateDirectory(guardRoot);
+        var srcDir = Path.GetDirectoryName(guardExe);
+        if (!string.IsNullOrWhiteSpace(srcDir)
+            && File.Exists(Path.Combine(srcDir, "FlyScreen.Guard.dll")))
+        {
+            foreach (var file in Directory.EnumerateFiles(srcDir))
+            {
+                var name = Path.GetFileName(file);
+                if (name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase)
+                    || name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                File.Copy(file, Path.Combine(guardRoot, name), overwrite: true);
+            }
+            return;
+        }
+
+        File.Copy(guardExe, Path.Combine(guardRoot, "FlyScreen.Guard.exe"), overwrite: true);
+    }
+
+    private static string? TryMaterializeGuardBin(string binPath)
+    {
+        try
+        {
+            using var fs = File.OpenRead(binPath);
+            var b0 = fs.ReadByte();
+            var b1 = fs.ReadByte();
+            fs.Position = 0;
+            var destDir = Path.Combine(Path.GetDirectoryName(binPath)!, "FlyScreen.Guard");
+            if (b0 == 'P' && b1 == 'K')
+            {
+                Directory.CreateDirectory(destDir);
+                System.IO.Compression.ZipFile.ExtractToDirectory(fs, destDir, overwriteFiles: true);
+                var exe = Path.Combine(destDir, "FlyScreen.Guard.exe");
+                return File.Exists(exe) ? exe : null;
+            }
+
+            var legacyExe = Path.Combine(Path.GetDirectoryName(binPath)!, "FlyScreen.Guard.exe");
+            using (var output = File.Create(legacyExe))
+                fs.CopyTo(output);
+            return legacyExe;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static void RunSc(string arguments)
