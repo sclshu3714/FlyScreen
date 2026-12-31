@@ -54,9 +54,15 @@ public static class ManifestLoader
 
     public static string? FindPayloadZip()
     {
+        // 单文件安装包：构造期只确认 bundle 里有 payload，真正取出放到安装阶段。
+        var setupExe = Environment.ProcessPath;
+        if (SetupBundle.ContainsPayload(setupExe ?? ""))
+            return setupExe;
+
         foreach (var path in CandidatePaths(Path.Combine("Payload", "payload.zip"), "payload.zip"))
         {
-            if (File.Exists(path)) return path;
+            if (SetupBundle.IsReadableZip(path))
+                return path;
         }
         return null;
     }
@@ -123,8 +129,12 @@ public static class ManifestLoader
         }.Distinct(StringComparer.OrdinalIgnoreCase);
 
         foreach (var b in bases)
-        foreach (var r in relatives)
-            yield return Path.GetFullPath(Path.Combine(b, r));
+        {
+            if (string.IsNullOrWhiteSpace(b))
+                continue;
+            foreach (var r in relatives)
+                yield return Path.GetFullPath(Path.Combine(b, r));
+        }
     }
 
     private static IEnumerable<string> CandidateDirs(params string[] relatives)

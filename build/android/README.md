@@ -45,4 +45,4 @@ dotnet publish ... -f net10.0-android `
 
 ## 无障碍（Desktop → Phone）
 
-被电脑 Easy Mouse 控制时，须开启系统无障碍服务 **「玄鸟键鼠注入」**（`FlyScreenInputAccessibilityService`）。详见 [docs/runbooks/build-maui.md](../../docs/runbooks/build-maui.md)。
+被电脑 Easy Mouse 控制时，须开启系统无障碍服务 **「玄鸟键鼠注入」**（`FlyScreenInputAccessibilityService`）。能力说明见 [docs/implemented.md](../../docs/implemented.md)。

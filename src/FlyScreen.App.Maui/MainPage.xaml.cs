@@ -46,7 +46,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         ChipWidthChars = 4,
         ShowIdleStroke = false
     };
-    internal string _settingsSubPage = "advanced"; // advanced | secure
+    internal string _settingsSubPage = "settings"; // settings | advanced | secure
     internal bool _settingsBreadcrumbWired;
     /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
     internal bool _networkBreadcrumbWired;
@@ -173,7 +173,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         _settingsBreadcrumb.SegmentClicked += (_, e) =>
         {
             var id = e.Segment.Id;
-            Nav.ShowSettingsPage(id is "secure" ? "secure" : "advanced");
+            Nav.ShowSettingsPage(id is "secure" or "advanced" or "settings" ? id : "settings");
         };
         _settingsBreadcrumbWired = true;
     }
@@ -191,7 +191,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
             {
                 Id = "settings",
                 Title = Loc.T("Nav.Settings"),
-                IsActive = false,
+                IsActive = page == "settings",
                 IsClickable = true
             },
             new BreadcrumbSegment
@@ -218,6 +218,13 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         if (subPage == "secure")
         {
             PageSecurity.KeyEntry.IsRevealed = false;
+            return;
+        }
+
+        if (subPage == "settings")
+        {
+            PageSettings.RefreshSettingsRadioChrome();
+            PageSettings.ApplyHotkeyPlacement(_compactLayout);
             return;
         }
 
@@ -389,7 +396,7 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
         MauiThemeService.Apply(_host.Settings.UiTheme, this, _host.Settings.UiWallpaperPath);
         Nav.LoadUi();
         Nav.ApplyLocalizedUi();
-        PageOptions.RefreshWallpaperUi();
+        PageSettings.RefreshWallpaperUi();
         PageBasic.RebuildMatrix();
         PlatformLabel.Text = _host.PlatformBanner;
         PageTransfer.WireHostOnce();

@@ -196,7 +196,7 @@
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.20" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
   </ItemGroup>
-  <!-- Fly.Ocr：Google ML Kit 中英 OCR（专有条款，见 docs/THIRD_PARTY.md）。
+  <!-- Fly.Ocr：Google ML Kit 中英 OCR（专有条款，见 docs/overview.md）。
        纯净开源构建：-p:FlyEnableMlKit=false -->
   <PropertyGroup>
     <FlyEnableMlKit Condition="'$(FlyEnableMlKit)' == ''">true</FlyEnableMlKit>

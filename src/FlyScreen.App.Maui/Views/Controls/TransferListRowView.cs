@@ -17,6 +17,7 @@ public sealed class TransferListRowView : ContentView
     private readonly BoxView _progressFill;
     private readonly Grid _progressHost;
     private TransferItem? _bound;
+    private readonly Border _retryHit;
 
     public TransferListRowView()
     {
@@ -53,6 +54,28 @@ public sealed class TransferListRowView : ContentView
         status.SetBinding(Label.TextProperty, nameof(TransferItem.Status));
 
         // 列表操作：Path 直接量边长，避免 Button.ImageSource 在 WinUI 上撑大
+        var retryIcon = MauiIcon.Create(IconCodes.Refresh, Color.FromArgb("#2563EB"), 16);
+        _retryHit = new Border
+        {
+            WidthRequest = 28,
+            HeightRequest = 28,
+            BackgroundColor = Colors.Transparent,
+            StrokeThickness = 0,
+            Padding = 0,
+            VerticalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.Center,
+            Content = retryIcon,
+            IsVisible = false
+        };
+        _retryHit.GestureRecognizers.Add(new TapGestureRecognizer
+        {
+            Command = new Command(async () =>
+            {
+                if (BindingContext is TransferItem item && FindMainPage() is { } page)
+                    await page._host.Transfers.RetryTransferAsync(item);
+            })
+        });
+
         var deleteIcon = MauiIcon.Create(IconCodes.Delete, Color.FromArgb("#EF4444"), 16);
         var deleteHit = new Border
         {
@@ -74,6 +97,15 @@ public sealed class TransferListRowView : ContentView
             })
         });
 
+        var actions = new HorizontalStackLayout
+        {
+            Spacing = 2,
+            VerticalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.Center
+        };
+        actions.Add(_retryHit);
+        actions.Add(deleteHit);
+
         _grid = new Grid
         {
             Padding = new Thickness(10, 8),
@@ -85,7 +117,7 @@ public sealed class TransferListRowView : ContentView
         _grid.Add(peer, 2);
         _grid.Add(size, 3);
         _grid.Add(status, 4);
-        _grid.Add(deleteHit, 5);
+        _grid.Add(actions, 5);
 
         // 行背景进度：色条垂直铺满整行，宽度按 ProgressFraction
         _progressFill = new BoxView
@@ -127,6 +159,7 @@ public sealed class TransferListRowView : ContentView
         if (_bound != null)
             _bound.PropertyChanged += OnItemPropertyChanged;
         SyncProgressWidth();
+        SyncRetryVisible();
     }
 
     private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -136,7 +169,12 @@ public sealed class TransferListRowView : ContentView
             or nameof(TransferItem.ShowProgressBackground)
             or nameof(TransferItem.Progress))
             SyncProgressWidth();
+        if (e.PropertyName is null or nameof(TransferItem.CanRetry) or nameof(TransferItem.State))
+            SyncRetryVisible();
     }
+
+    private void SyncRetryVisible()
+        => _retryHit.IsVisible = _bound?.CanRetry == true;
 
     private void SyncProgressWidth()
     {

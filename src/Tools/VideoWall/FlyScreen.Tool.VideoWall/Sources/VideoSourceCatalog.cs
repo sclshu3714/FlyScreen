@@ -10,7 +10,7 @@ public sealed record AddSourceResult(bool Added, string Reason, VideoSourceDescr
 
 /// <summary>
 /// 固定源目录：CRUD + JSON 持久化 + 地址去重。对应 <c>video-wall.sources.json</c>
-/// （结构见 docs/video-wall-prototype.md §11.1）。
+/// 视频源目录。
 /// 本类不做播放、不抓封面；封面由 <see cref="CoverCache"/> 与后端负责。
 /// </summary>
 public sealed class VideoSourceCatalog

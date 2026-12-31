@@ -620,11 +620,7 @@ public sealed class MacAppHost : IAsyncDisposable
     }
 
     private static bool IsLocalTarget(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        return string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase)
-               || string.Equals(name, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
-    }
+        => LocalPeerIdentity.MatchesLocal(name);
 
     private Task<(bool Ok, string? Error)> HandleProjectionSettingsUpdateAsync(
         ScreenExtendSettingsUpdatePayload update, CancellationToken ct)

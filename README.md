@@ -9,25 +9,18 @@
 联系邮箱：`sclshu3714@163.com`  
 更新发布：<https://github.com/sclshu3714/FlyScreen/releases>
 
-## 多端迭代规划
+## 文档
 
-各端**已实现能力**见下方 [各端能力一览](#各端能力一览)。  
-后续继续补齐 macOS / Linux 键鼠主路径，以及 Android TV、鸿蒙等。规划与门禁文档：
+功能说明只维护三份，以当前代码为准：
 
-- **[docs/README.md](docs/README.md)** — 文档索引  
-- **[docs/ROADMAP.md](docs/ROADMAP.md)** — 版本阶段与周期（W0–W7，含 MAUI）  
-- **[docs/status.md](docs/status.md)** — 各端完成情况（以 Win 为基准）  
-- **[docs/clipboard.md](docs/clipboard.md)** — 共享剪贴板各端格式对标  
-- **[docs/edge-file-drag.md](docs/edge-file-drag.md)** — 穿边拖文件  
-- **[docs/extended-display.md](docs/extended-display.md)** — 电脑扩展屏 / 投影  
-- **[docs/tools.md](docs/tools.md)** — 工具系统规格（宿主 / `.flytool` / 信封 / 安全）  
-- **[docs/relay-service.md](docs/relay-service.md)** — 自托管信令中继摘要（详情见工程 README）  
-- **[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md)** — 第三方依赖与许可说明  
+- **[docs/overview.md](docs/overview.md)** — 总览：工程、连接、协议、构建、许可  
+- **[docs/implemented.md](docs/implemented.md)** — 已实现功能与各端完成状态  
+- **[docs/pending.md](docs/pending.md)** — 待开发与待优化  
 - **[setup/README.md](setup/README.md)** — Setup：各端客户端 / 插件工具 / 中继一键打包
 
-原则：新平台独立工程与分发包；任何 stable 发版必须通过 Windows 回归清单。  
-当前 **stable** 仍为 Windows WPF（**.NET 10**）；Avalonia（Mac/Linux）与 MAUI 为双轨 beta，UI 与 Win **同构**（侧栏：基础 / 网络 / 共享 / 安全 / 高级 / 关于 / 帮助 / 程序 / **工具**）。  
-MAUI Android：桌面控手机与**用户程序（Fly API / OCR）**均需开启「玄鸟键鼠注入」无障碍（详见 [docs/runbooks/programs-android.md](docs/runbooks/programs-android.md)）。
+原则：新平台独立工程与分发包。  
+当前 **stable** 仍为 Windows WPF（**.NET 10**）；Avalonia（Mac/Linux）与 MAUI 为双轨 beta。侧栏：基础 / 网络 / 共享 / 设置 / 帮助 / 程序 / **工具**。  
+MAUI Android：桌面控手机与**用户程序（Fly API / OCR）**均需开启「玄鸟键鼠注入」无障碍。
 
 ## 相对 Mouse without Borders 的改进
 
@@ -36,15 +29,15 @@ MAUI Android：桌面控手机与**用户程序（Fly API / OCR）**均需开启
 3. **更稳的双向连接** — 每台同时「监听 + 主动连出」；心跳保活，任一方向可用即可收发，双通显示「双向已连接」。
 4. **按需文件传输** — 复制文件只宣告元数据；鼠标移到目标机后后台拉取，其它电脑不传文件；接收中不卡键鼠。
 5. **直接传输** — 推送文件/文件夹到指定电脑的桌面、文档、下载、收件箱或自定义路径，保留目录结构。
-6. **统一剪贴板** — 文本、HTML、RTF、CSV、截图/图片：复制仅宣告，进入目标机后再拉取写入（Win ↔ Maui-Win 全格式对齐；其它端见 [docs/clipboard.md](docs/clipboard.md)）。
+6. **统一剪贴板** — 文本、HTML、RTF、CSV、截图/图片：复制仅宣告，进入目标机后再拉取写入。各端完成状态见 [docs/implemented.md](docs/implemented.md)。
 7. **布局同步** — 一台修改电脑布局并「应用」后，向布局内已连通对端同步相对顺序与 1×4 / 2×2；不通的设备不会推到对端。
 8. **多网卡绑定** — 「网络设置」选择通信网卡，减少虚拟网卡导致的单向连接。
 9. **开机自启** — 任务计划程序（最高权限）登录后启动；自启后托盘后台连接。
 10. **单实例** — 再次启动会激活已有窗口（含托盘隐藏）。
 11. **更新与诊断** — 侧栏「帮助」页可检查/自动更新（优先 GitHub Release，失败自动改用 Gitee），以及连接一键检查/修复。
-12. **电脑扩展屏 / 投影** — 标题栏一键复制或扩展投到对端全屏；可选声音同步、远程回控、去黑边；1 对 1 互斥；手机可复制投到电脑（详见 [docs/extended-display.md](docs/extended-display.md)）。
-13. **穿边拖文件** — 拖着文件/文件夹穿边到另一台电脑松开即复制；同名冲突可替换/跳过；目标占用时双方失败提示一致（详见 [docs/edge-file-drag.md](docs/edge-file-drag.md)）。
-14. **可安装工具** — 侧栏「工具」页安装 `.flytool`：共享设备、颜色拾取器、端口代理、视频墙等；公开哈希校验，跨屏工具两端都装（详见下方 [工具](#工具flytool) 与 [docs/tools.md](docs/tools.md)）。
+12. **电脑扩展屏 / 投影** — 标题栏一键复制或扩展投到对端全屏；可选声音同步、远程回控、去黑边；1 对 1 互斥；手机可复制投到电脑。
+13. **穿边拖文件** — 拖着文件/文件夹穿边到另一台电脑松开即复制；同名冲突可替换/跳过；目标占用时双方失败提示一致。
+14. **可安装工具** — 侧栏「工具」页安装 `.flytool`：共享设备、颜色拾取器、端口代理、视频墙、文件保险箱、开发者工具等；公开哈希校验，跨屏工具两端都装。
 15. **自托管信令中继** — 可选部署 `FlyScreen.Relay`：设备注册、房间发现、STUN、P2P 失败后中继转发密文；客户端连接配置区分本地 / 远程 / 服务（详见下方 [信令中继](#信令中继flyscreenrelay)）。
 
 ## 环境要求
@@ -56,7 +49,7 @@ MAUI Android：桌面控手机与**用户程序（Fly API / OCR）**均需开启
 | 开发编译 | **.NET 10 SDK**（含 Windows Desktop；MAUI 另需对应 workload） |
 | 权限 | Win / Maui-Win **须管理员**（全局键鼠钩子；非提权穿边易丢事件） |
 
-各端目标框架统一为 `net10.0` / `net10.0-windows7.0` / MAUI `net10.0-android` 等，详见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+各端目标框架统一为 `net10.0` / `net10.0-windows7.0` / MAUI `net10.0-android` 等。
 
 ## 编译运行
 
@@ -77,14 +70,14 @@ dotnet run --project src\FlyScreen.App.Windows\FlyScreen.App.Windows.csproj -c R
 | `FlyScreen.Linux` + `FlyScreen.App.Linux` | Linux：自动 GUI / CLI / Daemon（W2） |
 | `FlyScreen.App.Maui` | .NET MAUI 跨平台 UI（W7 beta：Win / Android / …） |
 | `FlyScreen.Relay` | 自托管信令 + STUN + 中继（独立服务，可 Docker） |
-| `FlyScreen.ToolSdk` + `src/Tools/*` | 工具契约与插件（颜色拾取 / 共享设备 / 端口代理 / 视频墙） |
+| `FlyScreen.ToolSdk` + `src/Tools/*` | 工具契约与插件（共享设备 / 颜色拾取 / 端口代理 / 视频墙 / 文件保险箱 / 开发者工具） |
 | `setup/FlyScreen.Setup` | 一键打包：各端客户端、`.flytool`、中继 zip / Docker tar |
-| `mobile/android` | Android Kotlin：触控板控桌面（W3） |
-| `mobile/harmony` | 鸿蒙 ArkTS：手机/平板 + 电脑（W5） |
+| `mobile/android` | 遗留 Android Kotlin 触控板壳，主线为 MAUI Android |
+| `mobile/harmony` | 遗留鸿蒙 ArkTS 壳 |
 
 日常 Win 开发打开 `FlyScreen.sln` 即可。  
 **发布（VS）**：展开 `build`，右键 `FlyScreen.Publish.*` → **生成**；或运行 **FlyScreen.Setup**（见 [setup/README.md](setup/README.md)）；最终产物在 `artifacts/release/`（另见 [build/README.md](build/README.md)）。  
-macOS / Linux / Android / 鸿蒙 / MAUI 构建说明见 [docs/README.md](docs/README.md)（MAUI 见 [docs/runbooks/build-maui.md](docs/runbooks/build-maui.md)）。
+各端构建与发布形态见 [docs/overview.md](docs/overview.md)、[build/README.md](build/README.md)、[build/android/README.md](build/android/README.md)。
 
 输出目录：`src\FlyScreen.App.Windows\bin\Release\net10.0-windows7.0\`（依赖本机已安装的 Desktop Runtime，**不宜直接拷到其它电脑**）。
 
@@ -164,7 +157,7 @@ dotnet publish src\FlyScreen.App.Windows\FlyScreen.App.Windows.csproj -c Release
 4. **基础**：从发现列表或手动添加电脑；按摆放调 1×4 / 2×2，点 **应用**（布局会同步到已连接电脑）。远程/服务设备不进布局槽位，可在设备管理中投影。
 5. 状态为「双向已连接」后，鼠标移出屏幕边缘即可切换（需开启「轻松鼠标」）。
 
-侧栏页面：**基础** · **网络** · **共享** · **安全** · **高级** · **关于** · **帮助** · **程序** · **工具**。
+侧栏页面：**基础** · **网络** · **共享** · **设置** · **帮助** · **程序** · **工具**。高级与安全在设置页；日志与关于在帮助页。
 
 ### 高级选项（摘要）
 
@@ -186,13 +179,13 @@ dotnet publish src\FlyScreen.App.Windows\FlyScreen.App.Windows.csproj -c Release
 | 穿边拖文件 | 拖文件穿边到对端松开后复制；同名冲突在目标机选择；投影占用对端时不可拖入 |
 | 目标文件被占用 | 接收失败并通知发送端，避免「发端完成、收端卡住」 |
 
-**各端格式对标**（完整 / 尽力 / 降级 / 半通）见 **[docs/clipboard.md](docs/clipboard.md)**。摘要：Win ↔ Maui-Win 内联与文件主路径已齐；Android 支持文本/HTML/图，RTF·CSV 粘贴降级；Mac/Linux Desktop 多格式尽力，文件粘贴靠「接收剪贴板文件」。穿边拖见 **[docs/edge-file-drag.md](docs/edge-file-drag.md)**。
+各端剪贴板与穿边拖完成状态见 **[docs/implemented.md](docs/implemented.md)**。摘要：电脑四端内联与文件主路径已齐；Android 支持文本/HTML/图，RTF·CSV 粘贴降级。
 
 进度与历史在 **共享**（传输列表）页，列与 Win/MAUI 对齐：方向、文件名、对端、大小、进度、状态、删除。「打开收件箱」打开本机 Inbox 目录；「清除已完成」与行内删除只删接收方收件箱缓存，不删发送方本地文件。
 
 ### 投影（扩展屏）
 
-标题栏「投影」→ 选复制/扩展与目标电脑 → 开始。可选：**声音同步**、**远程控制**、**去黑边**。投影中标题栏变为「投影中」，再点或 Esc 停止。同一时刻每台最多一条投影会话。细节见 **[docs/extended-display.md](docs/extended-display.md)**。投影仍为主程序内置能力，**不**作为独立 `.flytool`。
+标题栏「投影」→ 选复制/扩展与目标电脑 → 开始。可选：**声音同步**、**远程控制**、**去黑边**。投影中标题栏变为「投影中」，再点或 Esc 停止。同一时刻每台最多一条投影会话。各端 Host/Sink 见 **[docs/implemented.md](docs/implemented.md)**。投影是主程序内置能力，入口固定在标题栏。
 
 ### 工具（`.flytool`）
 
@@ -203,9 +196,11 @@ dotnet publish src\FlyScreen.App.Windows\FlyScreen.App.Windows.csproj -c Release
 | `shared-devices` | 共享扬声器 / 麦克风 / 摄像头：申请端启动选目标 → 接收端同意（可记住适配） | 桌面申请/接收；Android 可作提供方 |
 | `color-picker` | 本机颜色拾取器（内嵌工作区 + 滴管） | 桌面（Win / Mac / Linux）；手机不显示 |
 | `port-proxy` | Windows `netsh` 端口代理工作区（需管理员） | 仅 Windows |
-| `video-wall` | 多源视频墙：宫格、局域网扫描、轮播（LibVLC）；大包走 Release / 远程索引，不默认 Bundled | 以 Windows 为主 |
+| `video-wall` | 多源视频墙：宫格、局域网扫描、轮播（LibVLC）；大包走 Release / 远程索引，不默认 Bundled | 以 Windows / Android 为主 |
+| `file-vault` | 本机文件保险箱 | 桌面 |
+| `developer-tools` | 工具脚手架 | 桌面 |
 
-组包：`build/Pack-FlyTools.ps1` → `artifacts/flytools/`；Setup 可打 `FlyScreen-{ver}-flytools.zip`。规格与验收见 **[docs/tools.md](docs/tools.md)**；颜色拾取见 [docs/color-picker.md](docs/color-picker.md)；视频墙见 [docs/video-wall.md](docs/video-wall.md) 与 `src/Tools/VideoWall/`。
+组包：`build/Pack-FlyTools.ps1` → `artifacts/flytools/`；Setup 可打 `FlyScreen-{ver}-flytools.zip`。完成状态与缺口见 **[docs/implemented.md](docs/implemented.md)**、**[docs/pending.md](docs/pending.md)**。视频墙工程见 `src/Tools/VideoWall/`。
 
 ### 信令中继（FlyScreen.Relay）
 
@@ -229,7 +224,7 @@ dotnet run
 - 客户端：**网络 → 连接配置** 添加「服务」（`host` / `host:8443` / `ws(s)://…`）；两端安全密钥一致；设备须先经 `/ws` `hello` 注册后才会出现在发现列表
 - Docker：`src/FlyScreen.Relay/tools/pack-docker.ps1`（或 `.sh`）；Setup 目标「中继服务」可导出 `FlyScreen-{ver}-relay-docker.tar` 或 `relay-{rid}.zip`
 
-完整协议与客户端对照见 **[src/FlyScreen.Relay/README.md](src/FlyScreen.Relay/README.md)**；摘要 [docs/relay-service.md](docs/relay-service.md)；架构背景 [docs/remote-relay-architecture.md](docs/remote-relay-architecture.md)。
+完整协议与客户端对照见 **[src/FlyScreen.Relay/README.md](src/FlyScreen.Relay/README.md)**。连接与端口摘要见 **[docs/overview.md](docs/overview.md)**。
 
 ### 快捷键（默认）
 
@@ -262,66 +257,26 @@ dotnet run
 
 - **帮助**页：帮助文本 / 检查更新（可自动更新）/ 问题检查（一键修复）。
 - 启动时可静默提示新版本。
-- **发版注意（自动更新）**：构建版本 = 最新 tag 的 patch+1；publish 后把 exe 上传到 **同名** GitHub Release（如版本 `1.0.2` → tag `v1.0.2`）。详见 [docs/compatibility.md](docs/compatibility.md)、[docs/runbooks/release-windows.md](docs/runbooks/release-windows.md)。替换失败见 `%TEMP%\xuanniao-update.log`。
+- **发版注意（自动更新）**：构建版本 = 最新 tag 的 patch+1；publish 后把 exe 上传到 **同名** GitHub Release（如版本 `1.0.2` → tag `v1.0.2`）。详见 [docs/overview.md](docs/overview.md)、[build/README.md](build/README.md)。替换失败见 `%TEMP%\xuanniao-update.log`。
 - **关于**页、托盘提示与右键菜单随界面语言更新。
 
 ## 各端能力一览
 
-图例：**完整** = 与 Win 对标可用 · **尽力** = 已实现、效果视系统而定 · **半通** = 能传但不能像本机一样挂系统剪贴板 · **骨架** = 工程/协议已通、主路径未齐 · **—** = 不适用或未做。  
-更细对标见 [docs/status.md](docs/status.md)、[docs/clipboard.md](docs/clipboard.md)。
-
-### 平台总览
+完整矩阵、图例和有条件能力见 **[docs/implemented.md](docs/implemented.md)**。未完成项见 **[docs/pending.md](docs/pending.md)**。
 
 | 平台 | 工程 | 状态 | 一句话 |
 |------|------|------|--------|
 | **Windows 桌面** | `App.Windows`（WPF） | **stable** | 完整产品：键鼠、布局、剪贴板、文件、投影、穿边拖、工具页、中继客户端、更新、诊断 |
 | **MAUI-Windows** | `App.Maui` | beta | 与 WPF 主路径对齐（剪贴板全格式、投影 Host/Sink、穿边拖、工具页） |
-| **MAUI-Android** | `App.Maui` | beta | 触控板/键盘控桌面；剪贴板文/HTML/图；复制投屏 Host；无障碍被控；用户程序 Fly/OCR；工具页（共享设备可作提供方） |
-| **macOS** | `App.Mac` + Avalonia | beta | 剪贴板尽力 + 直传/Inbox；可收投影 + 穿边拖；工具页壳；键鼠注入/捕获仍骨架 |
-| **Linux** | `App.Linux` + Avalonia | beta | 同 Mac 传输路径；可收投影 + 穿边拖；工具页壳；CLI/Daemon；键鼠主路径骨架 |
+| **MAUI-Android** | `App.Maui` | beta | 触控板/键盘控桌面；剪贴板文/HTML/图；复制投屏与全屏收流；无障碍被控；用户程序 Fly/OCR |
+| **macOS** | `App.Mac` + Avalonia | beta | 被控注入、剪贴板、直传、穿边拖、投影 Host/Sink 已接线；本机边缘捕获仍占位 |
+| **Linux** | `App.Linux` + Avalonia | beta | X11 可注入；剪贴板、直传、穿边拖、投影 Host/Sink；本机边缘捕获未做；可 CLI/Daemon |
 | **中继服务** | `FlyScreen.Relay` | beta | 自托管信令 / STUN / 中继 / 管理站；Docker 或 publish zip |
-| 鸿蒙手机 / 电脑 | `mobile/harmony` | 骨架 | 触控板/设置壳；剪贴板与键鼠未齐 |
-
-### 能力对照（桌面 / MAUI）
-
-| 能力 | Win | Maui-Win | Maui-Android | Mac | Linux |
-|------|-----|----------|--------------|-----|-------|
-| 边缘键鼠 / Easy Mouse（主机） | 完整 | 完整 | —（被控见下） | 骨架 | 骨架 |
-| 被控注入键鼠 | 完整 | 完整 | 完整（须开无障碍） | 骨架 | 骨架 |
-| 触控板控桌面（AbsPointer） | 可收 | 可收 | **完整**（含中键/滚轮） | 可收 | 可收 |
-| 远程 IME 直发对端 | — | — | **完整** | — | — |
-| 1×4 / 2×2 布局同步 | 完整 | 完整 | ❌ 不宣告 | 骨架 | 骨架 |
-| 剪贴板 文 / HTML / 图 | 完整 | 完整 | 完整 | 尽力 | 尽力 |
-| 剪贴板 RTF / CSV | 完整 | 完整 | 粘贴降级文本 | 尽力 | 尽力 |
-| 文件剪贴板（按需拉取） | 完整（虚拟粘贴） | 完整 | 半通 | 半通 | 半通 |
-| 直接传输 / 收件箱 | 完整 | 完整 | 完整 | 骨架 | 骨架 |
-| 穿边拖文件 | 完整 | 完整 | — | 完整 | 完整 |
-| 投影 Host（复制/扩展） | 完整 | 完整 | 复制投屏 Host | — | — |
-| 投影 Sink（全屏收流） | 完整 | 完整 | ❌ | 完整 | 完整 |
-| 声音同步 / 远程回控 / 去黑边 | 完整 | 完整 | Host 侧可选 | Sink 侧 | Sink 侧 |
-| 托盘 / 开机自启 / 单实例 | 完整 | 完整 | — | — | Daemon³ |
-| 主题 / 多语言 / 更新 / 诊断 | 完整 | 完整 | 部分 | — | — |
-| 用户程序编辑 / 共享 | 完整 | 完整 | 完整 | UI | UI |
-| 用户程序设备控制（`Fly.*` / OCR） | — | — | **完整**（须无障碍） | — | — |
-| 工具页 / `.flytool` 宿主 | 完整 | 完整 | 完整（窄屏） | 完整 | 完整 |
-| 共享设备工具 | 完整 | 完整 | 可作提供方 | 硬件视实现 | 硬件视实现 |
-| 颜色拾取 / 端口代理 / 视频墙 | 完整 | 部分 | —（清单过滤） | 取色尽力 | 取色尽力 |
-| 连接配置远程 / 服务（中继客户端） | 完整 | 完整 | 完整 | 完整 | 完整 |
-| 侧栏 UI 同构（含程序·工具） | 完整 | 完整 | 完整（窄屏抽屉） | 完整 | 完整 |
-
-³ Linux 支持 `--daemon` + systemd 示例，无桌面托盘。
-
-### 手机 ↔ 电脑（摘要）
-
-| 方向 | 已实现 |
-|------|--------|
-| 手机 → 电脑 | 触控板相对移动、左右键/中键/滚轮；系统输入法整段直发；剪贴板文/HTML/图；文件直传收件箱；**复制投屏**（可选声音/回控） |
-| 电脑 → 手机 | Easy Mouse 边缘切入 + 点击/滑动（须开启「玄鸟键鼠注入」无障碍）；组字浮层；完整键码仍受限 |
-| 用户程序 | 三端可编辑/共享；**仅 Android** 可跑 `Fly.HasText` / OCR / 手势等本机自动化 |
+| 鸿蒙 / Kotlin Android | `mobile/*` | 遗留 | 不作为当前验收面；新装走 MAUI Android 与桌面宿主 |
 
 ## 特别鸣谢
 
-本项目以 **Apache-2.0** 开源。许可与依赖明细见 **[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md)**。
+本项目以 **Apache-2.0** 开源。许可与依赖明细见 **[docs/overview.md](docs/overview.md)**、`NOTICE.txt` 与 `third_party/licenses/`。
 
 ### 开源组件（排名不分先后）
 

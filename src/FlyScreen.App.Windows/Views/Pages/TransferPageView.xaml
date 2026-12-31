@@ -83,16 +83,26 @@
                         <GridViewColumn x:Name="ColPeer" x:FieldModifier="public" Header="对端" Width="120" DisplayMemberBinding="{Binding PeerName}"/>
                         <GridViewColumn x:Name="ColSize" x:FieldModifier="public" Header="大小" Width="100" DisplayMemberBinding="{Binding SizeText}"/>
                         <GridViewColumn x:Name="ColStatus" x:FieldModifier="public" Header="状态" Width="88" DisplayMemberBinding="{Binding Status}"/>
-                        <GridViewColumn x:Name="ColAction" x:FieldModifier="public" Header="" Width="40">
+                        <GridViewColumn x:Name="ColAction" x:FieldModifier="public" Header="" Width="72">
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
-                                    <ui:Button Style="{DynamicResource IconActionBtn}"
-                                            Click="DeleteTransfer_Click" Tag="{Binding}"
-                                            ToolTip="{Binding Value, Source={StaticResource Str.DeleteTip}}">
-                                        <Viewbox Width="14" Height="14">
-                                            <Path Fill="#EF4444" Data="{DynamicResource GeoDelete}"/>
-                                        </Viewbox>
-                                    </ui:Button>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:Button Style="{DynamicResource IconActionBtn}"
+                                                Click="RetryTransfer_Click" Tag="{Binding}"
+                                                Visibility="{Binding CanRetry, Converter={StaticResource BoolToVis}}"
+                                                ToolTip="重试">
+                                            <Viewbox Width="14" Height="14">
+                                                <Path Fill="#2563EB" Data="{DynamicResource GeoRefresh}"/>
+                                            </Viewbox>
+                                        </ui:Button>
+                                        <ui:Button Style="{DynamicResource IconActionBtn}"
+                                                Click="DeleteTransfer_Click" Tag="{Binding}"
+                                                ToolTip="{Binding Value, Source={StaticResource Str.DeleteTip}}">
+                                            <Viewbox Width="14" Height="14">
+                                                <Path Fill="#EF4444" Data="{DynamicResource GeoDelete}"/>
+                                            </Viewbox>
+                                        </ui:Button>
+                                    </StackPanel>
                                 </DataTemplate>
                             </GridViewColumn.CellTemplate>
                         </GridViewColumn>

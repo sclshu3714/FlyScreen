@@ -1,0 +1,186 @@
+# 已实现功能与完成状态
+
+| 项 | 内容 |
+|----|------|
+| 基准 | Windows WPF（`FlyScreen.App.Windows`）为 stable 交付 |
+| 统计日 | 2026-12-29 |
+| 总览 | [overview.md](overview.md) |
+| 未完成项 | [pending.md](pending.md) |
+
+图例：**完整** = 主路径可用，对齐 Win · **可用** = 已接线，效果受系统权限或会话限制 · **半通** = 能传，但不能像本机一样挂系统剪贴板或穿边 · **占位** = 有入口，主路径未落地 · **—** = 不适用 · **未做** = 无实现
+
+能力是否对某对端生效，以握手 `Caps` 交集为准。宣告了某能力位，不等于本机已经实现对应捕获路径。
+
+## 1. 平台总览
+
+| 平台 | 工程 | 交付 | 现状 |
+|------|------|------|------|
+| Windows WPF | `App.Windows` | stable | 完整产品：键鼠、布局、剪贴板、文件、投影、穿边拖、工具、中继客户端、更新、诊断 |
+| Maui-Win | `App.Maui` | beta | 与 WPF 主路径对齐：全格式剪贴板、投影 Host/Sink、穿边拖、工具页 |
+| Maui-Android | `App.Maui` | beta | 触控板与远程输入法控桌面；文/HTML/图剪贴板；复制投屏；无障碍被控；用户程序 Fly/OCR |
+| macOS Avalonia | `App.Mac` | beta | 被控注入、剪贴板、直传、穿边拖、投影 Host/Sink 已接线。本机边缘捕获仍是占位 |
+| Linux | `App.Linux` | beta | GUI / CLI / Daemon。X11 可注入。本机边缘捕获未实现。投影可 Host/Sink |
+| 信令中继 | `FlyScreen.Relay` | beta | 自托管注册、房间发现、STUN、中继、管理站 |
+| Maui iOS / Mac Catalyst | `App.Maui` | 壳 | 使用 `NullMauiPlatformServices`，平台能力为空实现 |
+| Android Kotlin | `mobile/android` | 遗留 | 触控板、文本、直传。未对齐当前 Caps 与通道 |
+| 鸿蒙 ArkTS | `mobile/harmony` | 遗留 | 连接壳。手机未宣告大块/投影/续传；电脑无注入捕获 |
+| Android TV | — | 未做 | 无工程 |
+
+## 2. 能力对照
+
+| 能力 | Win | Maui-Win | Maui-Android | Mac | Linux X11 | Linux Wayland+XWayland | Linux 纯 Wayland | Linux 无头 |
+|------|-----|----------|--------------|-----|-----------|------------------------|------------------|------------|
+| 发现、握手、布局、中继客户端 | 完整 | 完整 | 完整 | 完整 | 完整 | 完整 | 可用 | CLI 可用 |
+| 本机捕获键鼠当主机（Easy Mouse） | 完整 | 完整 | — | 占位 | 未做 | 未做 | 未做 | — |
+| 被控注入键鼠 | 完整 | 完整 | 可用（须无障碍） | 可用（须辅助功能） | 可用 | 可用（走 X11） | 占位 | — |
+| 手机触控板 AbsPointer | 可收 | 可收 | 完整（发出） | 可收 | 可收 | 可收 | 不可注入 | — |
+| 剪贴板 文/HTML/RTF/CSV/图 | 完整 | 完整 | 文/HTML/图；RTF·CSV 降文本 | 完整 | 完整 | 完整 | 可用 | 文本宣告 |
+| 文件剪贴板 | 完整（虚拟粘贴） | 完整 | 半通（可宣告物化路径） | 完整（Files） | 完整 | 完整 | 可用 | Inbox |
+| 直接传输 / 收件箱 / 续传重试 | 完整 | 完整 | 完整 | 完整 | 完整 | 完整 | 完整 | CLI `send`/`inbox` |
+| 穿边拖文件 | 完整 | 完整 | — | 可用 | 可用 | 可用（XWayland） | 半通 | — |
+| 投影 Host 复制 | 完整 | 完整 | 复制投屏 | 可用 | 可用 | 视抓屏后端 | 视 grim/PipeWire | — |
+| 投影 Host 扩展 | 完整（MTT VDD） | 完整 | — | 可用（CGVirtualDisplay） | 须已有第二屏 | 同左 | 同左 | — |
+| 投影 Sink | 完整 | 完整 | 完整（JPEG/H.264） | 完整 | 完整 | 完整 | 完整 | — |
+| 托盘 | 完整 | 完整 | — | 有 | 有 | 有 | 有 | — |
+| 开机自启 | 完整 | 完整 | — | 未接 | 未接 | 未接 | 未接 | systemd 示例 |
+| 主题 / 多语言 / 更新 / 诊断 | 完整 | 完整 | 部分 | 完整 | 完整 | 完整 | 完整 | 部分 |
+| 用户程序编辑共享 | 完整 | 完整 | 完整 | 完整 | 完整 | 完整 | 完整 | — |
+| 用户程序 `Fly.*` / OCR | — | — | 完整（须无障碍） | — | — | — | — | — |
+| 工具宿主 | 完整 | 完整 | 完整 | 完整 | 完整 | 完整 | 完整 | — |
+| 锁屏后继续注入 | 完整（Guard） | 完整 | — | 可用 | 可用 | 可用 | 受限 | — |
+
+## 3. 连接、布局与安全
+
+各端共用 Core：双向 TCP、UDP 发现、心跳、同名去重、网卡绑定、安全密钥校验。设备管理区分本地、远程、服务。布局 1×4 / 2×2，应用后向已连通对端同步；远程和服务设备不进槽位。
+
+Windows 需要管理员权限才能装全局钩子。守护服务 `FlyScreen.Guard` 负责保活、登录前拉起，以及锁屏、UAC 下的注入协助。Mac / Linux 在辅助服务可用时宣告 `LockScreenInput`。
+
+「阻止其他机器屏保」按全组空闲聚合：组内有一台在用则全组阻止；全组都不在用则按设置放行或只保连接。
+
+跨网：信令注册、STUN 收集公网映射、失败后 WebSocket 中继，或经布局内中继节点。详见工程 README。对等会话主路径目前按 IPv4 监听和发现；IPv6 只落到信令候选与部分出站拨号，入站尚未接通。
+
+### IPv6 现状
+
+对等业务仍以 IPv4 为主。下面是代码里已经落地、但还不能单独构成 IPv6 连通的部分。缺口见 [pending.md](pending.md) 第 9 节。
+
+| 位置 | 已落地 |
+|------|--------|
+| 设置页 | 「设置」子页基础设置有「启用 IPv6」复选框，仅占位。默认不勾选，不写入 `AppSettings`，勾选不改变网络行为 |
+| 信令协议 | 候选 `kind` 含 `ipv6`。地址写成 `[ipv6]:port`。`RelayClient.TryParseEndpoint`、连接配置解析都认这种写法 |
+| hello / 代注册候选 | `CollectLocalCandidates` 会把宣告口上的全局 IPv6 写入候选，链路本地和组播丢弃。当前按网卡枚举收集，还不是「哪张网卡实际收发包就报该网卡 IPv6」 |
+| 信令 P2P 拨号 | `ListP2PTargets` 会把对端 `ipv6` 候选排进拨号列表。顺序是：私网 IPv4 `host` → IPv6 → 公网 IPv4 → STUN `srflx`。出站按地址族建 `TcpClient` 并 `ConnectAsync` |
+| 地址归一 | 发现、STUN、信令路径上会把 IPv4 映射的 IPv6（`::ffff:a.b.c.d`）还原成 IPv4 |
+| STUN 客户端 | 能解析 IPv6 STUN 地址并发 Binding。主机名解析仍优先 IPv4。映射地址若是 IPv4 映射形式会改回 IPv4 再上报 `srflx` |
+| 信令服务监听 | STUN UDP、发现桥接 UDP、探测 TCP `15155` 绑 `IPv6Any`，探测口开 DualMode。边缘口 / 管理口默认 `0.0.0.0`，可配成 `::` |
+| 发现桥接宣告 | 从设备候选里挑宣告地址时，允许非链路本地的 IPv6。管理页设备 IP 列仍只显示 IPv4 |
+
+当前对等入站：客户端 TCP `15155` 绑 `IPAddress.Any`（`0.0.0.0`），UDP 发现绑 `0.0.0.0`。对端即使拿到 IPv6 候选并出站去连，本机也接不到 IPv6 入站，所以 IPv6 直连建不成 P2P。
+
+## 4. 键鼠与触控
+
+Windows / Maui-Win：`InputRouter` / `MauiInputRouter` 做边缘切换、轻松鼠标、双击穿边、热键 F1–F4、环形鼠标、穿边粘滞。被控端收到注入后移动系统光标并派发按键。
+
+Mac：`MacInputInjector` 用 CGEvent 注入，须辅助功能授权。`MacInputCapture` 仍是占位，真机 macOS 不能作为 Easy Mouse 主机把键鼠送到对端。开发时若在 Windows 上跑 Mac 工程，会挂 `WindowsEdgeInputRouter` 本机钩子。
+
+Linux：`X11InputInjector` 用 XWarpPointer / XTest。Wayland 会话若有 XWayland，工厂优先走 X11。纯 Wayland 注入器不可用。没有 Linux 本机捕获/钩子，Linux 不能作为 Easy Mouse 主机。
+
+Android：手机 `PhoneTouchpadPage` 发出相对移动、左右键、中键和滚轮；远程输入法整段直发对端。电脑穿入手机后，须开启「玄鸟键鼠注入」无障碍，点击和滑动为主；组字走 `Composition*` 浮层。
+
+## 5. 剪贴板
+
+模型：本机复制只发宣告；焦点或鼠标进入目标机后再拉取。图片文件源端补 PNG。内联格式：Text、Html、Rtf、Csv、Png。
+
+| 端 | 监视与写入 |
+|----|------------|
+| Win / Maui-Win | Win32 多格式；纯图写 HDROP+DIB；其它文件走虚拟剪贴板，粘贴时再拉 |
+| Mac / Linux | `DesktopClipboardCoordinator` + Avalonia 多 MIME；文件宣告后拉取并挂 Files |
+| Android | 前台可读剪贴板。写入文、HTML、PNG。RTF/CSV 落到文本。可宣告已物化的文件路径，系统级文件粘贴半通 |
+| iOS / Mac Catalyst | 空实现 |
+
+电脑四端之间，文本、富文本、位图、复制图片、普通文件的跨屏粘贴按当前实现为完整。Android 与电脑互通文本、HTML、图片。目标文件被占用时，接收失败并通知发送端。
+
+## 6. 文件传输
+
+直传、穿边拖落盘、剪贴板粘贴文件共用 `FileTransferService`，用 `FileOffer.DirectToPath` 区分落点。多文件共用序号，逐文件 `Offer → Accept → 512 KB Chunk → Complete`。
+
+当前已落地：
+
+- 独立大块通道，旧端回退控制通道。
+- 发送/接收队列有上限，发送端等待对端 `FileProgressAck` / `FileCompleteAck`，避免假完成和内存膨胀。
+- 两端都支持 `FileResume` 时，接收写 `.flypart`，可从已落盘位置续传。
+- 自动重试最多 5 次，失败后可手动重试。文件夹任务依赖内存中的发送计划。
+- 不超过 64 MB 的文件走大块通道的交互级别；更大的文件走大文件级别。剪贴板内联也走交互级别。
+- 投影画面和声音走独立媒体通道；旧端回退大块通道。
+- 中继路径上，信令与控制优先于大文件。
+
+传输列表在共享页：方向、文件名、对端、大小、进度、状态。打开收件箱只打开本机 Inbox；清除已完成只删接收方缓存。
+
+Linux CLI 提供 `send`、`inbox`、`clip`。
+
+## 7. 穿边拖文件
+
+电脑之间：拖着文件或文件夹移出边缘，到对端松开后复制。同名冲突在目标机选择替换、跳过或取消。投影占用对端时不能拖入。
+
+Win / Maui-Win 用系统拖放钩子。Linux 用 XDND 边缘捕获。Mac / Linux 桌面壳用边缘浮层收集拖放路径。Android 不是穿边拖目标。
+
+## 8. 投影
+
+入口在标题栏。同一时刻每台最多一条会话。会话期内对端从穿边拓扑摘除。可选声音同步、远程回控、去黑边。设备管理可请已连通对端当 Host；未直连时可经操作机转发媒体。
+
+| 端 | Host | Sink |
+|----|------|------|
+| Win / Maui-Win | 复制物理屏；扩展用 MTT 虚拟副屏。可协商 H.264 | 全屏收流 |
+| Mac | 复制抓屏；扩展用 CGVirtualDisplay。JPEG 或 VideoToolbox/平台 H.264 | Avalonia 全屏窗 |
+| Linux | 复制抓屏（X11 或 Wayland grim/PipeWire）。扩展要求已有第二块物理屏，没有虚拟副屏 | Avalonia 全屏窗 |
+| Android | MediaProjection 复制投到电脑，可选声音和回控 | 全屏 JPEG / H.264 |
+| iOS / Catalyst | 不支持 | 不支持 |
+
+投影是主程序内置能力，入口固定在标题栏。
+
+## 9. 用户程序
+
+Win、Desktop、MAUI 都可编辑、保存、共享用户程序（C# / JS）。设备控制只在 MAUI Android 上可用：`Fly.*` 读界面、点击、滑动、OCR。须开启无障碍。OCR 默认用 ML Kit，Android 11+。电脑端调用 `Fly.*` 会失败。内置「通用识别操作」不可删除。
+
+## 10. 工具
+
+宿主：安装、卸载、导入、Bundled 种子、公开哈希校验、快捷栏、工具信令 `ToolSignal` / 数据 `ToolData`。跨屏工具两端都要安装。
+
+| ToolId | 现状 | 清单平台 |
+|--------|------|----------|
+| `shared-devices` | 可申请对端扬声器/麦克风/摄像头，对端同意后使用。Windows 与 Android 能枚举本机硬件。Mac / Linux 挂的是空枚举。没有把对端设备注册成本机虚拟扬声器 | Windows、Android、macOS、Linux |
+| `color-picker` | 本机取色工作区。跨屏取色未做 | 清单为桌面；另有 Maui UI 工程 |
+| `port-proxy` | Windows 端口代理管理 | 仅 Windows。另有 Maui UI 工程 |
+| `video-wall` | 源管理、探测、局域网扫描、libVLC 单路与 1×1～4×4、轮播、加载态。合流以布局二次渲染交付，没有 FFmpeg 单流输出 | 清单为 Windows、Android；另有 Desktop UI 工程 |
+| `file-vault` | 主密码保险箱：Argon2id/PBKDF2 + AES-GCM；锁定后外部见密文 | Windows、macOS、Linux |
+| `developer-tools` | 生成工具脚手架 | Windows、macOS、Linux |
+
+组包：`build/Pack-FlyTools.ps1` → `artifacts/flytools/`。视频墙体积大，不进 Bundled 种子。
+
+## 11. 界面与系统集成
+
+侧栏：基础、网络、共享、设置、帮助、程序、工具。设置页含设置、高级与安全；设置子页有基础设置、键盘快捷键与系统设置。「启用 IPv6」仅占位，见第 3 节。帮助页含日志、关于、检查更新、问题检查。
+
+主题：淡色、深色、壁纸。语言默认简体中文，未译词条回退。交互控件来自 `FlyScreen.Ui`。
+
+Windows 单实例、托盘、任务计划自启。Mac / Linux 桌面壳有托盘，自启未接。Android 无托盘。检查更新按 rid 下载本端包。
+
+配置：`%AppData%\FlyScreen\settings.json`。收件箱 `Inbox`，粘贴暂存 `PasteStaging`，传输历史 `transfer-history.json`。工具在程序目录 `Tools/`。
+
+## 12. 遗留客户端能做什么
+
+| 客户端 | 已有 | 没有 |
+|--------|------|------|
+| Kotlin Android | 发现、握手、触控板、文本剪贴板、直传宣告 | EdgeMouse、大块/投影通道、续传、无障碍被控、投影、工具 |
+| 鸿蒙手机/平板 | 连接壳、AbsPointer、文本、直传 | 当前 Core 的通道、投影、工具、完整剪贴板 |
+| 鸿蒙电脑 | 设置/槽位壳；可降级 Caps | 注入、捕获、布局主路径 |
+
+新功能以 MAUI Android 和各桌面宿主为准。遗留工程不作为验收面。
+
+## 13. 明确已做、但有条件
+
+- Mac / Linux 宣告了 `EdgeMouse` 和 `CaptureInput`，真机仍不能从本机边缘把鼠标送到对端。被控注入和手机触控板可以工作。
+- Mac 未授辅助功能时去掉注入、捕获和 EdgeMouse。Linux 注入器不可用时去掉注入相关能力。
+- 纯 Wayland 且无 XWayland 时，注入和穿边拖跟手不可用。
+- Android 读剪贴板受系统限制：应用需在前台。
+- Linux 扩展投影依赖已连接的第二块屏。
+- 对端是旧客户端或遗留客户端时，大块、媒体、续传按 Caps 回退或不可用。

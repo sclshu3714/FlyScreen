@@ -1325,14 +1325,7 @@ public sealed class MauiInputRouter : IDisposable
     }
 
     private static bool IsLocalMachine(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
-            return true;
-        var env = Environment.MachineName;
-        return !LocalPeerIdentity.IsBogusMachineName(env)
-               && string.Equals(name, env, StringComparison.OrdinalIgnoreCase);
-    }
+        => LocalPeerIdentity.MatchesLocal(name);
 
     /// <summary>该格是不是本机：机器名直接比，身份键（dev:{id}）先解析成显示名再比。</summary>
     private bool IsLocalSlot(string? key)

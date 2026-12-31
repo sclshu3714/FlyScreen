@@ -145,10 +145,10 @@ public static partial class LanNeighborScanner
     {
         var set = new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         var physicalLocals = new Dictionary<string, NicService.LocalMedium>(StringComparer.OrdinalIgnoreCase);
-        foreach (var nic in NicService.ListUsableIpv4Nics())
+        foreach (var nic in NicService.ListPathIpv4Nics())
         {
-            if (string.IsNullOrWhiteSpace(nic.IPv4)) continue;
-            var medium = NicService.MediumOfNic(nic);
+            if (string.IsNullOrWhiteSpace(nic.IPv4) || !NicService.IsLanIdentityNic(nic)) continue;
+            var medium = NicService.MediumOfLocalIp(nic.IPv4);
             if (medium == NicService.LocalMedium.None) continue;
             physicalLocals[nic.IPv4] = medium;
         }

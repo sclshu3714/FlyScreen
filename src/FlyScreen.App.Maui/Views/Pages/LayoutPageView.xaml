@@ -49,7 +49,7 @@
                 </Grid>
                 <!-- 布局操作：库工具条，置于矩阵上方左侧 -->
                 <Grid x:Name="LayoutActions" x:FieldModifier="public" Grid.Row="1" Margin="0,0,0,10">
-                    <ui:ToolBar Grid.Row="2" x:Name="LayoutActionsBar" x:FieldModifier="public" HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
+                    <ui:ToolBar x:Name="LayoutActionsBar" x:FieldModifier="public" HorizontalOptions="Fill" Padding="0" MinimumHeightRequest="0"
                             DisplayMode="Auto" BackgroundColor="Transparent">
                         <ui:ToolBarItem x:Name="AddMachineBtn" x:FieldModifier="public" Header="添加" Clicked="AddPeer_Clicked">
                             <ui:ToolBarItem.Icon>

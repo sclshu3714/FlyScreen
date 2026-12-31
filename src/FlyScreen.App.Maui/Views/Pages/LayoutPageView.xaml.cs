@@ -381,7 +381,7 @@ public partial class LayoutPageView : Grid
     internal const double ListScrollGutter = 18;
     internal const double XferWDir = 40;
     internal const double XferWStatus = 52;
-    internal const double XferWAction = 36;
+    internal const double XferWAction = 64;
     internal const double XferWPeerPref = 72;
     internal const double XferWSizePref = 56;
     internal const double XferWNameMin = 64;

@@ -1,4 +1,4 @@
-﻿# 按 docs/ROADMAP.md §4.2 命名发布物：
+﻿# 按 docs/overview.md 命名发布物：
 #   FlyScreen-{version}-{rid}{实际后缀}
 # 后缀以 Source 为准（.exe/.apk/无扩展名可执行文件/.tar.gz）。
 # 目录仅用于安装包，打成 .tar.gz；独立程序必须传入单个可执行文件。

@@ -32,7 +32,7 @@ internal static partial class LocCatalogs
             ("About.Sec.ThirdParty", "[주요 제3자 부품 및 라이센스]"),
             ("About.StatusBody", "Windows 데스크톱 (WPF)는 안정적입니다. Avalonia (Mac / Linux) 및 MAUI는 듀얼 트랙 베타입니다."),
             ("About.ThirdPartyLabel", "제삼자 통지:"),
-            ("About.ThirdPartyLinkText", "THIRD_PARTY.md"),
+            ("About.ThirdPartyLinkText", "overview.md"),
             ("About.Title", "TT0 About"),
             ("App.Name", "XuanNiao"),
             ("Beh.Title", "동작"),

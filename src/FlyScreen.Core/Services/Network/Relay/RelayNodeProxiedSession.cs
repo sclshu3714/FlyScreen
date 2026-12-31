@@ -21,6 +21,8 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
 
     private readonly object _gate = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private int _textSendWaiters;
+    private int _mediaBinaryWaiters;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _readyWaits =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _accepting = new(StringComparer.OrdinalIgnoreCase);
@@ -628,15 +630,43 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         frame[0] = 0x01;
         session.TryWriteBytes(frame.AsSpan(1, 16));
         payload.Span.CopyTo(frame.AsSpan(17));
-        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        var media = payload.Length > 0 && MediaMessageTypes.IsMedia((MessageType)payload.Span[0]);
+        if (media)
+            Interlocked.Increment(ref _mediaBinaryWaiters);
         try
         {
-            if (socket.State != WebSocketState.Open) return;
-            await socket.SendAsync(frame, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+            while (true)
+            {
+                while (Volatile.Read(ref _textSendWaiters) > 0
+                       || (!media && Volatile.Read(ref _mediaBinaryWaiters) > 0))
+                {
+                    await Task.Delay(1, ct).ConfigureAwait(false);
+                }
+
+                await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+                if (Volatile.Read(ref _textSendWaiters) > 0
+                    || (!media && Volatile.Read(ref _mediaBinaryWaiters) > 0))
+                {
+                    _sendLock.Release();
+                    continue;
+                }
+
+                try
+                {
+                    if (socket.State != WebSocketState.Open) return;
+                    await socket.SendAsync(frame, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+                    return;
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
+            }
         }
         finally
         {
-            _sendLock.Release();
+            if (media)
+                Interlocked.Decrement(ref _mediaBinaryWaiters);
         }
     }
 
@@ -769,15 +799,23 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     {
         var json = JsonSerializer.Serialize(msg, RelayWire.JsonOptions);
         var bytes = Encoding.UTF8.GetBytes(json);
-        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        Interlocked.Increment(ref _textSendWaiters);
         try
         {
-            if (socket.State != WebSocketState.Open) return;
-            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (socket.State != WebSocketState.Open) return;
+                await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _sendLock.Release();
+            }
         }
         finally
         {
-            _sendLock.Release();
+            Interlocked.Decrement(ref _textSendWaiters);
         }
     }
 

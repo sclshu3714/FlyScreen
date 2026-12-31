@@ -1,17 +1,125 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- 设置页：顶部胶囊导航「设置 > 高级 > 安全」，高级页/安全页由 MainPage 运行时挂入 -->
+<!-- 设置页：顶部胶囊导航「设置 > 高级 > 安全」。设置子页含基础设置、键盘快捷键、系统设置；高级/安全由 MainPage 运行时挂入 -->
 <Grid x:Class="FlyScreen.AppMaui.Views.Pages.SettingsPageView"
              xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ui="clr-namespace:FlyScreen.Ui.Maui.Controls;assembly=FlyScreen.Ui.Maui"
+             xmlns:loc="clr-namespace:FlyScreen.Helpers.Localization;assembly=FlyScreen.Core"
              RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
 
     <HorizontalStackLayout x:Name="SettingsBreadcrumbHost" x:FieldModifier="public" Grid.Row="0" />
 
     <Grid Grid.Row="1">
-        <!-- 高级选项 -->
-        <ContentView x:Name="SettingsAdvancedHost" x:FieldModifier="public" IsVisible="False" />
+        <ScrollView x:Name="SettingsGeneralHost" x:FieldModifier="public" IsVisible="False" VerticalScrollBarVisibility="Default">
+            <VerticalStackLayout x:Name="SettingsGeneralRoot" x:FieldModifier="public" Spacing="8" Padding="0,0,14,4">
+                <Border x:Name="BasicCard" x:FieldModifier="public" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout Spacing="4">
+                        <ui:TextBlock x:Name="BasicTitleText" x:FieldModifier="public" Text="基础设置" FontAttributes="Bold" />
+                        <HorizontalStackLayout Spacing="4" HeightRequest="32" Margin="0,1">
+                            <CheckBox x:Name="EnableIpv6Check" x:FieldModifier="public" VerticalOptions="Center" />
+                            <ui:TextBlock x:Name="EnableIpv6Label" x:FieldModifier="public" Text="启用 IPv6" VerticalOptions="Center" FontSize="13" />
+                        </HorizontalStackLayout>
+                        <ui:TextBlock x:Name="EnableIpv6TipText" x:FieldModifier="public"
+                           Text="占位项：尚未接入发现、连接与信令。勾选不会改变当前网络行为。"
+                           TextColor="{DynamicResource Muted}" FontSize="11" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                </Border>
 
-        <!-- 安全 -->
+                <Border x:Name="HotCard" x:FieldModifier="public" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout Spacing="4">
+                        <ui:TextBlock x:Name="HotTitleText" x:FieldModifier="public" Text="键盘快捷键" FontAttributes="Bold" />
+                        <ui:TextBlock x:Name="HotSwitchText" x:FieldModifier="public" Text="切换机器（Ctrl+Alt+）" TextColor="{DynamicResource Muted}" FontSize="12" />
+                        <HorizontalStackLayout x:Name="HotSwitchRow" x:FieldModifier="public" Spacing="0" Margin="0,2,0,6">
+                            <RadioButton x:Name="HotF" x:FieldModifier="public" GroupName="SwHot" IsChecked="True" Margin="0,0,14,0"
+                                     VerticalOptions="Center">
+                                <RadioButton.Content>
+                                    <ui:TextBlock Text="F1–F4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                            <RadioButton x:Name="HotNum" x:FieldModifier="public" GroupName="SwHot" Margin="0,0,14,0"
+                                     VerticalOptions="Center">
+                                <RadioButton.Content>
+                                    <ui:TextBlock Text="1–4" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                            <RadioButton x:Name="HotOff" x:FieldModifier="public" GroupName="SwHot" Margin="0"
+                                     VerticalOptions="Center">
+                                <RadioButton.Content>
+                                    <ui:TextBlock Text="禁用" TextColor="{DynamicResource Text}" FontSize="13" VerticalTextAlignment="Center" />
+                                </RadioButton.Content>
+                            </RadioButton>
+                        </HorizontalStackLayout>
+                        <Grid x:Name="HotKeysGrid" x:FieldModifier="public" ColumnDefinitions="Auto,*,12,Auto,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="4" RowSpacing="8" VerticalOptions="Center">
+                            <ui:TextBlock x:Name="HotSettingsLabel" x:FieldModifier="public" Text="显示设置 (Ctrl+Alt+)" VerticalOptions="Center" FontSize="12"
+                               LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeySettingsEntry" x:FieldModifier="public" Grid.Column="1" MaxLength="1" Text="M"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                            <ui:TextBlock x:Name="HotReconnectLabel" x:FieldModifier="public" Grid.Column="3" Text="重新连接 (Ctrl+Alt+)" VerticalOptions="Center"
+                               FontSize="12" LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeyReconnectEntry" x:FieldModifier="public" Grid.Column="4" MaxLength="1" Text="R"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                            <ui:TextBlock x:Name="HotExitLabel" x:FieldModifier="public" Grid.Row="1" Text="退出程序 (Ctrl+Alt+)" VerticalOptions="Center"
+                               FontSize="12" LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeyExitEntry" x:FieldModifier="public" Grid.Row="1" Grid.Column="1" MaxLength="1" Text="Q"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                            <ui:TextBlock x:Name="HotLockLabel" x:FieldModifier="public" Grid.Row="1" Grid.Column="3" Text="锁定机器 (Ctrl+Alt+)" VerticalOptions="Center"
+                               FontSize="12" LineBreakMode="NoWrap" />
+                            <Entry x:Name="HotkeyLockEntry" x:FieldModifier="public" Grid.Row="1" Grid.Column="4" MaxLength="1" Text="L"
+                               HeightRequest="36" MinimumWidthRequest="36"
+                               HorizontalTextAlignment="Center" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border x:Name="SysCard" x:FieldModifier="public" Style="{StaticResource Card}" Padding="12,8">
+                    <VerticalStackLayout Spacing="8">
+                        <ui:TextBlock x:Name="SysTitleText" x:FieldModifier="public" Text="系统设置" FontAttributes="Bold" />
+                        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                            <ui:TextBlock x:Name="SysStyleLabel" x:FieldModifier="public" Text="样式" VerticalOptions="Center"
+                               VerticalTextAlignment="Center" />
+                            <Picker x:Name="ThemePicker" x:FieldModifier="public" Grid.Column="1"
+                                HeightRequest="36" MinimumHeightRequest="34"
+                                VerticalOptions="Center"
+                                ItemDisplayBinding="{Binding Display}"
+                                SelectedIndexChanged="ThemePicker_SelectedIndexChanged" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                            <ui:TextBlock x:Name="SysLangLabel" x:FieldModifier="public" Text="语言" VerticalOptions="Center"
+                               VerticalTextAlignment="Center" />
+                            <Picker x:Name="LanguagePicker" x:FieldModifier="public" Grid.Column="1"
+                                x:DataType="loc:LanguageOption"
+                                HeightRequest="36" MinimumHeightRequest="34"
+                                VerticalOptions="Center"
+                                ItemDisplayBinding="{Binding NativeName}" />
+                        </Grid>
+                        <VerticalStackLayout x:Name="WallpaperPanel" x:FieldModifier="public" IsVisible="False" Spacing="6">
+                            <Grid ColumnDefinitions="56,*" ColumnSpacing="8">
+                                <ui:TextBlock x:Name="SysWallpaperLabel" x:FieldModifier="public" Text="背景图" VerticalOptions="Center"
+                                   VerticalTextAlignment="Center" />
+                                <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                    <ui:Button x:Name="WallpaperPickBtn" x:FieldModifier="public" Text="选择…"
+                                           Appearance="SoftPrimary" HeightRequest="34"
+                                           Clicked="WallpaperPick_Clicked" />
+                                    <ui:Button x:Name="WallpaperClearBtn" x:FieldModifier="public" Text="清除"
+                                           Appearance="Secondary" HeightRequest="34"
+                                           Clicked="WallpaperClear_Clicked" />
+                                </HorizontalStackLayout>
+                            </Grid>
+                            <ui:TextBlock x:Name="WallpaperPathText" x:FieldModifier="public" Text="未选择" Margin="64,0,0,0"
+                               LineBreakMode="TailTruncation"
+                               TextColor="{DynamicResource Muted}"
+                               InputTransparent="True" />
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <ContentView x:Name="SettingsAdvancedHost" x:FieldModifier="public" IsVisible="False" />
         <ContentView x:Name="SettingsSecureHost" x:FieldModifier="public" IsVisible="False" />
     </Grid>
 

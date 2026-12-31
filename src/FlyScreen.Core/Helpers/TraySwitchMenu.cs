@@ -76,11 +76,5 @@ public static class TraySwitchMenu
     }
 
     private static bool IsLocalMachine(string name)
-    {
-        if (string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
-            return true;
-        var env = Environment.MachineName;
-        return !LocalPeerIdentity.IsBogusMachineName(env)
-               && string.Equals(name, env, StringComparison.OrdinalIgnoreCase);
-    }
+        => LocalPeerIdentity.MatchesLocal(name);
 }

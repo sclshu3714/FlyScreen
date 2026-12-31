@@ -91,6 +91,7 @@ public sealed class ScreenExtendService : IDisposable
     private Timer? _hostStatsTimer;
     private ScreenExtendVideoCodec _hostVideoCodec = ScreenExtendVideoCodec.Jpeg;
     private int _frameSeq;
+    private int _sinkDropLogs;
     private int _audioSeq;
     private int _audioPending;
     private bool _disposed;
@@ -1237,8 +1238,16 @@ public sealed class ScreenExtendService : IDisposable
         var payload = ScreenExtendFrameCodec.Encode(sid, width, height, seq, body.Span, capturedUnixMs, codec);
         try
         {
-            if (!_connections.SendLatest(peer!, MessageType.ScreenExtendFrame, payload)
-                && seq <= 3)
+            var sent = _connections.SendLatest(peer!, MessageType.ScreenExtendFrame, payload);
+            if (seq == 1)
+            {
+                var key = codec == ScreenExtendVideoCodec.H264
+                          && ScreenExtendFrameCodec.IsH264KeyAccessUnit(body.Span);
+                Publish($"投影：已送出首帧 {width}x{height}（{codec}，{body.Length} B"
+                        + (codec == ScreenExtendVideoCodec.H264 ? (key ? "，关键帧" : "，非关键帧") : "")
+                        + (sent ? "" : "，发送失败") + $"）→ {peer}");
+            }
+            else if (!sent && seq <= 3)
                 Publish($"投影：向 {peer} 发送画面失败（链路不可用）");
         }
         catch
@@ -1558,6 +1567,7 @@ public sealed class ScreenExtendService : IDisposable
                     FrameSeq = 0
                 };
                 _activeSinkPeer ??= peer;
+                _sinkDropLogs = 0;
                 SyncPublic_NoLock();
                 enrolled = true;
             }
@@ -1882,6 +1892,26 @@ public sealed class ScreenExtendService : IDisposable
                 + $"，{codec}），开始推流");
         try { HostSessionReady?.Invoke(); } catch { /* ignore */ }
         _ = PushHostSessionStateAsync(peer);
+        _ = WatchFirstHostFrameAsync(sid);
+    }
+
+    private async Task WatchFirstHostFrameAsync(Guid sid)
+    {
+        try
+        {
+            await Task.Delay(2000).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (_hostPeer == null || _hostSessionId != sid || _frameSeq > 0)
+                    return;
+            }
+
+            Publish("投影：2秒内未采集到可发送画面");
+        }
+        catch
+        {
+            // ignore
+        }
     }
 
     private void HandleReject(string peer, byte[] payload)
@@ -1992,15 +2022,31 @@ public sealed class ScreenExtendService : IDisposable
         }
 
         SinkSession? session;
+        var missingSink = false;
         lock (_gate)
         {
-            if (!_sinks.TryGetValue(peer, out session)) return;
+            if (!_sinks.TryGetValue(peer, out session))
+                missingSink = true;
+        }
+
+        if (missingSink)
+        {
+            PublishSinkDropOnce($"投影：收到画面但未找到从机会话（{peer}）");
+            return;
         }
 
         if (!ScreenExtendFrameCodec.TryDecode(payload, out var sid, out var w2, out var h2, out var seq2,
                 out var capturedUnixMs2, out var body2, out var codec2))
+        {
+            PublishSinkDropOnce($"投影：画面帧解码失败（{peer}，{payload.Length} B）");
             return;
-        if (sid != session.SessionId || body2.Length == 0) return;
+        }
+
+        if (session == null || sid != session.SessionId || body2.Length == 0)
+        {
+            PublishSinkDropOnce($"投影：画面会话不匹配（{peer}）");
+            return;
+        }
 
         var first = false;
         lock (_gate)
@@ -2401,6 +2447,13 @@ public sealed class ScreenExtendService : IDisposable
     private void Publish(string msg)
     {
         try { StatusMessage?.Invoke(msg); } catch { /* ignore */ }
+    }
+
+    private void PublishSinkDropOnce(string msg)
+    {
+        if (Interlocked.Exchange(ref _sinkDropLogs, 1) != 0)
+            return;
+        Publish(msg);
     }
 
     /// <summary>Host 会话建立后启动统计上报（幂等）。</summary>

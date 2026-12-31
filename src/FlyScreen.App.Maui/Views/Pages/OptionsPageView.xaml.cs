@@ -45,110 +45,6 @@ public partial class OptionsPageView : ScrollView
     private void A11yInject_Changed(object? sender, CheckedChangedEventArgs e) => Host?.PageTransfer.A11yInject_Changed(sender, e);
     private MauiAppHost? Services => Host?.Services;
 
-    /// <summary>当前主题 Id（选择器优先，其次全局当前主题）。</summary>
-    internal string SelectedThemeId =>
-        ThemePicker.SelectedItem is ThemeListItem ti ? ti.Id : MauiThemeService.Current;
-
-    internal void BindThemePicker(string? selectedId)
-    {
-        var items = MauiThemeService.Options
-            .Select(t => new ThemeListItem(t.Id, Loc.T(t.DisplayLocKey)))
-            .ToList();
-        ThemePicker.ItemsSource = items;
-        ThemePicker.SelectedItem = items.FirstOrDefault(i =>
-                                       string.Equals(i.Id, selectedId, StringComparison.OrdinalIgnoreCase))
-                                   ?? items.FirstOrDefault();
-    }
-
-    internal void RefreshThemePickerLabels()
-    {
-        var id = ThemePicker.SelectedItem is ThemeListItem cur ? cur.Id : MauiThemeService.Current;
-        BindThemePicker(id);
-    }
-
-    internal void ThemePicker_SelectedIndexChanged(object? sender, EventArgs e)
-        => RefreshWallpaperUi();
-
-    internal void RefreshWallpaperUi()
-    {
-        if (WallpaperPanel == null || WallpaperPathText == null) return;
-        var themeId = ThemePicker.SelectedItem is ThemeListItem ti ? ti.Id : MauiThemeService.Current;
-        WallpaperPanel.IsVisible = MauiThemeService.SupportsWallpaper(themeId);
-        var name = UiWallpaperStore.DisplayName(Services!.Settings.UiWallpaperPath);
-        WallpaperPathText.Text = string.IsNullOrEmpty(name) ? Loc.T("Sys.WallpaperNone") : name;
-        // 面板显隐后重测高级页高度，避免 Win 禁用滚动时底部按钮落在裁切区外
-        Dispatcher.Dispatch(() =>
-        {
-            OptionsContentRoot?.InvalidateMeasure();
-            EnsureOptionsScrollPolicy();
-        });
-    }
-
-
-    internal async void WallpaperPick_Clicked(object? sender, EventArgs e)
-    {
-        try
-        {
-            string? path;
-#if WINDOWS
-            // 与工具导入一致：unpackaged / 管理员下 MAUI FilePicker 常 COMException
-            path = await MainThread.InvokeOnMainThreadAsync(() =>
-                Platforms.Windows.Win32PathPicker.PickSingleFile(
-                    title: Loc.T("Sys.Wallpaper"),
-                    filter: "图片 (*.jpg;*.jpeg;*.png;*.bmp;*.webp)\0*.jpg;*.jpeg;*.png;*.bmp;*.webp\0所有文件 (*.*)\0*.*\0\0"));
-#else
-            var result = await FilePicker.Default.PickAsync(new PickOptions
-            {
-                PickerTitle = Loc.T("Sys.Wallpaper"),
-                FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
-                {
-                    [DevicePlatform.Android] = ["image/*"],
-                    [DevicePlatform.iOS] = ["public.image"],
-                    [DevicePlatform.MacCatalyst] = ["public.image"]
-                })
-            });
-            path = result?.FullPath;
-#endif
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                return;
-            var rel = UiWallpaperStore.Import(path, out var err);
-            if (rel == null)
-            {
-                Host!.SetStatusText(string.Format(Loc.T("Sys.WallpaperImportFail"), err ?? ""));
-                return;
-            }
-
-            Services!.Settings.UiWallpaperPath = rel;
-            Services!.Settings.UiWallpaperCleared = false;
-            Services!.Settings.Save();
-            RefreshWallpaperUi();
-            // 下拉已选自定义但未点「应用」时，Current 可能仍是淡色；以选择器为准立即预览
-            var themeId = ThemePicker.SelectedItem is ThemeListItem ti
-                ? ti.Id
-                : MauiThemeService.Current;
-            if (MauiThemeService.SupportsWallpaper(themeId))
-                Host!.ApplyTheme(themeId, Services!.Settings.UiWallpaperPath);
-        }
-        catch (Exception ex)
-        {
-            Host!.SetStatusText(string.Format(Loc.T("Sys.WallpaperImportFail"), ex.Message));
-        }
-    }
-
-    internal void WallpaperClear_Clicked(object? sender, EventArgs e)
-    {
-        Services!.Settings.UiWallpaperPath = "";
-        Services!.Settings.UiWallpaperCleared = true;
-        UiWallpaperStore.ClearFiles();
-        Services!.Settings.Save();
-        RefreshWallpaperUi();
-        var themeId = ThemePicker.SelectedItem is ThemeListItem ti
-            ? ti.Id
-            : MauiThemeService.Current;
-        Host!.ApplyTheme(themeId, null);
-    }
-
-    internal sealed record ThemeListItem(string Id, string Display);
     internal void NewKey_Clicked(object? sender, EventArgs e)
     {
         Host!.PageSecurity.KeyEntry.Password = AppSettings.GenerateKey();
@@ -202,9 +98,9 @@ public partial class OptionsPageView : ScrollView
         else
             AppLog.Warn($"连接配置：界面无行但设置内有 {Host!._host.Settings.ConnectionEndpoints.Count} 个端点，本次不覆盖");
 
-        var switchMode = HotF.IsChecked == true ? 0 : HotNum.IsChecked == true ? 1 : 2;
+        var switchMode = Host!.PageSettings.HotF.IsChecked == true ? 0 : Host!.PageSettings.HotNum.IsChecked == true ? 1 : 2;
         var prevTheme = Host!._host.Settings.UiTheme;
-        var theme = SelectedThemeId ?? MauiThemeService.Light;
+        var theme = Host!.PageSettings.SelectedThemeId ?? MauiThemeService.Light;
         var lang = Host!.Nav.ReadSelectedLanguage();
 
         var prevSlots = Host!._host.Settings.MachineSlots.ToList();
@@ -242,10 +138,10 @@ public partial class OptionsPageView : ScrollView
             RelativeMouseCheck.IsChecked == true,
             BlockCornersCheck.IsChecked == true,
             switchMode,
-            HotkeySettingsEntry.Text,
-            HotkeyLockEntry.Text,
-            HotkeyReconnectEntry.Text,
-            HotkeyExitEntry.Text,
+            Host!.PageSettings.HotkeySettingsEntry.Text,
+            Host!.PageSettings.HotkeyLockEntry.Text,
+            Host!.PageSettings.HotkeyReconnectEntry.Text,
+            Host!.PageSettings.HotkeyExitEntry.Text,
             theme,
             lang,
             ReadEdgeCrossModeUi(),
@@ -271,7 +167,7 @@ public partial class OptionsPageView : ScrollView
         if (change.Has(SettingsChange.Appearance))
         {
             MauiThemeService.Apply(theme, Host!, Host!._host.Settings.UiWallpaperPath);
-            RefreshWallpaperUi();
+            Host!.PageSettings.RefreshWallpaperUi();
         }
 
         Host!.PageBasic.ApplyResponsiveLayout(Width);
@@ -284,8 +180,17 @@ public partial class OptionsPageView : ScrollView
                 Host!.PageTools.RefreshToolsPage();
             // 本地化会改 Radio 文案；再强制字色（含延迟，避免 WinUI 仍用旧主题前景）
             RefreshOptionsRadioChrome();
-            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), RefreshOptionsRadioChrome);
-            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(250), RefreshOptionsRadioChrome);
+            Host!.PageSettings.RefreshSettingsRadioChrome();
+            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), () =>
+            {
+                RefreshOptionsRadioChrome();
+                Host!.PageSettings.RefreshSettingsRadioChrome();
+            });
+            Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(250), () =>
+            {
+                RefreshOptionsRadioChrome();
+                Host!.PageSettings.RefreshSettingsRadioChrome();
+            });
         }
 
         Host!.PageBasic.RebuildMatrix();
@@ -683,8 +588,6 @@ public partial class OptionsPageView : ScrollView
     {
         EnsureEdgeCrossTipWidthHook();
         RefreshEdgeCrossTip();
-        HotSwitchRow?.InvalidateMeasure();
-        HotCard?.InvalidateMeasure();
         EdgeCrossColumn?.InvalidateMeasure();
         OptionsContentRoot?.InvalidateMeasure();
         Host!.PageOptions?.InvalidateMeasure();
@@ -697,7 +600,6 @@ public partial class OptionsPageView : ScrollView
             {
                 if (Host!.PageOptions?.IsVisible != true) return;
                 ConstrainEdgeCrossTipWidth();
-                HotSwitchRow?.InvalidateMeasure();
                 OptionsContentRoot?.InvalidateMeasure();
                 UpdateOptionsScrollPolicy();
                 ScrollOptionsToTop();

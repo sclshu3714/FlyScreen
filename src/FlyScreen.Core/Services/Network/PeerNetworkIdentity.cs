@@ -46,6 +46,12 @@ public sealed class PeerPathContext
     public IReadOnlyDictionary<string, string> LiveLocalAddresses { get; init; }
         = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>最近在本机有线口收到对端发现包的本机单播 IPv4。</summary>
+    public string HeardLocalWired { get; init; } = "";
+
+    /// <summary>最近在本机无线口收到对端发现包的本机单播 IPv4。</summary>
+    public string HeardLocalWireless { get; init; } = "";
+
     /// <summary>
     /// 握手中对端宣告的设备 Id（键=对端机器名）。旧端为空；
     /// 同名同 IP 的两台机器只能靠它区分，展示 Id 应带它而不是靠名字。

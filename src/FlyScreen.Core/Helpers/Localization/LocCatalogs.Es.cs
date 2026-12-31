@@ -32,7 +32,7 @@ internal static partial class LocCatalogs
             ("About.Sec.ThirdParty", "[Incorporar licencias de componentes externos]"),
             ("About.StatusBody", "El escritorio de Windows (WPF) es estable; Avalonia (Mac/Linux) y MAUI son beta de doble vía."),
             ("About.ThirdPartyLabel", "Avisos de terceros:"),
-            ("About.ThirdPartyLinkText", "THIRD_PARTY.md"),
+            ("About.ThirdPartyLinkText", "overview.md"),
             ("About.Title", "Sobre"),
             ("App.Name", "XuanNiao"),
             ("Beh.Title", "Comportamiento"),

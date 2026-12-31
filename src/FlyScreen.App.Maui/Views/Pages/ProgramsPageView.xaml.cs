@@ -487,59 +487,25 @@ public partial class ProgramsPageView : Grid
 
     internal void ApplyOptionsPlacement(bool compact)
     {
-        if (Host!.PageOptions.OptionsBottomGrid == null || Host!.PageOptions.HotCard == null || Host!.PageOptions.GameCard == null || Host!.PageOptions.SysCard == null || Host!.PageOptions.HotKeysGrid == null)
+        if (Host!.PageOptions.OptionsBottomGrid == null || Host!.PageOptions.GameCard == null)
             return;
+
+        Host!.PageSettings.ApplyHotkeyPlacement(compact);
 
         if (compact)
         {
-            // 快捷键 / 游戏设置 / 系统设置纵向堆叠，全宽单列
+            // 游戏设置全宽
             Host!.PageOptions.OptionsBottomGrid.ColumnDefinitions = new ColumnDefinitionCollection
             {
                 new(GridLength.Star)
             };
             Host!.PageOptions.OptionsBottomGrid.RowDefinitions = new RowDefinitionCollection
             {
-                new(GridLength.Auto),
-                new(GridLength.Auto),
                 new(GridLength.Auto)
             };
-            Grid.SetRow(Host!.PageOptions.HotCard, 0);
-            Grid.SetColumn(Host!.PageOptions.HotCard, 0);
-            Grid.SetColumnSpan(Host!.PageOptions.HotCard, 1);
-            Grid.SetRow(Host!.PageOptions.GameCard, 1);
+            Grid.SetRow(Host!.PageOptions.GameCard, 0);
             Grid.SetColumn(Host!.PageOptions.GameCard, 0);
             Grid.SetColumnSpan(Host!.PageOptions.GameCard, 1);
-            Grid.SetRow(Host!.PageOptions.SysCard, 2);
-            Grid.SetColumn(Host!.PageOptions.SysCard, 0);
-            Grid.SetColumnSpan(Host!.PageOptions.SysCard, 1);
-            Host!.PageOptions.SysCard.WidthRequest = -1;
-            Host!.PageOptions.SysCard.HorizontalOptions = LayoutOptions.Fill;
-
-            // 快捷键输入改为单列：标签 Auto + 输入填满
-            Host!.PageOptions.HotKeysGrid.ColumnDefinitions = new ColumnDefinitionCollection
-            {
-                new(GridLength.Auto),
-                new(GridLength.Star)
-            };
-            Grid.SetRow(Host!.PageOptions.HotSettingsLabel, 0);
-            Grid.SetColumn(Host!.PageOptions.HotSettingsLabel, 0);
-            Grid.SetRow(Host!.PageOptions.HotkeySettingsEntry, 0);
-            Grid.SetColumn(Host!.PageOptions.HotkeySettingsEntry, 1);
-
-            Grid.SetRow(Host!.PageOptions.HotReconnectLabel, 1);
-            Grid.SetColumn(Host!.PageOptions.HotReconnectLabel, 0);
-            Grid.SetRow(Host!.PageOptions.HotkeyReconnectEntry, 1);
-            Grid.SetColumn(Host!.PageOptions.HotkeyReconnectEntry, 1);
-
-            Grid.SetRow(Host!.PageOptions.HotExitLabel, 2);
-            Grid.SetColumn(Host!.PageOptions.HotExitLabel, 0);
-            Grid.SetRow(Host!.PageOptions.HotkeyExitEntry, 2);
-            Grid.SetColumn(Host!.PageOptions.HotkeyExitEntry, 1);
-
-            Grid.SetRow(Host!.PageOptions.HotLockLabel, 3);
-            Grid.SetColumn(Host!.PageOptions.HotLockLabel, 0);
-            Grid.SetRow(Host!.PageOptions.HotkeyLockEntry, 3);
-            Grid.SetColumn(Host!.PageOptions.HotkeyLockEntry, 1);
 
             if (Host!.PageOptions.OptionsFeatGrid != null && Host!.PageOptions.FeatCard != null && Host!.PageOptions.BehCard != null && Host!.PageOptions.EdgeCrossCard != null)
             {
@@ -574,46 +540,11 @@ public partial class ProgramsPageView : Grid
             };
             Host!.PageOptions.OptionsBottomGrid.RowDefinitions = new RowDefinitionCollection
             {
-                new(GridLength.Auto),
-                new(GridLength.Auto),
                 new(GridLength.Auto)
             };
-            Grid.SetRow(Host!.PageOptions.HotCard, 0);
-            Grid.SetColumn(Host!.PageOptions.HotCard, 0);
-            Grid.SetColumnSpan(Host!.PageOptions.HotCard, 1);
-            Grid.SetRow(Host!.PageOptions.GameCard, 1);
+            Grid.SetRow(Host!.PageOptions.GameCard, 0);
             Grid.SetColumn(Host!.PageOptions.GameCard, 0);
             Grid.SetColumnSpan(Host!.PageOptions.GameCard, 1);
-            Grid.SetRow(Host!.PageOptions.SysCard, 2);
-            Grid.SetColumn(Host!.PageOptions.SysCard, 0);
-            Grid.SetColumnSpan(Host!.PageOptions.SysCard, 1);
-            Host!.PageOptions.SysCard.WidthRequest = -1;
-            Host!.PageOptions.SysCard.HorizontalOptions = LayoutOptions.Fill;
-
-            Host!.PageOptions.HotKeysGrid.ColumnDefinitions = new ColumnDefinitionCollection
-            {
-                new(GridLength.Auto),
-                new(GridLength.Star),
-                new(new GridLength(12)),
-                new(GridLength.Auto),
-                new(GridLength.Star)
-            };
-            Grid.SetRow(Host!.PageOptions.HotSettingsLabel, 0);
-            Grid.SetColumn(Host!.PageOptions.HotSettingsLabel, 0);
-            Grid.SetRow(Host!.PageOptions.HotkeySettingsEntry, 0);
-            Grid.SetColumn(Host!.PageOptions.HotkeySettingsEntry, 1);
-            Grid.SetRow(Host!.PageOptions.HotReconnectLabel, 0);
-            Grid.SetColumn(Host!.PageOptions.HotReconnectLabel, 3);
-            Grid.SetRow(Host!.PageOptions.HotkeyReconnectEntry, 0);
-            Grid.SetColumn(Host!.PageOptions.HotkeyReconnectEntry, 4);
-            Grid.SetRow(Host!.PageOptions.HotExitLabel, 1);
-            Grid.SetColumn(Host!.PageOptions.HotExitLabel, 0);
-            Grid.SetRow(Host!.PageOptions.HotkeyExitEntry, 1);
-            Grid.SetColumn(Host!.PageOptions.HotkeyExitEntry, 1);
-            Grid.SetRow(Host!.PageOptions.HotLockLabel, 1);
-            Grid.SetColumn(Host!.PageOptions.HotLockLabel, 3);
-            Grid.SetRow(Host!.PageOptions.HotkeyLockEntry, 1);
-            Grid.SetColumn(Host!.PageOptions.HotkeyLockEntry, 4);
 
             if (Host!.PageOptions.OptionsFeatGrid != null && Host!.PageOptions.FeatCard != null && Host!.PageOptions.BehCard != null && Host!.PageOptions.EdgeCrossCard != null)
             {
@@ -649,8 +580,9 @@ public partial class ProgramsPageView : Grid
     {
         if (Host!.PageBasic.LayoutActions == null || Host!.PageBasic.MatrixBorder == null) return;
 
-        Grid.SetRow(Host!.PageBasic.LayoutActions, 2);
-        Grid.SetRow(Host!.PageBasic.MatrixBorder, 3);
+        // LayoutRootGrid 只有 0/1/2 三行：工具条在矩阵上方。旧行号 2/3 会把矩阵挤到最后一行，盖住工具条。
+        Grid.SetRow(Host!.PageBasic.LayoutActions, 1);
+        Grid.SetRow(Host!.PageBasic.MatrixBorder, 2);
         var shortH = Host!._ui.Kind == MauiUiProfileKind.PhoneLandscape;
         Host!.PageBasic.LayoutActions.Margin = new Thickness(0, 0, 0, shortH ? 4 : 10);
         Host!.PageBasic.LayoutActions.HorizontalOptions = LayoutOptions.Fill;

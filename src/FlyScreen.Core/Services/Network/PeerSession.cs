@@ -19,6 +19,8 @@ public sealed class PeerSession : IAsyncDisposable
     });
     private readonly object _latestGate = new();
     private byte[]? _latestFrame;
+    private byte[]? _latestPayload;
+    private MessageType _latestType;
     private bool _latestQueued;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _sendLoop;
@@ -38,6 +40,18 @@ public sealed class PeerSession : IAsyncDisposable
     public bool Authenticated { get; private set; }
     /// <summary>是否为大块传输通道（与控制面键鼠分离）。</summary>
     public bool IsBulkChannel { get; private set; }
+    /// <summary>是否为投影媒体通道（画面/声音）。</summary>
+    public bool IsMediaChannel { get; private set; }
+    /// <summary>大块或媒体通道：发送要等队列空位，避免整文件堆进内存。</summary>
+    public bool IsPacedChannel => IsBulkChannel || IsMediaChannel;
+    private SemaphoreSlim? _queueSlots;
+    private readonly Channel<OutItem> _interactiveQueue = Channel.CreateUnbounded<OutItem>(new UnboundedChannelOptions
+    {
+        SingleReader = true,
+        SingleWriter = false,
+        AllowSynchronousContinuations = false
+    });
+    private int _interactiveQueued;
     /// <summary>对端握手身份（认证后填写）。</summary>
     public PeerRemoteInfo RemoteInfo { get; private set; } = new();
     public DateTime LastRecvUtc => _lastRecvUtc;
@@ -55,30 +69,80 @@ public sealed class PeerSession : IAsyncDisposable
         _client.SendBufferSize = 1024 * 1024;
         _stream = client.GetStream();
         IsOutbound = isOutbound;
-        PeerIp = (client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.ToString() ?? "";
-        LocalIp = (client.Client.LocalEndPoint as System.Net.IPEndPoint)?.Address.ToString() ?? "";
+        PeerIp = NicService.NormalizeIpv4((client.Client.RemoteEndPoint as System.Net.IPEndPoint)?.Address.ToString());
+        LocalIp = NicService.NormalizeIpv4((client.Client.LocalEndPoint as System.Net.IPEndPoint)?.Address.ToString());
         _sendLoop = Task.Run(SendLoopAsync);
         _recvLoop = Task.Run(RecvLoopAsync);
     }
 
-    public void SetPeerIdentity(string name, PeerRemoteInfo? remote = null, bool isBulkChannel = false)
+    public void SetPeerIdentity(string name, PeerRemoteInfo? remote = null, bool isBulkChannel = false, bool isMediaChannel = false)
     {
         PeerName = name;
         PeerIdKey = PeerId.For(remote?.DeviceId, name);
         Authenticated = true;
         IsBulkChannel = isBulkChannel;
+        IsMediaChannel = isMediaChannel;
         if (remote != null)
             RemoteInfo = remote;
+        if (isMediaChannel)
+        {
+            try
+            {
+                _client.SendBufferSize = 256 * 1024;
+                _client.ReceiveBufferSize = 256 * 1024;
+            }
+            catch { /* 已连接时部分系统不允许再改缓冲 */ }
+            _queueSlots ??= new SemaphoreSlim(FileTransferLimits.MediaQueueFrames, FileTransferLimits.MediaQueueFrames);
+        }
+        else if (isBulkChannel)
+        {
+            _queueSlots ??= new SemaphoreSlim(FileTransferLimits.BulkQueueFrames, FileTransferLimits.BulkQueueFrames);
+        }
     }
 
-    public ValueTask SendAsync(MessageType type, byte[]? payload = null)
+    public async ValueTask SendAsync(MessageType type, byte[]? payload = null)
     {
         if (Volatile.Read(ref _disposed) != 0)
-            return ValueTask.CompletedTask;
+            return;
 
         var frame = MessageCodec.Encode(type, payload ?? []);
-        _sendQueue.Writer.TryWrite(OutItem.Raw(frame));
-        return ValueTask.CompletedTask;
+        await EnqueueAsync(OutItem.Raw(frame), interactive: IsInteractiveFrame(type)).ConfigureAwait(false);
+    }
+
+    private static bool IsInteractiveFrame(MessageType type)
+    {
+        if (BulkSendScope.Current == BulkSendClass.Interactive)
+            return true;
+        return type is MessageType.ClipboardInlineChunk or MessageType.ClipboardInlineComplete
+            or MessageType.ClipboardImageChunk or MessageType.ClipboardImageComplete
+            or MessageType.FileAccept or MessageType.FileProgressAck or MessageType.FileCompleteAck
+            or MessageType.FileAbort;
+    }
+
+    private async Task EnqueueAsync(OutItem item, bool interactive)
+    {
+        var slots = _queueSlots;
+        if (slots != null)
+        {
+            try { await slots.WaitAsync(_cts.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            catch (ObjectDisposedException) { return; }
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                try { slots.Release(); } catch { /* ignore */ }
+                return;
+            }
+        }
+
+        var queue = IsBulkChannel && interactive ? _interactiveQueue : _sendQueue;
+        if (!queue.Writer.TryWrite(item))
+        {
+            slots?.Release();
+            return;
+        }
+
+        if (IsBulkChannel && interactive)
+            Interlocked.Increment(ref _interactiveQueued);
     }
 
     /// <summary>
@@ -89,10 +153,21 @@ public sealed class PeerSession : IAsyncDisposable
         if (Volatile.Read(ref _disposed) != 0)
             return;
 
-        var frame = MessageCodec.Encode(type, payload ?? []);
+        payload ??= [];
         lock (_latestGate)
         {
-            _latestFrame = frame;
+            if (_latestFrame != null
+                && _latestType == MessageType.ScreenExtendFrame
+                && type == MessageType.ScreenExtendFrame
+                && _latestPayload != null
+                && ScreenExtendFrameCodec.ShouldKeepUnsentH264KeyFrame(_latestPayload, payload))
+            {
+                return;
+            }
+
+            _latestPayload = payload;
+            _latestType = type;
+            _latestFrame = MessageCodec.Encode(type, payload);
             if (_latestQueued) return;
             _latestQueued = true;
         }
@@ -137,20 +212,47 @@ public sealed class PeerSession : IAsyncDisposable
     {
         try
         {
-            while (await _sendQueue.Reader.WaitToReadAsync().ConfigureAwait(false))
+            while (Volatile.Read(ref _disposed) == 0)
             {
-                while (_sendQueue.Reader.TryRead(out var item))
+                if (!TryDequeueOutbound(out var item))
                 {
-                    if (Volatile.Read(ref _disposed) != 0)
-                        return;
+                    var mainWait = _sendQueue.Reader.WaitToReadAsync();
+                    var interactiveWait = _interactiveQueue.Reader.WaitToReadAsync();
+                    if (mainWait.IsCompleted && interactiveWait.IsCompleted
+                        && !mainWait.Result && !interactiveWait.Result)
+                        break;
+                    if (interactiveWait.IsCompleted && !interactiveWait.Result)
+                    {
+                        if (!await mainWait.ConfigureAwait(false))
+                            break;
+                        continue;
+                    }
 
-                    var frame = ResolveOutbound(item);
-                    if (frame == null) continue;
+                    if (mainWait.IsCompleted && !mainWait.Result)
+                    {
+                        if (!await interactiveWait.ConfigureAwait(false))
+                            break;
+                        continue;
+                    }
 
-                    await _stream.WriteAsync(frame.AsMemory()).ConfigureAwait(false);
-                    _lastSendUtc = DateTime.UtcNow;
-                    Interlocked.Increment(ref _framesSent);
+                    await Task.WhenAny(mainWait.AsTask(), interactiveWait.AsTask()).ConfigureAwait(false);
+                    continue;
                 }
+
+                if (Volatile.Read(ref _disposed) != 0)
+                    return;
+
+                var frame = ResolveOutbound(item);
+                if (frame == null)
+                {
+                    ReleaseQueueSlot(item);
+                    continue;
+                }
+
+                await _stream.WriteAsync(frame.AsMemory()).ConfigureAwait(false);
+                _lastSendUtc = DateTime.UtcNow;
+                Interlocked.Increment(ref _framesSent);
+                ReleaseQueueSlot(item);
             }
         }
         catch (Exception ex) when (IsBenignShutdown(ex))
@@ -244,6 +346,8 @@ public sealed class PeerSession : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
         try { _sendQueue.Writer.TryComplete(); } catch { /* ignore */ }
+        try { _interactiveQueue.Writer.TryComplete(); } catch { /* ignore */ }
+        try { _queueSlots?.Release(); } catch { /* 唤醒等待空位的发送 */ }
 
         // 优雅停机：先 Shutdown 唤醒挂起的 ReadAsync，让它返回 0 走正常收尾。
         // 直接 Close/Dispose 会让挂起的读以 SocketError.OperationAborted 抛出
@@ -273,6 +377,24 @@ public sealed class PeerSession : IAsyncDisposable
         try { _stream.Dispose(); } catch { /* ignore */ }
         try { _client.Close(); } catch { /* ignore */ }
         try { _cts.Dispose(); } catch { /* ignore */ }
+        try { _queueSlots?.Dispose(); } catch { /* ignore */ }
+    }
+
+    private bool TryDequeueOutbound(out OutItem item)
+    {
+        if (IsBulkChannel && _interactiveQueue.Reader.TryRead(out item!))
+        {
+            Interlocked.Decrement(ref _interactiveQueued);
+            return true;
+        }
+
+        return _sendQueue.Reader.TryRead(out item!);
+    }
+
+    private void ReleaseQueueSlot(OutItem item)
+    {
+        if (item.Latest) return;
+        try { _queueSlots?.Release(); } catch { /* ignore */ }
     }
 
     private byte[]? ResolveOutbound(OutItem item)
@@ -282,6 +404,7 @@ public sealed class PeerSession : IAsyncDisposable
         {
             var frame = _latestFrame;
             _latestFrame = null;
+            _latestPayload = null;
             _latestQueued = false;
             return frame;
         }
@@ -293,5 +416,25 @@ public sealed class PeerSession : IAsyncDisposable
         public bool Latest { get; private init; }
         public static OutItem LatestMark { get; } = new() { Latest = true };
         public static OutItem Raw(byte[] frame) => new() { Frame = frame };
+    }
+}
+
+/// <summary>当前异步发送属于交互小文件还是大文件。大块通道据此让小文件先发。</summary>
+public static class BulkSendScope
+{
+    private static readonly AsyncLocal<BulkSendClass?> CurrentClass = new();
+
+    public static BulkSendClass Current => CurrentClass.Value ?? BulkSendClass.Large;
+
+    public static IDisposable Enter(BulkSendClass sendClass)
+    {
+        var previous = CurrentClass.Value;
+        CurrentClass.Value = sendClass;
+        return new Pop(previous);
+    }
+
+    private sealed class Pop(BulkSendClass? previous) : IDisposable
+    {
+        public void Dispose() => CurrentClass.Value = previous;
     }
 }

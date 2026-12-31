@@ -11,7 +11,7 @@ public sealed record NvrVendorPreset(
     string NameTemplateSub);
 
 /// <summary>
-/// NVR 批量通道模板展开（docs/video-wall-sources.md §6.1、§6.2）。
+/// NVR 批量通道模板展开。
 /// 占位符：<c>{host}</c> <c>{port}</c> <c>{ch}</c> <c>{ch2}</c> <c>{prefix}</c>；
 /// <c>{user}</c>/<c>{pass}</c> 不写入地址，由凭据表运行时注入。
 /// </summary>

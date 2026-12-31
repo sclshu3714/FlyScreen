@@ -32,7 +32,7 @@ internal static partial class LocCatalogs
             ("About.Sec.ThirdParty", "[Üçüncü partili bileşen ve lisanslar]"),
             ("About.StatusBody", "Windows masaüstü (WPF) stabil; Avalonia (Mac/Linux) ve MAUI dual-track beta."),
             ("About.ThirdPartyLabel", "Üçüncü taraf farkları:"),
-            ("About.ThirdPartyLinkText", "THIRD_PARTY.md"),
+            ("About.ThirdPartyLinkText", "overview.md"),
             ("About.Title", "XuanNiao Hakkında"),
             ("App.Name", "XuanNiao"),
             ("Beh.Title", "Davranış"),

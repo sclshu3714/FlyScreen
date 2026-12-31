@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Windows.Threading;
 using FlyScreen.Helpers;
 using FlyScreen.ScreenExtend;
+using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
@@ -33,6 +34,10 @@ public sealed class ScreenExtendController : IDisposable
     private ProjectionH264Capture? _h264Capture;
     private readonly ProjectionBlackBorderCrop _blackBorderCrop = new();
     private int _decodePosted;
+    private int _decodeFailLogged;
+    private int _presentLogged;
+    private int _hostFrameSent;
+    private int _hostCaptureMissLogged;
     private long _hostReadyTick;
     /// <summary>投影回控注入到本机仍 Down 的按键。</summary>
     private readonly RemoteKeyboardState _reverseInjectedKeys = new();
@@ -208,15 +213,28 @@ public sealed class ScreenExtendController : IDisposable
             _h264Capture = null;
         }
 
+        Interlocked.Exchange(ref _hostFrameSent, 0);
+        Interlocked.Exchange(ref _hostCaptureMissLogged, 0);
         _captureTask = Task.Run(async () =>
         {
             // 息屏时先亮屏，随后锁屏欢迎页 / 屏保才能进帧。不发键鼠，避免直接跳到登录框。
-            ConsoleDisplayPower.ForceWakeForCapture();
-            while (!token.IsCancellationRequested && _service.Role == ScreenExtendRole.Host)
+            try { ConsoleDisplayPower.ForceWakeForCapture(); }
+            catch (Exception ex) { NoteHostCaptureMiss("亮屏失败：" + ex.Message); }
+
+            while (!token.IsCancellationRequested && _hostSessionActive
+                   && _service.Role == ScreenExtendRole.Host)
             {
-                var target = ResolveCaptureTarget();
+                MonitorRect? target;
+                try { target = ResolveCaptureTarget(); }
+                catch (Exception ex)
+                {
+                    NoteHostCaptureMiss("选择采集屏失败：" + ex.Message);
+                    target = null;
+                }
+
                 if (target == null)
                 {
+                    NoteHostCaptureMiss("采集目标为空");
                     ConsoleDisplayPower.EnsureOnForCapture();
                     await Task.Delay(200, token).ConfigureAwait(false);
                     continue;
@@ -232,34 +250,53 @@ public sealed class ScreenExtendController : IDisposable
                     if (!picture.Passthrough && picture.ExtraLongEdgeCap > 0)
                         maxEdge = Math.Min(maxEdge, picture.ExtraLongEdgeCap);
 
+                    var sent = false;
                     // 去黑边当前走 JPEG 裁切路径（H.264 裸帧裁切后续再接）
                     if (useH264 && _h264Capture != null && !display.CropBlackBars)
                     {
-                        var encoded = _h264Capture.Capture(target.Value, display.Fps, display.JpegQuality,
-                            maxEdge);
-                        if (encoded is { Payload.Length: > 0 })
+                        try
                         {
-                            await _service.SendFrameAsync(encoded.Value.Payload, encoded.Value.Width,
-                                    encoded.Value.Height, encoded.Value.CapturedUnixMs, encoded.Value.Codec,
-                                    token)
-                                .ConfigureAwait(false);
+                            var encoded = _h264Capture.Capture(target.Value, display.Fps, display.JpegQuality,
+                                maxEdge);
+                            if (encoded is { Payload.Length: > 0 })
+                            {
+                                await _service.SendFrameAsync(encoded.Value.Payload, encoded.Value.Width,
+                                        encoded.Value.Height, encoded.Value.CapturedUnixMs, encoded.Value.Codec,
+                                        token)
+                                    .ConfigureAwait(false);
+                                sent = true;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            // H264 失败时继续走下面的 JPEG，避免异常被吞掉后对端一直黑屏。
+                            NoteHostCaptureMiss("H264采集失败：" + ex.GetType().Name + "：" + ex.Message);
                         }
                     }
-                    else
+
+                    if (!sent)
                     {
-                        var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                         var frame = ScreenCaptureJpeg.Capture(
                             target.Value, picture.EncodeQuality, maxEdge, _blackBorderCrop, display.CropBlackBars);
                         if (frame is { Jpeg.Length: > 0 })
                         {
-                            capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                            var capturedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                             await _service.SendFrameAsync(frame.Value.Jpeg, frame.Value.Width,
                                     frame.Value.Height, capturedAt, ScreenExtendVideoCodec.Jpeg, token)
                                 .ConfigureAwait(false);
+                            sent = true;
                         }
                     }
+
+                    if (sent)
+                        Interlocked.Exchange(ref _hostFrameSent, 1);
+                    else
+                        NoteHostCaptureMiss("本帧采集为空");
                 }
-                catch { /* ignore frame errors */ }
+                catch (Exception ex)
+                {
+                    NoteHostCaptureMiss(ex.GetType().Name + "：" + ex.Message);
+                }
 
                 var wait = interval - (int)(Environment.TickCount64 - started);
                 if (wait <= 0) continue;
@@ -267,6 +304,15 @@ public sealed class ScreenExtendController : IDisposable
                 catch (OperationCanceledException) { break; }
             }
         }, token);
+    }
+
+    private void NoteHostCaptureMiss(string reason)
+    {
+        if (Volatile.Read(ref _hostFrameSent) != 0)
+            return;
+        if (Interlocked.Exchange(ref _hostCaptureMissLogged, 1) != 0)
+            return;
+        AppLog.Warn("投影：主机尚未送出画面，" + reason);
     }
 
     private MonitorRect? ResolveCaptureTarget()
@@ -508,7 +554,7 @@ public sealed class ScreenExtendController : IDisposable
                     var slot = kv.Value;
                     var peerKey = kv.Key;
                     while (!_disposed && slot.TryTake(out var body, out var fw, out var fh, out var capturedAt,
-                               out var gen, out _, out var codec))
+                               out _, out _, out var codec))
                     {
                         progressed = true;
                         ScreenExtendSinkWindow.DecodedFrame? src = null;
@@ -525,15 +571,19 @@ public sealed class ScreenExtendController : IDisposable
                             src = ScreenExtendSinkWindow.DecodeJpeg(body);
                         }
 
-                        if (src == null || !slot.IsCurrent(gen)) continue;
+                        if (src == null)
+                        {
+                            if (Interlocked.Exchange(ref _decodeFailLogged, 1) == 0)
+                                AppLog.Warn($"投影解码失败 {peerKey} {codec} {body.Length}B");
+                            continue;
+                        }
+                        // 解码常慢于收帧间隔。若要求代数仍是最新才显示，高帧率下会一直丢帧，播放器停在「等待投影画面」。
                         var shown = src.Value;
-                        var g = gen;
                         var capturedUnixMs = capturedAt;
                         var peer = peerKey;
-                        var frameSlot = slot;
                         _dispatcher.BeginInvoke(() =>
                         {
-                            if (_disposed || _service.Role != ScreenExtendRole.Sink || !frameSlot.IsCurrent(g))
+                            if (_disposed || _service.Role != ScreenExtendRole.Sink)
                                 return;
                             try
                             {
@@ -543,6 +593,8 @@ public sealed class ScreenExtendController : IDisposable
                                 if (!_sinkWindow.IsVisible)
                                     _sinkWindow.ShowFullscreen();
                                 _sinkWindow.Present(peer, shown, capturedUnixMs);
+                                if (Interlocked.Exchange(ref _presentLogged, 1) == 0)
+                                    AppLog.Info($"投影已呈现首帧 {peer} {shown.Width}x{shown.Height}");
                             }
                             catch { /* ignore */ }
                         });

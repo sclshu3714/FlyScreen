@@ -39,6 +39,7 @@ public sealed class ConnectionManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _adHocPeers = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _outboundBusy = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _bulkBusy = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _mediaBusy = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>维持循环对每个布局对端最近一次主动拨号的时刻（TickCount64），用于节流。</summary>
     private readonly ConcurrentDictionary<string, long> _maintainDialAt = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>发现表看到对端后解除「暂停自动拨号」的时刻，限制为每对端 60 秒一次。</summary>
@@ -237,6 +238,7 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         var relayDirect = CollectRelayDirectPeers(physical);
         var (livePeers, liveDeviceIds, liveLocal, liveLocals) = CollectLiveLinkAddresses();
+        var (heardWired, heardWireless) = _discovery.GetHeardLocalMediumIpv4s();
 
         return new PeerPathContext
         {
@@ -247,7 +249,9 @@ public sealed class ConnectionManager : IAsyncDisposable
             LivePeerAddresses = livePeers,
             LivePeerDeviceIds = liveDeviceIds,
             LiveLocalAddress = liveLocal,
-            LiveLocalAddresses = liveLocals
+            LiveLocalAddresses = liveLocals,
+            HeardLocalWired = heardWired,
+            HeardLocalWireless = heardWireless
         };
     }
 
@@ -258,7 +262,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
             return false;
 
-        foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
+        foreach (var session in LinkSessions(link))
         {
             if (session == null) continue;
             var ip = session.PeerIp;
@@ -274,15 +278,21 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// <summary>TCP 本地端点在物理口，且对端落在同一介质网段：有线只认有线网，无线只认无线网。</summary>
     private static bool IsPhysicalLanSession(PeerSession session)
     {
-        var medium = NicService.MediumOfLocalIp(session.LocalIp);
-        if (medium == NicService.LocalMedium.None)
-            return false;
-        if (PeerNetworkPaths.IsOverlayIp(session.PeerIp))
+        var localIp = NicService.NormalizeIpv4(session.LocalIp);
+        var peerIp = NicService.NormalizeIpv4(session.PeerIp);
+        if (PeerNetworkPaths.IsOverlayIp(peerIp) || NicService.IsOverlayLocalIpv4(localIp))
             return false;
         // 连到本机旁边的信令服务，不等于对端电脑就在这个局域网
-        if (SignalingServerIdentity.IsServerHost(session.PeerIp))
+        if (SignalingServerIdentity.IsServerHost(peerIp))
             return false;
-        return NicService.IsOnLocalMediumSubnet(session.PeerIp, medium);
+
+        var medium = NicService.MediumOfLocalIp(localIp);
+        if (medium != NicService.LocalMedium.None)
+            return NicService.IsOnLocalMediumSubnet(peerIp, medium);
+
+        // 可用口枚举漏掉真实局域网卡时，仍以这条 TCP 实际用到的本机地址和同网段对端为准
+        return NicService.IsLanPathLocalIpv4(localIp)
+               && NicService.IsOnLocalNicSubnet(localIp, peerIp);
     }
 
     /// <summary>
@@ -330,7 +340,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (!link.ControlAlive || name.Length == 0) continue;
 
             PeerSession? best = null;
-            foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
+            foreach (var session in LinkSessions(link))
             {
                 if (session is not { IsAlive: true, Authenticated: true }) continue;
                 if (IsRelayStylePeerIp(session.PeerIp) || IsRelayEndpointHost(session.PeerIp)) continue;
@@ -347,8 +357,9 @@ public sealed class ConnectionManager : IAsyncDisposable
             // 身份键（dev:{id}）优先，同时保留名字键供旧调用方按名字读；
             // 同名两台各自写自己的身份键，名字键只留最先出现的那条。
             var peerKey = link.PeerIdKey;
-            peers[peerKey] = best.PeerIp;
-            if (!peers.ContainsKey(name)) peers[name] = best.PeerIp;
+            var peerIp = NicService.NormalizeIpv4(best.PeerIp);
+            peers[peerKey] = peerIp;
+            if (!peers.ContainsKey(name)) peers[name] = peerIp;
 
             var deviceId = (best.RemoteInfo?.DeviceId ?? "").Trim();
             if (deviceId.Length > 0)
@@ -357,13 +368,16 @@ public sealed class ConnectionManager : IAsyncDisposable
                 if (!deviceIds.ContainsKey(name)) deviceIds[name] = deviceId;
             }
 
-            var local = (best.LocalIp ?? "").Trim();
+            var local = NicService.NormalizeIpv4(best.LocalIp);
             if (local.Length == 0 || local == "0.0.0.0" || local.StartsWith("127.", StringComparison.Ordinal))
                 continue;
             locals[peerKey] = local;
             if (!locals.ContainsKey(name)) locals[name] = local;
             if (anyLocal.Length == 0) anyLocal = local;
-            if (physicalLocal.Length == 0 && NicService.IsPhysicalLocalIpv4(local))
+            if (physicalLocal.Length == 0
+                && (NicService.IsPhysicalLocalIpv4(local)
+                    || (NicService.IsLanPathLocalIpv4(local)
+                        && NicService.IsOnLocalNicSubnet(local, NicService.NormalizeIpv4(best.PeerIp)))))
                 physicalLocal = local;
         }
 
@@ -405,7 +419,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
             return null;
 
-        foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
+        foreach (var session in LinkSessions(link))
         {
             if (session == null) continue;
             if (IsPhysicalLanSession(session))
@@ -426,9 +440,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (observed is null) return candidates;
 
         List<RelayAddressCandidate> list = candidates is null ? [] : [.. candidates];
-        if (list.Any(c => string.Equals(HostPart(c.Address), observed, StringComparison.OrdinalIgnoreCase)))
-            return list;
-
+        list.RemoveAll(c => string.Equals(HostPart(c.Address), observed, StringComparison.OrdinalIgnoreCase));
         list.Insert(0, new RelayAddressCandidate
         {
             Kind = RelayAddressKinds.ProxyObserved,
@@ -436,6 +448,42 @@ public sealed class ConnectionManager : IAsyncDisposable
             Priority = -1
         });
         return list;
+    }
+
+    /// <summary>本机与该对端控制面 TCP 实际使用的本地 IPv4。</summary>
+    private string? LocalIpTowardPeer(string peerName)
+    {
+        if (string.IsNullOrWhiteSpace(peerName)) return null;
+        if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
+            return null;
+
+        string? any = null;
+        foreach (var session in LinkSessions(link))
+        {
+            if (session is not { IsAlive: true, Authenticated: true }) continue;
+            var local = (session.LocalIp ?? "").Trim();
+            if (local.Length == 0 || local == "0.0.0.0" || local.StartsWith("127.", StringComparison.Ordinal))
+                continue;
+            if (IsPhysicalLanSession(session) && NicService.IsPhysicalLocalIpv4(local))
+                return local;
+            any ??= local;
+        }
+
+        return any;
+    }
+
+    private string? TryGetLinkPeerIp(string peerName)
+    {
+        if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
+            return null;
+        foreach (var session in LinkSessions(link))
+        {
+            if (session is not { IsAlive: true }) continue;
+            var ip = (session.PeerIp ?? "").Trim();
+            if (ip.Length > 0) return ip;
+        }
+
+        return null;
     }
 
     private List<RelayDiscoveredDevice> FilterServiceDiscoveredDevices(
@@ -534,7 +582,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         // 只把它留给 TCP 出站，UDP 宣告地址回退到物理网卡——否则对端拿到的是不可回连的 172.x。
         var announceNicInfo = NicService.ListIpv4Nics()
             .FirstOrDefault(n => string.Equals(n.IPv4, _announceIp, StringComparison.OrdinalIgnoreCase));
-        if (announceNicInfo != null && NicService.IsVirtualNicInfo(announceNicInfo))
+        if (announceNicInfo != null && !NicService.IsLanIdentityNic(announceNicInfo))
         {
             var fallbackNic = NicService.PickAnnounceNic();
             if (fallbackNic != null && fallbackNic.IPv4 != "0.0.0.0")
@@ -1098,11 +1146,13 @@ public sealed class ConnectionManager : IAsyncDisposable
             token = linked.Token;
             await EnsureOutboundAsync(name, token).ConfigureAwait(false);
             await EnsureOutboundBulkAsync(name, token).ConfigureAwait(false);
+            await EnsureOutboundMediaAsync(name, token).ConfigureAwait(false);
             return;
         }
 
         await EnsureOutboundAsync(name, token).ConfigureAwait(false);
         await EnsureOutboundBulkAsync(name, token).ConfigureAwait(false);
+        await EnsureOutboundMediaAsync(name, token).ConfigureAwait(false);
     }
 
     public void RemoveAdHocPeer(string? peerName)
@@ -1379,6 +1429,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (IsPeerReachable(name))
         {
             await EnsureOutboundBulkAsync(name, ct).ConfigureAwait(false);
+            await EnsureOutboundMediaAsync(name, ct).ConfigureAwait(false);
             return true;
         }
 
@@ -1390,6 +1441,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (IsPeerReachable(name))
             {
                 await EnsureOutboundBulkAsync(name, ct).ConfigureAwait(false);
+                await EnsureOutboundMediaAsync(name, ct).ConfigureAwait(false);
                 return true;
             }
 
@@ -1486,6 +1538,30 @@ public sealed class ConnectionManager : IAsyncDisposable
     public PeerRemoteInfo? GetPeerRemoteInfo(string peerName)
         => TryGetLink(peerName, out var link) ? link.RemoteInfo : null;
 
+    public bool IsBulkAlive(string peerName)
+        => TryGetLink(peerName, out var link) && link.BulkAlive;
+
+    public bool IsMediaAlive(string peerName)
+        => TryGetLink(peerName, out var link) && link.MediaAlive;
+
+    public bool PeerSupportsFileResume(string peerName)
+    {
+        var info = GetPeerRemoteInfo(peerName);
+        return info is { Caps.Length: > 0 }
+               && info.Caps.Contains(PeerCaps.FileResume, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>文件正文当前能否发出：有大块通道，或旧端只能走控制面。</summary>
+    public bool IsFileChannelAlive(string peerName)
+    {
+        if (!TryGetLink(peerName, out var link)) return false;
+        if (link.BulkAlive) return true;
+        return link.ControlAlive && !RemoteAdvertisesBulk(link.RemoteInfo);
+    }
+
+    private static PeerSession?[] LinkSessions(PeerLink link)
+        => [link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk, link.InboundMedia, link.OutboundMedia];
+
     /// <summary>对端是否锁屏；null 表示尚未收到 ScreenLockState。</summary>
     public bool? GetPeerScreenLocked(string peerName)
     {
@@ -1543,17 +1619,43 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (!TryGetLink(peerName, out var link))
             return false;
 
-        // 大块消息优先走独立 bulk 连接，避免堵死键鼠控制面；无 bulk 时回退控制通道（兼容旧端）
-        var useBulk = PreferBulkChannel(link, type);
-        if (!useBulk && !link.ControlAlive)
-            return false;
-
+        // 投影媒体走独立通道；文件正文只走大块通道。对端已宣告对应能力时，不回退到控制通道。
         try
         {
-            if (useBulk)
-                await link.SendBulkAsync(type, payload).ConfigureAwait(false);
-            else
+            if (MediaMessageTypes.IsMedia(type))
+            {
+                if (link.MediaAlive)
+                {
+                    await link.SendMediaAsync(type, payload).ConfigureAwait(false);
+                    return true;
+                }
+
+                if (RemoteAdvertisesMedia(link.RemoteInfo))
+                    return false;
+                if (link.BulkAlive)
+                {
+                    await link.SendBulkAsync(type, payload).ConfigureAwait(false);
+                    return true;
+                }
+
+                if (RemoteAdvertisesBulk(link.RemoteInfo) || !link.ControlAlive)
+                    return false;
                 await link.SendAsync(type, payload).ConfigureAwait(false);
+                return true;
+            }
+
+            var useBulk = PreferBulkChannel(link, type);
+            if (useBulk)
+            {
+                await link.SendBulkAsync(type, payload).ConfigureAwait(false);
+                return true;
+            }
+
+            if (BulkMessageTypes.IsBulk(type) && RemoteAdvertisesBulk(link.RemoteInfo))
+                return false;
+            if (!link.ControlAlive)
+                return false;
+            await link.SendAsync(type, payload).ConfigureAwait(false);
             return true;
         }
         catch (IOException)
@@ -1564,11 +1666,11 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             return false;
         }
-            catch (OperationCanceledException)
-            {
-                return false;
-            }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
+    }
 
     /// <summary>投影帧：队列里只留最新一张，避免停投影的信令被一长串旧画面挡住。</summary>
     public bool SendLatest(string peerName, MessageType type, byte[]? payload = null)
@@ -1576,16 +1678,21 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (!TryGetLink(peerName, out var link))
             return false;
 
-        var useBulk = PreferBulkChannel(link, type);
-        if (!useBulk && !link.ControlAlive)
-            return false;
-
         try
         {
+            if (MediaMessageTypes.IsMedia(type) && link.MediaAlive)
+                return link.SendLatestMedia(type, payload);
+
+            if (MediaMessageTypes.IsMedia(type) && RemoteAdvertisesMedia(link.RemoteInfo))
+                return false;
+
+            var useBulk = PreferBulkChannel(link, type) || (MediaMessageTypes.IsMedia(type) && link.BulkAlive);
             if (useBulk)
                 link.SendLatestBulk(type, payload);
-            else
+            else if (link.ControlAlive && !RemoteAdvertisesBulk(link.RemoteInfo))
                 link.SendLatest(type, payload);
+            else
+                return false;
             return true;
         }
         catch (IOException)
@@ -1629,12 +1736,14 @@ public sealed class ConnectionManager : IAsyncDisposable
     /// </summary>
     private static bool PreferBulkChannel(PeerLink link, MessageType type)
     {
-        if (!BulkMessageTypes.IsBulk(type) || !link.BulkAlive)
+        if (!BulkMessageTypes.IsBulk(type) && !MediaMessageTypes.IsMedia(type))
             return false;
-        if (link.InboundBulk is { IsAlive: true })
-            return true;
-        return !link.ControlAlive;
+        return link.BulkAlive;
     }
+
+    private static bool RemoteAdvertisesMedia(PeerRemoteInfo info)
+        => info.Caps.Length > 0
+           && info.Caps.Contains(PeerCaps.MediaChannel, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 对端是否显式宣告 BulkTransfer（旧端 Caps 为空时 Intersect 会误判为本机全能力，故不可用 PeerSupports）。
@@ -1705,6 +1814,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             ArmLayoutJoin(peer);
             await EnsureOutboundAsync(peer, _cts.Token).ConfigureAwait(false);
             await EnsureOutboundBulkAsync(peer, _cts.Token).ConfigureAwait(false);
+            await EnsureOutboundMediaAsync(peer, _cts.Token).ConfigureAwait(false);
         }
 
         return new LayoutRefreshResult(skipped, retried);
@@ -1793,6 +1903,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
         await EnsureOutboundAsync(peerName, linked.Token).ConfigureAwait(false);
         await EnsureOutboundBulkAsync(peerName, linked.Token).ConfigureAwait(false);
+        await EnsureOutboundMediaAsync(peerName, linked.Token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -2070,7 +2181,21 @@ public sealed class ConnectionManager : IAsyncDisposable
                     // 两端都跑本循环时，2 秒一次的互相拨号会互顶会话（SetInbound/SetOutbound 会
                     // Dispose 掉对方那条链路），形成「刚连上就被对面新连接替换」的重建风暴。
                     if (IsDualLinkConnected(peer))
+                    {
+                        // 控制面已双向连通时仍补大块/投影通道，避免辅助通道掉线后无人回拨。
+                        var auxName = peer;
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await EnsureOutboundBulkAsync(auxName, ct).ConfigureAwait(false);
+                                await EnsureOutboundMediaAsync(auxName, ct).ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException) { /* stopping */ }
+                            catch { /* ignore */ }
+                        }, ct);
                         continue;
+                    }
                     if (IsOutboundPaused(peer))
                     {
                         // 真暂停：连续失败达到上限后不再自动拨，只有
@@ -2090,6 +2215,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                         {
                             await EnsureOutboundAsync(name, ct).ConfigureAwait(false);
                             await EnsureOutboundBulkAsync(name, ct).ConfigureAwait(false);
+                            await EnsureOutboundMediaAsync(name, ct).ConfigureAwait(false);
                         }
                         catch (OperationCanceledException) { /* stopping */ }
                         catch { /* ignore */ }
@@ -2183,7 +2309,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                     (relayClient, relayDevice) = await ResolveSignalingPeerAsync(peerName, ct)
                         .ConfigureAwait(false);
 
-                var ok = await ConnectViaSignalingAsync(link, peerName, relayClient, relayDevice, bulk: false, ct)
+                var ok = await ConnectViaSignalingAsync(link, peerName, relayClient, relayDevice, PeerChannel.Control, ct)
                     .ConfigureAwait(false);
                 if (!ok)
                     NoteOutboundFailure(peerName, SignalingFailDetail(relayDevice));
@@ -2209,7 +2335,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                     || IsListedInRelayEndpointSnapshot(peerName))
                 {
                     var viaSig = await ConnectViaSignalingAsync(
-                            link, peerName, relayClient, relayDevice, bulk: false, ct)
+                            link, peerName, relayClient, relayDevice, PeerChannel.Control, ct)
                         .ConfigureAwait(false);
                     if (!viaSig)
                         NoteOutboundFailure(peerName, SignalingFailDetail(relayDevice));
@@ -2235,7 +2361,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 if (nic != null && !knownReachable && !NicService.SameSubnet(nic.IPv4, nic.SubnetMask, ip))
                     continue;
                 tried.Add($"{ip}:{port}");
-                if (await TryOutboundHandshakeAsync(link, peerName, ip, port, bulk: false, ct).ConfigureAwait(false))
+                if (await TryOutboundHandshakeAsync(link, peerName, ip, port, PeerChannel.Control, ct).ConfigureAwait(false))
                     return;
             }
 
@@ -2244,7 +2370,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 .ConfigureAwait(false);
             if (relayClient != null || relayDevice != null)
             {
-                if (await ConnectViaSignalingAsync(link, peerName, relayClient, relayDevice, bulk: false, ct)
+                if (await ConnectViaSignalingAsync(link, peerName, relayClient, relayDevice, PeerChannel.Control, ct)
                         .ConfigureAwait(false))
                     return;
             }
@@ -2291,7 +2417,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             if (signalingOnly)
             {
-                await ConnectViaSignalingAsync(link, peerName, relayClient!, relayDevice!, bulk: true, ct)
+                await ConnectViaSignalingAsync(link, peerName, relayClient!, relayDevice!, PeerChannel.Bulk, ct)
                     .ConfigureAwait(false);
                 return;
             }
@@ -2318,13 +2444,77 @@ public sealed class ConnectionManager : IAsyncDisposable
                     && string.Equals(inboundPeerIp, ip, StringComparison.OrdinalIgnoreCase);
                 if (nic != null && !knownReachable && !NicService.SameSubnet(nic.IPv4, nic.SubnetMask, ip))
                     continue;
-                if (await TryOutboundHandshakeAsync(link, peerName, ip, port, bulk: true, ct).ConfigureAwait(false))
+                if (await TryOutboundHandshakeAsync(link, peerName, ip, port, PeerChannel.Bulk, ct).ConfigureAwait(false))
                     return;
             }
         }
         finally
         {
             _bulkBusy.TryRemove(peerName, out _);
+        }
+    }
+
+    /// <summary>
+    /// 控制面已连通且对端宣告 MediaChannel 时，建立第三条 TCP 专传投影画面与声音。
+    /// </summary>
+    private async Task EnsureOutboundMediaAsync(string peerName, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return;
+
+        if (!TryGetLink(peerName, out var link) || !link.ControlAlive)
+            return;
+        if (!RemoteAdvertisesMedia(link.RemoteInfo))
+            return;
+        if (link.OutboundMedia is { IsAlive: true, Authenticated: true })
+            return;
+        var signalingOnly = IsSignalingOnlyPeer(peerName, out var relayClient, out var relayDevice);
+        if (signalingOnly
+            && link.InboundMedia is { IsAlive: true, Authenticated: true } inboundMedia
+            && IsRelayStylePeerIp(inboundMedia.PeerIp))
+            return;
+        if (signalingOnly && HasUsableLanInboundMedia(link))
+            signalingOnly = false;
+        if (!_mediaBusy.TryAdd(peerName, 0))
+            return;
+
+        try
+        {
+            if (signalingOnly)
+            {
+                await ConnectViaSignalingAsync(link, peerName, relayClient!, relayDevice!, PeerChannel.Media, ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            List<(string Ip, int Port)> targets;
+            try
+            {
+                targets = await GetConnectTargetsAsync(peerName, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            var nic = _settings.SameSubnetOnly
+                ? NicService.ResolvePreferred(_settings.PreferredNicId, _settings.PreferredLocalIp)
+                : null;
+            var inboundPeerIp = link.InboundMedia is { IsAlive: true, PeerIp: var mip } ? mip
+                : link.Inbound is { IsAlive: true, PeerIp: var cip } ? cip : null;
+            foreach (var (ip, port) in targets)
+            {
+                if (ct.IsCancellationRequested) return;
+                var knownReachable = !string.IsNullOrWhiteSpace(inboundPeerIp)
+                    && string.Equals(inboundPeerIp, ip, StringComparison.OrdinalIgnoreCase);
+                if (nic != null && !knownReachable && !NicService.SameSubnet(nic.IPv4, nic.SubnetMask, ip))
+                    continue;
+                if (await TryOutboundHandshakeAsync(link, peerName, ip, port, PeerChannel.Media, ct).ConfigureAwait(false))
+                    return;
+            }
+        }
+        finally
+        {
+            _mediaBusy.TryRemove(peerName, out _);
         }
     }
 
@@ -2448,7 +2638,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         string peerName,
         RelayClient? client,
         RelayDiscoveredDevice? device,
-        bool bulk,
+        int channel,
         CancellationToken ct)
     {
         if (client != null && !client.IsConnected)
@@ -2463,20 +2653,21 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
         }
 
-        var controlViaRelay = bulk
+        var aux = channel != PeerChannel.Control;
+        var controlViaRelay = aux
                               && link.Outbound is { IsAlive: true, PeerIp: var controlIp }
                               && IPAddress.TryParse(controlIp, out var controlAddr)
                               && IPAddress.IsLoopback(controlAddr);
         if (!controlViaRelay)
         {
-            if (!bulk)
+            if (!aux)
                 StatusMessage?.Invoke($"正在通过信令连接 {peerName}");
 
             foreach (var (ip, port) in EnumerateSignalingP2PTargets(peerName, client, device))
             {
                 if (ct.IsCancellationRequested) return false;
                 if (await TryOutboundHandshakeAsync(
-                        link, peerName, ip, port, bulk, ct,
+                        link, peerName, ip, port, channel, ct,
                         connectTimeout: TimeSpan.FromSeconds(3),
                         rememberPeer: false).ConfigureAwait(false))
                     return true;
@@ -2486,7 +2677,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (client == null || device == null || string.IsNullOrWhiteSpace(device.Id) || !device.Online)
             return false;
 
-        if (!bulk)
+        if (!aux)
             StatusMessage?.Invoke($"P2P 未通，正在通过中继连接 {peerName}");
 
         TcpClient? tunnel;
@@ -2501,17 +2692,17 @@ public sealed class ConnectionManager : IAsyncDisposable
 
         if (tunnel == null)
         {
-            if (!bulk)
+            if (!aux)
                 StatusMessage?.Invoke($"中继隧道未就绪（对端未加入或信令超时）→ {peerName}");
             return false;
         }
 
         var ok = await TryOutboundHandshakeAsync(
-            link, peerName, "中继", 0, bulk, ct,
+            link, peerName, "中继", 0, channel, ct,
             connectTimeout: TimeSpan.FromSeconds(8),
             rememberPeer: false,
             connected: tunnel).ConfigureAwait(false);
-        if (!ok && !bulk)
+        if (!ok && !aux)
             StatusMessage?.Invoke($"中继已接通但握手失败 → {peerName}（请确认双方密钥一致、对端在线）");
         return ok;
     }
@@ -2580,11 +2771,15 @@ public sealed class ConnectionManager : IAsyncDisposable
         => link.InboundBulk is { IsAlive: true, Authenticated: true, PeerIp: var ip }
            && DiscoveryService.IsUsableLanIpv4(ip);
 
+    private static bool HasUsableLanInboundMedia(PeerLink link)
+        => link.InboundMedia is { IsAlive: true, Authenticated: true, PeerIp: var ip }
+           && DiscoveryService.IsUsableLanIpv4(ip);
+
     /// <summary>
     /// 连到一个候选地址并完成握手。先挂上应答等待再发送，避免局域网回包快于订阅而丢掉 HandshakeAck。
     /// </summary>
     private async Task<bool> TryOutboundHandshakeAsync(
-        PeerLink link, string peerName, string ip, int port, bool bulk, CancellationToken ct,
+        PeerLink link, string peerName, string ip, int port, int channel, CancellationToken ct,
         TimeSpan? connectTimeout = null, bool rememberPeer = true, TcpClient? connected = null)
     {
         TcpClient? client = connected;
@@ -2631,15 +2826,15 @@ public sealed class ConnectionManager : IAsyncDisposable
             client = null;
             WireSession(session);
 
-            var layoutJoin = !bulk && IsLayoutJoinArmed(peerName);
-            // 控制面与 bulk 均可带 AdHoc：对端不在布局时靠此建临时链（投影）
+            var layoutJoin = channel == PeerChannel.Control && IsLayoutJoinArmed(peerName);
+            // 控制面与辅助通道均可带 AdHoc：对端不在布局时靠此建临时链（投影）
             var adHoc = !layoutJoin && IsAdHocPeer(peerName);
             var hs = MessageCodec.EncodeJson(MessageType.Handshake, AttachReachablePeers(LocalPeerIdentity.Enrich(new HandshakePayload
             {
                 MachineName = LocalMachine,
                 SecurityKey = _settings.SecurityKey,
                 LocalIp = AdvertisedLocalIp,
-                Channel = bulk ? PeerChannel.Bulk : PeerChannel.Control,
+                Channel = channel,
                 RequestLayoutJoin = layoutJoin,
                 AdHocConnect = adHoc
             })));
@@ -2670,12 +2865,21 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
 
             var remote = PeerRemoteInfo.FromHandshake(ack!);
-            if (bulk)
+            if (channel == PeerChannel.Bulk)
             {
                 session.SetPeerIdentity(peerName, remote, isBulkChannel: true);
                 await link.SetOutboundBulkAsync(session).ConfigureAwait(false);
                 session = null;
                 StatusMessage?.Invoke($"已建立文件传输通道 → {peerName}");
+                return true;
+            }
+
+            if (channel == PeerChannel.Media)
+            {
+                session.SetPeerIdentity(peerName, remote, isMediaChannel: true);
+                await link.SetOutboundMediaAsync(session).ConfigureAwait(false);
+                session = null;
+                StatusMessage?.Invoke($"已建立投影通道 → {peerName}");
                 return true;
             }
 
@@ -2702,6 +2906,8 @@ public sealed class ConnectionManager : IAsyncDisposable
                 ScheduleRetryFailedRelayViaNodes();
             if (RemoteAdvertisesBulk(remote))
                 _ = EnsureOutboundBulkAsync(peerName, ct);
+            if (RemoteAdvertisesMedia(remote))
+                _ = EnsureOutboundMediaAsync(peerName, ct);
             return true;
         }
         catch (OperationCanceledException)
@@ -2840,7 +3046,8 @@ public sealed class ConnectionManager : IAsyncDisposable
             foreach (var known in new[]
                      {
                          link.Inbound?.PeerIp, link.Outbound?.PeerIp,
-                         link.InboundBulk?.PeerIp, link.OutboundBulk?.PeerIp
+                         link.InboundBulk?.PeerIp, link.OutboundBulk?.PeerIp,
+                         link.InboundMedia?.PeerIp, link.OutboundMedia?.PeerIp
                      })
             {
                 if (DiscoveryService.IsUsableLanIpv4(known))
@@ -2905,7 +3112,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(ip)) return false;
         foreach (var link in _links.Values)
         {
-            foreach (var session in new[] { link.Inbound, link.Outbound, link.InboundBulk, link.OutboundBulk })
+            foreach (var session in LinkSessions(link))
             {
                 if (session != null
                     && string.Equals(session.PeerIp, ip, StringComparison.OrdinalIgnoreCase)
@@ -3540,7 +3747,11 @@ public sealed class ConnectionManager : IAsyncDisposable
             : _settings.SecurityKey.Trim();
         var deviceId = _settings.EnsureRelayDeviceId();
         var tcpPort = _settings.TcpPort > 0 ? _settings.TcpPort : 15155;
-        var candidates = RelayClient.CollectLocalCandidates(tcpPort);
+        // 代注册上报「连中继节点时用的那块网卡」；没有实测再退回路由探测
+        var pathLocal = LocalIpTowardPeer(node)
+                        ?? NicService.TryGetLocalIpv4UsedToReach(
+                            TryGetLinkPeerIp(node), _settings.TcpPort);
+        var candidates = RelayClient.CollectLocalCandidates(tcpPort, pathLocal);
 
         var wait = new TaskCompletionSource<RelayNodeRegisterReplyPayload>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -4336,7 +4547,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         _discovery.NotePeerDeviceClass(hs.MachineName, hs.DeviceClass, hs.Platform);
 
         // 刷新发现 / 连接配置探测：只回身份，不建链、不占布局
-        if (hs.ProbeOnly && hs.Channel != PeerChannel.Bulk)
+        if (hs.ProbeOnly && hs.Channel == PeerChannel.Control)
         {
             var probeAck = MessageCodec.EncodeJson(MessageType.HandshakeAck, LocalPeerIdentity.Enrich(new HandshakePayload
             {
@@ -4366,6 +4577,8 @@ public sealed class ConnectionManager : IAsyncDisposable
         }
 
         var isBulk = hs.Channel == PeerChannel.Bulk;
+        var isMedia = hs.Channel == PeerChannel.Media;
+        var isAux = isBulk || isMedia;
 
         // 不论是否加入布局，只要握手合法就先把对端地址学进发现表：
         // 多网卡/虚拟网卡导致 UDP 单向可达时，设备管理仍能列出真实存在的电脑。
@@ -4381,10 +4594,10 @@ public sealed class ConnectionManager : IAsyncDisposable
         if (!configured && (hs.AdHocConnect || alreadyAdHoc))
         {
             configured = true;
-            if (!isBulk && hs.AdHocConnect && !alreadyAdHoc)
+            if (!isAux && hs.AdHocConnect && !alreadyAdHoc)
                 StatusMessage?.Invoke($"已接受临时连接 ← {hs.MachineName}（投影/直连，不进布局）");
         }
-        if (!configured && !isBulk && hs.RequestLayoutJoin && TryAcceptLayoutJoin != null)
+        if (!configured && !isAux && hs.RequestLayoutJoin && TryAcceptLayoutJoin != null)
         {
             if (TryAcceptLayoutJoin(hs.MachineName))
                 configured = true;
@@ -4403,24 +4616,31 @@ public sealed class ConnectionManager : IAsyncDisposable
             return;
         }
 
-        // bulk 入站：本机也须具备 BulkTransfer（否则对端不应发 Channel=bulk）
+        // bulk / media 入站：本机也须具备对应能力（否则对端不应发该 Channel）
         if (isBulk && !LocalPeerIdentity.Caps.Contains(PeerCaps.BulkTransfer, StringComparer.OrdinalIgnoreCase))
         {
             await session.DisposeAsync().ConfigureAwait(false);
             return;
         }
 
+        if (isMedia && !LocalPeerIdentity.Caps.Contains(PeerCaps.MediaChannel, StringComparer.OrdinalIgnoreCase))
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
+        var ackChannel = isMedia ? PeerChannel.Media : isBulk ? PeerChannel.Bulk : PeerChannel.Control;
         var ack = MessageCodec.EncodeJson(MessageType.HandshakeAck, AttachReachablePeers(LocalPeerIdentity.Enrich(new HandshakePayload
         {
             MachineName = LocalMachine,
             SecurityKey = _settings.SecurityKey,
             LocalIp = AdvertisedLocalIp,
-            Channel = isBulk ? PeerChannel.Bulk : PeerChannel.Control,
+            Channel = ackChannel,
             IsReply = true
         })));
         await session.SendRawAsync(ack).ConfigureAwait(false);
         var remote = PeerRemoteInfo.FromHandshake(hs);
-        session.SetPeerIdentity(hs.MachineName, remote, isBulkChannel: isBulk);
+        session.SetPeerIdentity(hs.MachineName, remote, isBulkChannel: isBulk, isMediaChannel: isMedia);
 
         var link = GetOrAddLink(hs.MachineName, hs.DeviceId);
         if (isBulk)
@@ -4428,6 +4648,12 @@ public sealed class ConnectionManager : IAsyncDisposable
             await link.SetInboundBulkAsync(session).ConfigureAwait(false);
             RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp, hs.DeviceId);
             StatusMessage?.Invoke($"已接受文件传输通道 ← {hs.MachineName}");
+        }
+        else if (isMedia)
+        {
+            await link.SetInboundMediaAsync(session).ConfigureAwait(false);
+            RememberPeerAddress(hs.MachineName, session.PeerIp, hs.LocalIp, hs.DeviceId);
+            StatusMessage?.Invoke($"已接受投影通道 ← {hs.MachineName}");
         }
         else
         {
@@ -4449,6 +4675,8 @@ public sealed class ConnectionManager : IAsyncDisposable
                 ScheduleRetryFailedRelayViaNodes();
             if (RemoteAdvertisesBulk(remote))
                 _ = EnsureOutboundBulkAsync(hs.MachineName, reverseCt);
+            if (RemoteAdvertisesMedia(remote))
+                _ = EnsureOutboundMediaAsync(hs.MachineName, reverseCt);
         }
     }
 
@@ -4550,7 +4778,7 @@ public sealed class ConnectionManager : IAsyncDisposable
         PeerSession? physicalSession = null;
         if (TryGetLink(peerName, out var live))
         {
-            physicalSession = new[] { live.Inbound, live.Outbound, live.InboundBulk, live.OutboundBulk }
+            physicalSession = LinkSessions(live)
                 .FirstOrDefault(s => s != null && IsPhysicalLanSession(s));
         }
 
@@ -4638,10 +4866,13 @@ public sealed class ConnectionManager : IAsyncDisposable
         public PeerSession? Inbound { get; private set; }
         public PeerSession? OutboundBulk { get; private set; }
         public PeerSession? InboundBulk { get; private set; }
+        public PeerSession? OutboundMedia { get; private set; }
+        public PeerSession? InboundMedia { get; private set; }
         public PeerRemoteInfo RemoteInfo { get; private set; } = new();
-        public bool AnyAlive => ControlAlive || BulkAlive;
+        public bool AnyAlive => ControlAlive || BulkAlive || MediaAlive;
         public bool ControlAlive => Outbound is { IsAlive: true } || Inbound is { IsAlive: true };
         public bool BulkAlive => OutboundBulk is { IsAlive: true } || InboundBulk is { IsAlive: true };
+        public bool MediaAlive => OutboundMedia is { IsAlive: true } || InboundMedia is { IsAlive: true };
 
         /// <summary>
         /// 对端实测 IP（socket 对端端点，握手后即已知）。同名多台各取自己这条链路，
@@ -4655,6 +4886,7 @@ public sealed class ConnectionManager : IAsyncDisposable
                 if (string.IsNullOrEmpty(ip) && Inbound is { IsAlive: true } i) ip = i.PeerIp;
                 if (string.IsNullOrEmpty(ip)) ip = Outbound?.PeerIp ?? Inbound?.PeerIp ?? "";
                 if (string.IsNullOrEmpty(ip)) ip = OutboundBulk?.PeerIp ?? InboundBulk?.PeerIp ?? "";
+                if (string.IsNullOrEmpty(ip)) ip = OutboundMedia?.PeerIp ?? InboundMedia?.PeerIp ?? "";
                 return ip ?? "";
             }
         }
@@ -4668,9 +4900,13 @@ public sealed class ConnectionManager : IAsyncDisposable
                 var b = Inbound?.LastRecvUtc ?? DateTime.MinValue;
                 var c = OutboundBulk?.LastRecvUtc ?? DateTime.MinValue;
                 var d = InboundBulk?.LastRecvUtc ?? DateTime.MinValue;
+                var e = OutboundMedia?.LastRecvUtc ?? DateTime.MinValue;
+                var f = InboundMedia?.LastRecvUtc ?? DateTime.MinValue;
                 var ab = a > b ? a : b;
                 var cd = c > d ? c : d;
-                return ab > cd ? ab : cd;
+                var ef = e > f ? e : f;
+                var bulkOrCtrl = ab > cd ? ab : cd;
+                return bulkOrCtrl > ef ? bulkOrCtrl : ef;
             }
         }
 
@@ -4739,6 +4975,30 @@ public sealed class ConnectionManager : IAsyncDisposable
             finally { _gate.Release(); }
         }
 
+        public async Task SetOutboundMediaAsync(PeerSession session)
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (OutboundMedia != null && !ReferenceEquals(OutboundMedia, session))
+                    await OutboundMedia.DisposeAsync().ConfigureAwait(false);
+                OutboundMedia = session;
+            }
+            finally { _gate.Release(); }
+        }
+
+        public async Task SetInboundMediaAsync(PeerSession session)
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (InboundMedia != null && !ReferenceEquals(InboundMedia, session))
+                    await InboundMedia.DisposeAsync().ConfigureAwait(false);
+                InboundMedia = session;
+            }
+            finally { _gate.Release(); }
+        }
+
         public async Task RemoveSessionAsync(PeerSession session)
         {
             await _gate.WaitAsync().ConfigureAwait(false);
@@ -4748,6 +5008,8 @@ public sealed class ConnectionManager : IAsyncDisposable
                 if (ReferenceEquals(Inbound, session)) Inbound = null;
                 if (ReferenceEquals(OutboundBulk, session)) OutboundBulk = null;
                 if (ReferenceEquals(InboundBulk, session)) InboundBulk = null;
+                if (ReferenceEquals(OutboundMedia, session)) OutboundMedia = null;
+                if (ReferenceEquals(InboundMedia, session)) InboundMedia = null;
             }
             finally { _gate.Release(); }
         }
@@ -4758,18 +5020,20 @@ public sealed class ConnectionManager : IAsyncDisposable
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
-                var all = new[] { Outbound, Inbound, OutboundBulk, InboundBulk };
+                var all = new[] { Outbound, Inbound, OutboundBulk, InboundBulk, OutboundMedia, InboundMedia };
                 Outbound = null;
                 Inbound = null;
                 OutboundBulk = null;
                 InboundBulk = null;
+                OutboundMedia = null;
+                InboundMedia = null;
                 return all;
             }
             finally { _gate.Release(); }
         }
 
         /// <summary>
-        /// 按槽位接管会话（0 出站 / 1 入站 / 2 出站 bulk / 3 入站 bulk）。
+        /// 按槽位接管会话（0 出站 / 1 入站 / 2 出站 bulk / 3 入站 bulk / 4 出站媒体 / 5 入站媒体）。
         /// 该槽已有活会话时返回 false，由调用方把这条多余的会话关掉。
         /// </summary>
         public async Task<bool> AdoptAsync(int slot, PeerSession session)
@@ -4790,6 +5054,12 @@ public sealed class ConnectionManager : IAsyncDisposable
                         return true;
                     case 3 when InboundBulk is null || !InboundBulk.IsAlive:
                         InboundBulk = session;
+                        return true;
+                    case 4 when OutboundMedia is null || !OutboundMedia.IsAlive:
+                        OutboundMedia = session;
+                        return true;
+                    case 5 when InboundMedia is null || !InboundMedia.IsAlive:
+                        InboundMedia = session;
                         return true;
                     default:
                         return false;
@@ -4868,11 +5138,63 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
         }
 
+        public async Task SendMediaAsync(MessageType type, byte[]? payload)
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            PeerSession? primary;
+            PeerSession? secondary;
+            try
+            {
+                var a = OutboundMedia is { IsAlive: true } ? OutboundMedia : null;
+                var b = InboundMedia is { IsAlive: true } ? InboundMedia : null;
+                if (a != null && b != null)
+                {
+                    if (a.LastRecvUtc >= b.LastRecvUtc) { primary = a; secondary = b; }
+                    else { primary = b; secondary = a; }
+                }
+                else
+                {
+                    primary = a ?? b;
+                    secondary = null;
+                }
+            }
+            finally { _gate.Release(); }
+
+            if (primary == null)
+                throw new IOException("无可用投影通道");
+
+            try
+            {
+                await primary.SendAsync(type, payload).ConfigureAwait(false);
+            }
+            catch (Exception) when (secondary != null)
+            {
+                await secondary.SendAsync(type, payload).ConfigureAwait(false);
+            }
+        }
+
         public void SendLatest(MessageType type, byte[]? payload)
             => SendLatestOn(Outbound, Inbound, type, payload);
 
         public void SendLatestBulk(MessageType type, byte[]? payload)
             => SendLatestOn(OutboundBulk, InboundBulk, type, payload);
+
+        /// <summary>
+        /// 投影画面发到所有已认证媒体通道。只写入站时，入站套接字假活会把帧吞掉，对端播放器一直等待。
+        /// 双通道都活着时对端可能收到重复帧，从机槽位只留最新/未取走的关键帧。
+        /// </summary>
+        public bool SendLatestMedia(MessageType type, byte[]? payload)
+        {
+            var outbound = OutboundMedia is { IsAlive: true, Authenticated: true } ? OutboundMedia : null;
+            var inbound = InboundMedia is { IsAlive: true, Authenticated: true } ? InboundMedia : null;
+            if (outbound == null && inbound == null)
+                return false;
+
+            outbound?.SendLatest(type, payload);
+            if (inbound != null && !ReferenceEquals(outbound, inbound))
+                inbound.SendLatest(type, payload);
+            return true;
+        }
 
         private static void SendLatestOn(PeerSession? outbound, PeerSession? inbound, MessageType type, byte[]? payload)
         {
@@ -4887,23 +5209,26 @@ public sealed class ConnectionManager : IAsyncDisposable
         {
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             PeerSession?[] sessions;
-            try { sessions = [Outbound, Inbound, OutboundBulk, InboundBulk]; }
+            try { sessions = [Outbound, Inbound, OutboundBulk, InboundBulk, OutboundMedia, InboundMedia]; }
             finally { _gate.Release(); }
 
-            var bulkAlive = OutboundBulk is { IsAlive: true, Authenticated: true }
-                            || InboundBulk is { IsAlive: true, Authenticated: true };
+            var auxAlive = OutboundBulk is { IsAlive: true, Authenticated: true }
+                           || InboundBulk is { IsAlive: true, Authenticated: true }
+                           || OutboundMedia is { IsAlive: true, Authenticated: true }
+                           || InboundMedia is { IsAlive: true, Authenticated: true };
             foreach (var s in sessions)
             {
                 if (s is not { IsAlive: true, Authenticated: true }) continue;
 
-                // 复制投影的画面走文件通道。控制面暂时没有新包时不能拆，否则播放器会在出画前被关掉。
-                if (!s.IsBulkChannel && bulkAlive)
+                // 画面或文件还在辅助通道上时，控制面暂时没有新包也不能拆。
+                if (!s.IsBulkChannel && !s.IsMediaChannel && auxAlive)
                     continue;
 
-                // bulk 传输中心跳可能排在分块之后；用收发活动时间 + 更宽超时，避免传文件时被误拆。
+                // 大块/媒体传输中心跳可能排在分块之后；用收发活动时间 + 更宽超时。
                 // 控制面仍只看收包：本机一直在发不能掩盖对端已不再回话。
-                var idleLimitSec = s.IsBulkChannel ? 90 : 12;
-                var lastActivity = s.IsBulkChannel && s.LastSendUtc > s.LastRecvUtc
+                var paced = s.IsBulkChannel || s.IsMediaChannel;
+                var idleLimitSec = paced ? 90 : 12;
+                var lastActivity = paced && s.LastSendUtc > s.LastRecvUtc
                     ? s.LastSendUtc
                     : s.LastRecvUtc;
                 if ((DateTime.UtcNow - lastActivity).TotalSeconds > idleLimitSec)
@@ -4926,10 +5251,14 @@ public sealed class ConnectionManager : IAsyncDisposable
                 if (Inbound != null) await Inbound.DisposeAsync().ConfigureAwait(false);
                 if (OutboundBulk != null) await OutboundBulk.DisposeAsync().ConfigureAwait(false);
                 if (InboundBulk != null) await InboundBulk.DisposeAsync().ConfigureAwait(false);
+                if (OutboundMedia != null) await OutboundMedia.DisposeAsync().ConfigureAwait(false);
+                if (InboundMedia != null) await InboundMedia.DisposeAsync().ConfigureAwait(false);
                 Outbound = null;
                 Inbound = null;
                 OutboundBulk = null;
                 InboundBulk = null;
+                OutboundMedia = null;
+                InboundMedia = null;
             }
             finally { _gate.Release(); }
         }

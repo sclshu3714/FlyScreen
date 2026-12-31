@@ -647,9 +647,9 @@ public partial class TransferPageView : Grid
                 var mode = Host!._host.Settings.SwitchHotkeyMode;
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
-                    Host!.PageOptions.HotF.IsChecked = mode == 0;
-                    Host!.PageOptions.HotNum.IsChecked = mode == 1;
-                    Host!.PageOptions.HotOff.IsChecked = mode == 2;
+                    Host!.PageSettings.HotF.IsChecked = mode == 0;
+                    Host!.PageSettings.HotNum.IsChecked = mode == 1;
+                    Host!.PageSettings.HotOff.IsChecked = mode == 2;
                 });
                 _ = Host!._host.BroadcastBehaviorSyncAsync();
             };

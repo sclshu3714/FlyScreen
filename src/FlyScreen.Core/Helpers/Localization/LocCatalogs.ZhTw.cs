@@ -32,7 +32,7 @@ internal static partial class LocCatalogs
             ("About.Sec.ThirdParty", "【主要第三方組件與許可】"),
             ("About.StatusBody", "Windows 桌面（WPF）爲 stable；Avalonia（Mac/Linux）與 MAUI 爲雙軌 beta。"),
             ("About.ThirdPartyLabel", "第三方說明："),
-            ("About.ThirdPartyLinkText", "THIRD_PARTY.md"),
+            ("About.ThirdPartyLinkText", "overview.md"),
             ("About.Title", "關於 玄鳥"),
             ("App.Name", "玄鳥"),
             ("Beh.Title", "行為"),

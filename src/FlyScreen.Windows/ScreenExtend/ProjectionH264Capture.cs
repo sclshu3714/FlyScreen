@@ -219,7 +219,13 @@ public sealed class ProjectionH264Capture : IDisposable
         var nv12 = BgraNv12.Convert(bgra, w, h, stride);
         var annexB = _encoder.Encode(nv12);
         if (annexB is not { Length: > 0 })
-            return null;
+        {
+            // 编码器首帧常要再喂几帧才出码。没有旧帧时改送 JPEG，避免主机一直不推流。
+            if (_lastH264 == null)
+                return CaptureJpegFallback(monitor, jpegQualityTier, maxEdge);
+            return new EncodedFrame(_lastH264, _lastW, _lastH, ScreenExtendVideoCodec.H264,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
 
         AdaptBitrate(annexB.Length, fps);
         _lastH264 = annexB;

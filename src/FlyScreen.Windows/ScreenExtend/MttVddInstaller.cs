@@ -1256,8 +1256,8 @@ public static class MttVddInstaller
             """
             FlyScreen 虚拟显示驱动离线包（静默安装）
             ========================================
-            完整清单与说明见仓库 docs\mtt_vdd\README.md。
             开发机请运行 docs\mtt_vdd\fetch-offline-pack.ps1，写入 tools\VddOffline\。
+            说明见 tools\VddOffline\README.txt。
 
             统一版本：v25.05.03（对应官方 25.5.2 标签）
             静默优先顺序：

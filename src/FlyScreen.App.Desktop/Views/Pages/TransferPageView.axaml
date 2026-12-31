@@ -71,7 +71,7 @@
         <ColumnDefinition Width="100"/>
         <ColumnDefinition Width="90"/>
         <ColumnDefinition Width="88"/>
-        <ColumnDefinition Width="40"/>
+        <ColumnDefinition Width="72"/>
       </Grid.ColumnDefinitions>
       <ui:TextBlock x:Name="XferColDir" x:FieldModifier="public" Text="方向" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
       <ui:TextBlock x:Name="XferColName" x:FieldModifier="public" Grid.Column="1" Text="文件名" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
@@ -100,7 +100,7 @@
                   <ColumnDefinition Width="100"/>
                   <ColumnDefinition Width="90"/>
                   <ColumnDefinition Width="88"/>
-                  <ColumnDefinition Width="40"/>
+                  <ColumnDefinition Width="72"/>
                 </Grid.ColumnDefinitions>
                 <ui:TextBlock Text="{Binding DirectionText}" FontSize="12" VerticalAlignment="Center"/>
                 <ui:TextBlock Grid.Column="1" Text="{Binding FileName}" FontWeight="SemiBold"
@@ -113,13 +113,23 @@
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 <ui:TextBlock Grid.Column="3" Text="{Binding SizeText}" FontSize="12" VerticalAlignment="Center"/>
                 <ui:TextBlock Grid.Column="4" Text="{Binding Status}" FontSize="12" VerticalAlignment="Center"/>
-                <ui:Button Grid.Column="5" Classes="icon-action" Tag="{Binding}"
-                        Click="DeleteTransfer_Click" ToolTip.Tip="删除"
-                        VerticalAlignment="Center" HorizontalAlignment="Center">
-                  <Viewbox Width="14" Height="14">
-                    <Path Fill="#EF4444" Data="{DynamicResource GeoDelete}"/>
-                  </Viewbox>
-                </ui:Button>
+                <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Center">
+                  <ui:Button Classes="icon-action" Tag="{Binding}"
+                          Click="RetryTransfer_Click" ToolTip.Tip="重试"
+                          IsVisible="{Binding CanRetry}"
+                          VerticalAlignment="Center">
+                    <Viewbox Width="14" Height="14">
+                      <Path Fill="#2563EB" Data="{DynamicResource GeoRefresh}"/>
+                    </Viewbox>
+                  </ui:Button>
+                  <ui:Button Classes="icon-action" Tag="{Binding}"
+                          Click="DeleteTransfer_Click" ToolTip.Tip="删除"
+                          VerticalAlignment="Center">
+                    <Viewbox Width="14" Height="14">
+                      <Path Fill="#EF4444" Data="{DynamicResource GeoDelete}"/>
+                    </Viewbox>
+                  </ui:Button>
+                </StackPanel>
               </Grid>
             </Grid>
           </DataTemplate>

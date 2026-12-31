@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -36,8 +37,13 @@ public sealed class FileTransferService
     private readonly Dictionary<Guid, CancellationTokenSource> _itemAbort = new();
     /// <summary>当前正在发送的块：TransferItem.Id → (peer, transferId)。</summary>
     private readonly Dictionary<Guid, (string Peer, Guid TransferId)> _activeSends = new();
-    /// <summary>发送端等待对端 FileAccept / FileAbort：null=已接受，非空=拒绝原因。</summary>
-    private readonly Dictionary<Guid, TaskCompletionSource<string?>> _acceptWaiters = new();
+    /// <summary>发送端等待对端 FileAccept / FileAbort。</summary>
+    private readonly Dictionary<Guid, TaskCompletionSource<(string? Abort, long ResumeOffset)>> _acceptWaiters = new();
+    private readonly Dictionary<Guid, TaskCompletionSource<string?>> _completeAckWaiters = new();
+    private readonly Dictionary<Guid, SendPlan> _sendPlans = new();
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _largeSendGates = new(StringComparer.OrdinalIgnoreCase);
+    private int _interactiveSends;
+    private int _largeSends;
     private readonly string _inboxDir;
     private readonly string _pasteDir;
     private readonly string _historyPath;
@@ -65,9 +71,14 @@ public sealed class FileTransferService
     /// <summary>最近一次粘贴批次的全部文件/目录（虚拟剪贴板 FileContents）。</summary>
     private ClipboardPasteEntry[]? _lastPasteEntries;
 
-    /// <summary>文件块写盘队列：避免在 TCP 收包回调里同步写盘堵死键鼠消息。</summary>
-    private readonly Channel<ChunkDiskJob> _chunkDiskChannel = Channel.CreateUnbounded<ChunkDiskJob>(
-        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+    /// <summary>文件块写盘队列：有上限，满了就放慢收文件，避免堆进内存。</summary>
+    private readonly Channel<ChunkDiskJob> _chunkDiskChannel = Channel.CreateBounded<ChunkDiskJob>(
+        new BoundedChannelOptions(FileTransferLimits.DiskQueueJobs)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait
+        });
 
     public ObservableCollection<TransferItem> Items { get; } = [];
     public event Action<string>? StatusMessage;
@@ -243,8 +254,10 @@ public sealed class FileTransferService
         Directory.CreateDirectory(_inboxDir);
         Directory.CreateDirectory(_pasteDir);
         _connections.MessageReceived += OnMessage;
+        _connections.PeerLinkChanged += OnPeerLinkChanged;
         LoadHistory();
         _ = Task.Run(ChunkDiskLoopAsync);
+        _ = Task.Run(ReceiveWatchdogAsync);
     }
 
     /// <summary>宿主可在 UI 就绪后注入平台剪贴板实现。</summary>
@@ -712,7 +725,8 @@ public sealed class FileTransferService
                     ui.State = TransferState.Transferring;
 
                     var transferId = Guid.NewGuid();
-                    var ok = await SendFileCoreAsync(
+                    RememberSendPlan(ui, peer, seq, targetDirectory, directToPath, g.Key, i, g.Files.Count, g.Files);
+                    var ok = await SendFileWithRetryAsync(
                         ui, transferId, entry.FullPath, entry.TotalBytes,
                         peer, seq, globalIndex++, expanded.Count,
                         targetDirectory, entry.RelativePath, directToPath,
@@ -755,7 +769,8 @@ public sealed class FileTransferService
                 };
                 AddItem(item);
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, GetItemAbortToken(item));
-                await SendFileCoreAsync(
+                RememberSendPlan(item, peer, seq, targetDirectory, directToPath, null, 0, 1, g.Files);
+                await SendFileWithRetryAsync(
                     item, item.Id, entry.FullPath, entry.TotalBytes,
                     peer, seq, globalIndex++, expanded.Count,
                     targetDirectory, entry.RelativePath, directToPath,
@@ -816,6 +831,131 @@ public sealed class FileTransferService
         return result;
     }
 
+    private async Task<bool> SendFileWithRetryAsync(
+        TransferItem uiItem,
+        Guid transferId,
+        string fullPath,
+        long totalBytes,
+        string peer,
+        long seq,
+        int index,
+        int count,
+        string? targetDirectory,
+        string? relativePath,
+        bool directToPath,
+        string? groupKey,
+        int groupIndex,
+        int groupCount,
+        CancellationToken ct = default)
+    {
+        var delays = new[] { 1, 2, 4, 8, 30 };
+        for (var attempt = 0; ; attempt++)
+        {
+            var ok = await SendFileCoreAsync(
+                uiItem, transferId, fullPath, totalBytes, peer, seq, index, count,
+                targetDirectory, relativePath, directToPath, groupKey, groupIndex, groupCount, ct)
+                .ConfigureAwait(false);
+            if (ok) return true;
+            if (ct.IsCancellationRequested) return false;
+            if (uiItem.State == TransferState.Cancelled) return false;
+            if (!File.Exists(fullPath)) return false;
+            if (attempt >= FileTransferLimits.AutoRetryLimit) return false;
+            if (!_connections.IsFileChannelAlive(peer)
+                && !await _connections.EnsurePeerReachableAsync(peer, 8000, ct).ConfigureAwait(false))
+            {
+                // 通道还没回来，仍按退避再试
+            }
+
+            uiItem.State = TransferState.Transferring;
+            uiItem.Status = "等待重试";
+            var wait = delays[Math.Min(attempt, delays.Length - 1)];
+            try { await Task.Delay(TimeSpan.FromSeconds(wait), ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return false; }
+            transferId = Guid.NewGuid();
+        }
+    }
+
+    /// <summary>用户点重试：沿用原任务，从对端已落盘位置继续。</summary>
+    public async Task RetryTransferAsync(TransferItem item, CancellationToken ct = default)
+    {
+        if (item.Direction != TransferDirection.Send || item.State != TransferState.Failed)
+            return;
+
+        SendPlan? plan;
+        lock (_gate) _sendPlans.TryGetValue(item.Id, out plan);
+        if (plan == null
+            && item.Direction == TransferDirection.Send
+            && !item.IsFolderBatch
+            && File.Exists(item.FullPath))
+        {
+            plan = new SendPlan(
+                item.PeerName, item.Sequence, null, true, null, 0, 1,
+                [new DirectEntry(item.FullPath, item.FileName, item.TotalBytes)]);
+            lock (_gate) _sendPlans[item.Id] = plan;
+        }
+
+        if (plan == null)
+        {
+            NotifyStatus("没有可重试的发送任务");
+            return;
+        }
+
+        item.State = TransferState.Transferring;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, GetItemAbortToken(item));
+        var start = Math.Clamp(item.BatchIndex > 0 ? item.BatchIndex - 1 : 0, 0, Math.Max(0, plan.Files.Count - 1));
+        for (var i = start; i < plan.Files.Count; i++)
+        {
+            linked.Token.ThrowIfCancellationRequested();
+            var entry = plan.Files[i];
+            if (!File.Exists(entry.FullPath))
+            {
+                item.State = TransferState.Failed;
+                item.Status = "源文件已不存在";
+                return;
+            }
+
+            if (item.IsFolderBatch)
+            {
+                item.BatchIndex = i + 1;
+                item.TotalBytes = entry.TotalBytes;
+                item.BytesTransferred = 0;
+            }
+
+            var ok = await SendFileWithRetryAsync(
+                item, Guid.NewGuid(), entry.FullPath, entry.TotalBytes,
+                plan.Peer, plan.Sequence, i, plan.Files.Count,
+                plan.TargetDirectory, entry.RelativePath, plan.DirectToPath,
+                plan.GroupKey, i, plan.GroupCount, linked.Token).ConfigureAwait(false);
+            if (!ok) return;
+        }
+
+        if (item.IsFolderBatch)
+        {
+            item.BytesTransferred = item.TotalBytes = item.BatchTotalBytes > 0 ? item.BatchTotalBytes : item.TotalBytes;
+            item.State = TransferState.Completed;
+        }
+
+        ClearItemAbort(item.Id);
+    }
+
+    private void RememberSendPlan(
+        TransferItem item,
+        string peer,
+        long seq,
+        string? targetDirectory,
+        bool directToPath,
+        string? groupKey,
+        int groupIndex,
+        int groupCount,
+        List<DirectEntry> files)
+    {
+        lock (_gate)
+        {
+            _sendPlans[item.Id] = new SendPlan(
+                peer, seq, targetDirectory, directToPath, groupKey, groupIndex, groupCount, files.ToList());
+        }
+    }
+
     private async Task<bool> SendFileCoreAsync(
         TransferItem uiItem,
         Guid transferId,
@@ -835,12 +975,29 @@ public sealed class FileTransferService
     {
         lock (_gate) _activeSends[uiItem.Id] = (peer, transferId);
         var acceptWaiter = CreateAcceptWaiter(transferId);
+        var completeWaiter = CreateCompleteAckWaiter(transferId);
+        var interactive = totalBytes <= FileTransferLimits.SmallFileBytes;
+        var sendClass = interactive ? BulkSendClass.Interactive : BulkSendClass.Large;
+        SemaphoreSlim? largeGate = null;
+        var largeGateHeld = false;
+        if (interactive) Interlocked.Increment(ref _interactiveSends);
+        else Interlocked.Increment(ref _largeSends);
         try
         {
             ct.ThrowIfCancellationRequested();
             if (!uiItem.IsFolderBatch)
                 uiItem.State = TransferState.Transferring;
 
+            if (!interactive)
+            {
+                largeGate = _largeSendGates.GetOrAdd(peer, _ => new SemaphoreSlim(1, 1));
+                await largeGate.WaitAsync(ct).ConfigureAwait(false);
+                largeGateHeld = true;
+            }
+
+            using var scope = BulkSendScope.Enter(sendClass);
+            var info = new FileInfo(fullPath);
+            var resume = _connections.PeerSupportsFileResume(peer);
             var offer = MessageCodec.JsonBytes(new FileOfferPayload
             {
                 TransferId = transferId,
@@ -854,23 +1011,32 @@ public sealed class FileTransferService
                 DirectToPath = directToPath,
                 GroupKey = groupKey,
                 GroupIndex = groupIndex,
-                GroupCount = groupCount
+                GroupCount = groupCount,
+                TransferKey = BuildTransferKey(fullPath, totalBytes, info.Exists ? info.LastWriteTimeUtc.Ticks : 0),
+                Resume = resume,
+                SourceSize = totalBytes,
+                SourceWriteUtc = info.Exists ? info.LastWriteTimeUtc.Ticks : 0
             });
             if (!await _connections.SendToAsync(peer, MessageType.FileOffer, offer).ConfigureAwait(false))
                 throw new IOException($"对端未连接: {peer}");
 
             // 必须等对端打开目标文件并 Accept，否则本机“已完成”、对端卡在 0%
-            await WaitPeerAcceptAsync(acceptWaiter, ct).ConfigureAwait(false);
+            var resumeOffset = await WaitPeerAcceptAsync(acceptWaiter, ct).ConfigureAwait(false);
+            if (resumeOffset < 0) resumeOffset = 0;
+            if (resumeOffset > totalBytes) resumeOffset = 0;
 
             // 共享模式对齐资源管理器：允许源文件仍被另一进程写/删时读取，
             // 否则日志等正被持有的文件会报「正由另一进程使用」。
             await using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete,
                 ChunkSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (resumeOffset > 0)
+                fs.Seek(resumeOffset, SeekOrigin.Begin);
             var buffer = new byte[ChunkSize];
-            long offset = 0;
+            long offset = resumeOffset;
+            uiItem.BytesTransferred = offset;
             var lastUi = DateTime.UtcNow;
-            while (true)
+            while (offset < totalBytes)
             {
                 ct.ThrowIfCancellationRequested();
                 var n = await fs.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
@@ -883,16 +1049,24 @@ public sealed class FileTransferService
                 if (!await _connections.SendToAsync(peer, MessageType.FileChunk, payload).ConfigureAwait(false))
                     throw new IOException("传输中断：连接已断开");
                 offset += n;
-                if ((DateTime.UtcNow - lastUi).TotalMilliseconds >= 80 || offset >= totalBytes)
+                if (!resume && ((DateTime.UtcNow - lastUi).TotalMilliseconds >= 80 || offset >= totalBytes))
                 {
                     uiItem.BytesTransferred = offset;
                     lastUi = DateTime.UtcNow;
                 }
+
+                if (!interactive && (_connections.IsMediaAlive(peer) || Volatile.Read(ref _interactiveSends) > 0))
+                    await Task.Delay(8, ct).ConfigureAwait(false);
             }
 
             ct.ThrowIfCancellationRequested();
             var done = MessageCodec.JsonBytes(new FileControlPayload { TransferId = transferId });
-            await _connections.SendToAsync(peer, MessageType.FileComplete, done).ConfigureAwait(false);
+            if (!await _connections.SendToAsync(peer, MessageType.FileComplete, done).ConfigureAwait(false))
+                throw new IOException("传输中断：连接已断开");
+
+            if (resume)
+                await WaitCompleteAckAsync(completeWaiter, ct).ConfigureAwait(false);
+
             uiItem.BytesTransferred = totalBytes;
             if (!uiItem.IsFolderBatch)
             {
@@ -944,14 +1118,25 @@ public sealed class FileTransferService
         }
         finally
         {
+            if (largeGateHeld && largeGate != null)
+            {
+                try { largeGate.Release(); } catch { /* ignore */ }
+            }
+
+            if (interactive) Interlocked.Decrement(ref _interactiveSends);
+            else Interlocked.Decrement(ref _largeSends);
             ClearAcceptWaiter(transferId);
+            ClearCompleteAckWaiter(transferId);
             lock (_gate) _activeSends.Remove(uiItem.Id);
         }
     }
 
-    private TaskCompletionSource<string?> CreateAcceptWaiter(Guid transferId)
+    private static string BuildTransferKey(string fullPath, long size, long writeUtc)
+        => $"{fullPath}|{size}|{writeUtc}";
+
+    private TaskCompletionSource<(string? Abort, long ResumeOffset)> CreateAcceptWaiter(Guid transferId)
     {
-        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<(string? Abort, long ResumeOffset)>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             if (_acceptWaiters.TryGetValue(transferId, out var old))
@@ -962,29 +1147,73 @@ public sealed class FileTransferService
         return tcs;
     }
 
+    private TaskCompletionSource<string?> CreateCompleteAckWaiter(Guid transferId)
+    {
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_completeAckWaiters.TryGetValue(transferId, out var old))
+                old.TrySetCanceled();
+            _completeAckWaiters[transferId] = tcs;
+        }
+
+        return tcs;
+    }
+
     private void ClearAcceptWaiter(Guid transferId)
     {
         lock (_gate) _acceptWaiters.Remove(transferId);
     }
 
-    private void CompleteAcceptWaiter(Guid transferId, string? abortReason)
+    private void ClearCompleteAckWaiter(Guid transferId)
     {
-        TaskCompletionSource<string?>? tcs;
+        lock (_gate) _completeAckWaiters.Remove(transferId);
+    }
+
+    private void CompleteAcceptWaiter(Guid transferId, string? abortReason, long resumeOffset = 0)
+    {
+        TaskCompletionSource<(string? Abort, long ResumeOffset)>? tcs;
         lock (_gate)
         {
             if (!_acceptWaiters.Remove(transferId, out tcs))
                 return;
         }
 
+        tcs.TrySetResult((abortReason, resumeOffset));
+    }
+
+    private void CompleteAckWaiter(Guid transferId, string? abortReason)
+    {
+        TaskCompletionSource<string?>? tcs;
+        lock (_gate)
+        {
+            if (!_completeAckWaiters.Remove(transferId, out tcs))
+                return;
+        }
+
         tcs.TrySetResult(abortReason);
     }
 
-    private static async Task WaitPeerAcceptAsync(TaskCompletionSource<string?> waiter, CancellationToken ct)
+    private static async Task<long> WaitPeerAcceptAsync(
+        TaskCompletionSource<(string? Abort, long ResumeOffset)> waiter, CancellationToken ct)
     {
         var completed = await Task.WhenAny(waiter.Task, Task.Delay(TimeSpan.FromSeconds(45), ct))
             .ConfigureAwait(false);
         if (completed != waiter.Task)
             throw new IOException("对端未接受传输（超时）。目标文件可能正被占用或无法写入。");
+
+        var (abortReason, resumeOffset) = await waiter.Task.ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(abortReason))
+            throw new IOException(abortReason);
+        return resumeOffset;
+    }
+
+    private static async Task WaitCompleteAckAsync(TaskCompletionSource<string?> waiter, CancellationToken ct)
+    {
+        var completed = await Task.WhenAny(waiter.Task, Task.Delay(TimeSpan.FromSeconds(90), ct))
+            .ConfigureAwait(false);
+        if (completed != waiter.Task)
+            throw new IOException("对端未确认落盘完成");
 
         var abortReason = await waiter.Task.ConfigureAwait(false);
         if (!string.IsNullOrEmpty(abortReason))
@@ -995,7 +1224,33 @@ public sealed class FileTransferService
     {
         var ctrl = MessageCodec.DecodeJson<FileControlPayload>(payload);
         if (ctrl == null) return;
-        CompleteAcceptWaiter(ctrl.TransferId, abortReason: null);
+        CompleteAcceptWaiter(ctrl.TransferId, abortReason: null, ctrl.ResumeOffset);
+    }
+
+    private void HandleFileProgressAck(byte[] payload)
+    {
+        var ctrl = MessageCodec.DecodeJson<FileControlPayload>(payload);
+        if (ctrl == null) return;
+        TransferItem? item = null;
+        lock (_gate)
+        {
+            foreach (var kv in _activeSends)
+            {
+                if (kv.Value.TransferId != ctrl.TransferId) continue;
+                item = Items.FirstOrDefault(i => i.Id == kv.Key);
+                break;
+            }
+        }
+
+        if (item != null && ctrl.BytesWritten >= 0)
+            item.BytesTransferred = Math.Min(item.TotalBytes, ctrl.BytesWritten);
+    }
+
+    private void HandleFileCompleteAck(byte[] payload)
+    {
+        var ctrl = MessageCodec.DecodeJson<FileControlPayload>(payload);
+        if (ctrl == null) return;
+        CompleteAckWaiter(ctrl.TransferId, abortReason: null);
     }
 
     private CancellationToken GetItemAbortToken(TransferItem item)
@@ -1071,6 +1326,10 @@ public sealed class FileTransferService
             try { state.Stream.Dispose(); } catch { /* ignore */ }
             try
             {
+                if (File.Exists(state.PartPath))
+                    File.Delete(state.PartPath);
+                if (File.Exists(state.SidecarPath))
+                    File.Delete(state.SidecarPath);
                 if (File.Exists(state.DestPath))
                     File.Delete(state.DestPath);
             }
@@ -1141,6 +1400,12 @@ public sealed class FileTransferService
                 break;
             case MessageType.FileAccept:
                 HandleFileAccept(msg.Payload);
+                break;
+            case MessageType.FileProgressAck:
+                HandleFileProgressAck(msg.Payload);
+                break;
+            case MessageType.FileCompleteAck:
+                HandleFileCompleteAck(msg.Payload);
                 break;
             case MessageType.FileChunk:
                 EnqueueChunkWrite(msg.Payload);
@@ -1570,6 +1835,8 @@ public sealed class FileTransferService
 
         NotifyStatus($"向 {peer} 发送{summary} {sendBlob.Length / 1024.0:0.#} KB");
 
+        using var inlineScope = BulkSendScope.Enter(BulkSendClass.Interactive);
+        Interlocked.Increment(ref _interactiveSends);
         try
         {
             for (long offset = 0; offset < sendBlob.Length; offset += ChunkSize)
@@ -1600,6 +1867,10 @@ public sealed class FileTransferService
         catch (Exception ex)
         {
             NotifyStatus("剪贴板发送失败: " + ex.Message);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _interactiveSends);
         }
     }
 
@@ -1802,10 +2073,47 @@ public sealed class FileTransferService
                 AddItem(item);
         }
 
+        var partPath = dest + ".flypart";
+        var sidecarPath = partPath + ".json";
+        long resumeOffset = 0;
+        var resume = offer.Resume && !string.IsNullOrWhiteSpace(offer.TransferKey);
+        if (resume)
+        {
+            try
+            {
+                if (File.Exists(dest) && offer.TotalBytes >= 0
+                    && new FileInfo(dest).Length == offer.TotalBytes)
+                {
+                    var skip = MessageCodec.JsonBytes(new FileControlPayload
+                    {
+                        TransferId = offer.TransferId,
+                        ResumeOffset = offer.TotalBytes
+                    });
+                    await _connections.SendToAsync(peer, MessageType.FileAccept, skip).ConfigureAwait(false);
+                    var done = MessageCodec.JsonBytes(new FileControlPayload { TransferId = offer.TransferId });
+                    await _connections.SendToAsync(peer, MessageType.FileCompleteAck, done).ConfigureAwait(false);
+                    if (!isFolderBatch && !isDirMarker)
+                    {
+                        item.BytesTransferred = offer.TotalBytes;
+                        item.State = TransferState.Completed;
+                    }
+
+                    return;
+                }
+
+                resumeOffset = TryReadResumeOffset(partPath, sidecarPath, offer);
+            }
+            catch
+            {
+                resumeOffset = 0;
+            }
+        }
+
         FileStream fs;
         try
         {
-            fs = OpenReceiveWriteStream(dest);
+            fs = OpenReceiveWriteStream(partPath, resumeOffset);
+            WriteSidecar(sidecarPath, offer, peer, dest, resumeOffset);
         }
         catch (Exception ex)
         {
@@ -1834,7 +2142,10 @@ public sealed class FileTransferService
         lock (_gate)
         {
             _receiving[offer.TransferId] = new ReceiveState(
-                offer.TransferId, item, fs, offer.Sequence, offer.DirectToPath, dest, isFolderBatch);
+                offer.TransferId, item, fs, offer.Sequence, offer.DirectToPath, dest, isFolderBatch,
+                partPath, sidecarPath, peer, offer.TotalBytes, offer.TransferKey ?? "", offer.SourceWriteUtc);
+            if (resumeOffset > 0)
+                item.BytesTransferred = resumeOffset;
             if (!_batches.TryGetValue(offer.Sequence, out var batch))
             {
                 batch = new BatchReceive(offer.Sequence, Math.Max(1, offer.FileCount));
@@ -1848,7 +2159,11 @@ public sealed class FileTransferService
 
         try
         {
-            var accept = MessageCodec.JsonBytes(new FileControlPayload { TransferId = offer.TransferId });
+            var accept = MessageCodec.JsonBytes(new FileControlPayload
+            {
+                TransferId = offer.TransferId,
+                ResumeOffset = resumeOffset
+            });
             await _connections.SendToAsync(peer, MessageType.FileAccept, accept).ConfigureAwait(false);
         }
         catch { /* ignore */ }
@@ -1861,10 +2176,27 @@ public sealed class FileTransferService
     }
 
     /// <summary>打开接收落盘流；同名占用时给出可读错误，避免列表卡在 0%。</summary>
-    private static FileStream OpenReceiveWriteStream(string dest)
+    private static FileStream OpenReceiveWriteStream(string dest, long resumeOffset = 0)
     {
         try
         {
+            if (resumeOffset > 0 && File.Exists(dest))
+            {
+                var fs = new FileStream(dest, FileMode.Open, FileAccess.Write, FileShare.Read,
+                    ChunkSize, useAsync: true);
+                if (fs.Length < resumeOffset)
+                {
+                    fs.Dispose();
+                    resumeOffset = 0;
+                }
+                else
+                {
+                    fs.SetLength(resumeOffset);
+                    fs.Position = resumeOffset;
+                    return fs;
+                }
+            }
+
             return new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.Read,
                 ChunkSize, useAsync: true);
         }
@@ -1872,6 +2204,44 @@ public sealed class FileTransferService
         {
             throw new IOException(FormatReceiveWriteError(dest, ex), ex);
         }
+    }
+
+    private static long TryReadResumeOffset(string partPath, string sidecarPath, FileOfferPayload offer)
+    {
+        if (!File.Exists(partPath) || !File.Exists(sidecarPath)) return 0;
+        try
+        {
+            var meta = JsonSerializer.Deserialize<FlyPartMeta>(File.ReadAllText(sidecarPath));
+            if (meta == null) return 0;
+            if (!string.Equals(meta.TransferKey, offer.TransferKey, StringComparison.Ordinal)) return 0;
+            if (meta.TotalBytes != offer.TotalBytes || meta.SourceWriteUtc != offer.SourceWriteUtc) return 0;
+            var len = new FileInfo(partPath).Length;
+            if (len < 0 || len > offer.TotalBytes) return 0;
+            return len;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static void WriteSidecar(string sidecarPath, FileOfferPayload offer, string peer, string dest, long written)
+    {
+        try
+        {
+            var meta = new FlyPartMeta
+            {
+                TransferKey = offer.TransferKey ?? "",
+                SourceMachine = peer,
+                DestPath = dest,
+                TotalBytes = offer.TotalBytes,
+                SourceWriteUtc = offer.SourceWriteUtc,
+                BytesWritten = written,
+                UpdatedUtc = DateTime.UtcNow.Ticks
+            };
+            File.WriteAllText(sidecarPath, JsonSerializer.Serialize(meta));
+        }
+        catch { /* 旁路失败不阻断接收 */ }
     }
 
     private static string FormatReceiveWriteError(string dest, Exception ex)
@@ -2011,39 +2381,134 @@ public sealed class FileTransferService
         var dataLen = payload.Length - 24;
         var data = new byte[dataLen];
         Buffer.BlockCopy(payload, 24, data, 0, dataLen);
-        _chunkDiskChannel.Writer.TryWrite(new ChunkDiskJob.Write(id, offset, data));
+        EnqueueDisk(new ChunkDiskJob.Write(id, offset, data));
     }
 
     private void EnqueueFileComplete(byte[] payload)
-        => _chunkDiskChannel.Writer.TryWrite(new ChunkDiskJob.Complete(payload));
+        => EnqueueDisk(new ChunkDiskJob.Complete(payload));
 
     private void EnqueueFileAbort(byte[] payload)
-        => _chunkDiskChannel.Writer.TryWrite(new ChunkDiskJob.Abort(payload));
+        => EnqueueDisk(new ChunkDiskJob.Abort(payload));
+
+    private void EnqueueDisk(ChunkDiskJob job)
+    {
+        while (!_chunkDiskChannel.Writer.TryWrite(job))
+        {
+            if (!_chunkDiskChannel.Writer.WaitToWriteAsync().AsTask().GetAwaiter().GetResult())
+                return;
+        }
+    }
 
     private async Task ChunkDiskLoopAsync()
     {
-        try
+        while (true)
         {
-            await foreach (var job in _chunkDiskChannel.Reader.ReadAllAsync().ConfigureAwait(false))
+            try
             {
-                switch (job)
+                await foreach (var job in _chunkDiskChannel.Reader.ReadAllAsync().ConfigureAwait(false))
                 {
-                    case ChunkDiskJob.Write w:
-                        WriteChunkToDisk(w.Id, w.Offset, w.Data);
-                        break;
-                    case ChunkDiskJob.Complete c:
-                        await HandleCompleteAsync(c.Payload).ConfigureAwait(false);
-                        break;
-                    case ChunkDiskJob.Abort a:
-                        HandleAbort(a.Payload);
-                        break;
+                    switch (job)
+                    {
+                        case ChunkDiskJob.Write w:
+                            WriteChunkToDisk(w.Id, w.Offset, w.Data);
+                            break;
+                        case ChunkDiskJob.Complete c:
+                            await HandleCompleteAsync(c.Payload).ConfigureAwait(false);
+                            break;
+                        case ChunkDiskJob.Abort a:
+                            HandleAbort(a.Payload);
+                            break;
+                    }
                 }
+
+                return;
+            }
+            catch (Exception ex)
+            {
+                NotifyStatus("落盘循环异常，已重新拉起: " + ex.Message);
+                FailAllReceives("落盘失败");
+                try { await Task.Delay(200).ConfigureAwait(false); } catch { /* ignore */ }
             }
         }
-        catch
+    }
+
+    private async Task ReceiveWatchdogAsync()
+    {
+        while (true)
         {
-            // 进程退出时忽略
+            try
+            {
+                await Task.Delay(5000).ConfigureAwait(false);
+                List<ReceiveState> stale = [];
+                lock (_gate)
+                {
+                    foreach (var state in _receiving.Values)
+                    {
+                        if ((DateTime.UtcNow - state.LastChunkUtc).TotalSeconds
+                            >= FileTransferLimits.ReceiveIdleSeconds)
+                            stale.Add(state);
+                    }
+                }
+
+                foreach (var state in stale)
+                    FailReceiveInProgress(state.TransferId, state, "接收超时");
+            }
+            catch
+            {
+                // 继续巡检
+            }
         }
+    }
+
+    private void OnPeerLinkChanged(string peer, bool outbound, bool inbound)
+    {
+        if (_connections.IsFileChannelAlive(peer))
+            return;
+        FailPeerTransfers(peer, "文件通道已断开");
+    }
+
+    private void FailPeerTransfers(string peer, string reason)
+    {
+        List<ReceiveState> receives;
+        List<Guid> sendIds;
+        lock (_gate)
+        {
+            receives = _receiving.Values
+                .Where(r => string.Equals(r.PeerName, peer, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(r.Item.PeerName, peer, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            sendIds = _activeSends
+                .Where(kv => string.Equals(kv.Value.Peer, peer, StringComparison.OrdinalIgnoreCase))
+                .Select(kv => kv.Key)
+                .ToList();
+        }
+
+        foreach (var state in receives)
+            FailReceiveInProgress(state.TransferId, state, reason);
+
+        foreach (var id in sendIds)
+        {
+            TransferItem? item = null;
+            UiMarshal.Send(() => item = Items.FirstOrDefault(i => i.Id == id));
+            if (item != null && item.State is TransferState.Queued or TransferState.Transferring)
+            {
+                item.State = TransferState.Failed;
+                item.Status = reason;
+            }
+
+            if (_itemAbort.TryGetValue(id, out var cts))
+            {
+                try { cts.Cancel(); } catch { /* ignore */ }
+            }
+        }
+    }
+
+    private void FailAllReceives(string reason)
+    {
+        List<ReceiveState> receives;
+        lock (_gate) receives = _receiving.Values.ToList();
+        foreach (var state in receives)
+            FailReceiveInProgress(state.TransferId, state, reason);
     }
 
     private void WriteChunkToDisk(Guid id, long offset, byte[] data)
@@ -2054,14 +2519,43 @@ public sealed class FileTransferService
 
         try
         {
-            state.Stream.Position = offset;
-            state.Stream.Write(data, 0, data.Length);
-            var transferred = Math.Max(state.Item.BytesTransferred, offset + data.Length);
+            if (offset == state.Stream.Length)
+            {
+                state.Stream.Write(data, 0, data.Length);
+            }
+            else
+            {
+                state.Stream.Position = offset;
+                state.Stream.Write(data, 0, data.Length);
+            }
+
+            state.LastChunkUtc = DateTime.UtcNow;
+            var transferred = state.Stream.Length;
             if ((DateTime.UtcNow - state.LastUiUtc).TotalMilliseconds >= 80
-                || transferred >= state.Item.TotalBytes)
+                || transferred >= state.TotalBytes)
             {
                 state.Item.BytesTransferred = transferred;
                 state.LastUiUtc = DateTime.UtcNow;
+            }
+
+            if ((DateTime.UtcNow - state.LastAckUtc).TotalSeconds >= 1
+                || transferred - state.LastAckBytes >= 2L * 1024 * 1024
+                || transferred >= state.TotalBytes)
+            {
+                state.LastAckUtc = DateTime.UtcNow;
+                state.LastAckBytes = transferred;
+                WriteSidecar(state.SidecarPath, new FileOfferPayload
+                {
+                    TransferKey = state.TransferKey,
+                    TotalBytes = state.TotalBytes,
+                    SourceWriteUtc = state.SourceWriteUtc
+                }, state.PeerName, state.DestPath, transferred);
+                var ack = MessageCodec.JsonBytes(new FileControlPayload
+                {
+                    TransferId = id,
+                    BytesWritten = transferred
+                });
+                _ = _connections.SendToAsync(state.PeerName, MessageType.FileProgressAck, ack);
             }
         }
         catch (Exception ex)
@@ -2113,7 +2607,24 @@ public sealed class FileTransferService
         try
         {
             await state.Stream.FlushAsync().ConfigureAwait(false);
+            var written = state.Stream.Length;
             await state.Stream.DisposeAsync().ConfigureAwait(false);
+            if (state.TotalBytes >= 0 && written != state.TotalBytes)
+                throw new IOException($"文件不完整（已落盘 {written} / {state.TotalBytes}）");
+
+            if (!string.Equals(state.PartPath, state.DestPath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (File.Exists(state.DestPath))
+                    File.Delete(state.DestPath);
+                File.Move(state.PartPath, state.DestPath);
+                try { if (File.Exists(state.SidecarPath)) File.Delete(state.SidecarPath); } catch { /* ignore */ }
+            }
+
+            var completeAck = MessageCodec.JsonBytes(new FileControlPayload { TransferId = ctrl.TransferId });
+            if (!string.IsNullOrWhiteSpace(state.PeerName))
+                await _connections.SendToAsync(state.PeerName, MessageType.FileCompleteAck, completeAck)
+                    .ConfigureAwait(false);
+
             state.Item.BytesTransferred = state.Item.TotalBytes;
 
             if (state.IsFolderBatch)
@@ -2231,6 +2742,7 @@ public sealed class FileTransferService
         var reason = string.IsNullOrWhiteSpace(ctrl.Reason) ? "对端中止" : ctrl.Reason.Trim();
         // 发送端若还在等 Accept，先唤醒并带上失败原因
         CompleteAcceptWaiter(ctrl.TransferId, reason);
+        CompleteAckWaiter(ctrl.TransferId, reason);
 
         // 对端中止时，若本机正在发送同一 TransferId，取消发送循环并标失败
         List<(Guid ItemId, CancellationTokenSource Cts)> cancelSends = [];
@@ -2269,7 +2781,13 @@ public sealed class FileTransferService
         }
 
         try { state.Stream.Dispose(); } catch { /* ignore */ }
-        try { if (File.Exists(state.DestPath)) File.Delete(state.DestPath); } catch { /* ignore */ }
+        try
+        {
+            if (File.Exists(state.PartPath)) File.Delete(state.PartPath);
+            if (File.Exists(state.SidecarPath)) File.Delete(state.SidecarPath);
+            if (File.Exists(state.DestPath)) File.Delete(state.DestPath);
+        }
+        catch { /* ignore */ }
         // 本地已点删除移出列表时不再改状态
         if (Items.Contains(state.Item))
         {
@@ -2849,6 +3367,10 @@ public sealed class FileTransferService
             try { state.Stream.Dispose(); } catch { /* ignore */ }
             try
             {
+                if (File.Exists(state.PartPath))
+                    File.Delete(state.PartPath);
+                if (File.Exists(state.SidecarPath))
+                    File.Delete(state.SidecarPath);
                 if (File.Exists(state.DestPath))
                     File.Delete(state.DestPath);
             }
@@ -3248,7 +3770,7 @@ public sealed class FileTransferService
                         BatchCount = i.BatchCount,
                         CreatedAt = i.CreatedAt,
                         State = i.State is TransferState.Transferring or TransferState.Queued
-                            ? TransferState.Cancelled
+                            ? TransferState.Failed
                             : i.State
                     })
                     .ToList();
@@ -3338,7 +3860,13 @@ public sealed class FileTransferService
         long sequence,
         bool isDirect,
         string destPath,
-        bool isFolderBatch)
+        bool isFolderBatch,
+        string partPath,
+        string sidecarPath,
+        string peerName,
+        long totalBytes,
+        string transferKey,
+        long sourceWriteUtc)
     {
         public Guid TransferId { get; } = transferId;
         public TransferItem Item { get; } = item;
@@ -3347,7 +3875,47 @@ public sealed class FileTransferService
         public bool IsDirect { get; } = isDirect;
         public string DestPath { get; } = destPath;
         public bool IsFolderBatch { get; } = isFolderBatch;
+        public string PartPath { get; } = partPath;
+        public string SidecarPath { get; } = sidecarPath;
+        public string PeerName { get; } = peerName;
+        public long TotalBytes { get; } = totalBytes;
+        public string TransferKey { get; } = transferKey;
+        public long SourceWriteUtc { get; } = sourceWriteUtc;
         public DateTime LastUiUtc { get; set; } = DateTime.UtcNow;
+        public DateTime LastChunkUtc { get; set; } = DateTime.UtcNow;
+        public DateTime LastAckUtc { get; set; } = DateTime.MinValue;
+        public long LastAckBytes { get; set; }
+    }
+
+    private sealed class FlyPartMeta
+    {
+        public string TransferKey { get; set; } = "";
+        public string SourceMachine { get; set; } = "";
+        public string DestPath { get; set; } = "";
+        public long TotalBytes { get; set; }
+        public long SourceWriteUtc { get; set; }
+        public long BytesWritten { get; set; }
+        public long UpdatedUtc { get; set; }
+    }
+
+    private sealed class SendPlan(
+        string peer,
+        long sequence,
+        string? targetDirectory,
+        bool directToPath,
+        string? groupKey,
+        int groupIndex,
+        int groupCount,
+        List<DirectEntry> files)
+    {
+        public string Peer { get; } = peer;
+        public long Sequence { get; } = sequence;
+        public string? TargetDirectory { get; } = targetDirectory;
+        public bool DirectToPath { get; } = directToPath;
+        public string? GroupKey { get; } = groupKey;
+        public int GroupIndex { get; } = groupIndex;
+        public int GroupCount { get; } = groupCount;
+        public List<DirectEntry> Files { get; } = files;
     }
 
     private sealed class DirectEntry(string fullPath, string relativePath, long totalBytes)

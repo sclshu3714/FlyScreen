@@ -45,7 +45,7 @@ public sealed record SourceFieldSpec
     public int? Max { get; init; }
 }
 
-/// <summary>某一源类型的表单定义（对应 docs/video-wall-prototype.md §3.3 的字段矩阵）。</summary>
+/// <summary>某一源类型的表单定义。</summary>
 public sealed record SourceTypeSpec
 {
     public required VideoSourceKind Kind { get; init; }
@@ -60,7 +60,7 @@ public sealed record SourceTypeSpec
 
 /// <summary>
 /// 按源类型定义表单字段。字段矩阵的唯一实现位置：UI 只渲染，不再写分支判断。
-/// 对应文档 docs/video-wall-prototype.md §3.3。
+/// 按源类型给出字段。
 /// </summary>
 public static class SourceFormSchema
 {

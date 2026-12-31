@@ -14,6 +14,14 @@ public sealed class DeviceInventoryAddressTests
         IReadOnlyDictionary<string, string>? livePeers = null,
         string liveLocal = "",
         params string[] physical)
+        => Ctx(livePeers, liveLocal, heardWired: "", heardWireless: "", physical);
+
+    private static PeerPathContext Ctx(
+        IReadOnlyDictionary<string, string>? livePeers,
+        string liveLocal,
+        string heardWired,
+        string heardWireless,
+        params string[] physical)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var n in physical) set.Add(n);
@@ -23,7 +31,9 @@ public sealed class DeviceInventoryAddressTests
             VirtualOverlayPeers = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             LocallyHeardEpochs = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             LivePeerAddresses = livePeers ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
-            LiveLocalAddress = liveLocal
+            LiveLocalAddress = liveLocal,
+            HeardLocalWired = heardWired,
+            HeardLocalWireless = heardWireless
         };
     }
 
@@ -60,6 +70,51 @@ public sealed class DeviceInventoryAddressTests
 
         var self = rows.Single(r => r.IsLocalMachine);
         Assert.Equal("10.10.1.15:15155", self.Address);
+        Assert.Contains("10.10.1.15:15155", self.AddressDisplay);
+        Assert.DoesNotContain("199.199.199.101", self.AddressDisplay);
+    }
+
+    [Fact]
+    public void Local_machine_row_shows_live_lan_address_not_dash()
+    {
+        var wired = NicService.LocalMediumIpv4s().Wired;
+        if (string.IsNullOrWhiteSpace(wired))
+            return;
+
+        var ctx = Ctx(
+            livePeers: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["PC-A"] = "10.10.1.15"
+            },
+            liveLocal: wired,
+            physical: "PC-A");
+        var rows = Build([Peer("PC-A", "10.10.1.15")], ctx, "199.199.199.7");
+        var self = rows.Single(r => r.IsLocalMachine);
+        Assert.Contains(wired + ":15155", self.AddressDisplay);
+        Assert.DoesNotContain("—", self.ChannelRows.Select(r => r.AddressDisplay));
+        var peer = rows.Single(r => r.Name == "PC-A");
+        Assert.Equal(DeviceInventoryItem.KindLocal, peer.Kind);
+        Assert.DoesNotContain("来自远程", peer.StatusText);
+    }
+
+    [Fact]
+    public void Local_machine_display_uses_nic_that_received_discovery()
+    {
+        // 宣告值即便落到虚拟口，本机当前地址仍取发现收包口的单播 IP
+        var wired = NicService.ListUsableIpv4Nics()
+            .FirstOrDefault(n => NicService.MediumOfNic(n) == NicService.LocalMedium.Wired);
+        if (wired is null || string.IsNullOrWhiteSpace(wired.IPv4))
+            return;
+
+        var ctx = Ctx(livePeers: null, liveLocal: "", heardWired: wired.IPv4, heardWireless: "");
+        var rows = Build([Peer("PC-A", "10.10.1.37")], ctx, "199.199.199.7");
+        var self = rows.Single(r => r.IsLocalMachine);
+        Assert.Equal(wired.IPv4 + ":15155", self.Address);
+        Assert.Contains(wired.IPv4 + ":15155", self.AddressDisplay);
+        Assert.DoesNotContain("199.199.199.7", self.AddressDisplay);
+        var wiredRow = self.ChannelRows.FirstOrDefault(r =>
+            r.AddressDisplay.Contains(wired.IPv4, StringComparison.Ordinal));
+        Assert.NotNull(wiredRow);
     }
 
     [Fact]

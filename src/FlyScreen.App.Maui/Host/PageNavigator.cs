@@ -101,17 +101,17 @@ internal sealed class PageNavigator
         _owner.PageOptions.RefreshIdleActivePicker(s.IdleActiveSeconds);
         _owner.PageOptions.RelativeMouseCheck.IsChecked = s.MoveMouseRelatively;
         _owner.PageOptions.BlockCornersCheck.IsChecked = s.BlockMouseAtCorners;
-        _owner.PageOptions.HotkeySettingsEntry.Text = s.HotkeySettings;
-        _owner.PageOptions.HotkeyReconnectEntry.Text = s.HotkeyReconnect;
-        _owner.PageOptions.HotkeyExitEntry.Text = s.HotkeyExit;
-        _owner.PageOptions.HotkeyLockEntry.Text = s.HotkeyLock;
-        _owner.PageOptions.HotF.IsChecked = s.SwitchHotkeyMode == 0;
-        _owner.PageOptions.HotNum.IsChecked = s.SwitchHotkeyMode == 1;
-        _owner.PageOptions.HotOff.IsChecked = s.SwitchHotkeyMode == 2;
-        _owner.PageOptions.BindThemePicker(s.UiTheme);
+        _owner.PageSettings.HotkeySettingsEntry.Text = s.HotkeySettings;
+        _owner.PageSettings.HotkeyReconnectEntry.Text = s.HotkeyReconnect;
+        _owner.PageSettings.HotkeyExitEntry.Text = s.HotkeyExit;
+        _owner.PageSettings.HotkeyLockEntry.Text = s.HotkeyLock;
+        _owner.PageSettings.HotF.IsChecked = s.SwitchHotkeyMode == 0;
+        _owner.PageSettings.HotNum.IsChecked = s.SwitchHotkeyMode == 1;
+        _owner.PageSettings.HotOff.IsChecked = s.SwitchHotkeyMode == 2;
+        _owner.PageSettings.BindThemePicker(s.UiTheme);
 
-        _owner.PageOptions.LanguagePicker.ItemsSource = Loc.Languages.ToList();
-        _owner.PageOptions.LanguagePicker.SelectedItem = Loc.Languages.FirstOrDefault(l =>
+        _owner.PageSettings.LanguagePicker.ItemsSource = Loc.Languages.ToList();
+        _owner.PageSettings.LanguagePicker.SelectedItem = Loc.Languages.FirstOrDefault(l =>
             string.Equals(l.Code, s.UiLanguage, StringComparison.OrdinalIgnoreCase)) ?? Loc.Languages[0];
 
         if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
@@ -205,24 +205,28 @@ internal sealed class PageNavigator
         _owner.PageTransfer.WireA11yInjectUi();
         _owner.PageTransfer.SyncA11yInjectCheck();
 
-        _owner.PageOptions.HotTitleText.Text = Loc.T("Hot.Title");
-        _owner.PageOptions.HotSwitchText.Text = Loc.T("Hot.Switch");
-        MauiRadioTheme.SetContent(_owner.PageOptions.HotF, Loc.T("Hot.F14"));
-        MauiRadioTheme.SetContent(_owner.PageOptions.HotNum, Loc.T("Hot.Num"));
-        MauiRadioTheme.SetContent(_owner.PageOptions.HotOff, Loc.T("Hot.Off"));
-        _owner.PageOptions.HotSettingsLabel.Text = Loc.T("Hot.Settings");
-        _owner.PageOptions.HotReconnectLabel.Text = Loc.T("Hot.Reconnect");
-        _owner.PageOptions.HotExitLabel.Text = Loc.T("Hot.Exit");
-        _owner.PageOptions.HotLockLabel.Text = Loc.T("Hot.Lock");
+        _owner.PageSettings.BasicTitleText.Text = Loc.T("Basic.Title");
+        _owner.PageSettings.EnableIpv6Label.Text = Loc.T("Basic.EnableIpv6");
+        _owner.PageSettings.EnableIpv6TipText.Text = Loc.T("Basic.EnableIpv6Tip");
 
-        _owner.PageOptions.SysTitleText.Text = Loc.T("Sys.Title");
-        _owner.PageOptions.SysStyleLabel.Text = Loc.T("Sys.Style");
-        _owner.PageOptions.SysLangLabel.Text = Loc.T("Sys.Language");
-        if (_owner.PageOptions.SysWallpaperLabel != null) _owner.PageOptions.SysWallpaperLabel.Text = Loc.T("Sys.Wallpaper");
-        if (_owner.PageOptions.WallpaperPickBtn != null) _owner.PageOptions.WallpaperPickBtn.Text = Loc.T("Sys.WallpaperPick");
-        if (_owner.PageOptions.WallpaperClearBtn != null) _owner.PageOptions.WallpaperClearBtn.Text = Loc.T("Sys.WallpaperClear");
-        _owner.PageOptions.RefreshThemePickerLabels();
-        _owner.PageOptions.RefreshWallpaperUi();
+        _owner.PageSettings.HotTitleText.Text = Loc.T("Hot.Title");
+        _owner.PageSettings.HotSwitchText.Text = Loc.T("Hot.Switch");
+        MauiRadioTheme.SetContent(_owner.PageSettings.HotF, Loc.T("Hot.F14"));
+        MauiRadioTheme.SetContent(_owner.PageSettings.HotNum, Loc.T("Hot.Num"));
+        MauiRadioTheme.SetContent(_owner.PageSettings.HotOff, Loc.T("Hot.Off"));
+        _owner.PageSettings.HotSettingsLabel.Text = Loc.T("Hot.Settings");
+        _owner.PageSettings.HotReconnectLabel.Text = Loc.T("Hot.Reconnect");
+        _owner.PageSettings.HotExitLabel.Text = Loc.T("Hot.Exit");
+        _owner.PageSettings.HotLockLabel.Text = Loc.T("Hot.Lock");
+
+        _owner.PageSettings.SysTitleText.Text = Loc.T("Sys.Title");
+        _owner.PageSettings.SysStyleLabel.Text = Loc.T("Sys.Style");
+        _owner.PageSettings.SysLangLabel.Text = Loc.T("Sys.Language");
+        if (_owner.PageSettings.SysWallpaperLabel != null) _owner.PageSettings.SysWallpaperLabel.Text = Loc.T("Sys.Wallpaper");
+        if (_owner.PageSettings.WallpaperPickBtn != null) _owner.PageSettings.WallpaperPickBtn.Text = Loc.T("Sys.WallpaperPick");
+        if (_owner.PageSettings.WallpaperClearBtn != null) _owner.PageSettings.WallpaperClearBtn.Text = Loc.T("Sys.WallpaperClear");
+        _owner.PageSettings.RefreshThemePickerLabels();
+        _owner.PageSettings.RefreshWallpaperUi();
 
         if (_owner.PageNetwork.NicHintText != null) _owner.PageNetwork.NicHintText.Text = Loc.T("Net.NicHint");
         // 连接配置页内文案由页视图模型负责（View 只绑定）
@@ -269,12 +273,12 @@ internal sealed class PageNavigator
 
     internal string ReadSelectedLanguage()
     {
-        if (_owner.PageOptions.LanguagePicker.SelectedItem is LanguageOption opt)
+        if (_owner.PageSettings.LanguagePicker.SelectedItem is LanguageOption opt)
             return opt.Code;
-        if (_owner.PageOptions.LanguagePicker.ItemsSource is System.Collections.IList list
-            && _owner.PageOptions.LanguagePicker.SelectedIndex >= 0
-            && _owner.PageOptions.LanguagePicker.SelectedIndex < list.Count
-            && list[_owner.PageOptions.LanguagePicker.SelectedIndex] is LanguageOption byIndex)
+        if (_owner.PageSettings.LanguagePicker.ItemsSource is System.Collections.IList list
+            && _owner.PageSettings.LanguagePicker.SelectedIndex >= 0
+            && _owner.PageSettings.LanguagePicker.SelectedIndex < list.Count
+            && list[_owner.PageSettings.LanguagePicker.SelectedIndex] is LanguageOption byIndex)
             return byIndex.Code;
         return string.IsNullOrWhiteSpace(_owner._host.Settings.UiLanguage)
             ? Loc.DefaultCulture
@@ -387,7 +391,8 @@ internal sealed class PageNavigator
         if (string.IsNullOrEmpty(q)) return;
         if (q.Contains("传输") || q.Contains("文件") || q.Contains("共享")) ShowPage(3);
         else if (q.Contains("网络") || q.Contains("发现") || q.Contains("网卡") || q.Contains("端口")) ShowPage(2);
-        else if (q.Contains("高级") || q.Contains("热键") || q.Contains("选项") || q.Contains("主题")) ShowSettingsPage("advanced");
+        else if (q.Contains("快捷") || q.Contains("热键") || q.Contains("主题") || q.Contains("IPv6") || q.Contains("ipv6") || q.Contains("语言") || q.Contains("背景")) ShowSettingsPage("settings");
+        else if (q.Contains("高级") || q.Contains("选项")) ShowSettingsPage("advanced");
         else if (q.Contains("密钥") || q.Contains("安全")) ShowSettingsPage("secure");
         else if (q.Contains("程序") || q.Contains("脚本") || q.Contains("python")) ShowPage(8);
         else if (q.Contains("工具") || q.Contains("共享设备") || q.Contains("摄像头") || q.Contains("麦克风") || q.Contains("扬声器")) ShowPage(9);
@@ -408,7 +413,7 @@ internal sealed class PageNavigator
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
-        // 高级、安全已并入设置页（设置 > 高级 > 安全），侧栏只留「设置」，放在帮助上方
+        // 设置 / 高级 / 安全已并入设置页，侧栏只留「设置」，放在帮助上方
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Settings", Loc.T("Nav.Settings"), Symbol.Settings, footer: true));
         // 日志、关于已并入帮助页（帮助 > 日志 > 关于），侧栏不再单列
         _owner.ShellNav.Items.Add(FlyScreen.Ui.Navigation.GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));
@@ -422,18 +427,18 @@ internal sealed class PageNavigator
         // 侧栏「帮助」总是先回到帮助文本子页
         if (string.Equals(e.Entry.Key, "Help", StringComparison.Ordinal))
             _owner._helpSubPage = "help";
-        // 侧栏「设置」默认进高级子页
+        // 侧栏「设置」默认进设置子页
         if (string.Equals(e.Entry.Key, "Settings", StringComparison.Ordinal))
-            _owner._settingsSubPage = "advanced";
+            _owner._settingsSubPage = "settings";
         var index = Array.IndexOf(NavOrder, e.Entry.Key);
         if (index >= 0)
             ShowPage(index);
     }
 
-    /// <summary>打开设置页并切到指定子页（advanced | secure）。</summary>
+    /// <summary>打开设置页并切到指定子页（settings | advanced | secure）。</summary>
     internal void ShowSettingsPage(string subPage)
     {
-        _owner._settingsSubPage = subPage is "secure" ? "secure" : "advanced";
+        _owner._settingsSubPage = subPage is "secure" or "advanced" ? subPage : "settings";
         ShowPage(10);
     }
 
@@ -453,7 +458,7 @@ internal sealed class PageNavigator
             case "network": ShowPage(2); break;
             case "share": ShowPage(3); break;
             case "security": ShowSettingsPage("secure"); break;
-            case "settings": ShowSettingsPage(_owner._settingsSubPage); break;
+            case "settings": ShowSettingsPage("settings"); break;
             case "about": ShowHelpPage("about"); break;
             case "help": ShowHelpPage("help"); break;
             case "log": ShowHelpPage("log"); break;

@@ -25,9 +25,11 @@ public static class NicService
     [
         "VirtualBox", "VMware", "Hyper-V", "HyperV", "WSL", "Docker", "vEthernet",
         "Bluetooth", "Teredo", "ISATAP", "NPCAP", "Npcap", "TAP-Windows", "TAP Adapter",
-        "TUN", "WireGuard", "OpenVPN", "Hamachi", "Tailscale", "ZeroTier", "Cisco AnyConnect",
+        "WireGuard", "OpenVPN", "Hamachi", "Tailscale", "ZeroTier", "Cisco AnyConnect",
         "Fortinet", "Check Point", "VPN", "Pseudo", "Hosted Network", "Wi-Fi Direct",
         "Microsoft Wi-Fi Direct", "Kernel Debug", "Loopback", "Virtual Adapter",
+        // 「Virtual Network Adapter」不含连续的 “Virtual Adapter”，以太网类型虚拟口曾被当成有线本地
+        "Virtual Network Adapter", "Virtual Network", "虚拟网络适配器", "虚拟网络",
         // 企业/蒲公英等 VPN：名称不一定含 “VPN” 字样
         "Oray", "OrayBox", "iNode", "SoftEther", "Sangfor", "EasyConnect", "SSLVPN",
         "OpenVPN Connect", "DCO Adapter"
@@ -72,14 +74,23 @@ public static class NicService
 
     /// <summary>仅保留可通信的物理/无线网卡地址，去掉 APIPA、虚拟网卡等。</summary>
     public static IReadOnlyList<NicInfo> ListUsableIpv4Nics()
-    {
-        var usable = EnumerateIpv4Nics(usableOnly: true);
-        if (usable.Count > 0) return usable;
-        // 过滤后为空时回退：仍去掉环回与 APIPA，避免下拉没有选项
-        return EnumerateIpv4Nics(usableOnly: false)
-            .Where(n => n.IsUp && !IsApipa(n.IPv4))
+        => ListPathIpv4Nics().Where(IsLanIdentityNic).ToList();
+
+    /// <summary>
+    /// 本机当前能走局域网路径的单播 IPv4。含被名字误判的口，不含 overlay / 蜂窝 / APIPA。
+    /// 设备管理用它认 TCP 实测地址和同网段对端，避免可用口枚举漏掉真实局域网卡后本机显示「—」。
+    /// </summary>
+    public static IReadOnlyList<NicInfo> ListPathIpv4Nics()
+        => EnumerateIpv4Nics(usableOnly: false)
+            .Where(n => n.IsUp
+                        && !string.IsNullOrWhiteSpace(n.IPv4)
+                        && n.IPv4 != "0.0.0.0"
+                        && IPAddress.TryParse(n.IPv4, out var addr)
+                        && IsUsableUnicast(addr)
+                        && !IsCellularAdapter(n)
+                        && !IsTailscaleCgNat(n.IPv4)
+                        && !IsOverlayNicInfo(n))
             .ToList();
-    }
 
     /// <summary>
     /// 发现宣告用网卡列表：物理口；<paramref name="includeOverlay"/> 时含 Tailscale/WireGuard 等（含 Tunnel）。
@@ -103,8 +114,9 @@ public static class NicService
             if (nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel
                 && !IsOverlayAdapter(nic))
                 continue;
-            // Oray/企业 VPN 等虚拟口不参与逐口宣告（否则本机地址会被刷成 172.x）
-            if (IsVirtualAdapter(nic) && !IsOverlayAdapter(nic))
+            // Oray/企业 VPN 等虚拟口不参与逐口宣告（否则本机地址会被刷成 172.x）。
+            // Hyper-V 外部交换机上的 vEthernet 带着本机真实局域网地址，要参与宣告。
+            if (IsVirtualAdapter(nic) && !IsOverlayAdapter(nic) && !IsLanIdentityAdapter(nic))
                 continue;
 
             var props = nic.GetIPProperties();
@@ -142,6 +154,13 @@ public static class NicService
         var text = nic.Name + " " + nic.Description;
         foreach (var key in OverlayKeywords)
         {
+            if (string.Equals(key, "TUN", StringComparison.OrdinalIgnoreCase))
+            {
+                if (LooksLikeTunAdapter(text))
+                    return true;
+                continue;
+            }
+
             if (text.Contains(key, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
@@ -172,6 +191,13 @@ public static class NicService
         var text = nic.Name + " " + nic.Description;
         foreach (var key in OverlayKeywords)
         {
+            if (string.Equals(key, "TUN", StringComparison.OrdinalIgnoreCase))
+            {
+                if (LooksLikeTunAdapter(text))
+                    return true;
+                continue;
+            }
+
             if (text.Contains(key, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
@@ -251,7 +277,8 @@ public static class NicService
             {
                 if (nic.OperationalStatus != OperationalStatus.Up)
                     continue;
-                if (nic.NetworkInterfaceType is NetworkInterfaceType.Ppp or NetworkInterfaceType.Unknown)
+                // USB 网卡等可能报 Unknown，不能因此漏掉真实局域网口
+                if (nic.NetworkInterfaceType is NetworkInterfaceType.Ppp)
                     continue;
                 if (IsVirtualAdapter(nic))
                     continue;
@@ -342,19 +369,113 @@ public static class NicService
     }
     private static bool IsVirtualAdapter(NetworkInterface nic)
     {
-        var text = nic.Name + " " + nic.Description;
+        if (LooksLikeVirtualAdapter(nic.Name, nic.Description))
+            return true;
+        return nic.NetworkInterfaceType == NetworkInterfaceType.Ppp;
+    }
+
+    /// <summary>
+    /// 名称/描述像虚拟口。以太网类型的「Virtual Network Adapter」以前漏判，
+    /// 会被当成有线本地，同网 10.10.x 对端就会被标成远程。
+    /// </summary>
+    internal static bool LooksLikeVirtualAdapter(string? name, string? description)
+    {
+        var text = (name ?? "") + " " + (description ?? "");
         foreach (var key in VirtualKeywords)
         {
             if (text.Contains(key, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 
-        if (nic.NetworkInterfaceType == NetworkInterfaceType.Ppp)
+        return text.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("虚拟网络", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("虚拟网卡", StringComparison.OrdinalIgnoreCase)
+               || LooksLikeTunAdapter(text);
+    }
+
+    /// <summary>TUN 只按独立词匹配，避免误伤普通网卡描述。</summary>
+    private static bool LooksLikeTunAdapter(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        return text.Contains("TUN Adapter", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("TUN/TAP", StringComparison.OrdinalIgnoreCase)
+               || text.StartsWith("TUN", StringComparison.OrdinalIgnoreCase)
+               || text.Contains(" TUN", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("(TUN", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>把 IPv4 映射的 IPv6 还原成 IPv4；其它地址原样返回。</summary>
+    public static string NormalizeIpv4(string? ip)
+    {
+        ip = (ip ?? "").Trim();
+        if (ip.Length == 0) return "";
+        if (!IPAddress.TryParse(ip, out var addr)) return ip;
+        if (addr.IsIPv4MappedToIPv6) addr = addr.MapToIPv4();
+        return addr.ToString();
+    }
+
+    /// <summary>该 IPv4 是否落在本机某块 overlay 口上。</summary>
+    public static bool IsOverlayLocalIpv4(string? ip)
+    {
+        ip = NormalizeIpv4(ip);
+        if (ip.Length == 0) return false;
+        if (IsTailscaleCgNat(ip)) return true;
+        var nic = FindByIpv4(ip);
+        if (nic != null && IsOverlayNicInfo(nic))
             return true;
-        if (nic.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
-            && nic.NetworkInterfaceType != NetworkInterfaceType.Wireless80211
-            && nic.NetworkInterfaceType != NetworkInterfaceType.Ethernet)
-            return true;
+
+        // Tunnel 口不进 ListIpv4Nics，仍要认出蒲公英 / Tailscale 本机地址
+        foreach (var raw in GetAllNetworkInterfacesCached())
+        {
+            if (!IsOverlayAdapter(raw)) continue;
+            try
+            {
+                foreach (var uni in raw.GetIPProperties().UnicastAddresses)
+                {
+                    if (uni.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    if (string.Equals(NormalizeIpv4(uni.Address.ToString()), ip, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch
+            {
+                // 部分平台读不到 overlay 单播地址
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// TCP / 发现实际用到的本机单播 IPv4。overlay 口不算局域网通路。
+    /// </summary>
+    public static bool IsLanPathLocalIpv4(string? ip)
+    {
+        ip = NormalizeIpv4(ip);
+        if (ip.Length == 0 || ip == "0.0.0.0" || IsApipa(ip) || IsTailscaleCgNat(ip))
+            return false;
+        foreach (var nic in ListPathIpv4Nics())
+        {
+            if (string.Equals(nic.IPv4, ip, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>对端是否与该本机 IPv4 所在口同网段。</summary>
+    public static bool IsOnLocalNicSubnet(string? localIp, string? peerIp)
+    {
+        localIp = NormalizeIpv4(localIp);
+        peerIp = NormalizeIpv4(peerIp);
+        if (localIp.Length == 0 || peerIp.Length == 0) return false;
+        foreach (var nic in ListPathIpv4Nics())
+        {
+            if (!string.Equals(nic.IPv4, localIp, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (string.IsNullOrWhiteSpace(nic.SubnetMask)) return false;
+            return SameSubnet(nic.IPv4, nic.SubnetMask, peerIp);
+        }
 
         return false;
     }
@@ -438,8 +559,8 @@ public static class NicService
     }
 
     /// <summary>
-    /// 宣告用网卡：只取物理以太网 / Wi‑Fi（排除 vEthernet、WSL、Hyper‑V、各类 VPN 与 CG‑NAT）。
-    /// 多网卡、虚拟网卡是常态，宣告地址绝不能落到虚拟口上，否则对端永远连不回来。
+    /// 宣告用网卡：物理以太网 / Wi‑Fi，以及带默认网关的 Hyper-V 外部桥；排除 WSL、各类 VPN 与 CG‑NAT。
+    /// 多网卡、虚拟网卡是常态，宣告地址绝不能落到隔离虚拟口上，否则对端永远连不回来。
     /// </summary>
     public static NicInfo? PickAnnounceNic(IReadOnlyList<NicInfo>? all = null)
     {
@@ -447,7 +568,7 @@ public static class NicService
         if (all.Count == 0) all = ListIpv4Nics();
 
         var physical = all
-            .Where(n => !IsVirtualNicInfo(n) && !IsCellularAdapter(n) && !IsTailscaleCgNat(n.IPv4))
+            .Where(n => IsLanIdentityNic(n) && !IsCellularAdapter(n) && !IsTailscaleCgNat(n.IPv4))
             .ToList();
 
         return physical.FirstOrDefault(PreferWifiOrEthernet)
@@ -457,19 +578,83 @@ public static class NicService
 
     /// <summary>按名称/描述判定是否为虚拟网卡（与 <see cref="IsVirtualAdapter"/> 同口径，供 <see cref="NicInfo"/> 使用）。</summary>
     public static bool IsVirtualNicInfo(NicInfo nic)
+        => LooksLikeVirtualAdapter(nic.Name, nic.Description);
+
+    /// <summary>
+    /// Hyper-V 外部交换机把真实局域网桥到 vEthernet。名字含虚拟，但地址就是本机上网口。
+    /// </summary>
+    internal static bool IsBridgedLanVirtualAdapter(string? name, string? description)
     {
-        var text = nic.Name + " " + nic.Description;
-        foreach (var key in VirtualKeywords)
+        var text = (name ?? "") + " " + (description ?? "");
+        return text.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("HyperV", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("vEthernet", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>本机局域网身份口：普通物理/无线，或带默认网关的 Hyper-V 桥接 vEthernet。</summary>
+    public static bool IsLanIdentityNic(NicInfo nic)
+    {
+        if (string.IsNullOrWhiteSpace(nic.IPv4) || nic.IPv4 == "0.0.0.0" || IsApipa(nic.IPv4))
+            return false;
+        if (IsCellularAdapter(nic) || IsTailscaleCgNat(nic.IPv4) || IsOverlayNicInfo(nic))
+            return false;
+        if (!IsVirtualNicInfo(nic))
+            return true;
+        return IsBridgedLanVirtualAdapter(nic.Name, nic.Description) && NicHasDefaultIpv4Gateway(nic);
+    }
+
+    private static bool IsLanIdentityAdapter(NetworkInterface nic)
+    {
+        if (IsOverlayAdapter(nic) || nic.NetworkInterfaceType is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp)
+            return false;
+        if (!IsVirtualAdapter(nic))
+            return nic.OperationalStatus is OperationalStatus.Up or OperationalStatus.Unknown;
+        return IsBridgedLanVirtualAdapter(nic.Name, nic.Description) && AdapterHasDefaultIpv4Gateway(nic);
+    }
+
+    private static bool NicHasDefaultIpv4Gateway(NicInfo nic)
+    {
+        if (string.IsNullOrWhiteSpace(nic.Id)) return false;
+        foreach (var raw in GetAllNetworkInterfacesCached())
         {
-            if (text.Contains(key, StringComparison.OrdinalIgnoreCase))
-                return true;
+            if (!string.Equals(raw.Id, nic.Id, StringComparison.OrdinalIgnoreCase))
+                continue;
+            return AdapterHasDefaultIpv4Gateway(raw);
         }
+
+        return false;
+    }
+
+    private static bool AdapterHasDefaultIpv4Gateway(NetworkInterface nic)
+    {
+        try
+        {
+            foreach (var gw in nic.GetIPProperties().GatewayAddresses)
+            {
+                if (gw.Address.AddressFamily != AddressFamily.InterNetwork)
+                    continue;
+                if (IPAddress.IsLoopback(gw.Address) || gw.Address.Equals(IPAddress.Any))
+                    continue;
+                var bytes = gw.Address.GetAddressBytes();
+                if (bytes.Length == 4 && bytes[0] == 0)
+                    continue;
+                return true;
+            }
+        }
+        catch
+        {
+            // 部分平台读不到网关
+        }
+
         return false;
     }
 
     public static NicInfo? FindByIpv4(string? ip)    {
-        if (string.IsNullOrWhiteSpace(ip) || ip == "0.0.0.0") return null;
+        ip = NormalizeIpv4(ip);
+        if (ip.Length == 0 || ip == "0.0.0.0") return null;
         return ListUsableIpv4Nics().FirstOrDefault(n =>
+                   string.Equals(n.IPv4, ip, StringComparison.OrdinalIgnoreCase))
+               ?? ListPathIpv4Nics().FirstOrDefault(n =>
                    string.Equals(n.IPv4, ip, StringComparison.OrdinalIgnoreCase))
                ?? ListIpv4Nics().FirstOrDefault(n =>
                    string.Equals(n.IPv4, ip, StringComparison.OrdinalIgnoreCase));
@@ -511,6 +696,7 @@ public static class NicService
     /// </summary>
     public static bool IsOnLocalPhysicalSubnet(string? peerIp)
     {
+        peerIp = NormalizeIpv4(peerIp);
         if (string.IsNullOrWhiteSpace(peerIp)
             || !IPAddress.TryParse(peerIp, out var addr)
             || !IsUsableUnicast(addr))
@@ -518,11 +704,11 @@ public static class NicService
         if (IsTailscaleCgNat(peerIp))
             return false;
 
-        foreach (var nic in ListUsableIpv4Nics())
+        foreach (var nic in ListPathIpv4Nics())
         {
             if (string.IsNullOrWhiteSpace(nic.IPv4) || nic.IPv4 == "0.0.0.0")
                 continue;
-            if (IsTailscaleCgNat(nic.IPv4))
+            if (!IsLanIdentityNic(nic) || MediumOfPathNic(nic) == LocalMedium.None)
                 continue;
             if (SameSubnet(nic.IPv4, nic.SubnetMask, peerIp))
                 return true;
@@ -534,11 +720,15 @@ public static class NicService
     /// <summary>本机该 IPv4 是否属于物理/无线口（非 VPN / 虚拟网卡）。</summary>
     public static bool IsPhysicalLocalIpv4(string? ip)
     {
-        if (string.IsNullOrWhiteSpace(ip) || ip == "0.0.0.0") return false;
-        foreach (var nic in ListUsableIpv4Nics())
+        ip = NormalizeIpv4(ip);
+        if (ip.Length == 0 || ip == "0.0.0.0") return false;
+        foreach (var nic in ListPathIpv4Nics())
         {
-            if (string.Equals(nic.IPv4, ip, StringComparison.OrdinalIgnoreCase))
-                return true;
+            if (!string.Equals(nic.IPv4, ip, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!IsLanIdentityNic(nic) || MediumOfPathNic(nic) == LocalMedium.None)
+                return false;
+            return true;
         }
 
         return false;
@@ -637,9 +827,21 @@ public static class NicService
     private static string PickLocalMediumIpv4(LocalMedium medium)
     {
         NicInfo? best = null;
+        foreach (var nic in ListPathIpv4Nics())
+        {
+            if (!IsLanIdentityNic(nic) || MediumOfPathNic(nic) != medium) continue;
+            var ip = (nic.IPv4 ?? "").Trim();
+            if (ip.Length == 0 || ip == "0.0.0.0" || IsApipa(ip)) continue;
+            if (best == null || (!PreferWifiOrEthernet(best) && PreferWifiOrEthernet(nic)))
+                best = nic;
+        }
+
+        if (best != null)
+            return (best.IPv4 ?? "").Trim();
+
         foreach (var nic in ListUsableIpv4Nics())
         {
-            if (MediumOfNic(nic) != medium) continue;
+            if (!IsLanIdentityNic(nic) || MediumOfNic(nic) != medium) continue;
             var ip = (nic.IPv4 ?? "").Trim();
             if (ip.Length == 0 || ip == "0.0.0.0" || IsApipa(ip)) continue;
             if (best == null || (!PreferWifiOrEthernet(best) && PreferWifiOrEthernet(nic)))
@@ -653,9 +855,10 @@ public static class NicService
     public static int[] LocalChannelsOfThisMachine()
     {
         var set = new SortedSet<int>();
-        foreach (var nic in ListUsableIpv4Nics())
+        foreach (var nic in ListPathIpv4Nics())
         {
-            var medium = MediumOfNic(nic);
+            if (!IsLanIdentityNic(nic)) continue;
+            var medium = MediumOfPathNic(nic);
             var channel = ToLocalChannel(medium);
             if (channel > 0) set.Add(channel);
         }
@@ -665,11 +868,15 @@ public static class NicService
 
     public static LocalMedium MediumOfLocalIp(string? ip)
     {
-        if (string.IsNullOrWhiteSpace(ip)) return LocalMedium.None;
-        foreach (var nic in ListUsableIpv4Nics())
+        ip = NormalizeIpv4(ip);
+        if (ip.Length == 0) return LocalMedium.None;
+        foreach (var nic in ListPathIpv4Nics())
         {
-            if (string.Equals(nic.IPv4, ip, StringComparison.OrdinalIgnoreCase))
-                return MediumOfNic(nic);
+            if (!string.Equals(nic.IPv4, ip, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!IsLanIdentityNic(nic))
+                return LocalMedium.None;
+            return MediumOfPathNic(nic);
         }
 
         return LocalMedium.None;
@@ -680,11 +887,12 @@ public static class NicService
     {
         if (medium == LocalMedium.None || string.IsNullOrWhiteSpace(peerIp) || IsTailscaleCgNat(peerIp))
             return false;
-        foreach (var nic in ListUsableIpv4Nics())
+        peerIp = NormalizeIpv4(peerIp);
+        foreach (var nic in ListPathIpv4Nics())
         {
             if (string.IsNullOrWhiteSpace(nic.IPv4) || string.IsNullOrWhiteSpace(nic.SubnetMask))
                 continue;
-            if (MediumOfNic(nic) != medium) continue;
+            if (!IsLanIdentityNic(nic) || MediumOfPathNic(nic) != medium) continue;
             if (SameSubnet(nic.IPv4, nic.SubnetMask, peerIp))
                 return true;
         }
@@ -699,13 +907,15 @@ public static class NicService
             return LocalMedium.None;
 
         LocalMedium hit = LocalMedium.None;
-        foreach (var nic in ListUsableIpv4Nics())
+        peerIp = NormalizeIpv4(peerIp);
+        foreach (var nic in ListPathIpv4Nics())
         {
             if (string.IsNullOrWhiteSpace(nic.IPv4) || string.IsNullOrWhiteSpace(nic.SubnetMask))
                 continue;
+            if (!IsLanIdentityNic(nic)) continue;
             if (!SameSubnet(nic.IPv4, nic.SubnetMask, peerIp))
                 continue;
-            var medium = MediumOfNic(nic);
+            var medium = MediumOfPathNic(nic);
             if (medium == LocalMedium.None) continue;
             if (hit == LocalMedium.None) hit = medium;
             else if (hit != medium) return LocalMedium.None;
@@ -716,7 +926,23 @@ public static class NicService
 
     public static LocalMedium MediumOfNic(NicInfo nic)
     {
-        if (IsVirtualNicInfo(nic) || IsCellularAdapter(nic) || IsTailscaleCgNat(nic.IPv4))
+        if (!IsLanIdentityNic(nic))
+            return LocalMedium.None;
+        var text = nic.Name + " " + nic.Description;
+        if (text.Contains("Wi-Fi", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WiFi", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("WLAN", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Wireless", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("无线", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("wlan", StringComparison.OrdinalIgnoreCase))
+            return LocalMedium.Wireless;
+        return LocalMedium.Wired;
+    }
+
+    /// <summary>通路口介质：overlay 除外；名字像虚拟但拿着局域网地址时仍按有线/无线认。</summary>
+    public static LocalMedium MediumOfPathNic(NicInfo nic)
+    {
+        if (IsCellularAdapter(nic) || IsTailscaleCgNat(nic.IPv4) || IsOverlayNicInfo(nic))
             return LocalMedium.None;
         var text = nic.Name + " " + nic.Description;
         if (text.Contains("Wi-Fi", StringComparison.OrdinalIgnoreCase)
@@ -731,8 +957,10 @@ public static class NicService
 
     public static LocalMedium MediumOfAdapter(NetworkInterface nic)
     {
-        if (IsVirtualAdapter(nic) || IsOverlayAdapter(nic)
+        if (IsOverlayAdapter(nic)
             || nic.NetworkInterfaceType is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp)
+            return LocalMedium.None;
+        if (IsVirtualAdapter(nic) && !IsLanIdentityAdapter(nic))
             return LocalMedium.None;
         if (nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
             return LocalMedium.Wireless;
@@ -787,6 +1015,124 @@ public static class NicService
         return PacketArrivalKind.Unknown;
     }
 
+    /// <summary>
+    /// 把收包 PKTINFO 映射成本机该网卡的单播 IPv4。
+    /// 广播包的目的地址往往是 10.10.1.255 / 255.255.255.255，不能当成本机 IP。
+    /// </summary>
+    public static bool TryResolveArrivalLocalIpv4(
+        int interfaceIndex,
+        string? destinationIp,
+        out string localIpv4,
+        out PacketArrivalKind arrival)
+    {
+        localIpv4 = "";
+        arrival = PacketArrivalKind.Unknown;
+
+        if (interfaceIndex > 0)
+        {
+            var nic = FindNicByIndex(interfaceIndex);
+            if (nic != null)
+            {
+                arrival = ArrivalOfAdapter(nic);
+                localIpv4 = PickNicUnicastIpv4(nic, destinationIp);
+                return localIpv4.Length > 0;
+            }
+        }
+
+        var dest = (destinationIp ?? "").Trim();
+        if (dest.Length == 0 || dest == "0.0.0.0" || dest == "255.255.255.255")
+            return false;
+
+        var info = FindByIpv4(dest);
+        if (info != null
+            && IPAddress.TryParse(dest, out var destAddr)
+            && IsUsableUnicast(destAddr))
+        {
+            localIpv4 = dest;
+            var medium = MediumOfNic(info);
+            arrival = medium == LocalMedium.Wireless
+                ? PacketArrivalKind.Wireless
+                : medium == LocalMedium.Wired
+                    ? PacketArrivalKind.Wired
+                    : PacketArrivalKind.OverlayOrVirtual;
+            return true;
+        }
+
+        // 目的是某物理口的子网广播：用该口单播地址，不用广播地址本身
+        foreach (var nic in ListUsableIpv4Nics())
+        {
+            if (string.IsNullOrWhiteSpace(nic.IPv4) || string.IsNullOrWhiteSpace(nic.SubnetMask))
+                continue;
+            if (!IsSubnetBroadcast(nic.IPv4, nic.SubnetMask, dest))
+                continue;
+            var medium = MediumOfNic(nic);
+            if (medium == LocalMedium.None) continue;
+            localIpv4 = nic.IPv4.Trim();
+            arrival = medium == LocalMedium.Wireless
+                ? PacketArrivalKind.Wireless
+                : PacketArrivalKind.Wired;
+            return localIpv4.Length > 0;
+        }
+
+        return false;
+    }
+
+    private static PacketArrivalKind ArrivalOfAdapter(NetworkInterface nic)
+    {
+        var medium = MediumOfAdapter(nic);
+        if (medium == LocalMedium.Wired) return PacketArrivalKind.Wired;
+        if (medium == LocalMedium.Wireless) return PacketArrivalKind.Wireless;
+        return PacketArrivalKind.OverlayOrVirtual;
+    }
+
+    private static string PickNicUnicastIpv4(NetworkInterface nic, string? preferred)
+    {
+        var want = (preferred ?? "").Trim();
+        var first = "";
+        try
+        {
+            foreach (var uni in nic.GetIPProperties().UnicastAddresses)
+            {
+                if (uni.Address.AddressFamily != AddressFamily.InterNetwork)
+                    continue;
+                if (!IsUsableUnicast(uni.Address))
+                    continue;
+                var ip = uni.Address.ToString();
+                if (first.Length == 0) first = ip;
+                if (want.Length > 0 && string.Equals(ip, want, StringComparison.OrdinalIgnoreCase))
+                    return ip;
+            }
+        }
+        catch
+        {
+            // 部分平台读不到单播地址
+        }
+
+        return first;
+    }
+
+    private static bool IsSubnetBroadcast(string localIp, string mask, string dest)
+    {
+        try
+        {
+            var ip = IPAddress.Parse(localIp).GetAddressBytes();
+            var m = IPAddress.Parse(mask).GetAddressBytes();
+            var d = IPAddress.Parse(dest).GetAddressBytes();
+            if (ip.Length != 4 || m.Length != 4 || d.Length != 4) return false;
+            for (var i = 0; i < 4; i++)
+            {
+                var bcast = (byte)(ip[i] | ~m[i]);
+                if (d[i] != bcast) return false;
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static NetworkInterface? FindNicByIndex(int index)
     {
         foreach (var nic in GetAllNetworkInterfacesCached())
@@ -804,6 +1150,49 @@ public static class NicService
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 本机访问目标地址时，操作系统会选用的那块网卡的 IPv4。
+    /// 信令注册 / 代注册用它作为「这次请求走的网卡」。
+    /// </summary>
+    public static string? TryGetLocalIpv4UsedToReach(string? hostOrIp, int port = 9)
+    {
+        var host = (hostOrIp ?? "").Trim();
+        if (host.Length == 0) return null;
+        try
+        {
+            IPAddress? dest = null;
+            if (IPAddress.TryParse(host, out var parsed))
+            {
+                dest = parsed;
+            }
+            else
+            {
+                var addrs = Dns.GetHostAddresses(host);
+                dest = addrs.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)
+                       ?? addrs.FirstOrDefault();
+            }
+
+            if (dest is null) return null;
+            if (dest.IsIPv4MappedToIPv6) dest = dest.MapToIPv4();
+            if (dest.AddressFamily is not (AddressFamily.InterNetwork or AddressFamily.InterNetworkV6))
+                return null;
+
+            using var udp = new Socket(dest.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+            udp.Connect(dest, port is > 0 and <= 65535 ? port : 9);
+            if (udp.LocalEndPoint is not IPEndPoint ep) return null;
+            var addr = ep.Address;
+            if (addr.IsIPv4MappedToIPv6) addr = addr.MapToIPv4();
+            if (addr.AddressFamily != AddressFamily.InterNetwork) return null;
+            if (IPAddress.IsLoopback(addr) || IPAddress.Any.Equals(addr)) return null;
+            if (!IsUsableUnicast(addr)) return null;
+            return addr.ToString();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static async Task<string?> ResolveHostAsync(string hostOrIp, CancellationToken ct = default)

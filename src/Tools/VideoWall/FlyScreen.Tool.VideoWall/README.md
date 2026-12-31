@@ -4,10 +4,8 @@
 |----|------|
 | ToolId | `video-wall` |
 | 显示名 | 视频墙（多源视频播放 · 九宫格 · 合流） |
-| 规格 | [docs/video-wall.md](../../../../docs/video-wall.md) |
-| 可行性 | [docs/video-wall-feasibility.md](../../../../docs/video-wall-feasibility.md) |
-| 原型 | [docs/video-wall-prototype.md](../../../../docs/video-wall-prototype.md) |
-| 源矩阵 | [docs/video-wall-sources.md](../../../../docs/video-wall-sources.md) |
+| 完成状态 | [docs/implemented.md](../../../../docs/implemented.md) |
+| 未完成项 | [docs/pending.md](../../../../docs/pending.md) |
 
 ## 工程
 

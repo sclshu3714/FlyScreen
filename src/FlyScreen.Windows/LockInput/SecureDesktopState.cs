@@ -32,6 +32,12 @@ public static class SecureDesktopState
             if (LockScreenSession.IsConsentUiRunning())
                 return true;
 
+            // 已登录且未锁屏时走普通录屏。会话 0 助手若误报登录页，主程序会改走助手抓屏，桌面投影就会一直没有画面。
+            if (!LockScreenSession.IsLocked
+                && !LockScreenSession.IsLogonUiRunning()
+                && FlyScreen.Helpers.ConsoleSessionWatcher.IsCurrentSessionLoggedOn())
+                return false;
+
             if (LockScreenInputBridge.HelperPipeReady && TryProbeHelperDesktop(out _, out var login))
                 return login;
 

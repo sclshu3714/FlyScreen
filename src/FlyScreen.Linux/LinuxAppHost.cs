@@ -595,13 +595,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
     }
 
     private static bool IsLocalTarget(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
-            return true;
-        // 兼容仍按裸 Environment.MachineName 广播的旧对端
-        return string.Equals(name, System.Environment.MachineName, StringComparison.OrdinalIgnoreCase);
-    }
+        => LocalPeerIdentity.MatchesLocal(name);
 
     private void SetReceivingRemote(bool value)
     {

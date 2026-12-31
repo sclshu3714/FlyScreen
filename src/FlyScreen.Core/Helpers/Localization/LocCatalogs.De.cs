@@ -32,7 +32,7 @@ internal static partial class LocCatalogs
             ("About.Sec.ThirdParty", "[Hauptkomponenten und Lizenzen von Drittanbietern]"),
             ("About.StatusBody", "Windows Desktop (WPF) ist stabil; Avalonia (Mac / Linux) und MAUI sind Dual-Track-Beta."),
             ("About.ThirdPartyLabel", "Bekanntmachungen Dritter:"),
-            ("About.ThirdPartyLinkText", "THIRD_PARTY.md�"),
+            ("About.ThirdPartyLinkText", "overview.md"),
             ("About.Title", "Über XuanNiao�"),
             ("App.Name", "XuanNiao�"),
             ("Beh.Title", "Verhalten"),

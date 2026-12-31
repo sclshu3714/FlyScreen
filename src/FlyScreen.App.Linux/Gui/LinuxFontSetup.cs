@@ -78,7 +78,7 @@ internal static class LinuxFontSetup
                         "  • Debian/Ubuntu: sudo apt install -y fonts-noto-cjk && fc-cache -fv\n" +
                         "  • Fedora:        sudo dnf install -y google-noto-sans-cjk-fonts\n" +
                         "  • Arch:          sudo pacman -S noto-fonts-cjk\n" +
-                        "  • 或将 OFL 字体放入程序旁 Fonts/（见 docs/runbooks/build-linux.md）");
+                        "  • 或将 OFL 字体放入程序旁 Fonts/（见 docs/overview.md）");
                 }
 
                 Console.WriteLine($"字体 UI: {UiFontFamily}");

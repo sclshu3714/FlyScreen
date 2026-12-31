@@ -4086,7 +4086,7 @@ public sealed partial class FlyScreenInputAccessibilityService : AccessibilitySe
 #if !FLY_ENABLE_MLKIT
         _ = bitmap;
         _ = rotationDegrees;
-        Log.Warn("FlyOcr", "ML Kit 未启用（FlyEnableMlKit=false）；见 docs/THIRD_PARTY.md");
+        Log.Warn("FlyOcr", "ML Kit 未启用（FlyEnableMlKit=false）；见 docs/overview.md");
         return null;
 #else
         InputImage? image = null;

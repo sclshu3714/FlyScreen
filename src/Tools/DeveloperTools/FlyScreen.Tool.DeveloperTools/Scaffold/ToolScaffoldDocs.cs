@@ -83,7 +83,7 @@ internal static class ToolScaffoldDocs
 
             文件位置：`{{id.AssemblyName}}/manifest.json`。  
             宿主安装 `.flytool`、工具页卡片展示、ALC 加载入口都依赖本清单。  
-            编码模型见宿主 `ToolManifest` / `ToolPackageManifest`（`docs/tools.md` §5）。
+            编码模型见宿主 `ToolManifest` / `ToolPackageManifest`。
 
             ## 必填 / 常用字段
 

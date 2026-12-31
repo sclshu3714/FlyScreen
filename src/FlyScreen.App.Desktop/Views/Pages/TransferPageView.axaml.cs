@@ -25,4 +25,5 @@ public partial class TransferPageView : Grid
     private void TransferFileName_PointerPressed(object? sender, PointerPressedEventArgs e) => Host?.TransferFileName_PointerPressed(sender, e);
     private void TransferFileName_DoubleTapped(object? sender, TappedEventArgs e) => Host?.TransferFileName_DoubleTapped(sender, e);
     private void DeleteTransfer_Click(object? sender, RoutedEventArgs e) => Host?.DeleteTransfer_Click(sender, e);
+    private void RetryTransfer_Click(object? sender, RoutedEventArgs e) => Host?.RetryTransfer_Click(sender, e);
 }

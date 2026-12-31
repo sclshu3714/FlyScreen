@@ -44,35 +44,57 @@ public sealed class DeviceConnection
     public ConcurrentDictionary<string, byte> RelaySessions { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private int _textSendWaiters;
 
     public async Task SendTextAsync(string json, CancellationToken ct = default)
     {
         var bytes = Encoding.UTF8.GetBytes(json);
-        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        Interlocked.Increment(ref _textSendWaiters);
         try
         {
-            if (Socket.State != WebSocketState.Open) return;
-            await Socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
-            BytesSent += bytes.Length;
+            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (Socket.State != WebSocketState.Open) return;
+                await Socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+                BytesSent += bytes.Length;
+            }
+            finally
+            {
+                _sendLock.Release();
+            }
         }
         finally
         {
-            _sendLock.Release();
+            Interlocked.Decrement(ref _textSendWaiters);
         }
     }
 
     public async Task SendBinaryAsync(ReadOnlyMemory<byte> payload, CancellationToken ct = default)
     {
-        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
-        try
+        while (true)
         {
-            if (Socket.State != WebSocketState.Open) return;
-            await Socket.SendAsync(payload, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
-            BytesSent += payload.Length;
-        }
-        finally
-        {
-            _sendLock.Release();
+            while (Volatile.Read(ref _textSendWaiters) > 0)
+                await Task.Delay(1, ct).ConfigureAwait(false);
+
+            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+            if (Volatile.Read(ref _textSendWaiters) > 0)
+            {
+                _sendLock.Release();
+                continue;
+            }
+
+            try
+            {
+                if (Socket.State != WebSocketState.Open) return;
+                await Socket.SendAsync(payload, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+                BytesSent += payload.Length;
+                return;
+            }
+            finally
+            {
+                _sendLock.Release();
+            }
         }
     }
 

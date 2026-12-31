@@ -44,10 +44,24 @@ public sealed class InstallService
         try
         {
             ct.ThrowIfCancellationRequested();
-            // 0–35% 解压
+            var zipPath = ResolvePayloadZip(payloadZip, session);
+            // 0–35% 解压。zlib 读到坏数据时会报 unsupported compression method；
+            // 失败后改用系统 tar，避开 Win10 上 .NET 解压这条路径。
             await Task.Run(() =>
-                ExtractZipWithProgress(payloadZip, staging, progress, 0, 35, ct), ct)
-                .ConfigureAwait(false);
+            {
+                try
+                {
+                    ExtractZipWithProgress(zipPath, staging, progress, 0, 35, ct);
+                }
+                catch (InvalidDataException)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    Report(progress, 2, "改用系统解压…");
+                    DeleteDirectoryBestEffort(staging);
+                    Directory.CreateDirectory(staging);
+                    ExtractZipWithTar(zipPath, staging, progress, ct);
+                }
+            }, ct).ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
             // 守护服务会占用安装目录下的 Guard.exe / 相关 DLL，必须在搬移或覆盖旧目录前停稳
@@ -237,6 +251,29 @@ public sealed class InstallService
         }
     }
 
+    /// <summary>
+    /// 单文件 Setup 传入的可能是 Setup.exe 自身；安装时从 bundle 取出 payload.zip。
+    /// 旁边已有可读 payload.zip 时（开发目录）直接使用。
+    /// </summary>
+    private static string ResolvePayloadZip(string payloadZip, string session)
+    {
+        if (SetupBundle.IsReadableZip(payloadZip))
+            return payloadZip;
+
+        var dest = Path.Combine(session, "payload.zip");
+        var setupExe = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(setupExe)
+            && SetupBundle.TryExtractPayload(setupExe, dest)
+            && SetupBundle.IsReadableZip(dest))
+            return dest;
+
+        if (SetupBundle.TryExtractPayload(payloadZip, dest)
+            && SetupBundle.IsReadableZip(dest))
+            return dest;
+
+        throw new InvalidDataException("安装包内未找到可解压的 payload.zip。");
+    }
+
     private static void ExtractZipWithProgress(
         string zipPath,
         string destDir,
@@ -259,7 +296,15 @@ public sealed class InstallService
             var dir = Path.GetDirectoryName(target);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
-            entry.ExtractToFile(target, overwrite: true);
+            try
+            {
+                entry.ExtractToFile(target, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidDataException(
+                    $"无法解压 {entry.FullName}（{ex.Message}）", ex);
+            }
 
             var pct = fromPercent + (i + 1) / (double)total * (toPercent - fromPercent);
             if (pct - lastPct >= 0.5 || i + 1 == total)
@@ -270,6 +315,53 @@ public sealed class InstallService
         }
 
         Report(progress, toPercent, "解压完成");
+    }
+
+    /// <summary>
+    /// Windows 10 自带 tar（bsdtar）使用独立的 inflate 实现。
+    /// .NET zlib 报 DataError 时用它再解一次完整 payload。
+    /// </summary>
+    private static void ExtractZipWithTar(
+        string zipPath,
+        string destDir,
+        IProgress<ProgressReport>? progress,
+        CancellationToken ct)
+    {
+        var tar = Path.Combine(Environment.SystemDirectory, "tar.exe");
+        if (!File.Exists(tar))
+            throw new InvalidDataException("系统缺少 tar.exe，无法解压安装包。");
+
+        Report(progress, 8, "正在用系统解压安装包…");
+        var psi = new ProcessStartInfo
+        {
+            FileName = tar,
+            Arguments = "-xf \"" + zipPath + "\" -C \"" + destDir + "\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
+        };
+
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidDataException("无法启动系统解压程序。");
+        using (ct.Register(() =>
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
+        }))
+        {
+            proc.WaitForExit();
+        }
+
+        ct.ThrowIfCancellationRequested();
+        var err = proc.StandardError.ReadToEnd();
+        if (proc.ExitCode != 0)
+            throw new InvalidDataException("系统解压失败：" + (string.IsNullOrWhiteSpace(err) ? proc.ExitCode.ToString() : err.Trim()));
+
+        var extracted = Directory.EnumerateFiles(destDir, "*", SearchOption.AllDirectories).Any();
+        if (!extracted)
+            throw new InvalidDataException("系统解压后没有得到任何文件。");
+
+        Report(progress, 35, "解压完成");
     }
 
     private static void Rollback(string installDir, string? backupDir)

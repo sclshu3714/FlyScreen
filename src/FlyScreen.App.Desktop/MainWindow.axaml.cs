@@ -113,7 +113,7 @@ public partial class MainWindow : Window
         ShowIdleStroke = false
     };
     private bool _settingsBreadcrumbWired;
-    private string _settingsSubPage = "advanced"; // advanced | secure
+    private string _settingsSubPage = "settings"; // settings | advanced | secure
     /// <summary>当前 PageTools.ToolsWorkspaceHost.Content 对应的工具 Id（目录切换时用于保留画中画等浮窗）。</summary>
     private string? _toolsWorkspaceContentToolId;
 
@@ -1180,16 +1180,28 @@ public partial class MainWindow : Window
         ApplyBtn.Content = Loc.T("Btn.Apply");
         HideTrayBtn.Content = Loc.T("Btn.HideTray");
         ExitBtn.Content = Loc.T("Btn.Exit");
-        if (PageOptions.SysTitleText != null) PageOptions.SysTitleText.Text = Loc.T("Sys.Title");
-        if (PageOptions.SysStyleLabel != null) PageOptions.SysStyleLabel.Text = Loc.T("Sys.Style");
-        if (PageOptions.SysLangLabel != null) PageOptions.SysLangLabel.Text = Loc.T("Sys.Language");
-        if (PageOptions.SysWallpaperLabel != null) PageOptions.SysWallpaperLabel.Text = Loc.T("Sys.Wallpaper");
-        if (PageOptions.WallpaperPickBtn != null) PageOptions.WallpaperPickBtn.Content = Loc.T("Sys.WallpaperPick");
-        if (PageOptions.WallpaperClearBtn != null) PageOptions.WallpaperClearBtn.Content = Loc.T("Sys.WallpaperClear");
-        ToolTip.SetTip(PageOptions.ThemeCombo, Loc.T("Sys.StyleTip"));
-        ToolTip.SetTip(PageOptions.LanguageCombo, Loc.T("Sys.LangTip"));
-        if (PageOptions.SysWallpaperLabel != null) ToolTip.SetTip(PageOptions.SysWallpaperLabel, Loc.T("Sys.WallpaperTip"));
-        if (PageOptions.WallpaperPickBtn != null) ToolTip.SetTip(PageOptions.WallpaperPickBtn, Loc.T("Sys.WallpaperTip"));
+        if (PageSettings.BasicTitleText != null) PageSettings.BasicTitleText.Text = Loc.T("Basic.Title");
+        if (PageSettings.EnableIpv6Check != null) PageSettings.EnableIpv6Check.Content = Loc.T("Basic.EnableIpv6");
+        if (PageSettings.EnableIpv6Check != null) ToolTip.SetTip(PageSettings.EnableIpv6Check, Loc.T("Basic.EnableIpv6Tip"));
+        if (PageSettings.HotTitleText != null) PageSettings.HotTitleText.Text = Loc.T("Hot.Title");
+        if (PageSettings.HotSwitchText != null) PageSettings.HotSwitchText.Text = Loc.T("Hot.Switch");
+        if (PageSettings.HotF != null) PageSettings.HotF.Content = Loc.T("Hot.F14");
+        if (PageSettings.HotNum != null) PageSettings.HotNum.Content = Loc.T("Hot.Num");
+        if (PageSettings.HotOff != null) PageSettings.HotOff.Content = Loc.T("Hot.Off");
+        if (PageSettings.HotSettingsLabel != null) PageSettings.HotSettingsLabel.Text = Loc.T("Hot.Settings");
+        if (PageSettings.HotReconnectLabel != null) PageSettings.HotReconnectLabel.Text = Loc.T("Hot.Reconnect");
+        if (PageSettings.HotExitLabel != null) PageSettings.HotExitLabel.Text = Loc.T("Hot.Exit");
+        if (PageSettings.HotLockLabel != null) PageSettings.HotLockLabel.Text = Loc.T("Hot.Lock");
+        if (PageSettings.SysTitleText != null) PageSettings.SysTitleText.Text = Loc.T("Sys.Title");
+        if (PageSettings.SysStyleLabel != null) PageSettings.SysStyleLabel.Text = Loc.T("Sys.Style");
+        if (PageSettings.SysLangLabel != null) PageSettings.SysLangLabel.Text = Loc.T("Sys.Language");
+        if (PageSettings.SysWallpaperLabel != null) PageSettings.SysWallpaperLabel.Text = Loc.T("Sys.Wallpaper");
+        if (PageSettings.WallpaperPickBtn != null) PageSettings.WallpaperPickBtn.Content = Loc.T("Sys.WallpaperPick");
+        if (PageSettings.WallpaperClearBtn != null) PageSettings.WallpaperClearBtn.Content = Loc.T("Sys.WallpaperClear");
+        ToolTip.SetTip(PageSettings.ThemeCombo, Loc.T("Sys.StyleTip"));
+        ToolTip.SetTip(PageSettings.LanguageCombo, Loc.T("Sys.LangTip"));
+        if (PageSettings.SysWallpaperLabel != null) ToolTip.SetTip(PageSettings.SysWallpaperLabel, Loc.T("Sys.WallpaperTip"));
+        if (PageSettings.WallpaperPickBtn != null) ToolTip.SetTip(PageSettings.WallpaperPickBtn, Loc.T("Sys.WallpaperTip"));
         RefreshThemeComboLabels();
         RefreshWallpaperUi();
         ApplyTrayLocalized();
@@ -1510,11 +1522,11 @@ public partial class MainWindow : Window
             PageOptions.AutoStartCheck.IsChecked = s.AutoStart;
         }
 
-        TraySwitchMenu.ApplyMode(s, PageOptions.HotNum.IsChecked == true ? 1 : PageOptions.HotOff.IsChecked == true ? 2 : 0);
-        s.HotkeySettings = PageOptions.HkSettings.Text?.Trim() ?? "";
-        s.HotkeyReconnect = PageOptions.HkReconnect.Text?.Trim() ?? "";
-        s.HotkeyExit = PageOptions.HkExit.Text?.Trim() ?? "";
-        s.HotkeyLock = PageOptions.HkLock.Text?.Trim() ?? "";
+        TraySwitchMenu.ApplyMode(s, PageSettings.HotNum.IsChecked == true ? 1 : PageSettings.HotOff.IsChecked == true ? 2 : 0);
+        s.HotkeySettings = PageSettings.HkSettings.Text?.Trim() ?? "";
+        s.HotkeyReconnect = PageSettings.HkReconnect.Text?.Trim() ?? "";
+        s.HotkeyExit = PageSettings.HkExit.Text?.Trim() ?? "";
+        s.HotkeyLock = PageSettings.HkLock.Text?.Trim() ?? "";
         if (int.TryParse(PageNetwork.TcpPortBox.Text, out var tcp)) s.TcpPort = tcp;
         if (int.TryParse(PageNetwork.UdpPortBox.Text, out var udp)) s.UdpPort = udp;
 
@@ -1526,13 +1538,13 @@ public partial class MainWindow : Window
 
         s.ConnectionEndpoints = _endpoints.ToList();
 
-        if (PageOptions.LanguageCombo.SelectedItem is LanguageOption lang)
+        if (PageSettings.LanguageCombo.SelectedItem is LanguageOption lang)
             s.UiLanguage = lang.Code;
         else
             s.UiLanguage = Loc.DefaultCulture;
 
         var prevTheme = s.UiTheme;
-        s.UiTheme = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti
+        s.UiTheme = PageSettings.ThemeCombo.SelectedItem is ThemeListItem ti
             ? ti.Id
             : DesktopThemeService.Light;
         UiWallpaperStore.ApplyThemePolicy(
@@ -3277,7 +3289,7 @@ public partial class MainWindow : Window
         ShellNav.Items.Add(GalleryNavEntry.Create("Share", Loc.T("Nav.Share"), Symbol.Share));
         ShellNav.Items.Add(GalleryNavEntry.Create("Programs", Loc.T("Nav.Programs"), Symbol.Programs));
         ShellNav.Items.Add(GalleryNavEntry.Create("Tools", Loc.T("Nav.Tools"), Symbol.Tools));
-        // 高级、安全已并入设置页（设置 > 高级 > 安全），侧栏只留「设置」，放在帮助上方
+        // 设置 / 高级 / 安全已并入设置页，侧栏只留「设置」，放在帮助上方
         ShellNav.Items.Add(GalleryNavEntry.Create("Settings", Loc.T("Nav.Settings"), Symbol.Settings, footer: true));
         // 日志、关于已并入帮助页（帮助 > 日志 > 关于），侧栏不再单列
         ShellNav.Items.Add(GalleryNavEntry.Create("Help", Loc.T("Btn.Help").Replace("？ ", "").Replace("? ", ""), Symbol.Help, footer: true));;
@@ -3293,9 +3305,9 @@ public partial class MainWindow : Window
         // 侧栏「帮助」总是先回到帮助文本子页
         if (string.Equals(e.Entry.Key, "Help", StringComparison.Ordinal))
             _helpSubPage = "help";
-        // 侧栏「设置」默认进高级子页
+        // 侧栏「设置」默认进设置子页
         if (string.Equals(e.Entry.Key, "Settings", StringComparison.Ordinal))
-            _settingsSubPage = "advanced";
+            _settingsSubPage = "settings";
         var index = Array.IndexOf(NavOrder, e.Entry.Key);
         if (index >= 0)
             ShowPage(index);
@@ -3310,7 +3322,8 @@ public partial class MainWindow : Window
         if (string.IsNullOrEmpty(q)) return;
         if (q.Contains("传输") || q.Contains("文件") || q.Contains("共享") || q.Contains("剪贴")) ShowPage(3);
         else if (q.Contains("网络") || q.Contains("发现") || q.Contains("网卡") || q.Contains("端口")) ShowPage(2);
-        else if (q.Contains("高级") || q.Contains("热键") || q.Contains("选项") || q.Contains("主题")) ShowSettingsPage("advanced");
+        else if (q.Contains("快捷") || q.Contains("热键") || q.Contains("主题") || q.Contains("IPv6") || q.Contains("ipv6") || q.Contains("语言") || q.Contains("背景")) ShowSettingsPage("settings");
+        else if (q.Contains("高级") || q.Contains("选项")) ShowSettingsPage("advanced");
         else if (q.Contains("密钥") || q.Contains("安全")) ShowSettingsPage("secure");
         else if (q.Contains("程序") || q.Contains("脚本") || q.Contains("python")) ShowPage(8);
         else if (q.Contains("工具") || q.Contains("共享设备") || q.Contains("摄像头") || q.Contains("麦克风") || q.Contains("扬声器")) ShowPage(9);
@@ -3406,10 +3419,10 @@ public partial class MainWindow : Window
     /// <summary>当前是否停在设置页的「高级」子页。</summary>
     private bool IsSettingsAdvancedActive => PageSettings.IsVisible && _settingsSubPage == "advanced";
 
-    /// <summary>打开设置页并切到指定子页（advanced | secure）。</summary>
+    /// <summary>打开设置页并切到指定子页（settings | advanced | secure）。</summary>
     private void ShowSettingsPage(string subPage)
     {
-        _settingsSubPage = subPage is "secure" ? "secure" : "advanced";
+        _settingsSubPage = subPage is "secure" or "advanced" ? subPage : "settings";
         ShowPage(10);
     }
 
@@ -3422,7 +3435,7 @@ public partial class MainWindow : Window
         _settingsBreadcrumb.SegmentClicked += (_, e) =>
         {
             var id = e.Segment.Id;
-            ShowSettingsPage(id is "secure" ? "secure" : "advanced");
+            ShowSettingsPage(id is "secure" or "advanced" or "settings" ? id : "settings");
         };
         _settingsBreadcrumbWired = true;
     }
@@ -3439,8 +3452,8 @@ public partial class MainWindow : Window
             {
                 Id = "settings",
                 Title = Loc.T("Nav.Settings"),
-                IsActive = false,
-                IsClickable = false
+                IsActive = page == "settings",
+                IsClickable = true
             },
             new BreadcrumbSegment
             {
@@ -4155,19 +4168,19 @@ public partial class MainWindow : Window
         if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
             s.Save();
         ReloadEndpointListFromSettings();
-        PageOptions.HotF.IsChecked = s.SwitchHotkeyMode == 0;
-        PageOptions.HotNum.IsChecked = s.SwitchHotkeyMode == 1;
-        PageOptions.HotOff.IsChecked = s.SwitchHotkeyMode == 2;
-        PageOptions.HkSettings.Text = s.HotkeySettings;
-        PageOptions.HkReconnect.Text = s.HotkeyReconnect;
-        PageOptions.HkExit.Text = s.HotkeyExit;
-        PageOptions.HkLock.Text = s.HotkeyLock;
+        PageSettings.HotF.IsChecked = s.SwitchHotkeyMode == 0;
+        PageSettings.HotNum.IsChecked = s.SwitchHotkeyMode == 1;
+        PageSettings.HotOff.IsChecked = s.SwitchHotkeyMode == 2;
+        PageSettings.HkSettings.Text = s.HotkeySettings;
+        PageSettings.HkReconnect.Text = s.HotkeyReconnect;
+        PageSettings.HkExit.Text = s.HotkeyExit;
+        PageSettings.HkLock.Text = s.HotkeyLock;
 
-        PageOptions.LanguageCombo.ItemsSource = Loc.Languages;
+        PageSettings.LanguageCombo.ItemsSource = Loc.Languages;
         var lang = Loc.Languages.FirstOrDefault(l =>
                        string.Equals(l.Code, s.UiLanguage, StringComparison.OrdinalIgnoreCase))
                    ?? Loc.Languages[0];
-        PageOptions.LanguageCombo.SelectedItem = lang;
+        PageSettings.LanguageCombo.SelectedItem = lang;
         Loc.SetCulture(lang.Code);
 
         BindThemeCombo(s.UiTheme);
@@ -4217,15 +4230,15 @@ public partial class MainWindow : Window
         var items = DesktopThemeService.Options
             .Select(t => new ThemeListItem(t.Id, Loc.T(t.DisplayLocKey)))
             .ToList();
-        PageOptions.ThemeCombo.ItemsSource = items;
-        PageOptions.ThemeCombo.SelectedItem = items.FirstOrDefault(i =>
+        PageSettings.ThemeCombo.ItemsSource = items;
+        PageSettings.ThemeCombo.SelectedItem = items.FirstOrDefault(i =>
                                       string.Equals(i.Id, selectedId, StringComparison.OrdinalIgnoreCase))
                                   ?? items.FirstOrDefault();
     }
 
     private void RefreshThemeComboLabels()
     {
-        var id = PageOptions.ThemeCombo.SelectedItem is ThemeListItem cur ? cur.Id : DesktopThemeService.Current;
+        var id = PageSettings.ThemeCombo.SelectedItem is ThemeListItem cur ? cur.Id : DesktopThemeService.Current;
         BindThemeCombo(id);
     }
 
@@ -4234,11 +4247,11 @@ public partial class MainWindow : Window
 
     private void RefreshWallpaperUi()
     {
-        if (PageOptions.WallpaperPanel == null || PageOptions.WallpaperPathText == null) return;
-        var themeId = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
-        PageOptions.WallpaperPanel.IsVisible = DesktopThemeService.SupportsWallpaper(themeId);
+        if (PageSettings.WallpaperPanel == null || PageSettings.WallpaperPathText == null) return;
+        var themeId = PageSettings.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
+        PageSettings.WallpaperPanel.IsVisible = DesktopThemeService.SupportsWallpaper(themeId);
         var name = UiWallpaperStore.DisplayName(_host.Settings.UiWallpaperPath);
-        PageOptions.WallpaperPathText.Text = string.IsNullOrEmpty(name) ? Loc.T("Sys.WallpaperNone") : name;
+        PageSettings.WallpaperPathText.Text = string.IsNullOrEmpty(name) ? Loc.T("Sys.WallpaperNone") : name;
     }
 
     internal async void WallpaperPick_Click(object? sender, RoutedEventArgs e)
@@ -4271,7 +4284,7 @@ public partial class MainWindow : Window
         _host.Settings.UiWallpaperCleared = false;
         _host.Settings.Save();
         RefreshWallpaperUi();
-        var themeId = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
+        var themeId = PageSettings.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
         if (DesktopThemeService.SupportsWallpaper(themeId))
             DesktopThemeService.Apply(themeId, this, _host.Settings.UiWallpaperPath);
     }
@@ -4283,7 +4296,7 @@ public partial class MainWindow : Window
         UiWallpaperStore.ClearFiles();
         _host.Settings.Save();
         RefreshWallpaperUi();
-        var themeId = PageOptions.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
+        var themeId = PageSettings.ThemeCombo.SelectedItem is ThemeListItem ti ? ti.Id : DesktopThemeService.Current;
         DesktopThemeService.Apply(themeId, this, null);
     }
 
@@ -4671,9 +4684,9 @@ public partial class MainWindow : Window
     private void ApplySwitchHotkeyRadiosFromSettings()
     {
         var mode = _host.Settings.SwitchHotkeyMode;
-        PageOptions.HotF.IsChecked = mode == 0;
-        PageOptions.HotNum.IsChecked = mode == 1;
-        PageOptions.HotOff.IsChecked = mode == 2;
+        PageSettings.HotF.IsChecked = mode == 0;
+        PageSettings.HotNum.IsChecked = mode == 1;
+        PageSettings.HotOff.IsChecked = mode == 2;
     }
 
     private static NativeMenuItem TrayItem(string header, Action action, byte[]? iconPng = null)
@@ -5313,6 +5326,12 @@ public partial class MainWindow : Window
         }
 
         PageTransfer.TransferPlaceholder.IsVisible = _host.TransferItems.Count == 0;
+    }
+
+    internal void RetryTransfer_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: TransferItem item }) return;
+        _ = _host.Transfers.RetryTransferAsync(item);
     }
 
     internal async void DeleteTransfer_Click(object? sender, RoutedEventArgs e)

@@ -6,7 +6,7 @@ using FlyScreen.Tool.VideoWall.Contracts;
 
 namespace FlyScreen.Tool.VideoWall.Sources;
 
-/// <summary>地址解析与归一化结果（docs/video-wall-sources.md §6）。</summary>
+/// <summary>地址解析与归一化结果。</summary>
 public sealed record ParseResult
 {
   public bool Ok { get; init; }

@@ -619,7 +619,7 @@ public partial class MainWindow : Window
             || msg.Contains("End of Central Directory", StringComparison.OrdinalIgnoreCase)
             || msg.Contains("unexpected end", StringComparison.OrdinalIgnoreCase))
         {
-            return "安装包数据已损坏（payload.zip 无法解压）。\n\n"
+            return "安装包数据无法解压（payload.zip）。\n\n"
                    + "请勿从微信/QQ 聊天记录目录直接运行，请重新下载完整安装包，"
                    + "单独复制到桌面后再安装。\n\n"
                    + msg;

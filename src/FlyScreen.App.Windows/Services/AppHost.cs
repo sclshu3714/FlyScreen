@@ -982,14 +982,7 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     private static bool IsLocalMachineName(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
-            return true;
-        var env = Environment.MachineName;
-        return !LocalPeerIdentity.IsBogusMachineName(env)
-               && string.Equals(name, env, StringComparison.OrdinalIgnoreCase);
-    }
+        => LocalPeerIdentity.MatchesLocal(name);
 
     /// <summary>登录前会话宿主让位：不写主动退出，以便随后拉起用户主程序。</summary>
     public bool SkipDisarmOnDispose { get; set; }

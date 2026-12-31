@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using FlyScreen.H264;
+using FlyScreen.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 
@@ -20,6 +21,8 @@ public sealed class ScreenExtendDesktopController : IDisposable
     private readonly ConcurrentDictionary<string, PlatformH264Decoder> _h264ByPeer =
         new(StringComparer.OrdinalIgnoreCase);
     private int _decodePosted;
+    private int _decodeFailLogged;
+    private int _presentLogged;
 
     public ScreenExtendDesktopController(ScreenExtendService service)
     {
@@ -137,7 +140,7 @@ public sealed class ScreenExtendDesktopController : IDisposable
                 {
                     var slot = kv.Value;
                     var peerKey = kv.Key;
-                    while (!_disposed && slot.TryTake(out var body, out _, out _, out var capturedAt, out var gen,
+                    while (!_disposed && slot.TryTake(out var body, out _, out _, out var capturedAt, out _,
                                out _, out var codec))
                     {
                         progressed = true;
@@ -155,20 +158,20 @@ public sealed class ScreenExtendDesktopController : IDisposable
                             src = ScreenExtendSinkWindow.DecodeJpeg(body);
                         }
 
-                        if (src == null || !slot.IsCurrent(gen))
+                        if (src == null)
                         {
-                            src?.Dispose();
+                            if (Interlocked.Exchange(ref _decodeFailLogged, 1) == 0)
+                                AppLog.Warn($"投影解码失败 {peerKey} {codec} {body.Length}B");
                             continue;
                         }
 
+                        // 解码常慢于收帧间隔。若要求代数仍是最新才显示，高帧率下会一直丢帧，播放器停在等待画面。
                         var shown = src;
-                        var g = gen;
                         var capturedUnixMs = capturedAt;
                         var peer = peerKey;
-                        var frameSlot = slot;
                         Dispatcher.UIThread.Post(() =>
                         {
-                            if (_disposed || _service.Role != ScreenExtendRole.Sink || !frameSlot.IsCurrent(g))
+                            if (_disposed || _service.Role != ScreenExtendRole.Sink)
                             {
                                 shown.Dispose();
                                 return;
@@ -181,6 +184,8 @@ public sealed class ScreenExtendDesktopController : IDisposable
                                 if (!_sink.IsVisible)
                                     _sink.ShowFullscreen();
                                 _sink.Present(peer, shown, capturedUnixMs);
+                                if (Interlocked.Exchange(ref _presentLogged, 1) == 0)
+                                    AppLog.Info($"投影已呈现首帧 {peer} {shown.PixelSize.Width}x{shown.PixelSize.Height}");
                             }
                             catch
                             {

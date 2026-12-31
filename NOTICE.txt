@@ -2,7 +2,7 @@ FlyScreen (玄鸟)
 Copyright contributors
 
 Licensed under the Apache License, Version 2.0.
-See LICENSE.txt and docs/THIRD_PARTY.md.
+See LICENSE.txt and docs/overview.md.
 
 Third-party license texts:
   third_party/licenses/MIT-Monaco-Editor.txt

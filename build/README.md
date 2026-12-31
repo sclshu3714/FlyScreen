@@ -5,7 +5,7 @@
 
 `artifacts/release/FlyScreen-{version}-{rid}{后缀}`
 
-（规则见 `docs/ROADMAP.md` §4.2 / `Name-FlyScreenPackage.ps1`）
+（规则见 `docs/overview.md` / `Name-FlyScreenPackage.ps1`）
 
 | 项目 | rid | 最终包形态 |
 |------|-----|------------|
@@ -27,4 +27,4 @@
 | WPF / MAUI Win / Avalonia Mac·Linux / MAUI Mac | 下载单文件 → 退出 → 脚本覆盖 → 自动重启 |
 | MAUI Android | 下载 APK → 拉起系统安装界面（需允许安装未知应用） |
 
-Core：`FlyScreen.Core/Services/Update/`。详见 `docs/compatibility.md` §3。
+Core：`FlyScreen.Core/Services/Update/`。版本与 rid 见 `docs/overview.md`。

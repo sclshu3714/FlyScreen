@@ -10,7 +10,7 @@ public static class AboutDocument
     public const string IssuesUrl = "https://github.com/sclshu3714/FlyScreen/issues";
     /// <summary>本仓库 Apache-2.0 许可页（GitHub License 选项卡）。</summary>
     public const string LicenseUrl = "https://github.com/sclshu3714/FlyScreen?tab=Apache-2.0-1-ov-file";
-    public const string ThirdPartyUrl = "https://github.com/sclshu3714/FlyScreen/blob/master/docs/THIRD_PARTY.md";
+    public const string ThirdPartyUrl = "https://github.com/sclshu3714/FlyScreen/blob/master/docs/overview.md";
     public const string NoticeUrl = "https://github.com/sclshu3714/FlyScreen/blob/master/NOTICE.txt";
     public const string EmailMailto = "mailto:sclshu3714@163.com";
     public const string MlKitTermsUrl = "https://developers.google.com/ml-kit/terms";

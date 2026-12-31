@@ -207,6 +207,27 @@ public static class LocalPeerIdentity
     /// <summary>当前宣告的设备 Id；未注入时为空（发现包此时不发，对端退回用 MAC 判重）。</summary>
     public static string? DeviceId => _deviceId;
 
+    /// <summary>
+    /// 线路上的名字是不是本机：机器名，或布局/穿边使用的 <c>dev:{本机设备Id}</c>。
+    /// 对端格已改存身份键，SwitchFocus / CursorOwner 会带 <c>dev:</c> 键；只比机器名会丢掉切入。
+    /// </summary>
+    public static bool MatchesLocal(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var n = name.Trim();
+        if (string.Equals(n, MachineName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var env = Environment.MachineName;
+        if (!IsBogusMachineName(env)
+            && string.Equals(n, env, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.IsNullOrWhiteSpace(_deviceId)) return false;
+        if (string.Equals(n, _deviceId, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return PeerId.IsDeviceKey(n)
+               && string.Equals(PeerId.DeviceIdOf(n), _deviceId, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static HandshakePayload Enrich(HandshakePayload payload)
     {
         payload.ProtocolVersion = ProtocolVersion;

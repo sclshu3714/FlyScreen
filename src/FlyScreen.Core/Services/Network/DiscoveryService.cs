@@ -224,6 +224,12 @@ public sealed class DiscoveryService : IAsyncDisposable
     /// <summary>本机在广播域内听过的对端 LanEpoch（epoch → 最后听到 UTC）。</summary>
     private readonly Dictionary<string, DateTime> _heardLanEpochs = new(StringComparer.OrdinalIgnoreCase);
     private static readonly TimeSpan HeardEpochTtl = TimeSpan.FromMinutes(10);
+    /// <summary>本机有线口最近收到对端发现的单播 IPv4 → 最后听到 UTC。</summary>
+    private readonly Dictionary<string, DateTime> _heardLocalWiredIps = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>本机无线口最近收到对端发现的单播 IPv4 → 最后听到 UTC。</summary>
+    private readonly Dictionary<string, DateTime> _heardLocalWirelessIps = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>发现约 2s 一轮；略长于对端 8s 存活，避免本机地址闪一下。</summary>
+    private static readonly TimeSpan HeardLocalIpTtl = TimeSpan.FromSeconds(30);
 
     public string LocalMachine => LocalPeerIdentity.MachineName;
     public string BoundIp { get; private set; } = "";
@@ -332,6 +338,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                     byte[] buffer;
                     IPEndPoint remote;
                     NicService.PacketArrivalKind arrival;
+                    var ifIndex = 0;
+                    string? destIp = null;
                     try
                     {
                         // 不向接收传入 ct：停止时通过 Close() 解除阻塞
@@ -346,9 +354,9 @@ public sealed class DiscoveryService : IAsyncDisposable
                                 remote = received.RemoteEndPoint as IPEndPoint
                                          ?? new IPEndPoint(IPAddress.Any, 0);
                                 buffer = packetBuffer.AsSpan(0, received.ReceivedBytes).ToArray();
-                                var dest = received.PacketInformation.Address?.ToString();
-                                arrival = NicService.ClassifyPacketArrival(
-                                    received.PacketInformation.Interface, dest);
+                                destIp = received.PacketInformation.Address?.ToString();
+                                ifIndex = received.PacketInformation.Interface;
+                                arrival = NicService.ClassifyPacketArrival(ifIndex, destIp);
                             }
                             catch (SocketException)
                             {
@@ -366,6 +374,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                                 buffer = fallback.Buffer;
                                 remote = fallback.RemoteEndPoint;
                                 arrival = NicService.PacketArrivalKind.Unknown;
+                                ifIndex = 0;
+                                destIp = null;
                             }
                         }
                         else
@@ -374,6 +384,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                             buffer = fallback.Buffer;
                             remote = fallback.RemoteEndPoint;
                             arrival = NicService.PacketArrivalKind.Unknown;
+                            ifIndex = 0;
+                            destIp = null;
                         }
                     }
                     catch (ObjectDisposedException)
@@ -388,7 +400,7 @@ public sealed class DiscoveryService : IAsyncDisposable
                     }
 
                     if (ct.IsCancellationRequested) break;
-                    HandlePacket(buffer, remote, arrival);
+                    HandlePacket(buffer, remote, arrival, ifIndex, destIp);
                 }
             }
             finally
@@ -532,6 +544,14 @@ public sealed class DiscoveryService : IAsyncDisposable
             return new HashSet<string>(_heardLanEpochs.Keys, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>最近在本机有线/无线口收到对端发现时，该口自己的单播 IPv4。</summary>
+    public (string Wired, string Wireless) GetHeardLocalMediumIpv4s()
+    {
+        PruneHeardLocalIps();
+        lock (_gate)
+            return (PickLatestHeardIp(_heardLocalWiredIps), PickLatestHeardIp(_heardLocalWirelessIps));
+    }
+
     /// <summary>为每块可用物理/无线网卡确保持久化 LanEpochId。</summary>
     public void EnsureLocalLanEpochs()
     {
@@ -603,6 +623,62 @@ public sealed class DiscoveryService : IAsyncDisposable
             foreach (var key in _heardLanEpochs.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList())
                 _heardLanEpochs.Remove(key);
         }
+    }
+
+    private void RememberHeardLocalArrival(
+        int interfaceIndex,
+        string? destinationIp,
+        NicService.PacketArrivalKind arrival)
+    {
+        if (arrival == NicService.PacketArrivalKind.OverlayOrVirtual)
+            return;
+        if (!NicService.TryResolveArrivalLocalIpv4(
+                interfaceIndex, destinationIp, out var localIp, out var resolved))
+            return;
+        var kind = NicService.IsLocalArrival(resolved) ? resolved : arrival;
+        if (!NicService.IsLocalArrival(kind))
+            return;
+        if (!NicService.IsPhysicalLocalIpv4(localIp))
+            return;
+
+        var now = DateTime.UtcNow;
+        lock (_gate)
+        {
+            if (kind == NicService.PacketArrivalKind.Wired)
+                _heardLocalWiredIps[localIp] = now;
+            else
+                _heardLocalWirelessIps[localIp] = now;
+        }
+    }
+
+    private void PruneHeardLocalIps()
+    {
+        var cutoff = DateTime.UtcNow - HeardLocalIpTtl;
+        lock (_gate)
+        {
+            PruneHeardIpMap(_heardLocalWiredIps, cutoff);
+            PruneHeardIpMap(_heardLocalWirelessIps, cutoff);
+        }
+    }
+
+    private static void PruneHeardIpMap(Dictionary<string, DateTime> map, DateTime cutoff)
+    {
+        foreach (var key in map.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList())
+            map.Remove(key);
+    }
+
+    private static string PickLatestHeardIp(Dictionary<string, DateTime> map)
+    {
+        var bestIp = "";
+        var bestAt = DateTime.MinValue;
+        foreach (var kv in map)
+        {
+            if (kv.Value < bestAt) continue;
+            bestAt = kv.Value;
+            bestIp = kv.Key;
+        }
+
+        return bestIp;
     }
 
     private Task AnnounceFromAllNicsAsync(CancellationToken ct)
@@ -780,7 +856,9 @@ public sealed class DiscoveryService : IAsyncDisposable
     private void HandlePacket(
         byte[] buffer,
         IPEndPoint remote,
-        NicService.PacketArrivalKind arrival = NicService.PacketArrivalKind.Unknown)
+        NicService.PacketArrivalKind arrival = NicService.PacketArrivalKind.Unknown,
+        int interfaceIndex = 0,
+        string? destinationIp = null)
     {
         try
         {
@@ -805,6 +883,7 @@ public sealed class DiscoveryService : IAsyncDisposable
                     if (!string.IsNullOrWhiteSpace(advertised))
                     {
                         var sender = SenderIpv4(remote) ?? observed;
+                        RememberHeardLocalArrival(interfaceIndex, destinationIp, arrival);
                         RememberPeer(sync.SourceMachine, advertised, sync.TcpPort, observed,
                             origin: ResolvePacketOrigin(null, sender, arrival),
                             localArrival: ResolveLocalArrival(arrival, sender));
@@ -827,6 +906,7 @@ public sealed class DiscoveryService : IAsyncDisposable
                     if (!string.IsNullOrWhiteSpace(advertised))
                     {
                         var sender = SenderIpv4(remote) ?? observed;
+                        RememberHeardLocalArrival(interfaceIndex, destinationIp, arrival);
                         RememberPeer(dial.SourceMachine, advertised, dial.TcpPort, observed,
                             origin: ResolvePacketOrigin(null, sender, arrival),
                             localArrival: ResolveLocalArrival(arrival, sender));
@@ -857,6 +937,8 @@ public sealed class DiscoveryService : IAsyncDisposable
 
             var origin = ResolvePacketOrigin(pkt.Origin, senderIp, arrival);
             var localArrival = ResolveLocalArrival(arrival, senderIp ?? observedIp);
+            // 哪块物理口收到对端发现，本机当前 IP 就是该口单播地址
+            RememberHeardLocalArrival(interfaceIndex, destinationIp, arrival);
             // 只把有线/无线局域网收到的 epoch 记成「本机广播域」；虚拟网转发的不得冒充同网
             if (NicService.IsLocalArrival(localArrival))
                 RememberHeardEpochs(pkt.LanEpochIds);
@@ -1203,6 +1285,8 @@ public sealed class DiscoveryService : IAsyncDisposable
                 removed = true;
             }
         }
+
+        PruneHeardLocalIps();
 
         if (removed)
             RaisePeersUpdated();
@@ -1873,6 +1957,12 @@ public sealed class DiscoveryService : IAsyncDisposable
         try { cts?.Dispose(); } catch { /* ignore */ }
 
         try { loop?.Wait(TimeSpan.FromMilliseconds(500)); } catch { /* ignore */ }
+
+        lock (_gate)
+        {
+            _heardLocalWiredIps.Clear();
+            _heardLocalWirelessIps.Clear();
+        }
     }
 
     public ValueTask DisposeAsync()

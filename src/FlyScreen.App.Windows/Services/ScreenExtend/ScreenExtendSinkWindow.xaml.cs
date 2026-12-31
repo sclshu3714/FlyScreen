@@ -35,6 +35,7 @@ public partial class ScreenExtendSinkWindow : Window
     private bool _closingFromSession;
     private bool _userCloseRaised;
     private bool _closeConfirmed;
+    private bool _windowClosed;
     private bool _closeConfirmBusy;
     private bool _captureBound;
     private bool _chromeFullscreen;
@@ -119,6 +120,7 @@ public partial class ScreenExtendSinkWindow : Window
         Closing += OnWindowClosing;
         Closed += (_, _) =>
         {
+            _windowClosed = true;
             if (_service != null)
             {
                 _service.RemoteControlChanged -= OnRemoteControlChanged;
@@ -1348,6 +1350,7 @@ public partial class ScreenExtendSinkWindow : Window
     /// <summary>打开播放器：最大化（贴工作区，不盖任务栏）并显示标题栏。</summary>
     public void ShowFullscreen()
     {
+        if (_windowClosed) return;
         _chromeFullscreen = false;
         ApplyChromeVisibility();
         Topmost = true;
@@ -1566,6 +1569,7 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void EnterTrueFullscreen()
     {
+        if (_windowClosed) return;
         _preFsWorkAreaFilled = _workAreaFilled;
         if (!_workAreaFilled)
             RememberNormalBounds(force: true);
@@ -1581,7 +1585,7 @@ public partial class ScreenExtendSinkWindow : Window
             ApplyMonitorCover();
             Dispatcher.BeginInvoke(() =>
             {
-                if (!_chromeFullscreen) return;
+                if (_windowClosed || !_chromeFullscreen) return;
                 DetachWindowChromeForFullscreen();
                 ApplyMonitorCover();
             }, DispatcherPriority.Loaded);
@@ -1594,6 +1598,7 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void ExitTrueFullscreen()
     {
+        if (_windowClosed) return;
         _chromeFullscreen = false;
         ApplyChromeVisibility();
         ResizeMode = ResizeMode.CanResize;
@@ -1602,7 +1607,7 @@ public partial class ScreenExtendSinkWindow : Window
         var restoreBounds = _preFsBoundsDip;
         Dispatcher.BeginInvoke(() =>
         {
-            if (_chromeFullscreen) return;
+            if (_windowClosed || _chromeFullscreen) return;
             AttachWindowChromeForWindowed();
             if (restoreWork)
                 FillWorkArea(saveNormalBounds: false);
@@ -1707,6 +1712,7 @@ public partial class ScreenExtendSinkWindow : Window
     /// <summary>物理像素贴齐矩形；调用方负责 _suppressBoundsSync，避免嵌套清标志。</summary>
     private void PlaceWindowPhysical(NativeMethods.RECT rc, bool keepTopmost)
     {
+        if (_windowClosed) return;
         var hwnd = new WindowInteropHelper(this).EnsureHandle();
         var w = Math.Max(1, rc.Right - rc.Left);
         var h = Math.Max(1, rc.Bottom - rc.Top);
@@ -1738,6 +1744,7 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void FillWorkArea(bool saveNormalBounds)
     {
+        if (_windowClosed) return;
         try
         {
             // 先记下还原尺寸，再标 _workAreaFilled，避免 Place 触发的 SizeChanged 覆盖
@@ -1774,7 +1781,7 @@ public partial class ScreenExtendSinkWindow : Window
             var savedCopy = _normalBoundsDip;
             Dispatcher.BeginInvoke(() =>
             {
-                if (_chromeFullscreen || !_workAreaFilled) return;
+                if (_windowClosed || _chromeFullscreen || !_workAreaFilled) return;
                 _suppressBoundsSync = true;
                 try
                 {
@@ -1791,6 +1798,7 @@ public partial class ScreenExtendSinkWindow : Window
 
     private void RestoreNormalBounds(Rect bounds)
     {
+        if (_windowClosed) return;
         try
         {
             _suppressBoundsSync = true;

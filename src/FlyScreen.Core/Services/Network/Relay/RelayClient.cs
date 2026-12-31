@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -33,6 +34,8 @@ public sealed class RelayClient : IAsyncDisposable
     private string _deviceId = "";
     private int _tcpPort = 15155;
     private string _localDeviceId = "";
+    /// <summary>本次 WebSocket 建连实际使用的本机 IPv4；注册候选以它为首。</summary>
+    private string _registerLocalIp = "";
     /// <summary>服务端 welcome 宣告的能力；旧服务为空。</summary>
     private readonly HashSet<string> _serverCapabilities = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>拓扑上报唤醒（网络变化时立即补一帧，避免等满 30s）。</summary>
@@ -50,6 +53,8 @@ public sealed class RelayClient : IAsyncDisposable
     private List<RelayDiscoveredDevice> _devices = [];
     private Func<CancellationToken, Task<TcpClient?>>? _localAcceptDial;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private int _textSendWaiters;
+    private int _mediaBinaryWaiters;
     private ClientWebSocket? _socket;
     private readonly ConcurrentDictionary<string, List<RelayAddressCandidate>> _candidates = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, RelayPipe> _pipes = new(StringComparer.OrdinalIgnoreCase);
@@ -427,7 +432,8 @@ public sealed class RelayClient : IAsyncDisposable
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
         try
         {
-            await socket.ConnectAsync(new Uri(wsUrl), ct).ConfigureAwait(false);
+            var localIp = await ConnectCapturingLocalIpAsync(socket, wsUrl, ct).ConfigureAwait(false);
+            lock (_stateGate) _registerLocalIp = localIp;
         }
         catch (Exception ex)
         {
@@ -859,7 +865,8 @@ public sealed class RelayClient : IAsyncDisposable
         int? tcpPort)
     {
         var port = tcpPort is > 0 and <= 65535 ? tcpPort.Value : 15155;
-        var list = new List<string>();
+        var preferred = new List<string>();
+        var rest = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in candidates ?? [])
         {
@@ -874,10 +881,14 @@ public sealed class RelayClient : IAsyncDisposable
             var text = $"{ip}:{p}";
             if (!seen.Add(ip.ToString()))
                 continue;
-            list.Add(text);
+            if (string.Equals(c.Kind, RelayAddressKinds.ProxyObserved, StringComparison.OrdinalIgnoreCase))
+                preferred.Add(text);
+            else
+                rest.Add(text);
         }
 
-        return list;
+        preferred.AddRange(rest);
+        return preferred;
     }
 
     private static bool IsUnusableDisplayIp(IPAddress ip)
@@ -896,15 +907,23 @@ public sealed class RelayClient : IAsyncDisposable
     {
         var json = JsonSerializer.Serialize(msg, RelayWire.JsonOptions);
         var bytes = Encoding.UTF8.GetBytes(json);
-        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        Interlocked.Increment(ref _textSendWaiters);
         try
         {
-            if (socket.State != WebSocketState.Open) return;
-            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (socket.State != WebSocketState.Open) return;
+                await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _sendLock.Release();
+            }
         }
         finally
         {
-            _sendLock.Release();
+            Interlocked.Decrement(ref _textSendWaiters);
         }
     }
 
@@ -1169,15 +1188,43 @@ public sealed class RelayClient : IAsyncDisposable
         frame[0] = 0x01;
         session.TryWriteBytes(frame.AsSpan(1, 16));
         payload.Span.CopyTo(frame.AsSpan(17));
-        await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+        var media = payload.Length > 0 && MediaMessageTypes.IsMedia((MessageType)payload.Span[0]);
+        if (media)
+            Interlocked.Increment(ref _mediaBinaryWaiters);
         try
         {
-            if (socket.State != WebSocketState.Open) return;
-            await socket.SendAsync(frame, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+            while (true)
+            {
+                while (Volatile.Read(ref _textSendWaiters) > 0
+                       || (!media && Volatile.Read(ref _mediaBinaryWaiters) > 0))
+                {
+                    await Task.Delay(1, ct).ConfigureAwait(false);
+                }
+
+                await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+                if (Volatile.Read(ref _textSendWaiters) > 0
+                    || (!media && Volatile.Read(ref _mediaBinaryWaiters) > 0))
+                {
+                    _sendLock.Release();
+                    continue;
+                }
+
+                try
+                {
+                    if (socket.State != WebSocketState.Open) return;
+                    await socket.SendAsync(frame, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+                    return;
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
+            }
         }
         finally
         {
-            _sendLock.Release();
+            if (media)
+                Interlocked.Decrement(ref _mediaBinaryWaiters);
         }
     }
 
@@ -1322,10 +1369,79 @@ public sealed class RelayClient : IAsyncDisposable
     /// </summary>
     private async Task<List<RelayAddressCandidate>> CollectCandidatesAsync(int tcpPort, CancellationToken ct)
     {
-        var list = CollectLocalCandidates(tcpPort);
+        string pathIp, wsUrl;
+        lock (_stateGate)
+        {
+            pathIp = _registerLocalIp;
+            wsUrl = _wsUrl;
+        }
+
+        if (string.IsNullOrWhiteSpace(pathIp)
+            && Uri.TryCreate(wsUrl, UriKind.Absolute, out var uri))
+        {
+            pathIp = NicService.TryGetLocalIpv4UsedToReach(uri.Host, uri.IsDefaultPort ? DefaultEdgePort : uri.Port)
+                     ?? "";
+        }
+
+        var list = CollectLocalCandidates(tcpPort, pathIp);
         var stun = await TryGetStunCandidateAsync(tcpPort, ct).ConfigureAwait(false);
         if (stun is not null) list.Add(stun);
         return list;
+    }
+
+    /// <summary>连信令 WebSocket，并记下这次 TCP 实际走的本机 IPv4。</summary>
+    internal static async Task<string> ConnectCapturingLocalIpAsync(
+        ClientWebSocket socket,
+        string wsUrl,
+        CancellationToken ct)
+    {
+        var captured = "";
+        var handler = new SocketsHttpHandler
+        {
+            ConnectCallback = async (context, token) =>
+            {
+                var sock = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await sock.ConnectAsync(context.DnsEndPoint, token).ConfigureAwait(false);
+                    captured = FormatLocalIpv4(sock.LocalEndPoint);
+                    return new NetworkStream(sock, ownsSocket: true);
+                }
+                catch
+                {
+                    sock.Dispose();
+                    throw;
+                }
+            }
+        };
+        var invoker = new HttpMessageInvoker(handler, disposeHandler: true);
+        try
+        {
+            await socket.ConnectAsync(new Uri(wsUrl), invoker, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            invoker.Dispose();
+        }
+
+        if (captured.Length == 0 && Uri.TryCreate(wsUrl, UriKind.Absolute, out var uri))
+        {
+            captured = NicService.TryGetLocalIpv4UsedToReach(
+                           uri.Host, uri.IsDefaultPort ? DefaultEdgePort : uri.Port)
+                       ?? "";
+        }
+
+        return captured;
+    }
+
+    private static string FormatLocalIpv4(EndPoint? local)
+    {
+        if (local is not IPEndPoint ep) return "";
+        var addr = ep.Address;
+        if (addr.IsIPv4MappedToIPv6) addr = addr.MapToIPv4();
+        if (addr.AddressFamily != AddressFamily.InterNetwork) return "";
+        if (IPAddress.IsLoopback(addr) || IPAddress.Any.Equals(addr)) return "";
+        return addr.ToString();
     }
 
     private async Task<RelayAddressCandidate?> TryGetStunCandidateAsync(int tcpPort, CancellationToken ct)
@@ -1395,21 +1511,61 @@ public sealed class RelayClient : IAsyncDisposable
     private static string FormatHostPort(string address, int port)
         => address.Contains(':') ? $"[{address}]:{port}" : $"{address}:{port}";
 
-    /// <summary>枚举本机可用于 hello 的网卡候选（供本机注册与中继代注册共用）。</summary>
-    public static List<RelayAddressCandidate> CollectLocalCandidates(int tcpPort)
+    /// <summary>
+    /// 本机 hello 候选。建连网卡 IP 排第一；其余只收宣告口（物理/无线/overlay），
+    /// 虚拟口除非正是这次请求走的那块网卡，否则不上报。
+    /// </summary>
+    public static List<RelayAddressCandidate> CollectLocalCandidates(int tcpPort, string? pathLocalIp = null)
     {
         var list = new List<RelayAddressCandidate>();
         if (tcpPort is <= 0 or > 65535) return list;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var path = (pathLocalIp ?? "").Trim();
+        if (path.Length > 0
+            && IPAddress.TryParse(path, out var pathAddr)
+            && pathAddr.AddressFamily == AddressFamily.InterNetwork
+            && !IsUnusableDisplayIp(pathAddr))
+        {
+            var text = $"{path}:{tcpPort}";
+            seen.Add(text);
+            list.Add(new RelayAddressCandidate
+            {
+                Kind = RelayAddressKinds.Host,
+                Address = text,
+                Priority = -1
+            });
+        }
+
         try
         {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            var announce = NicService.ListAnnounceIpv4Nics(includeOverlay: true);
+            var announceIds = new HashSet<string>(
+                announce.Select(n => n.Id).Where(id => !string.IsNullOrWhiteSpace(id)),
+                StringComparer.OrdinalIgnoreCase);
+            var announceIps = new HashSet<string>(
+                announce.Select(n => (n.IPv4 ?? "").Trim()).Where(ip => ip.Length > 0),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var nic in NicService.GetAllNetworkInterfacesCached())
             {
-                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                if (nic.OperationalStatus != OperationalStatus.Up
+                    && nic.OperationalStatus != OperationalStatus.Unknown)
+                    continue;
                 if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
                 IPInterfaceProperties props;
                 try { props = nic.GetIPProperties(); }
                 catch { continue; }
+
+                var ownsPath = path.Length > 0 && props.UnicastAddresses.Any(u =>
+                    u.Address.AddressFamily == AddressFamily.InterNetwork
+                    && string.Equals(u.Address.ToString(), path, StringComparison.OrdinalIgnoreCase));
+                var allowed = ownsPath
+                              || announceIds.Contains(nic.Id)
+                              || props.UnicastAddresses.Any(u =>
+                                  u.Address.AddressFamily == AddressFamily.InterNetwork
+                                  && announceIps.Contains(u.Address.ToString()));
+                if (!allowed) continue;
 
                 foreach (var uni in props.UnicastAddresses)
                 {

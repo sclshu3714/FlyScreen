@@ -56,10 +56,17 @@ public static class DeviceInventoryBuilder
         }
 
         var localIp = (localDisplayIp ?? "").Trim();
-        // 本机地址以实测为准：TCP 链路的本地端点就是「对端看到的我方地址」；
+        var heardWired = AcceptLocalDisplayIp(paths.HeardLocalWired);
+        var heardWireless = AcceptLocalDisplayIp(paths.HeardLocalWireless);
+        // 本机地址以实测为准：TCP 本地端点，或发现收包口的单播 IP。
         // 宣告网卡是多虚拟网卡机器上的猜测值，可能落到 199.x 之类的虚拟口。
-        if (!string.IsNullOrWhiteSpace(paths.LiveLocalAddress))
-            localIp = paths.LiveLocalAddress.Trim();
+        var liveLocal = AcceptLiveLocalDisplayIp(paths.LiveLocalAddress, paths);
+        if (liveLocal.Length > 0)
+            localIp = liveLocal;
+        else if (heardWired.Length > 0)
+            localIp = heardWired;
+        else if (heardWireless.Length > 0)
+            localIp = heardWireless;
         // 没有实测、且宣告值根本不是本机任一网卡地址时，退回本机可用网卡，避免显示虚拟/别人的 IP
         else if (IsUnusableDisplayHost(localIp) || !IsOwnNicAddress(localIp))
             localIp = PickFallbackLocalIp() ?? localIp;
@@ -216,6 +223,8 @@ public static class DeviceInventoryBuilder
             var liveHost = isLocal ? "" : LiveHostOf(paths, nameKey, name);
             var addressSource = isLocal
                 ? (string.IsNullOrWhiteSpace(paths.LiveLocalAddress)
+                   && string.IsNullOrWhiteSpace(paths.HeardLocalWired)
+                   && string.IsNullOrWhiteSpace(paths.HeardLocalWireless)
                     ? DeviceAddressSource.SelfReported
                     : DeviceAddressSource.Link)
                 : (!string.IsNullOrWhiteSpace(liveHost)
@@ -223,7 +232,7 @@ public static class DeviceInventoryBuilder
                     : DeviceAddressSource.SelfReported);
             var addressDisplay = address;
             if (isLocal)
-                addressDisplay = FormatLocalMachineAddressDisplay(address);
+                addressDisplay = FormatLocalMachineAddressDisplay(address, paths);
 
             var status = online ? "在线" : "离线";
             if (inLayout)
@@ -618,7 +627,7 @@ public static class DeviceInventoryBuilder
         merged = MergeIncompleteSameDevice(merged);
         merged.RemoveAll(i => SignalingServerIdentity.IsServerInventoryItem(i));
         ApplyDeviceChannels(merged, peerList, endpoints, paths, localMachineName);
-        ApplyAddressDisplay(merged);
+        ApplyAddressDisplay(merged, paths);
         ApplyChannelRows(merged, peerList, paths, endpoints);
         // 台账会补进离线行：合并后再算一次，实时行与历史行同名也要能靠小字区分
         ApplyNameHints(merged);
@@ -649,7 +658,7 @@ public static class DeviceInventoryBuilder
             item.Peer ??= peer;
 
             var channels = item.IsLocalMachine
-                ? LocalDisplayChannels()
+                ? LocalDisplayChannels(paths)
                 : DeviceChannelKind.DisplayChannels(item.Kinds);
             var rows = new List<DeviceChannelRow>(channels.Length);
             foreach (var channel in channels)
@@ -672,9 +681,9 @@ public static class DeviceInventoryBuilder
         }
     }
 
-    private static int[] LocalDisplayChannels()
+    private static int[] LocalDisplayChannels(PeerPathContext paths)
     {
-        var (wired, wireless) = NicService.LocalMediumIpv4s();
+        var (wired, wireless) = ResolveLocalDisplayIpv4s(paths);
         var list = new List<int>();
         if (!string.IsNullOrWhiteSpace(wired)) list.Add(DeviceChannelKind.WiredLocal);
         if (!string.IsNullOrWhiteSpace(wireless)) list.Add(DeviceChannelKind.WirelessLocal);
@@ -698,7 +707,7 @@ public static class DeviceInventoryBuilder
         if (item.IsLocalMachine)
         {
             var port = TryExtractPort(item.Address) ?? 15155;
-            var (wired, wireless) = NicService.LocalMediumIpv4s();
+            var (wired, wireless) = ResolveLocalDisplayIpv4s(paths);
             if (channel == DeviceChannelKind.WiredLocal)
                 return FormatPeerAddress(wired, port);
             if (channel == DeviceChannelKind.WirelessLocal)
@@ -740,7 +749,8 @@ public static class DeviceInventoryBuilder
                 || NicService.IsTailscaleCgNat(localFallbackHost)
                 || SignalingServerIdentity.IsServerHost(localFallbackHost)
                 || (!PeerNetworkPaths.IsPeerPhysicalLanHost(localFallbackHost)
-                    && LanNeighborScanner.MediaOfResolvedNeighbor(localFallbackHost).Count == 0)))
+                    && LanNeighborScanner.MediaOfResolvedNeighbor(localFallbackHost).Count == 0
+                    && !IsLiveLanPeerHost(paths, DisplayNameKey(item), localFallbackHost))))
             return "—";
         if (channel == DeviceChannelKind.Virtual)
         {
@@ -851,10 +861,7 @@ public static class DeviceInventoryBuilder
             if (SignalingServerIdentity.IsServerHost(host))
                 return false;
             var neighbor = LanNeighborScanner.MediaOfResolvedNeighbor(host);
-            var liveLan = paths.LivePeerAddresses.TryGetValue(name, out var liveHost)
-                          && HostEquals(liveHost, host)
-                          && (PeerNetworkPaths.IsPeerPhysicalLanHost(liveHost)
-                              || LanNeighborScanner.MediaOfResolvedNeighbor(liveHost).Count > 0);
+            var liveLan = IsLiveLanPeerHost(paths, name, host);
             if (!PeerNetworkPaths.IsPeerPhysicalLanHost(host) && neighbor.Count == 0 && !liveLan)
                 return false;
 
@@ -881,10 +888,10 @@ public static class DeviceInventoryBuilder
             }
 
             if (paths.LiveLocalAddresses.TryGetValue(name, out var liveLocal)
-                && NicService.ToLocalChannel(NicService.MediumOfLocalIp(liveLocal)) == channel
                 && paths.LivePeerAddresses.TryGetValue(name, out var livePeer)
                 && HostEquals(livePeer, host)
-                && !PeerNetworkPaths.IsOverlayIp(livePeer))
+                && !PeerNetworkPaths.IsOverlayIp(livePeer)
+                && LiveLocalChannel(liveLocal) == channel)
                 return true;
             return media.Count == 0
                    && PeerNetworkPaths.HasRecentPeerLanArrival(peer)
@@ -942,12 +949,12 @@ public static class DeviceInventoryBuilder
     /// 地址列只展示 host:port。有线 / 无线属于类型列，不写进地址。
     /// <see cref="DeviceInventoryItem.Address"/> 仍保持规范 ip:port。
     /// </summary>
-    private static void ApplyAddressDisplay(List<DeviceInventoryItem> list)
+    private static void ApplyAddressDisplay(List<DeviceInventoryItem> list, PeerPathContext paths)
     {
         foreach (var item in list)
         {
             item.AddressDisplay = item.IsLocalMachine
-                ? FormatLocalMachineAddressDisplay(item.Address)
+                ? FormatLocalMachineAddressDisplay(item.Address, paths)
                 : FormatPeerAddressDisplay(item);
         }
     }
@@ -955,10 +962,12 @@ public static class DeviceInventoryBuilder
     /// <summary>
     /// 组装本机展示地址。两口都在时分行给出有线与无线地址，不加介质前缀。
     /// </summary>
-    internal static string FormatLocalMachineAddressDisplay(string? canonicalAddress)
+    internal static string FormatLocalMachineAddressDisplay(
+        string? canonicalAddress,
+        PeerPathContext? paths = null)
     {
         var port = TryExtractPort(canonicalAddress) ?? 15155;
-        var (wired, wireless) = NicService.LocalMediumIpv4s();
+        var (wired, wireless) = ResolveLocalDisplayIpv4s(paths ?? PeerPathContext.Empty);
         var wiredAddr = FormatPeerAddress(wired, port);
         var wirelessAddr = FormatPeerAddress(wireless, port);
         var hasWired = wiredAddr != "—";
@@ -991,7 +1000,7 @@ public static class DeviceInventoryBuilder
             if (item.IsLocalMachine
                 || string.Equals(DisplayNameKey(item), localMachineName, StringComparison.OrdinalIgnoreCase))
             {
-                item.Kinds = NicService.LocalChannelsOfThisMachine();
+                item.Kinds = LocalDisplayChannels(paths);
                 continue;
             }
 
@@ -1633,6 +1642,148 @@ public static class DeviceInventoryBuilder
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// 本机展示用有线/无线 IPv4。优先发现收包口，其次 TCP 本地端点，最后才枚举物理口。
+    /// </summary>
+    internal static (string Wired, string Wireless) ResolveLocalDisplayIpv4s(PeerPathContext? paths)
+    {
+        paths ??= PeerPathContext.Empty;
+        var (enumWired, enumWireless) = NicService.LocalMediumIpv4s();
+        var wired = AcceptLocalDisplayIp(paths.HeardLocalWired);
+        var wireless = AcceptLocalDisplayIp(paths.HeardLocalWireless);
+
+        ConsiderLiveLocal(paths.LiveLocalAddress, paths, enumWired, enumWireless, ref wired, ref wireless);
+        if (paths.LiveLocalAddresses != null)
+        {
+            foreach (var ip in paths.LiveLocalAddresses.Values)
+                ConsiderLiveLocal(ip, paths, enumWired, enumWireless, ref wired, ref wireless);
+        }
+
+        if (wired.Length == 0) wired = enumWired;
+        if (wireless.Length == 0) wireless = enumWireless;
+        return (wired, wireless);
+    }
+
+    private static void ConsiderLiveLocal(
+        string? ip,
+        PeerPathContext paths,
+        string enumWired,
+        string enumWireless,
+        ref string wired,
+        ref string wireless)
+    {
+        ip = AcceptLiveLocalDisplayIp(ip, paths);
+        if (ip.Length == 0) return;
+
+        var medium = NicService.MediumOfLocalIp(ip);
+        if (medium == NicService.LocalMedium.None)
+        {
+            if (string.Equals(ip, enumWired, StringComparison.OrdinalIgnoreCase))
+                medium = NicService.LocalMedium.Wired;
+            else if (string.Equals(ip, enumWireless, StringComparison.OrdinalIgnoreCase))
+                medium = NicService.LocalMedium.Wireless;
+            else if (NicService.IsLanPathLocalIpv4(ip))
+                medium = NicService.MediumOfPathNic(
+                    NicService.FindByIpv4(ip) ?? new NicInfo { IPv4 = ip });
+        }
+
+        if (medium == NicService.LocalMedium.Wired && wired.Length == 0)
+            wired = ip;
+        else if (medium == NicService.LocalMedium.Wireless && wireless.Length == 0)
+            wireless = ip;
+    }
+
+    private static string AcceptLocalDisplayIp(string? ip)
+    {
+        ip = NicService.NormalizeIpv4(ip);
+        if (ip.Length == 0 || ip == "0.0.0.0") return "";
+        if (NicService.LocalMediumAddressesForTests is not null)
+            return ip;
+        if (NicService.IsPhysicalLocalIpv4(ip) || NicService.MediumOfLocalIp(ip) != NicService.LocalMedium.None)
+            return ip;
+        return "";
+    }
+
+    /// <summary>TCP 实测本机地址：物理口直接用；枚举漏判时仍展示实际连上的单播地址。</summary>
+    private static string AcceptLiveLocalDisplayIp(string? ip, PeerPathContext paths)
+    {
+        var accepted = AcceptLocalDisplayIp(ip);
+        if (accepted.Length > 0) return accepted;
+
+        ip = NicService.NormalizeIpv4(ip);
+        if (ip.Length == 0 || ip == "0.0.0.0" || ip.StartsWith("127.", StringComparison.Ordinal))
+            return "";
+        if (NicService.IsOverlayLocalIpv4(ip) || PeerNetworkPaths.IsOverlayIp(ip) || NicService.IsTailscaleCgNat(ip))
+            return "";
+        if (NicService.LocalMediumAddressesForTests is not null)
+            return ip;
+
+        var sameLiveSubnet = false;
+        foreach (var peerIp in paths.LivePeerAddresses.Values)
+        {
+            if (NicService.IsOnLocalNicSubnet(ip, peerIp))
+            {
+                sameLiveSubnet = true;
+                break;
+            }
+        }
+
+        if (NicService.IsLanPathLocalIpv4(ip))
+        {
+            var nic = NicService.FindByIpv4(ip);
+            if (nic != null && NicService.IsLanIdentityNic(nic))
+                return ip;
+            // 名字像虚拟、但 TCP 对端就在该口网段：仍是实际通路
+            return sameLiveSubnet ? ip : "";
+        }
+
+        if (!IPAddress.TryParse(ip, out var addr) || addr.AddressFamily != AddressFamily.InterNetwork)
+            return "";
+        var bytes = addr.GetAddressBytes();
+        if (bytes[0] == 0 || bytes[0] >= 224 || (bytes[0] == 169 && bytes[1] == 254))
+            return "";
+
+        // 枚举完全看不到这块口时，仍展示 socket 本地端点，避免本机行变成「—」
+        return ip;
+    }
+
+    private static int LiveLocalChannel(string? liveLocal)
+    {
+        var medium = NicService.MediumOfLocalIp(liveLocal);
+        if (medium == NicService.LocalMedium.None)
+        {
+            var nic = NicService.FindByIpv4(liveLocal);
+            if (nic != null)
+                medium = NicService.MediumOfPathNic(nic);
+        }
+
+        return NicService.ToLocalChannel(medium);
+    }
+
+    private static bool IsLiveLanPeerHost(PeerPathContext paths, string name, string host)
+    {
+        if (!paths.LivePeerAddresses.TryGetValue(name, out var liveHost) || !HostEquals(liveHost, host))
+            return false;
+        if (PeerNetworkPaths.IsPeerPhysicalLanHost(liveHost)
+            || LanNeighborScanner.MediaOfResolvedNeighbor(liveHost).Count > 0)
+            return true;
+
+        var liveLocal = "";
+        if (paths.LiveLocalAddresses != null)
+            paths.LiveLocalAddresses.TryGetValue(name, out liveLocal);
+        if (string.IsNullOrWhiteSpace(liveLocal))
+            liveLocal = paths.LiveLocalAddress;
+        liveLocal = NicService.NormalizeIpv4(liveLocal);
+        liveHost = NicService.NormalizeIpv4(liveHost);
+        if (liveLocal.Length == 0 || liveHost.Length == 0)
+            return false;
+        if (PeerNetworkPaths.IsOverlayIp(liveHost) || NicService.IsOverlayLocalIpv4(liveLocal))
+            return false;
+        return NicService.IsOnLocalNicSubnet(liveLocal, liveHost)
+               || (NicService.IsLanPathLocalIpv4(liveLocal)
+                   && NicService.IsOnLocalPhysicalSubnet(liveHost));
     }
 
     /// <summary>没有链路实测时，用本机可用网卡地址作兜底展示。</summary>

@@ -133,7 +133,7 @@ public enum MessageType : byte
     /// </summary>
     ScreenExtendClipboard = 97,
 
-    /// <summary>通用工具信令（JSON 信封，见 docs/tools.md §8）。</summary>
+    /// <summary>通用工具信令（JSON 信封，见 ToolEnvelope）。</summary>
     ToolSignal = 100,
     /// <summary>通用工具媒体/二进制（Bulk；信封头 + 载荷）。</summary>
     ToolData = 101,
@@ -162,7 +162,11 @@ public enum MessageType : byte
     /// <summary>穿边拖文件：控制端松手或取消，源端放下或取消。</summary>
     EdgeDragRelease = 110,
     /// <summary>穿边拖文件：控制端光标换到另一台，源端改跟手目标。</summary>
-    EdgeDragRetarget = 111
+    EdgeDragRetarget = 111,
+    /// <summary>接收端已落盘字节。旧端忽略。</summary>
+    FileProgressAck = 112,
+    /// <summary>接收端已核对长度并落到最终路径。旧端忽略。</summary>
+    FileCompleteAck = 113
 }
 
 public readonly struct NetMessage
@@ -229,7 +233,8 @@ public sealed class HandshakePayload
 
     /// <summary>
     /// 连接通道：0=<see cref="PeerChannel.Control"/> 键鼠/信令；
-    /// 1=<see cref="PeerChannel.Bulk"/> 文件与剪贴板分块。旧端忽略则按控制面处理。
+    /// 1=<see cref="PeerChannel.Bulk"/> 文件与剪贴板分块；
+    /// 2=<see cref="PeerChannel.Media"/> 投影画面与声音。旧端忽略则按控制面处理。
     /// </summary>
     public int Channel { get; set; }
 
@@ -346,7 +351,7 @@ public sealed class RelayNodeWakeReplyPayload
     public string Message { get; set; } = "";
 }
 
-/// <summary>能力位常量，见 docs/device-matrix.md。</summary>
+/// <summary>能力位常量。各端完成状态见 docs/implemented.md。</summary>
 public static class PeerCaps
 {
     public const string EdgeMouse = "EdgeMouse";
@@ -359,6 +364,10 @@ public static class PeerCaps
     public const string CaptureInput = "CaptureInput";
     /// <summary>支持独立大块传输连接（文件/剪贴板分块），与键鼠控制面分离。</summary>
     public const string BulkTransfer = "BulkTransfer";
+    /// <summary>支持独立投影媒体连接（画面/声音），与文件大块通道分离。</summary>
+    public const string MediaChannel = "MediaChannel";
+    /// <summary>支持文件断点续传、落盘进度和完成确认。</summary>
+    public const string FileResume = "FileResume";
     /// <summary>可作为扩展屏主机（占用第二输出并推流）。</summary>
     public const string ScreenExtendHost = "ScreenExtendHost";
     /// <summary>可作为扩展屏从机（全屏收流）。</summary>
@@ -389,6 +398,7 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
+        MediaChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -397,6 +407,7 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
+        MediaChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -405,6 +416,7 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
+        MediaChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -412,13 +424,14 @@ public static class PeerCaps
     public static readonly string[] LinuxDesktopWayland =
     [
         AbsPointer, ClipboardText, ClipboardFiles, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
+        MediaChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
     /// <summary>无图形会话：直传落盘 + 文本通道（无系统粘贴体验）；ClipboardFiles 表示可收文件到 Inbox。</summary>
     public static readonly string[] LinuxHeadless =
     [
-        ClipboardText, ClipboardFiles, DirectTransfer, BulkTransfer
+        ClipboardText, ClipboardFiles, DirectTransfer, BulkTransfer, FileResume
     ];
 
     /// <summary>
@@ -431,6 +444,7 @@ public static class PeerCaps
     public static readonly string[] AndroidMobile =
     [
         EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
+        MediaChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -438,6 +452,7 @@ public static class PeerCaps
     public static readonly string[] HarmonyMobile =
     [
         EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
+        MediaChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -446,15 +461,35 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
+        MediaChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 }
 
-/// <summary>握手通道类型：控制面 / 大块传输面。</summary>
+/// <summary>握手通道类型：控制面 / 大块传输面 / 投影媒体面。</summary>
 public static class PeerChannel
 {
     public const int Control = 0;
     public const int Bulk = 1;
+    public const int Media = 2;
+}
+
+/// <summary>大块通道内的发送级别。数值越小越先发。</summary>
+public enum BulkSendClass
+{
+    Interactive = 0,
+    Large = 1
+}
+
+/// <summary>文件传输分流与队列上限。</summary>
+public static class FileTransferLimits
+{
+    public const long SmallFileBytes = 64L * 1024 * 1024;
+    public const int BulkQueueFrames = 24;
+    public const int MediaQueueFrames = 4;
+    public const int DiskQueueJobs = 32;
+    public const int ReceiveIdleSeconds = 45;
+    public const int AutoRetryLimit = 5;
 }
 
 /// <summary>应走 bulk 连接的消息（大块数据）；宣告/拉取信令仍走控制面。</summary>
@@ -466,11 +501,20 @@ public static class BulkMessageTypes
             or MessageType.FileComplete or MessageType.FileAbort
             or MessageType.ClipboardInlineChunk or MessageType.ClipboardInlineComplete
             or MessageType.ClipboardImageChunk or MessageType.ClipboardImageComplete
-            or MessageType.ScreenExtendFrame
-            or MessageType.ScreenExtendAudio
+            or MessageType.FileProgressAck or MessageType.FileCompleteAck
             or MessageType.ScreenExtendClipboard
             or MessageType.ToolData
             => true,
+        _ => false
+    };
+}
+
+/// <summary>投影画面和声音。有独立媒体通道时不走文件大块通道。</summary>
+public static class MediaMessageTypes
+{
+    public static bool IsMedia(MessageType type) => type switch
+    {
+        MessageType.ScreenExtendFrame or MessageType.ScreenExtendAudio => true,
         _ => false
     };
 }
@@ -687,6 +731,12 @@ public sealed class FileOfferPayload
     public int GroupIndex { get; set; }
     /// <summary>组内文件总数；&gt;1 时列表合并为一行并显示 1/N。</summary>
     public int GroupCount { get; set; }
+    /// <summary>续传键。旧端忽略。</summary>
+    public string? TransferKey { get; set; }
+    /// <summary>允许从对端已落盘位置继续。</summary>
+    public bool Resume { get; set; }
+    public long SourceSize { get; set; }
+    public long SourceWriteUtc { get; set; }
 }
 
 public sealed class RemoteFoldersPayload
@@ -709,6 +759,10 @@ public sealed class FileControlPayload
 {
     public Guid TransferId { get; set; }
     public string? Reason { get; set; }
+    /// <summary>接收端已连续落盘的字节。续传时发送端从这里继续。</summary>
+    public long ResumeOffset { get; set; }
+    /// <summary>已落盘字节，供发送端进度使用。</summary>
+    public long BytesWritten { get; set; }
 }
 
 /// <summary>任一侧删除传输列表项时通知对端同步清理。</summary>
@@ -1323,6 +1377,45 @@ public static class ScreenExtendFrameCodec
         => data.Length >= 4
            && ((data[0] == 0 && data[1] == 0 && data[2] == 0 && data[3] == 1)
                || (data[0] == 0 && data[1] == 0 && data[2] == 1));
+
+    /// <summary>Annex-B 里是否含 SPS 或 IDR。从机解码器要先拿到关键帧才能解后续 P 帧。</summary>
+    public static bool IsH264KeyAccessUnit(ReadOnlySpan<byte> annexB)
+    {
+        for (var i = 0; i + 3 < annexB.Length; i++)
+        {
+            var sc = 0;
+            if (annexB[i] == 0 && annexB[i + 1] == 0 && annexB[i + 2] == 1)
+                sc = 3;
+            else if (i + 4 < annexB.Length
+                     && annexB[i] == 0 && annexB[i + 1] == 0 && annexB[i + 2] == 0 && annexB[i + 3] == 1)
+                sc = 4;
+            if (sc == 0) continue;
+            var nal = annexB[i + sc] & 0x1F;
+            if (nal is 5 or 7) return true;
+            i += sc;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 发送槽里还没写出的 H.264 关键帧，不能被后到的 P 帧覆盖。
+    /// 60 帧时采集循环经常在发送循环写出前就交出下一帧；关键帧一旦被盖掉，从机解码器起不来。
+    /// </summary>
+    public static bool ShouldKeepUnsentH264KeyFrame(ReadOnlySpan<byte> pendingPayload,
+        ReadOnlySpan<byte> incomingPayload)
+    {
+        if (!TryDecode(pendingPayload, out _, out _, out _, out _, out _, out var pendingBody, out var pendingCodec)
+            || pendingCodec != ScreenExtendVideoCodec.H264
+            || !IsH264KeyAccessUnit(pendingBody))
+            return false;
+
+        if (!TryDecode(incomingPayload, out _, out _, out _, out _, out _, out var incomingBody, out var incomingCodec)
+            || incomingCodec != ScreenExtendVideoCodec.H264)
+            return false;
+
+        return !IsH264KeyAccessUnit(incomingBody);
+    }
 }
 
 /// <summary>

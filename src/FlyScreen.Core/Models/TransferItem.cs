@@ -115,6 +115,10 @@ public sealed class TransferItem : INotifyPropertyChanged
     public bool ShowProgressBackground =>
         State is TransferState.Queued or TransferState.Transferring;
 
+    /// <summary>发送失败后可按同一任务重试/续传。</summary>
+    public bool CanRetry =>
+        Direction == TransferDirection.Send && State == TransferState.Failed;
+
     public TransferState State
     {
         get => _state;
@@ -128,6 +132,7 @@ public sealed class TransferItem : INotifyPropertyChanged
             OnPropertyChanged(nameof(Status));
             OnPropertyChanged(nameof(SizeText));
             OnPropertyChanged(nameof(ShowProgressBackground));
+            OnPropertyChanged(nameof(CanRetry));
         }
     }
 
@@ -169,6 +174,7 @@ public sealed class TransferItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(SizeText));
         OnPropertyChanged(nameof(ShowProgressBackground));
+        OnPropertyChanged(nameof(CanRetry));
     }
 
     private static string StateLabel(TransferState state) => state switch

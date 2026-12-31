@@ -25,6 +25,7 @@ public partial class TransferPageView : Grid
     private void TransferList_SizeChanged(object sender, SizeChangedEventArgs e) => Host?.TransferList_SizeChanged(sender, e);
     private void TransferFileName_Click(object sender, MouseButtonEventArgs e) => Host?.TransferFileName_Click(sender, e);
     private void DeleteTransfer_Click(object sender, RoutedEventArgs e) => Host?.DeleteTransfer_Click(sender, e);
+    private void RetryTransfer_Click(object sender, RoutedEventArgs e) => Host?.RetryTransfer_Click(sender, e);
 }
 
 

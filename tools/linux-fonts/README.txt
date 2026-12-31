@@ -11,4 +11,4 @@ Linux CJK 开源字体（方案 B：随包）
 重新拉取：powershell -File docs\linux_fonts\fetch-noto-sc.ps1
 
 禁止放入：微软雅黑 / 黑体（msyh / simhei）等 Windows 专有字体。
-说明：docs/THIRD_PARTY.md 、 docs/runbooks/build-linux.md
+说明：docs/overview.md

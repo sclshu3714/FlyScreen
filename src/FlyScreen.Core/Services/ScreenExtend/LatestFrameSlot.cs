@@ -4,6 +4,7 @@ namespace FlyScreen.Services.ScreenExtend;
 
 /// <summary>
 /// 接收端只保留最新一帧。UI 还在画上一帧时，后到的帧覆盖槽位，不排队解码。
+/// 尚未取走的 H.264 关键帧不能被后续 P 帧盖掉，否则解码器起不来，播放器会一直停在等待画面。
 /// 多 Tab 时带 peer，解码后投到对应标签。
 /// </summary>
 public sealed class LatestFrameSlot
@@ -25,6 +26,18 @@ public sealed class LatestFrameSlot
         if (body.Length == 0 || width <= 0 || height <= 0) return false;
         lock (_gate)
         {
+            // 解码循环还没取走关键帧时，丢掉后到的 P 帧，避免解码器永远等不到 SPS/IDR。
+            if (_body != null
+                && _codec == ScreenExtendVideoCodec.H264
+                && codec == ScreenExtendVideoCodec.H264
+                && ScreenExtendFrameCodec.IsH264KeyAccessUnit(_body)
+                && !ScreenExtendFrameCodec.IsH264KeyAccessUnit(body.Span))
+            {
+                if (_posted) return false;
+                _posted = true;
+                return true;
+            }
+
             _body = body.ToArray();
             _width = width;
             _height = height;
@@ -89,7 +102,7 @@ public sealed class LatestFrameSlot
         }
     }
 
-    /// <summary>异步解码结束后，这一代是否仍是最新帧。</summary>
+    /// <summary>这一代是否仍是槽内最新帧。仅用于判断要不要继续解更新的一帧，不能拿来决定已解码画面能不能显示。</summary>
     public bool IsCurrent(int generation)
     {
         lock (_gate) return generation == _gen;

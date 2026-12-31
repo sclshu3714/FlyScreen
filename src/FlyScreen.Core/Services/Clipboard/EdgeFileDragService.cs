@@ -1187,14 +1187,7 @@ public sealed class EdgeFileDragService : IDisposable
     };
 
     private static bool IsSelf(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (string.Equals(name, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase))
-            return true;
-        var env = Environment.MachineName;
-        return !LocalPeerIdentity.IsBogusMachineName(env)
-               && string.Equals(name, env, StringComparison.OrdinalIgnoreCase);
-    }
+        => LocalPeerIdentity.MatchesLocal(name);
 
     private void Clear()
     {
