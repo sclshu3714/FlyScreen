@@ -1062,6 +1062,33 @@ public partial class MainWindow : Window
         StatusText.Text = msg;
     }
 
+    internal async void CopyKey_Click(object? sender, RoutedEventArgs e)
+    {
+        var key = GetSecurityKey().Trim();
+        if (string.IsNullOrEmpty(key))
+        {
+            StatusText.Text = Loc.T("Sec.CopyEmpty");
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard == null)
+            {
+                StatusText.Text = Loc.T("Sec.CopyFail");
+                return;
+            }
+
+            await clipboard.SetTextAsync(key).ConfigureAwait(true);
+            StatusText.Text = Loc.T("Sec.CopyOk");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+        }
+    }
+
     internal async void Reconnect_Click(object? sender, RoutedEventArgs e)
     {
         var s = _host.Settings;
@@ -1248,6 +1275,7 @@ public partial class MainWindow : Window
         if (PageSecurity.SecurityHintText != null) PageSecurity.SecurityHintText.Text = Loc.T("Sec.Hint");
         if (PageSecurity.NewKeyBtn != null) PageSecurity.NewKeyBtn.Content = Loc.T("Sec.NewKey");
         if (PageSecurity.SyncKeyBtn != null) PageSecurity.SyncKeyBtn.Content = Loc.T("Sec.SyncKey");
+        if (PageSecurity.CopyKeyBtn != null) PageSecurity.CopyKeyBtn.Content = Loc.T("Sec.CopyKey");
         if (PageSecurity.SecuritySyncHintText != null) PageSecurity.SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
 
         if (PageOptions.FeatTitleText != null) PageOptions.FeatTitleText.Text = Loc.T("Feat.Title");

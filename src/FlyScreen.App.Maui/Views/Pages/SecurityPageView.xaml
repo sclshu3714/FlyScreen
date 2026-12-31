@@ -21,7 +21,7 @@
 
         <Border Style="{StaticResource Card}">
             <VerticalStackLayout Spacing="12">
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid x:Name="SecurityHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="8">
                     <HorizontalStackLayout Spacing="6" VerticalOptions="Center">
                         <ui:TextBlock x:Name="SecurityTitleText" x:FieldModifier="public" Text="安全密钥" FontSize="15" FontAttributes="Bold"
                            VerticalOptions="Center" LineBreakMode="TailTruncation" />
@@ -33,18 +33,20 @@
                             </ui:Button.Icon>
                         </ui:Button>
                     </HorizontalStackLayout>
-                    <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                    <HorizontalStackLayout x:Name="SecurityKeyActions" Grid.Column="1" Spacing="8" VerticalOptions="Center">
                         <ui:Button x:Name="NewKeyBtn" x:FieldModifier="public" Text="生成新密钥" Appearance="Primary"
                                Clicked="NewKey_Clicked" />
                         <ui:Button x:Name="SyncKeyBtn" x:FieldModifier="public" Text="同步密钥" Appearance="Primary"
                                Clicked="SyncKey_Clicked" />
+                        <ui:Button x:Name="CopyKeyBtn" x:FieldModifier="public" Text="复制密钥" Appearance="Primary"
+                               Clicked="CopyKey_Clicked" />
                     </HorizontalStackLayout>
                 </Grid>
-                <ui:SecurePasswordBox x:Name="KeyEntry" x:FieldModifier="public" HorizontalOptions="Fill" />
+                <ui:SecurePasswordBox x:Name="KeyEntry" x:FieldModifier="public" HorizontalOptions="Fill" IsReadOnly="True" />
                 <ui:TextBlock x:Name="SecurityHintText" x:FieldModifier="public" IsVisible="False" Text="多台电脑必须使用相同的安全密钥才能连接（最多支持 4 台）。"
                    TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
                 <ui:TextBlock x:Name="SecuritySyncHintText" x:FieldModifier="public" IsVisible="False"
-                   Text="生成或修改密钥后点「同步密钥」，布局内已连接与因密钥不同未连上的电脑都会收到并应用。"
+                   Text="生成密钥后点「同步密钥」，布局内已连接与因密钥不同未连上的电脑都会收到并应用。"
                    TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
             </VerticalStackLayout>
         </Border>

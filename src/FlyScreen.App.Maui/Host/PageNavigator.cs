@@ -155,6 +155,8 @@ internal sealed class PageNavigator
         _owner.PageSecurity.KeyEntry.HidePasswordTip = Loc.T("Sec.HidePassword");
         _owner.PageSecurity.NewKeyBtn.Text = Loc.T("Sec.NewKey");
         if (_owner.PageSecurity.SyncKeyBtn != null) _owner.PageSecurity.SyncKeyBtn.Text = Loc.T("Sec.SyncKey");
+        if (_owner.PageSecurity.CopyKeyBtn != null) _owner.PageSecurity.CopyKeyBtn.Text = Loc.T("Sec.CopyKey");
+        _owner.PageSecurity.ApplyKeyActionsPlacement(_owner._compactLayout);
         _owner.PageSecurity.SecurityHintText.Text = Loc.T("Sec.Hint");
         if (_owner.PageSecurity.SecuritySyncHintText != null) _owner.PageSecurity.SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
         _owner.PageBasic.LayoutTitleText.Text = Loc.T("Layout.Title");

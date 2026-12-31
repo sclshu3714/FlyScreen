@@ -2120,6 +2120,7 @@ internal void LayoutSegTwo_Click(object sender, RoutedEventArgs e) => SetLayoutS
         PageSecurity.SecurityKeyBox.HidePasswordTip = Loc.T("Sec.HidePassword");
         PageSecurity.NewKeyBtn.Content = Loc.T("Sec.NewKey");
         if (PageSecurity.SyncKeyBtn != null) PageSecurity.SyncKeyBtn.Content = Loc.T("Sec.SyncKey");
+        if (PageSecurity.CopyKeyBtn != null) PageSecurity.CopyKeyBtn.Content = Loc.T("Sec.CopyKey");
         if (PageSecurity.SecuritySyncHintText != null) PageSecurity.SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
         PageSecurity.SecurityHintText.Text = Loc.T("Sec.Hint");
         if (PageSecurity.SecuritySyncHintText != null) PageSecurity.SecuritySyncHintText.Text = Loc.T("Sec.SyncHint");
@@ -5388,6 +5389,26 @@ internal async void SyncKey_Click(object sender, RoutedEventArgs e)
         if (ok)
             await _host.ApplyNetworkingAsync(s.TcpPort, s.UdpPort, s.PreferredNicId ?? "", s.PreferredLocalIp ?? "", prevKey);
         StatusText.Text = msg;
+    }
+
+internal void CopyKey_Click(object sender, RoutedEventArgs e)
+    {
+        var key = (GetSecurityKey() ?? "").Trim();
+        if (string.IsNullOrEmpty(key))
+        {
+            StatusText.Text = Loc.T("Sec.CopyEmpty");
+            return;
+        }
+
+        try
+        {
+            System.Windows.Clipboard.SetText(key);
+            StatusText.Text = Loc.T("Sec.CopyOk");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+        }
     }
 
     private string GetSecurityKey() => PageSecurity.SecurityKeyBox.Password;

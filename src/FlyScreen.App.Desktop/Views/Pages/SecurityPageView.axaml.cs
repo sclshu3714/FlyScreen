@@ -20,4 +20,5 @@ public partial class SecurityPageView : Grid
         => FlyScreen.DesktopUi.Helpers.PageHintHelp.Show(SecurityHelpPopup, SecurityHelpBody, SecurityHintText?.Text, SecuritySyncHintText?.Text);
     private void NewKey_Click(object? sender, RoutedEventArgs e) => Host?.NewKey_Click(sender, e);
     private void SyncKey_Click(object? sender, RoutedEventArgs e) => Host?.SyncKey_Click(sender, e);
+    private void CopyKey_Click(object? sender, RoutedEventArgs e) => Host?.CopyKey_Click(sender, e);
 }

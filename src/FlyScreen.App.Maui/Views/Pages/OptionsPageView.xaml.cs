@@ -69,6 +69,26 @@ public partial class OptionsPageView : ScrollView
         Host!.StatusMarquee.Text = msg;
     }
 
+    internal async void CopyKey_Clicked(object? sender, EventArgs e)
+    {
+        var key = (Host!.PageSecurity.KeyEntry.Password ?? "").Trim();
+        if (string.IsNullOrEmpty(key))
+        {
+            Host.SetStatusText(Loc.T("Sec.CopyEmpty"));
+            return;
+        }
+
+        try
+        {
+            await Clipboard.Default.SetTextAsync(key).ConfigureAwait(true);
+            Host.SetStatusText(Loc.T("Sec.CopyOk"));
+        }
+        catch (Exception ex)
+        {
+            Host.SetStatusText(ex.Message);
+        }
+    }
+
     internal async void Apply_Clicked(object? sender, EventArgs e)
     {
         // 端口与端点都已由连接配置页视图模型写回设置，这里只读结果

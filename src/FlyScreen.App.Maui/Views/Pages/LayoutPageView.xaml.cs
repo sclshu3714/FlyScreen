@@ -92,6 +92,7 @@ public partial class LayoutPageView : Grid
         ApplyPageHints(metrics);
         Host!.PagePrograms.ApplyLayoutActionsPlacement(compact);
         Host!.PagePrograms.ApplyOptionsPlacement(compact);
+        Host!.PageSecurity.ApplyKeyActionsPlacement(compact);
         Host!.PageOptions.EnsureOptionsScrollPolicy();
         Host!.PageBasic.ApplyXferToolbarLabels(iconOnly: compact || w < 640 || metrics.Kind == MauiUiProfileKind.PhoneLandscape);
         Host!.PagePrograms.ApplyProgListColumns();
