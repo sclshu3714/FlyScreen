@@ -720,10 +720,9 @@ public sealed class PublishService
             var androidTfm = string.IsNullOrWhiteSpace(target.Framework)
                 ? "net10.0-android"
                 : target.Framework;
-            // 与 Directory.Build.props 中 BaseIntermediateOutputPath 对齐
+            // MAUI 跳过 setup-work 的 obj 重定向；选定 ABI 后 APK 在 obj/.../<rid>/android/bin
             var intermediateDir = Path.Combine(
-                _repoRoot, "artifacts", "setup-work", _jobId, "obj", "FlyScreen.App.Maui",
-                "Release", androidTfm, "android", "bin");
+                _repoRoot, "src", "FlyScreen.App.Maui", "obj", "Release", androidTfm);
             if (Directory.Exists(intermediateDir))
             {
                 Report(progress, 76, $"{target.DisplayName}：清理中间产物工具安装态…");
@@ -732,17 +731,19 @@ public sealed class PublishService
 
             Report(progress, 78, $"{target.DisplayName}：签名 APK…");
             var apkScript = Path.Combine(_repoRoot, "build", "Ensure-MauiSignedApk.ps1");
-            if (File.Exists(apkScript))
-            {
-                var args =
-                    $"-NoProfile -ExecutionPolicy Bypass -File \"{apkScript}\" " +
-                    $"-OutDir \"{staging}\" -PackageId \"com.xuanniao.flyscreen\" " +
-                    $"-IntermediateDir \"{intermediateDir}\"";
-                exit = await _runner.RunAsync("powershell", args, _repoRoot, log, ct, _jobEnv)
-                    .ConfigureAwait(false);
-                if (exit != 0)
-                    throw new InvalidOperationException("Ensure-MauiSignedApk 失败");
-            }
+            if (!File.Exists(apkScript))
+                throw new InvalidOperationException("未找到 build/Ensure-MauiSignedApk.ps1");
+
+            var keyStore = Path.Combine(_repoRoot, "build", "android", "flyscreen-sideload.keystore");
+            var args =
+                $"-NoProfile -ExecutionPolicy Bypass -File \"{apkScript}\" " +
+                $"-OutDir \"{staging}\" -PackageId \"com.xuanniao.flyscreen\" " +
+                $"-IntermediateDir \"{intermediateDir}\" " +
+                $"-KeyStore \"{keyStore}\" -RequireSigned";
+            exit = await _runner.RunAsync("powershell", args, _repoRoot, log, ct, _jobEnv)
+                .ConfigureAwait(false);
+            if (exit != 0)
+                throw new InvalidOperationException("Ensure-MauiSignedApk 失败：APK 未签名或签名校验未通过");
             // Ensure-MauiSignedApk 内已在签名前剥离目录与 APK 内 Tools 安装态，勿在签名后再改 APK
         }
 

@@ -38,6 +38,92 @@ if (-not (Test-Path -LiteralPath $SourceDir)) {
     throw "发布目录不存在: $SourceDir"
 }
 
+function Find-ApkSignerBat {
+    $roots = @(
+        $env:ANDROID_HOME,
+        $env:ANDROID_SDK_ROOT,
+        "$env:LOCALAPPDATA\Android\Sdk",
+        "${env:ProgramFiles(x86)}\Android\android-sdk",
+        "${env:ProgramFiles}\Android\android-sdk",
+        'C:\Android\android-sdk'
+    ) | Where-Object { $_ -and (Test-Path $_) }
+
+    foreach ($root in $roots) {
+        $bt = Join-Path $root 'build-tools'
+        if (-not (Test-Path $bt)) { continue }
+        $vers = @(Get-ChildItem -LiteralPath $bt -Directory | Sort-Object Name -Descending)
+        foreach ($ver in $vers) {
+            $bat = Join-Path $ver.FullName 'apksigner.bat'
+            if (Test-Path -LiteralPath $bat) { return $bat }
+        }
+    }
+    return $null
+}
+
+function Assert-ApkInstallable {
+    param([string]$ApkPath)
+    $signer = Find-ApkSignerBat
+    if ($signer) {
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $javaHome = $null
+            $jdkRoot = 'C:\Program Files\Android\openjdk'
+            if (Test-Path -LiteralPath $jdkRoot) {
+                $jdk = Get-ChildItem -LiteralPath $jdkRoot -Directory -ErrorAction SilentlyContinue |
+                    Sort-Object Name -Descending | Select-Object -First 1
+                if ($jdk -and (Test-Path -LiteralPath (Join-Path $jdk.FullName 'bin\java.exe'))) {
+                    $javaHome = $jdk.FullName
+                }
+            }
+            $prevJava = $env:JAVA_HOME
+            try {
+                if ($javaHome) { $env:JAVA_HOME = $javaHome }
+                & $signer verify --min-sdk-version 24 $ApkPath | Out-Host
+                if ($LASTEXITCODE -ne 0) {
+                    throw "APK 签名校验失败（未签名或 Sig Block 损坏，安装会报 packageInfo is null）: $ApkPath"
+                }
+            }
+            finally {
+                if ($null -eq $prevJava) { Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue }
+                else { $env:JAVA_HOME = $prevJava }
+            }
+        }
+        finally { $ErrorActionPreference = $prev }
+        Write-Host "APK 签名校验通过: $ApkPath"
+        return
+    }
+
+    $fs = [IO.File]::OpenRead($ApkPath)
+    try {
+        if ($fs.Length -lt 64) { throw "APK 太小: $ApkPath" }
+        $len = [int][Math]::Min(65557, $fs.Length)
+        $fs.Seek(-$len, [IO.SeekOrigin]::End) | Out-Null
+        $buf = New-Object byte[] $len
+        [void]$fs.Read($buf, 0, $len)
+        $eocd = -1
+        for ($i = $len - 22; $i -ge 0; $i--) {
+            if ($buf[$i] -eq 0x50 -and $buf[$i + 1] -eq 0x4b -and $buf[$i + 2] -eq 0x05 -and $buf[$i + 3] -eq 0x06) {
+                $eocd = $i
+                break
+            }
+        }
+        if ($eocd -lt 0) { throw "APK 不是有效 ZIP: $ApkPath" }
+        $cdOff = [BitConverter]::ToUInt32($buf, $eocd + 16)
+        $ok = $false
+        if ($cdOff -ge 16) {
+            $fs.Seek([int64]$cdOff - 16, [IO.SeekOrigin]::Begin) | Out-Null
+            $magicBuf = New-Object byte[] 16
+            [void]$fs.Read($magicBuf, 0, 16)
+            $ok = ([Text.Encoding]::ASCII.GetString($magicBuf) -eq 'APK Sig Block 42')
+        }
+        if (-not $ok) {
+            throw "APK 缺少 v2/v3 签名块（安装会报 packageInfo is null）: $ApkPath"
+        }
+    }
+    finally { $fs.Close() }
+}
+
 function Find-PackageFile {
     param([string]$Dir, [string]$Kind)
 
@@ -56,14 +142,30 @@ function Find-PackageFile {
         'Apk' {
             $apks = @($files | Where-Object { $_.Extension -eq '.apk' })
             if ($apks.Count -eq 0) { throw "未找到 .apk：$Dir" }
-            $hit = $apks |
+            # 只收通过 v2/v3 校验的包。Sort-Object 的 -Descending 会把 Signed 优先级一起反转，
+            # 以前可能误选未签名的 com.xxx.apk，小米安装即 packageInfo is null。
+            $installable = @()
+            foreach ($apk in $apks) {
+                try {
+                    Assert-ApkInstallable -ApkPath $apk.FullName
+                    $installable += $apk
+                }
+                catch {
+                    Write-Host "跳过不可安装 APK: $($apk.FullName) — $($_.Exception.Message)"
+                }
+            }
+            if ($installable.Count -eq 0) {
+                throw "未找到已签名可安装的 APK（未签名包安装会报 packageInfo is null）：$Dir"
+            }
+            $hit = $installable |
                 Sort-Object @{
                     Expression = {
                         if ($_.Name -match 'Signed') { 0 }
                         elseif ($_.Name -eq 'FlyScreen.apk') { 1 }
                         else { 2 }
                     }
-                }, Length -Descending |
+                    Ascending = $true
+                }, @{ Expression = 'Length'; Descending = $true } |
                 Select-Object -First 1
             return $hit.FullName
         }

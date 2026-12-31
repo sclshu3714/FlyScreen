@@ -1161,9 +1161,44 @@ public partial class TransferPageView : Grid
 
     internal void RevealTransferPath(TransferItem item)
     {
+#if ANDROID
+        if (!string.IsNullOrWhiteSpace(item.FullPath)
+            && item.FullPath.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(item.FullPath))
+        {
+            var installError = Platforms.Android.AndroidReceivedFiles.TryStartInstall(item.FullPath);
+            Host!.StatusMarquee.Text = string.IsNullOrWhiteSpace(installError)
+                ? "已打开系统安装界面"
+                : installError;
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.FullPath) && File.Exists(item.FullPath))
+        {
+            _ = OpenAndroidReceivedFileAsync(item.FullPath);
+            return;
+        }
+#endif
         if (!FlyScreen.Helpers.PathReveal.TryReveal(item.FullPath, out var error))
             Host!.StatusMarquee.Text = string.IsNullOrWhiteSpace(error) ? "无法打开所在文件夹" : error;
     }
+
+#if ANDROID
+    private async Task OpenAndroidReceivedFileAsync(string path)
+    {
+        try
+        {
+            await Launcher.Default.OpenAsync(new OpenFileRequest
+            {
+                File = new ReadOnlyFile(path)
+            });
+        }
+        catch (Exception ex)
+        {
+            Host!.StatusMarquee.Text = "无法打开文件: " + ex.Message;
+        }
+    }
+#endif
 
     internal async void DeleteTransfer_Clicked(object? sender, EventArgs e)
     {

@@ -86,6 +86,8 @@ public sealed class FileTransferService
     public event Action? RemoteFilesAnnounced;
     /// <summary>收到对端内联剪贴板宣告（文本/富文本/截图等）。</summary>
     public event Action? RemoteInlineAnnounced;
+    /// <summary>接收落盘并改成最终路径之后（含同尺寸已存在而跳过）。参数为最终绝对路径。</summary>
+    public event Action<string>? FileReceiveFinalized;
     public string InboxDirectory => _inboxDir;
 
     public bool HasRemotePendingFiles
@@ -2092,6 +2094,7 @@ public sealed class FileTransferService
                     await _connections.SendToAsync(peer, MessageType.FileAccept, skip).ConfigureAwait(false);
                     var done = MessageCodec.JsonBytes(new FileControlPayload { TransferId = offer.TransferId });
                     await _connections.SendToAsync(peer, MessageType.FileCompleteAck, done).ConfigureAwait(false);
+                    NotifyFileReceiveFinalized(dest);
                     if (!isFolderBatch && !isDirMarker)
                     {
                         item.BytesTransferred = offer.TotalBytes;
@@ -2565,6 +2568,40 @@ public sealed class FileTransferService
         }
     }
 
+    private void NotifyFileReceiveFinalized(string destPath)
+    {
+        if (string.IsNullOrWhiteSpace(destPath)) return;
+        try { FileReceiveFinalized?.Invoke(destPath); }
+        catch { /* 平台发布失败不影响传输完成 */ }
+    }
+
+    private static void FlushReceiveStreamToDisk(Stream stream)
+    {
+        try { stream.Flush(); } catch { /* ignore */ }
+        if (stream is FileStream fs)
+        {
+            try { fs.Flush(flushToDisk: true); } catch { /* ignore */ }
+        }
+    }
+
+    /// <summary>Android 公共下载目录里默认可能是 600，其它应用/安装器读不到会报 packageInfo is null。</summary>
+    private static void TryMakeReceivedFileReadable(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return;
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite
+                | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        }
+        catch
+        {
+            /* ignore */
+        }
+    }
+
     private void FailReceiveInProgress(Guid transferId, ReceiveState state, string reason)
     {
         ReceiveState? removed;
@@ -2607,6 +2644,7 @@ public sealed class FileTransferService
         try
         {
             await state.Stream.FlushAsync().ConfigureAwait(false);
+            FlushReceiveStreamToDisk(state.Stream);
             var written = state.Stream.Length;
             await state.Stream.DisposeAsync().ConfigureAwait(false);
             if (state.TotalBytes >= 0 && written != state.TotalBytes)
@@ -2619,6 +2657,16 @@ public sealed class FileTransferService
                 File.Move(state.PartPath, state.DestPath);
                 try { if (File.Exists(state.SidecarPath)) File.Delete(state.SidecarPath); } catch { /* ignore */ }
             }
+
+            if (state.TotalBytes >= 0)
+            {
+                var destLen = File.Exists(state.DestPath) ? new FileInfo(state.DestPath).Length : -1;
+                if (destLen != state.TotalBytes)
+                    throw new IOException($"文件不完整（目标 {destLen} / {state.TotalBytes}）");
+            }
+
+            TryMakeReceivedFileReadable(state.DestPath);
+            NotifyFileReceiveFinalized(state.DestPath);
 
             var completeAck = MessageCodec.JsonBytes(new FileControlPayload { TransferId = ctrl.TransferId });
             if (!string.IsNullOrWhiteSpace(state.PeerName))

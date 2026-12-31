@@ -175,21 +175,22 @@ if ($want.Android) {
     $ensureScript = Join-Path $RepoRoot 'build\Ensure-MauiSignedApk.ps1'
     $tfmApkDir = Join-Path $RepoRoot "src\FlyScreen.App.Maui\bin\$Configuration\net10.0-android"
     if (Test-Path -LiteralPath $ensureScript) {
-        & $ensureScript -OutDir $tfmApkDir -PackageId 'com.xuanniao.flyscreen'
-        & $ensureScript -OutDir $androidOut -PackageId 'com.xuanniao.flyscreen'
+        $inter = Join-Path $RepoRoot 'src\FlyScreen.App.Maui\obj\Release\net10.0-android'
+        & $ensureScript -OutDir $tfmApkDir -PackageId 'com.xuanniao.flyscreen' -IntermediateDir $inter
+        & $ensureScript -OutDir $androidOut -PackageId 'com.xuanniao.flyscreen' -IntermediateDir $inter -RequireSigned
+        if ($LASTEXITCODE -ne 0) {
+            throw "Ensure-MauiSignedApk 失败：APK 未签名或签名校验未通过。"
+        }
     }
 
-    # 优先 *-Signed.apk（已签名可安装）；未签名的 .apk 会导致 packageInfo is null
-    $candidates = @(Get-ChildItem -LiteralPath $androidOut -Filter '*.apk' -Recurse -ErrorAction SilentlyContinue)
-    if ($candidates.Count -eq 0) {
-        $candidates = @(Get-ChildItem -Path (Join-Path $RepoRoot 'src\FlyScreen.App.Maui\bin') -Filter '*.apk' -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match 'Release|publish' })
-    }
-    $apk = $candidates |
-        Sort-Object @{ Expression = { if ($_.Name -match 'Signed') { 0 } else { 1 } } }, LastWriteTime -Descending |
-        Select-Object -First 1
+    # Ensure 已把可安装包铺到输出根的 FlyScreen.apk / *-Signed.apk
+    $stable = Join-Path $androidOut 'FlyScreen.apk'
+    $signedApk = Join-Path $androidOut 'com.xuanniao.flyscreen-Signed.apk'
+    $apk = $null
+    if (Test-Path -LiteralPath $signedApk) { $apk = Get-Item -LiteralPath $signedApk }
+    elseif (Test-Path -LiteralPath $stable) { $apk = Get-Item -LiteralPath $stable }
     if (-not $apk) {
-        throw "未找到 Android APK，请检查 Android SDK / workload 是否已安装。"
+        throw "未找到已签名 Android APK，请检查 Android SDK / workload 是否已安装。"
     }
     Write-Host "使用 APK: $($apk.FullName)"
 

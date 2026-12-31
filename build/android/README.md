@@ -38,7 +38,7 @@ dotnet publish ... -f net10.0-android `
 | 现象 | 原因 | 处理 |
 |------|------|------|
 | 只有 plain + `*-Signed.apk.idsig`，无 Signed 本体 | SDK / `IncrementalClean` 清掉未登记输出 | `Ensure-MauiSignedApk` + `FileWrites` 保护 |
-| Signed 存在但无法安装（NOT_APK） | 曾用**未签名** plain **覆盖** Signed | 脚本改为校验 APK Sig Block；无效则 `apksigner sign` 重签，绝不盲拷 |
+| Signed 存在但无法安装（NOT_APK / packageInfo is null） | 曾用**未签名** plain **覆盖** Signed；或只认 META-INF v1；或 ABI 子目录里的 APK 没被补签扫到 | 脚本用 `apksigner verify`（v2/v3）判定；递归查找 `<rid>/`；无效则 zipalign 后重签，发布路径 `-RequireSigned` 失败即停 |
 | MSBuild `Test-Path` 非法字符 | `-OutDir "...\"` 末尾 `\` 转义引号 | OutDir 参数去掉尾部反斜杠 |
 
 工程目标：`FlyScreen_EnsureSignedApk`（`FlyScreen.App.Maui.csproj`）。发布：`build/Publish-FlyScreenMaui.ps1`。

@@ -294,7 +294,7 @@
     <PropertyGroup>
       <!-- 末尾不要加 \，否则 powershell -OutDir "....\" 会把引号转义掉 -->
       <_FsApkDir>$(MSBuildProjectDirectory)\bin\$(Configuration)\$(TargetFramework)</_FsApkDir>
-      <_FsInterApkDir>$(MSBuildProjectDirectory)\obj\$(Configuration)\$(TargetFramework)\android\bin</_FsInterApkDir>
+      <_FsInterApkDir>$(MSBuildProjectDirectory)\obj\$(Configuration)\$(TargetFramework)</_FsInterApkDir>
       <_FsPkgId Condition="'$(_AndroidPackage)' != ''">$(_AndroidPackage)</_FsPkgId>
       <_FsPkgId Condition="'$(_FsPkgId)' == ''">$(ApplicationId)</_FsPkgId>
       <_FsEnsureScript>$(MSBuildThisFileDirectory)..\..\build\Ensure-MauiSignedApk.ps1</_FsEnsureScript>

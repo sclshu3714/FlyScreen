@@ -116,6 +116,9 @@ public sealed class MauiAppHost : IAsyncDisposable
 #endif
         var sink = new MauiClipboardApplySink();
         Transfers = new FileTransferService(Settings, Connections, sink);
+#if ANDROID
+        Transfers.FileReceiveFinalized += Platforms.Android.AndroidReceivedFiles.OnFinalized;
+#endif
         EdgeDrag = new EdgeFileDragService(Settings, Connections, Transfers, ResolveEdgeDropDirectory);
         EdgeDrag.ConfirmConflict = ConfirmEdgeDragConflict;
         EdgeDrag.StatusMessage += PublishStatus;

@@ -20,6 +20,7 @@ dotnet run --project setup\FlyScreen.Setup\FlyScreen.Setup.csproj -c Release
 
 - **打包目标**：Win WPF / MAUI Win / MAUI Android / Linux / Mac / MAUI Mac / **插件工具 (.flytool)** / **中继服务 (Relay)**（单选）
 - **打包方式**：独立应用（沿用 `artifacts/release` 命名）或 **安装包**（Win Setup / Android APK / Linux tar.gz / 插件 zip / 中继 zip）
+- **Android APK**：发布后会强制 `apksigner` v2/v3 校验；未签名或 Sig Block 损坏的包不会写入 `artifacts/release`（手机安装会报 `packageInfo is null`）。旁加载 keystore 为 PKCS12，补签使用 Android OpenJDK 11+，不依赖系统 JDK 8。
 - **部署模式**：Self-contained 或 依赖框架（插件工具与 Docker 镜像不受此选项影响）
 - **安装包选项**：产品名、默认路径、许可链接、轮播图目录、快捷方式等（均有默认值）
 

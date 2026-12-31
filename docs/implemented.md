@@ -115,6 +115,8 @@ Android：手机 `PhoneTouchpadPage` 发出相对移动、左右键、中键和�
 
 传输列表在共享页：方向、文件名、对端、大小、进度、状态。打开收件箱只打开本机 Inbox；清除已完成只删接收方缓存。
 
+Android 直传落到 `下载/XuanNiao/Inbox` 后会 fsync、放开读权限并扫进 MediaStore。点列表里的 `.apk` 用 FileProvider 拉起系统安装；微信能装而直传后点不开，按这条路径修。
+
 Linux CLI 提供 `send`、`inbox`、`clip`。
 
 ## 7. 穿边拖文件
