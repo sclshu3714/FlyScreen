@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using FlyScreen.Services;
 using FlyScreen.Services.ScreenExtend;
@@ -23,8 +24,21 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
     private bool _loggedPlayOk;
     private bool _loggedPlayFail;
     private readonly List<PlayBuf> _pool = [];
+    private readonly ConcurrentQueue<byte[]> _playQ = new();
+    private readonly AutoResetEvent _playSignal = new(false);
+    private Thread? _playThread;
+    private volatile bool _playRun;
+    private volatile bool _playPrimed;
+    private int _playQueuedBytes;
+    private const uint WhdrDone = 0x1;
     private const uint WhdrPrepared = 0x2;
     private const uint WhdrInQueue = 0x10;
+    /// <summary>起播前蓄水，吸收画面大帧把声音挤成一团的抖动。</summary>
+    private const int PrefillMs = 100;
+    /// <summary>队列过深丢最旧，避免延迟越积越大。</summary>
+    private const int MaxQueueMs = 400;
+    /// <summary>同时挂在 waveOut 上的缓冲上限。</summary>
+    private const int MaxWaveBufs = 16;
 
     /// <param name="logLabel">日志前缀，如「投影声音」或「共享扬声器」。</param>
     public WindowsProjectionAudio(string logLabel = "投影声音")
@@ -79,88 +93,234 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
         error = null;
         _loggedPlayOk = false;
         _loggedPlayFail = false;
+        EnsurePlayThread();
         return true;
     }
 
+    /// <summary>
+    /// 只入队。收包线程上直接 waveOutWrite，画面大帧一挤就会把 12 块缓冲打满并丢段，听感是电流声。
+    /// </summary>
     public void SubmitPlayback(byte[] pcm, int sampleRate, int channels)
     {
         if (pcm.Length == 0 || sampleRate <= 0 || channels is < 1 or > 2) return;
         var align = channels * 2;
         var length = pcm.Length - (pcm.Length % align);
         if (length <= 0) return;
+
+        byte[] packet;
+        if (length == pcm.Length)
+            packet = pcm;
+        else
+        {
+            packet = new byte[length];
+            Buffer.BlockCopy(pcm, 0, packet, 0, length);
+        }
+
         lock (_playGate)
         {
-            if (_wave == IntPtr.Zero || _playRate != sampleRate || _playChannels != channels)
+            if (_playRate != 0 && (_playRate != sampleRate || _playChannels != channels))
             {
+                ClearPlayQueue();
                 CloseWave();
-                if (!OpenWave(sampleRate, channels)) return;
+                _playPrimed = false;
             }
 
-            // waveOut 会异步改写 WAVEHDR。按 ref 传入时封送只给一次调用的临时内存，
-            // 驱动拿不到稳定地址，WHDR_DONE 也写不回托管字段，缓冲池很快被占满并丢掉后续声音。
-            PlayBuf? slot = null;
-            foreach (var b in _pool)
-            {
-                if ((HeaderFlags(b.Header) & WhdrInQueue) == 0)
-                {
-                    slot = b;
-                    break;
-                }
-            }
+            _playRate = sampleRate;
+            _playChannels = channels;
+            EnsurePlayThread_NoLock();
 
-            if (slot == null)
-            {
-                if (_pool.Count >= 12)
-                {
-                    LogPlayFail(L("播放队列已满，丢掉一段"));
-                    return;
-                }
+            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
+            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
+                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
 
-                slot = PlayBuf.Create();
-                _pool.Add(slot);
-            }
-            else if ((HeaderFlags(slot.Header) & WhdrPrepared) != 0)
-            {
-                waveOutUnprepareHeader(_wave, slot.Header, Marshal.SizeOf<WAVEHDR>());
-            }
-
-            if (slot.Data == IntPtr.Zero || slot.Capacity < length)
-            {
-                if (slot.Data != IntPtr.Zero) Marshal.FreeHGlobal(slot.Data);
-                slot.Data = Marshal.AllocHGlobal(length);
-                slot.Capacity = length;
-            }
-
-            Marshal.Copy(pcm, 0, slot.Data, length);
-            Marshal.StructureToPtr(new WAVEHDR
-            {
-                lpData = slot.Data,
-                dwBufferLength = (uint)length
-            }, slot.Header, false);
-            var hdrSize = Marshal.SizeOf<WAVEHDR>();
-            if (waveOutPrepareHeader(_wave, slot.Header, hdrSize) != 0)
-            {
-                LogPlayFail(L("播放缓冲准备失败"));
-                return;
-            }
-
-            var wr = waveOutWrite(_wave, slot.Header, hdrSize);
-            if (wr != 0)
-            {
-                LogPlayFail(L($"播放写入失败（{wr}）"));
-                return;
-            }
-
-            if (_loggedPlayOk) return;
-            _loggedPlayOk = true;
-            AppLog.Info(L("开始播放对端声音"));
+            _playQ.Enqueue(packet);
+            Interlocked.Add(ref _playQueuedBytes, packet.Length);
         }
+
+        try { _playSignal.Set(); } catch { /* ignore */ }
     }
 
     public void StopPlayback()
     {
-        lock (_playGate) CloseWave();
+        _playRun = false;
+        _playPrimed = false;
+        try { _playSignal.Set(); } catch { /* ignore */ }
+        try { _playThread?.Join(800); } catch { /* ignore */ }
+        _playThread = null;
+        lock (_playGate)
+        {
+            ClearPlayQueue();
+            CloseWave();
+        }
     }
+
+    private void EnsurePlayThread()
+    {
+        lock (_playGate) EnsurePlayThread_NoLock();
+    }
+
+    private void EnsurePlayThread_NoLock()
+    {
+        if (_playThread is { IsAlive: true }) return;
+        _playRun = true;
+        _playThread = new Thread(PlayLoop)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.ProjAudio.Play",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _playThread.Start();
+    }
+
+    private void PlayLoop()
+    {
+        while (_playRun)
+        {
+            int rate;
+            int channels;
+            lock (_playGate)
+            {
+                rate = _playRate;
+                channels = _playChannels;
+            }
+
+            if (rate <= 0 || channels <= 0)
+            {
+                try { _playSignal.WaitOne(40); } catch { /* ignore */ }
+                continue;
+            }
+
+            if (!_playPrimed)
+            {
+                if (Volatile.Read(ref _playQueuedBytes) < BytesForMs(rate, channels, PrefillMs))
+                {
+                    try { _playSignal.WaitOne(15); } catch { /* ignore */ }
+                    continue;
+                }
+
+                _playPrimed = true;
+            }
+
+            var wrote = false;
+            lock (_playGate)
+            {
+                if (_wave == IntPtr.Zero || _playRate != rate || _playChannels != channels)
+                {
+                    CloseWave();
+                    if (!OpenWave(rate, channels))
+                    {
+                        _playPrimed = false;
+                    }
+                }
+
+                if (_wave != IntPtr.Zero)
+                {
+                    while (_playRun && CountBusyWaveBufs() < MaxWaveBufs && _playQ.TryPeek(out var packet))
+                    {
+                        if (!WriteWavePacket(packet))
+                            break;
+                        _playQ.TryDequeue(out _);
+                        Interlocked.Add(ref _playQueuedBytes, -packet.Length);
+                        wrote = true;
+                    }
+                }
+            }
+
+            if (!wrote)
+            {
+                var busy = 0;
+                lock (_playGate) busy = CountBusyWaveBufs();
+                if (_playQ.IsEmpty && busy == 0)
+                    _playPrimed = false;
+                try { _playSignal.WaitOne(8); } catch { /* ignore */ }
+            }
+        }
+    }
+
+    private bool WriteWavePacket(byte[] pcm)
+    {
+        var length = pcm.Length;
+        PlayBuf? slot = null;
+        foreach (var b in _pool)
+        {
+            if (!WaveBufBusy(b.Header))
+            {
+                slot = b;
+                break;
+            }
+        }
+
+        if (slot == null)
+        {
+            if (_pool.Count >= MaxWaveBufs)
+                return false;
+            slot = PlayBuf.Create();
+            _pool.Add(slot);
+        }
+        else if ((HeaderFlags(slot.Header) & WhdrPrepared) != 0)
+        {
+            waveOutUnprepareHeader(_wave, slot.Header, Marshal.SizeOf<WAVEHDR>());
+        }
+
+        if (slot.Data == IntPtr.Zero || slot.Capacity < length)
+        {
+            if (slot.Data != IntPtr.Zero) Marshal.FreeHGlobal(slot.Data);
+            slot.Data = Marshal.AllocHGlobal(length);
+            slot.Capacity = length;
+        }
+
+        Marshal.Copy(pcm, 0, slot.Data, length);
+        Marshal.StructureToPtr(new WAVEHDR
+        {
+            lpData = slot.Data,
+            dwBufferLength = (uint)length
+        }, slot.Header, false);
+        var hdrSize = Marshal.SizeOf<WAVEHDR>();
+        if (waveOutPrepareHeader(_wave, slot.Header, hdrSize) != 0)
+        {
+            LogPlayFail(L("播放缓冲准备失败"));
+            return false;
+        }
+
+        var wr = waveOutWrite(_wave, slot.Header, hdrSize);
+        if (wr != 0)
+        {
+            LogPlayFail(L($"播放写入失败（{wr}）"));
+            return false;
+        }
+
+        if (_loggedPlayOk) return true;
+        _loggedPlayOk = true;
+        AppLog.Info(L("开始播放对端声音"));
+        return true;
+    }
+
+    private int CountBusyWaveBufs()
+    {
+        var n = 0;
+        foreach (var b in _pool)
+        {
+            if (WaveBufBusy(b.Header)) n++;
+        }
+
+        return n;
+    }
+
+    private static bool WaveBufBusy(IntPtr header)
+    {
+        var flags = HeaderFlags(header);
+        if ((flags & WhdrDone) != 0) return false;
+        return (flags & WhdrInQueue) != 0;
+    }
+
+    private void ClearPlayQueue()
+    {
+        while (_playQ.TryDequeue(out _)) { }
+        Volatile.Write(ref _playQueuedBytes, 0);
+    }
+
+    private static int BytesForMs(int sampleRate, int channels, int ms)
+        => Math.Max(channels * 2, sampleRate * channels * 2 * Math.Max(1, ms) / 1000);
 
     private void CaptureLoop()
     {

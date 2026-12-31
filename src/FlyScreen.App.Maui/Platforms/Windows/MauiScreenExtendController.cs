@@ -584,7 +584,8 @@ public sealed class MauiScreenExtendController : IDisposable
                             {
                                 EnsureSinkWindow();
                                 _sink!.EnsureTab(peer, _service);
-                                if (!_sink.IsVisible)
+                                // 最小化时 Visible 可能为 false；再 ShowFullscreen 会立刻还原，表现为无法最小化。
+                                if (!_sink.IsVisible && !_sink.IsMinimized)
                                     _sink.ShowFullscreen();
                                 _sink.Present(peer, shown.Width, shown.Height, shown.Pixels, capturedUnixMs);
                                 if (Interlocked.Exchange(ref _presentLogged, 1) == 0)
@@ -1160,6 +1161,10 @@ public sealed class MauiScreenExtendSinkWindow
         try
         {
             if (_chromeFullscreen || _convertingSystemMaximize) return;
+            // 最小化过程中不要改尺寸/可调边框，否则 WinUI 会立刻 Restore。
+            if (sender.Presenter is Microsoft.UI.Windowing.OverlappedPresenter opMin
+                && opMin.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
+                return;
 
             var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(
                 sender.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
@@ -2566,7 +2571,10 @@ public sealed class MauiScreenExtendSinkWindow
             var id = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(id);
             if (appWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter op && minimized)
+            {
+                op.IsMinimizable = true;
                 op.Minimize();
+            }
         }
         catch { /* ignore */ }
     }
@@ -3038,10 +3046,31 @@ public sealed class MauiScreenExtendSinkWindow
     {
         get
         {
-            try { return _window.Visible; }
+            try { return _window.Visible || IsMinimized; }
             catch { return false; }
         }
     }
+
+    public bool IsMinimized
+    {
+        get
+        {
+            try
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+                if (hwnd != IntPtr.Zero && IsIconic(hwnd))
+                    return true;
+                var id = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
+                var appWindow = Microsoft.UI.Windowing.AppWindow.GetFromWindowId(id);
+                return appWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter op
+                       && op.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
+            }
+            catch { return false; }
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
 
     /// <summary>
     /// 把键盘焦点钉到画面壳层，避免启动/最大化后空格、回车点开 Tab「智能」菜单而非回控。

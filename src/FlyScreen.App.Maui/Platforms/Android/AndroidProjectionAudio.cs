@@ -366,6 +366,8 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
             try { n = record.Read(buf, 0, buf.Length); }
             catch { break; }
             if (n <= 0) { Thread.Sleep(10); continue; }
+            n -= n % 4; // 48kHz stereo s16le，半帧会让对端按错位采样出电流声
+            if (n <= 0) continue;
             if ((++_readTick & 7) == 0) KeepMusicSilent();
             var copy = new byte[n];
             Buffer.BlockCopy(buf, 0, copy, 0, n);

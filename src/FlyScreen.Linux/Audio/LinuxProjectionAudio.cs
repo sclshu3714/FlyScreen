@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using FlyScreen.Services.ScreenExtend;
 
@@ -13,6 +14,14 @@ public sealed class LinuxProjectionAudio : IProjectionAudioEngine
     private Process? _play;
     private int _playRate;
     private int _playChannels;
+    private readonly ConcurrentQueue<byte[]> _playQ = new();
+    private readonly AutoResetEvent _playSignal = new(false);
+    private Thread? _playThread;
+    private volatile bool _playRun;
+    private volatile bool _playPrimed;
+    private int _playQueuedBytes;
+    private const int PrefillMs = 100;
+    private const int MaxQueueMs = 400;
     private string? _savedSink;
     private string? _moduleId;
     private Thread? _readThread;
@@ -101,53 +110,168 @@ public sealed class LinuxProjectionAudio : IProjectionAudioEngine
     public bool TryStartPlayback(out string? error)
     {
         error = OperatingSystem.IsLinux() ? null : "非 Linux";
-        return OperatingSystem.IsLinux();
+        if (!OperatingSystem.IsLinux()) return false;
+        EnsurePlayThread();
+        return true;
     }
 
     public void SubmitPlayback(byte[] pcm, int sampleRate, int channels)
     {
         if (!OperatingSystem.IsLinux() || pcm.Length == 0 || sampleRate <= 0 || channels is < 1 or > 2)
             return;
+        var align = channels * 2;
+        var length = pcm.Length - (pcm.Length % align);
+        if (length <= 0) return;
+        byte[] packet;
+        if (length == pcm.Length) packet = pcm;
+        else
+        {
+            packet = new byte[length];
+            Buffer.BlockCopy(pcm, 0, packet, 0, length);
+        }
+
         lock (_gate)
         {
-            if (_play == null || _play.HasExited || _playRate != sampleRate || _playChannels != channels)
+            if (_playRate != 0 && (_playRate != sampleRate || _playChannels != channels))
             {
+                ClearPlayQueue();
                 ClosePlay();
-                try
-                {
-                    _play = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "paplay",
-                        Arguments = $"--raw --format=s16le --rate={sampleRate} --channels={channels} --latency-msec=60",
-                        RedirectStandardInput = true,
-                        UseShellExecute = false
-                    });
-                }
-                catch
-                {
-                    _play = null;
-                    return;
-                }
-
-                _playRate = sampleRate;
-                _playChannels = channels;
+                _playPrimed = false;
             }
 
-            try
-            {
-                _play?.StandardInput.BaseStream.Write(pcm, 0, pcm.Length);
-                _play?.StandardInput.BaseStream.Flush();
-            }
-            catch
-            {
-                ClosePlay();
-            }
+            _playRate = sampleRate;
+            _playChannels = channels;
+            EnsurePlayThread_NoLock();
+            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
+            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
+                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
+            _playQ.Enqueue(packet);
+            Interlocked.Add(ref _playQueuedBytes, packet.Length);
         }
+
+        try { _playSignal.Set(); } catch { /* ignore */ }
     }
 
     public void StopPlayback()
     {
-        lock (_gate) ClosePlay();
+        _playRun = false;
+        _playPrimed = false;
+        try { _playSignal.Set(); } catch { /* ignore */ }
+        try { _playThread?.Join(800); } catch { /* ignore */ }
+        _playThread = null;
+        lock (_gate)
+        {
+            ClearPlayQueue();
+            ClosePlay();
+        }
+    }
+
+    private void EnsurePlayThread()
+    {
+        lock (_gate) EnsurePlayThread_NoLock();
+    }
+
+    private void EnsurePlayThread_NoLock()
+    {
+        if (_playThread is { IsAlive: true }) return;
+        _playRun = true;
+        _playThread = new Thread(PlayLoop)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.ProjAudio.Play",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _playThread.Start();
+    }
+
+    private void PlayLoop()
+    {
+        while (_playRun)
+        {
+            int rate;
+            int channels;
+            lock (_gate)
+            {
+                rate = _playRate;
+                channels = _playChannels;
+            }
+
+            if (rate <= 0 || channels <= 0)
+            {
+                try { _playSignal.WaitOne(40); } catch { /* ignore */ }
+                continue;
+            }
+
+            if (!_playPrimed)
+            {
+                if (Volatile.Read(ref _playQueuedBytes) < BytesForMs(rate, channels, PrefillMs))
+                {
+                    try { _playSignal.WaitOne(15); } catch { /* ignore */ }
+                    continue;
+                }
+
+                _playPrimed = true;
+            }
+
+            if (!_playQ.TryDequeue(out var packet))
+            {
+                _playPrimed = false;
+                try { _playSignal.WaitOne(15); } catch { /* ignore */ }
+                continue;
+            }
+
+            Interlocked.Add(ref _playQueuedBytes, -packet.Length);
+            lock (_gate)
+            {
+                if (_play == null || _play.HasExited || _playRate != rate || _playChannels != channels)
+                {
+                    ClosePlayKeepFormat();
+                    try
+                    {
+                        _play = Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "paplay",
+                            Arguments = $"--raw --format=s16le --rate={rate} --channels={channels} --latency-msec=80",
+                            RedirectStandardInput = true,
+                            UseShellExecute = false
+                        });
+                    }
+                    catch
+                    {
+                        _play = null;
+                    }
+                }
+
+                try
+                {
+                    _play?.StandardInput.BaseStream.Write(packet, 0, packet.Length);
+                    _play?.StandardInput.BaseStream.Flush();
+                }
+                catch
+                {
+                    ClosePlayKeepFormat();
+                    _playPrimed = false;
+                }
+            }
+        }
+    }
+
+    private void ClearPlayQueue()
+    {
+        while (_playQ.TryDequeue(out _)) { }
+        Volatile.Write(ref _playQueuedBytes, 0);
+    }
+
+    private static int BytesForMs(int sampleRate, int channels, int ms)
+        => Math.Max(channels * 2, sampleRate * channels * 2 * Math.Max(1, ms) / 1000);
+
+    private void ClosePlayKeepFormat()
+    {
+        var rate = _playRate;
+        var ch = _playChannels;
+        ClosePlay();
+        _playRate = rate;
+        _playChannels = ch;
     }
 
     private void ClosePlay()
@@ -174,6 +298,8 @@ public sealed class LinuxProjectionAudio : IProjectionAudioEngine
             {
                 var n = stream.Read(buf, 0, buf.Length);
                 if (n <= 0) break;
+                n -= n % 4;
+                if (n <= 0) continue;
                 var copy = new byte[n];
                 Buffer.BlockCopy(buf, 0, copy, 0, n);
                 try { onPcm(copy, 48000, 2); } catch { /* ignore */ }

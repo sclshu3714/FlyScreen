@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using FlyScreen.Services.ScreenExtend;
 
@@ -12,6 +13,14 @@ public sealed class MacProjectionAudio : IProjectionAudioEngine
     private int _channels;
     private readonly AudioQueueOutputCallback _done = OnBufferDone;
     private MacSystemAudioTap? _capture;
+    private readonly ConcurrentQueue<byte[]> _playQ = new();
+    private readonly AutoResetEvent _playSignal = new(false);
+    private Thread? _playThread;
+    private volatile bool _playRun;
+    private volatile bool _playPrimed;
+    private int _playQueuedBytes;
+    private const int PrefillMs = 100;
+    private const int MaxQueueMs = 400;
 
     public bool TryStartCapture(Action<byte[], int, int> onPcm, out string? error)
     {
@@ -43,42 +52,163 @@ public sealed class MacProjectionAudio : IProjectionAudioEngine
     public bool TryStartPlayback(out string? error)
     {
         error = OperatingSystem.IsMacOS() ? null : "非 macOS";
-        return OperatingSystem.IsMacOS();
+        if (!OperatingSystem.IsMacOS()) return false;
+        EnsurePlayThread();
+        return true;
     }
 
     public void SubmitPlayback(byte[] pcm, int sampleRate, int channels)
     {
         if (!OperatingSystem.IsMacOS() || pcm.Length == 0 || sampleRate <= 0 || channels is < 1 or > 2)
             return;
+        var align = channels * 2;
+        var length = pcm.Length - (pcm.Length % align);
+        if (length <= 0) return;
+        byte[] packet;
+        if (length == pcm.Length) packet = pcm;
+        else
+        {
+            packet = new byte[length];
+            Buffer.BlockCopy(pcm, 0, packet, 0, length);
+        }
+
         lock (_gate)
         {
-            if (_queue == IntPtr.Zero || _rate != sampleRate || _channels != channels)
+            if (_rate != 0 && (_rate != sampleRate || _channels != channels))
             {
+                ClearPlayQueue();
                 CloseQueue();
-                if (!OpenQueue(sampleRate, channels)) return;
+                _playPrimed = false;
             }
 
-            if (AudioQueueAllocateBuffer(_queue, (uint)pcm.Length, out var buffer) != 0 || buffer == IntPtr.Zero)
-                return;
-            var hdr = Marshal.PtrToStructure<AudioQueueBuffer>(buffer);
-            if (hdr.mAudioData == IntPtr.Zero)
-            {
-                AudioQueueFreeBuffer(_queue, buffer);
-                return;
-            }
-
-            Marshal.Copy(pcm, 0, hdr.mAudioData, pcm.Length);
-            hdr.mAudioDataByteSize = (uint)pcm.Length;
-            Marshal.StructureToPtr(hdr, buffer, false);
-            if (AudioQueueEnqueueBuffer(_queue, buffer, 0, IntPtr.Zero) != 0)
-                AudioQueueFreeBuffer(_queue, buffer);
+            _rate = sampleRate;
+            _channels = channels;
+            EnsurePlayThread_NoLock();
+            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
+            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
+                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
+            _playQ.Enqueue(packet);
+            Interlocked.Add(ref _playQueuedBytes, packet.Length);
         }
+
+        try { _playSignal.Set(); } catch { /* ignore */ }
     }
 
     public void StopPlayback()
     {
-        lock (_gate) CloseQueue();
+        _playRun = false;
+        _playPrimed = false;
+        try { _playSignal.Set(); } catch { /* ignore */ }
+        try { _playThread?.Join(800); } catch { /* ignore */ }
+        _playThread = null;
+        lock (_gate)
+        {
+            ClearPlayQueue();
+            CloseQueue();
+            _rate = 0;
+            _channels = 0;
+        }
     }
+
+    private void EnsurePlayThread()
+    {
+        lock (_gate) EnsurePlayThread_NoLock();
+    }
+
+    private void EnsurePlayThread_NoLock()
+    {
+        if (_playThread is { IsAlive: true }) return;
+        _playRun = true;
+        _playThread = new Thread(PlayLoop)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.ProjAudio.Play",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _playThread.Start();
+    }
+
+    private void PlayLoop()
+    {
+        while (_playRun)
+        {
+            int rate;
+            int channels;
+            lock (_gate)
+            {
+                rate = _rate;
+                channels = _channels;
+            }
+
+            if (rate <= 0 || channels <= 0)
+            {
+                try { _playSignal.WaitOne(40); } catch { /* ignore */ }
+                continue;
+            }
+
+            if (!_playPrimed)
+            {
+                if (Volatile.Read(ref _playQueuedBytes) < BytesForMs(rate, channels, PrefillMs))
+                {
+                    try { _playSignal.WaitOne(15); } catch { /* ignore */ }
+                    continue;
+                }
+
+                _playPrimed = true;
+            }
+
+            if (!_playQ.TryDequeue(out var packet))
+            {
+                _playPrimed = false;
+                try { _playSignal.WaitOne(15); } catch { /* ignore */ }
+                continue;
+            }
+
+            Interlocked.Add(ref _playQueuedBytes, -packet.Length);
+            lock (_gate)
+            {
+                if (_queue == IntPtr.Zero || _rate != rate || _channels != channels)
+                {
+                    CloseQueue();
+                    if (!OpenQueue(rate, channels))
+                    {
+                        _playPrimed = false;
+                        continue;
+                    }
+                }
+
+                EnqueueWave(packet);
+            }
+        }
+    }
+
+    private void EnqueueWave(byte[] pcm)
+    {
+        if (_queue == IntPtr.Zero) return;
+        if (AudioQueueAllocateBuffer(_queue, (uint)pcm.Length, out var buffer) != 0 || buffer == IntPtr.Zero)
+            return;
+        var hdr = Marshal.PtrToStructure<AudioQueueBuffer>(buffer);
+        if (hdr.mAudioData == IntPtr.Zero)
+        {
+            AudioQueueFreeBuffer(_queue, buffer);
+            return;
+        }
+
+        Marshal.Copy(pcm, 0, hdr.mAudioData, pcm.Length);
+        hdr.mAudioDataByteSize = (uint)pcm.Length;
+        Marshal.StructureToPtr(hdr, buffer, false);
+        if (AudioQueueEnqueueBuffer(_queue, buffer, 0, IntPtr.Zero) != 0)
+            AudioQueueFreeBuffer(_queue, buffer);
+    }
+
+    private void ClearPlayQueue()
+    {
+        while (_playQ.TryDequeue(out _)) { }
+        Volatile.Write(ref _playQueuedBytes, 0);
+    }
+
+    private static int BytesForMs(int sampleRate, int channels, int ms)
+        => Math.Max(channels * 2, sampleRate * channels * 2 * Math.Max(1, ms) / 1000);
 
     private bool OpenQueue(int sampleRate, int channels)
     {

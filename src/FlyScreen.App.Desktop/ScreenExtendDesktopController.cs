@@ -181,7 +181,7 @@ public sealed class ScreenExtendDesktopController : IDisposable
                             {
                                 EnsureSinkWindow();
                                 _sink!.EnsureTab(peer, _service);
-                                if (!_sink.IsVisible)
+                                if (!_sink.IsVisible && _sink.WindowState != Avalonia.Controls.WindowState.Minimized)
                                     _sink.ShowFullscreen();
                                 _sink.Present(peer, shown, capturedUnixMs);
                                 if (Interlocked.Exchange(ref _presentLogged, 1) == 0)
