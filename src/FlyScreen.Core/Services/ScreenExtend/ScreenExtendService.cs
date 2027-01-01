@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
+using FlyScreen.Services;
 using FlyScreen.Services.Network;
 
 namespace FlyScreen.Services.ScreenExtend;
@@ -33,6 +35,9 @@ public sealed class ScreenExtendService : IDisposable
         public int JpegQuality;
         public bool CropBlackBars;
         public int FrameSeq;
+        public int LastAudioSeq;
+        public int AudioSeqGaps;
+        public int AudioSeqGapsLogged;
         /// <summary>统计窗口起点（Environment.TickCount64）；0 表示尚未开始。</summary>
         public long StatStartTick;
         public long StatBytes;
@@ -93,7 +98,14 @@ public sealed class ScreenExtendService : IDisposable
     private int _frameSeq;
     private int _sinkDropLogs;
     private int _audioSeq;
-    private int _audioPending;
+    private int _audioSendLoop;
+    private readonly Channel<(byte[] Pcm, int SampleRate, int Channels, long CapturedUnixMs)> _audioOut =
+        Channel.CreateBounded<(byte[] Pcm, int SampleRate, int Channels, long CapturedUnixMs)>(new BoundedChannelOptions(96)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+            SingleWriter = false
+        });
     private bool _disposed;
 
     // 回控注入：收包线程只入队；移动只保留最新坐标，避免 UAC/管道慢注入时堆积数秒延迟
@@ -180,8 +192,8 @@ public sealed class ScreenExtendService : IDisposable
     public event Action? RelayChanged;
     /// <summary>从机收到一帧（载荷、宽、高、采集 UTC ms、peer、编码）。</summary>
     public event Action<ReadOnlyMemory<byte>, int, int, long, string, ScreenExtendVideoCodec>? FrameReceived;
-    /// <summary>从机收到一块 PCM（含 peer）。</summary>
-    public event Action<byte[], int, int, string>? AudioReceived;
+    /// <summary>从机收到一块 PCM（含 peer 与采集 UTC 毫秒；旧包为 0）。</summary>
+    public event Action<byte[], int, int, string, long>? AudioReceived;
     public event Action<ScreenExtendInputPayload>? ReverseInputReceived;
     public event Action<string>? StatusMessage;
     public event Action<string>? UserNotice;
@@ -1099,6 +1111,44 @@ public sealed class ScreenExtendService : IDisposable
     public void AcceptBrowserInput(ScreenExtendInputPayload input)
         => OnBrowserInput(input);
 
+    /// <summary>浏览器观众改画面或已授权功能。无对端会话，直接在主机侧热更。</summary>
+    public async Task<(bool Ok, string? Error)> ApplyBrowserSettingsAsync(
+        ScreenExtendSettingsUpdatePayload update, CancellationToken ct = default)
+    {
+        if (update == null)
+            return (false, "参数无效");
+        if (!BrowserHub.IsPublishing)
+            return (false, "浏览器投影未开启");
+
+        Guid sid;
+        lock (_gate)
+        {
+            if (_hostPeer == null)
+                return (false, "本机不是投影主机");
+            sid = _hostSessionId;
+        }
+
+        if (string.IsNullOrWhiteSpace(update.SessionId))
+            update.SessionId = sid.ToString("D");
+
+        var flags = (ScreenExtendSettingsFlags)update.Flags;
+        var (ok, error) = await ApplySettingsAsHostAsync(
+            BrowserProjectionHub.PeerName, update, flags, ct).ConfigureAwait(false);
+        if (ok)
+        {
+            BrowserHub.SetFeatures(RemoteControl, AudioSync, RemoteControl);
+            try { SessionStateChanged?.Invoke(BrowserProjectionHub.PeerName, SnapshotHostStateSafe()); }
+            catch { /* ignore */ }
+        }
+
+        return (ok, error);
+    }
+
+    private ScreenExtendSessionStatePayload SnapshotHostStateSafe()
+    {
+        lock (_gate) return SnapshotHostState_NoLock();
+    }
+
     private void OnBrowserInput(ScreenExtendInputPayload input)
     {
         if (input == null) return;
@@ -1426,17 +1476,41 @@ public sealed class ScreenExtendService : IDisposable
     public void PostAudio(byte[] pcm, int sampleRate, int channels)
     {
         if (pcm.Length == 0 || sampleRate <= 0 || channels <= 0) return;
-        // 与 JPEG 抢同一 Bulk；上限过低时主机会静默丢声，手机端听感为卡顿/破音
-        if (Interlocked.Increment(ref _audioPending) > 16)
-        {
-            Interlocked.Decrement(ref _audioPending);
-            return;
-        }
-
-        _ = SendAudioAsync(pcm, sampleRate, channels);
+        // 采集线程只入队。并发发送会让后一包先到，对端按序号丢掉前一包，听感就是杂音。
+        _audioOut.Writer.TryWrite((pcm, sampleRate, channels, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        EnsureAudioSendLoop();
     }
 
-    private async Task SendAudioAsync(byte[] pcm, int sampleRate, int channels)
+    private void EnsureAudioSendLoop()
+    {
+        if (Interlocked.CompareExchange(ref _audioSendLoop, 1, 0) != 0) return;
+        _ = Task.Run(AudioSendLoopAsync);
+    }
+
+    private async Task AudioSendLoopAsync()
+    {
+        try
+        {
+            while (await _audioOut.Reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                while (_audioOut.Reader.TryRead(out var item))
+                    await SendAudioAsync(item.Pcm, item.SampleRate, item.Channels, item.CapturedUnixMs)
+                        .ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _audioSendLoop, 0);
+            if (_audioOut.Reader.TryPeek(out _))
+                EnsureAudioSendLoop();
+        }
+    }
+
+    private async Task SendAudioAsync(byte[] pcm, int sampleRate, int channels, long capturedUnixMs)
     {
         try
         {
@@ -1456,17 +1530,22 @@ public sealed class ScreenExtendService : IDisposable
             BrowserHub.OfferAudio(pcm, sampleRate, channels);
             if (browserOnly) return;
 
-            var payload = ScreenExtendAudioCodec.Encode(sid, sampleRate, channels, seq, pcm);
-            await _connections.SendToAsync(peer!, MessageType.ScreenExtendAudio, payload)
-                .ConfigureAwait(false);
+            // 带时间戳的头只发给已宣告独立声音通道的对端；旧端仍收 28 字节头。
+            var captured = _connections.PeerAdvertisesAudioChannel(peer!)
+                ? (capturedUnixMs > 0 ? capturedUnixMs : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                : 0;
+            var payload = ScreenExtendAudioCodec.Encode(sid, sampleRate, channels, seq, pcm, captured);
+            for (var i = 0; i < 20; i++)
+            {
+                if (await _connections.SendToAsync(peer!, MessageType.ScreenExtendAudio, payload)
+                        .ConfigureAwait(false))
+                    return;
+                await Task.Delay(50).ConfigureAwait(false);
+            }
         }
         catch
         {
             // ignore
-        }
-        finally
-        {
-            Interlocked.Decrement(ref _audioPending);
         }
     }
 
@@ -2250,12 +2329,15 @@ public sealed class ScreenExtendService : IDisposable
             && string.Equals(relay.UpstreamHost, peer, StringComparison.OrdinalIgnoreCase))
         {
             if (!ScreenExtendAudioCodec.TryDecode(payload, out var usid, out var rate, out var channels, out var seq,
-                    out var pcm))
+                    out var pcm, out var captured))
                 return;
             if (usid != relay.UpstreamSessionId || pcm.Length == 0) return;
             try
             {
-                var fwd = ScreenExtendAudioCodec.Encode(relay.DownstreamSessionId, rate, channels, seq, pcm);
+                var fwdCaptured = captured > 0 && _connections.PeerAdvertisesAudioChannel(relay.DownstreamSink)
+                    ? captured
+                    : 0;
+                var fwd = ScreenExtendAudioCodec.Encode(relay.DownstreamSessionId, rate, channels, seq, pcm, fwdCaptured);
                 _ = _connections.SendToAsync(relay.DownstreamSink, MessageType.ScreenExtendAudio, fwd);
             }
             catch { /* ignore */ }
@@ -2268,10 +2350,34 @@ public sealed class ScreenExtendService : IDisposable
             if (!_sinks.TryGetValue(peer, out session) || !session.AudioSync) return;
         }
 
-        if (!ScreenExtendAudioCodec.TryDecode(payload, out var sid, out var rate2, out var channels2, out _, out var pcm2))
+        if (!ScreenExtendAudioCodec.TryDecode(payload, out var sid, out var rate2, out var channels2, out var seq2,
+                out var pcm2, out var captured2))
             return;
         if (sid != session.SessionId || pcm2.Length == 0) return;
-        try { AudioReceived?.Invoke(pcm2.ToArray(), rate2, channels2, peer); } catch { /* ignore */ }
+        lock (_gate)
+        {
+            if (!_sinks.TryGetValue(peer, out session) || !session.AudioSync) return;
+            if (sid != session.SessionId) return;
+            if (ScreenExtendAudioCodec.IsStaleOrDuplicate(session.LastAudioSeq, seq2))
+                return;
+            if (session.LastAudioSeq > 0 && seq2 > session.LastAudioSeq + 1)
+            {
+                var gap = seq2 - session.LastAudioSeq - 1;
+                session.AudioSeqGaps += gap;
+                if (session.AudioSeqGapsLogged < 8)
+                {
+                    session.AudioSeqGapsLogged++;
+                    AppLog.Warn($"投影声音：序号跳过 {session.LastAudioSeq}→{seq2}（缺 {gap} 包，累计缺 {session.AudioSeqGaps}）");
+                }
+            }
+
+            var first = session.LastAudioSeq == 0;
+            session.LastAudioSeq = seq2;
+            if (first)
+                AppLog.Info($"投影声音：首包 {pcm2.Length} 字节 {rate2}Hz {channels2}ch seq={seq2}");
+        }
+
+        try { AudioReceived?.Invoke(pcm2.ToArray(), rate2, channels2, peer, captured2); } catch { /* ignore */ }
     }
 
     private void HandleProjectionClipboard(string peer, byte[] payload)

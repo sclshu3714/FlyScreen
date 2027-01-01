@@ -16,6 +16,8 @@ public static class SignalingServerIdentity
     private static readonly object Gate = new();
     private static HashSet<string> _serverNames = new(StringComparer.OrdinalIgnoreCase) { DefaultServerName };
     private static HashSet<string> _serverHosts = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>运行中从信令包/握手学到的服务地址。连接配置被清空后仍能识别转发源。</summary>
+    private static HashSet<string> _rememberedHosts = new(StringComparer.OrdinalIgnoreCase);
     private static HashSet<string> _clientNames = new(StringComparer.OrdinalIgnoreCase);
     private static HashSet<string> _clientIds = new(StringComparer.OrdinalIgnoreCase);
 
@@ -63,7 +65,16 @@ public static class SignalingServerIdentity
         var host = HostOf(address);
         if (host.Length == 0) return false;
         lock (Gate)
-            return _serverHosts.Contains(host);
+            return _serverHosts.Contains(host) || _rememberedHosts.Contains(host);
+    }
+
+    /// <summary>记住信令服务地址。发现包 Origin=service、welcome、ProbeOnly 都可以调用。</summary>
+    public static void RememberServerHost(string? address)
+    {
+        var host = HostOf(address);
+        if (host.Length == 0) return;
+        lock (Gate)
+            _rememberedHosts.Add(host);
     }
 
     /// <summary>welcome / ProbeOnly 回报的服务名。</summary>
@@ -116,6 +127,7 @@ public static class SignalingServerIdentity
         {
             _serverNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DefaultServerName };
             _serverHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _rememberedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             _clientNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             _clientIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
@@ -139,12 +151,16 @@ public static class SignalingServerIdentity
     {
         var raw = (address ?? "").Trim();
         if (raw.Length == 0) return "";
-        var slash = raw.IndexOf('/');
-        if (slash >= 0) raw = raw[..slash];
         if (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
             raw = raw[7..];
         else if (raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             raw = raw[8..];
+        else if (raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
+            raw = raw[5..];
+        else if (raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+            raw = raw[6..];
+        var slash = raw.IndexOf('/');
+        if (slash >= 0) raw = raw[..slash];
         var colon = raw.LastIndexOf(':');
         if (colon > 0 && raw.IndexOf(':') == colon)
             raw = raw[..colon];

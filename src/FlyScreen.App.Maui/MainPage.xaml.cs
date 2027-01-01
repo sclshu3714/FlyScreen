@@ -489,12 +489,31 @@ public partial class MainPage : FlyScreen.Ui.Maui.Controls.FluentWindow, IWallpa
     int IConnectionConfigHost.ReadTcpPort()
         => _host.Settings.TcpPort > 0 ? _host.Settings.TcpPort : 15155;
 
-    void IConnectionConfigHost.ApplyPorts(int tcpPort, int udpPort)
+    void IConnectionConfigHost.ApplyPorts(int tcpPort, int udpPort, int browserPort)
     {
+        var prevBrowser = _host.Settings.BrowserPort;
         _host.Settings.TcpPort = tcpPort;
         _host.Settings.UdpPort = udpPort;
+        if (browserPort is > 0 and <= 65535)
+            _host.Settings.BrowserPort = browserPort;
         try { _host.Settings.Save(); } catch { /* ignore */ }
         try { _host.Connections.RefreshDiscoveryProbeHosts(); } catch { /* ignore */ }
+#if WINDOWS
+        if (prevBrowser != _host.Settings.BrowserPort)
+        {
+            var port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(_host.Settings);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await MauiConnectionDiagnostics.EnsureBrowserGatewayRuleAsync(port).ConfigureAwait(false);
+                }
+                catch { /* ignore */ }
+                try { await _host.BrowserGateway.ApplyConfiguredPortAsync().ConfigureAwait(false); }
+                catch { /* ignore */ }
+            });
+        }
+#endif
     }
 
     void IConnectionConfigHost.SetStatus(string text) => StatusMarquee.Text = text;

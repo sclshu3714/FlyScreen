@@ -69,7 +69,9 @@ public class HandshakeCapsTests
         Assert.False(BulkMessageTypes.IsBulk(MessageType.ClipboardFilesPull));
         Assert.False(BulkMessageTypes.IsBulk(MessageType.ScreenExtendFrame));
         Assert.True(MediaMessageTypes.IsMedia(MessageType.ScreenExtendFrame));
-        Assert.True(MediaMessageTypes.IsMedia(MessageType.ScreenExtendAudio));
+        Assert.False(MediaMessageTypes.IsMedia(MessageType.ScreenExtendAudio));
+        Assert.True(AudioMessageTypes.IsAudio(MessageType.ScreenExtendAudio));
+        Assert.Equal(PeerChannel.Audio, 3);
         Assert.True(BulkMessageTypes.IsBulk(MessageType.FileProgressAck));
         Assert.True(BulkMessageTypes.IsBulk(MessageType.FileCompleteAck));
     }
@@ -80,6 +82,8 @@ public class HandshakeCapsTests
         Assert.Contains(PeerCaps.BulkTransfer, PeerCaps.DesktopFull);
         Assert.Contains(PeerCaps.BulkTransfer, PeerCaps.AndroidMobile);
         Assert.Contains(PeerCaps.MediaChannel, PeerCaps.DesktopFull);
+        Assert.Contains(PeerCaps.AudioChannel, PeerCaps.DesktopFull);
+        Assert.Contains(PeerCaps.AudioChannel, PeerCaps.AndroidMobile);
         Assert.Contains(PeerCaps.FileResume, PeerCaps.DesktopFull);
         Assert.Contains(PeerCaps.FileResume, PeerCaps.AndroidMobile);
     }

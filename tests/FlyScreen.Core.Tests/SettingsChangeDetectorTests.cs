@@ -86,6 +86,18 @@ public class SettingsChangeDetectorTests
     }
 
     [Fact]
+    public void Browser_port_change_does_not_restart_peer_network()
+    {
+        var settings = NewSettings();
+        var snapshot = SettingsSnapshot.Capture(settings);
+        settings.BrowserPort = 18000;
+
+        var change = snapshot.Diff(settings);
+        Assert.Equal(SettingsChange.None, change);
+        Assert.False(change.Has(SettingsChange.Networking));
+    }
+
+    [Fact]
     public void Security_key_change_reports_key()
     {
         var settings = NewSettings();

@@ -69,7 +69,10 @@ public partial class ProjectionDialog : Window
     }
 
     private void FeatureCheck_Changed(object sender, RoutedEventArgs e)
-        => UpdateOptionsSummary();
+    {
+        UpdateOptionsSummary();
+        UpdateHints();
+    }
 
     private void UpdateOptionsSummary()
     {
@@ -87,6 +90,7 @@ public partial class ProjectionDialog : Window
             if (AudioSyncCheck?.IsChecked == true) parts.Add("声音同步");
             if (RemoteControlCheck?.IsChecked == true) parts.Add("远程控制");
             if (CropBlackBarsCheck?.IsChecked == true) parts.Add("去黑边");
+            if (WanCheck?.IsChecked == true) parts.Add("外网");
             OptionsSummary.Text = string.Join(" · ", parts);
         }
         catch
@@ -130,6 +134,8 @@ public partial class ProjectionDialog : Window
         AudioSyncCheck.IsChecked = _host.Settings.ScreenExtendAudioSync;
         RemoteControlCheck.IsChecked = _host.Settings.ScreenExtendRemoteControl;
         CropBlackBarsCheck.IsChecked = _host.Settings.ScreenExtendCropBlackBars;
+        if (WanCheck != null) WanCheck.IsChecked = _host.Settings.BrowserProjectionCloudflareWan;
+        if (WanMailBox != null) WanMailBox.Text = _host.Settings.BrowserProjectionCloudflareMail ?? "";
         RefreshTargets();
         RefreshMonitors();
         UpdateHints();
@@ -523,6 +529,8 @@ public partial class ProjectionDialog : Window
             _host.Settings, choice,
             AudioSyncCheck.IsChecked == true,
             RemoteControlCheck.IsChecked == true);
+        _host.Settings.BrowserProjectionCloudflareWan = WanCheck?.IsChecked == true;
+        _host.Settings.BrowserProjectionCloudflareMail = WanMailBox?.Text?.Trim() ?? "";
         _host.Settings.Save();
     }
 
@@ -628,6 +636,11 @@ public partial class ProjectionDialog : Window
                 ? Visibility.Collapsed
                 : Visibility.Visible;
         }
+
+        var browser = ReadTarget()?.Kind == ProjectionTargetKind.Browser;
+        if (WanCheck != null) WanCheck.Visibility = browser ? Visibility.Visible : Visibility.Collapsed;
+        if (WanMailBox != null) WanMailBox.Visibility = browser && WanCheck?.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (WanHint != null) WanHint.Visibility = browser ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateDisplayHint();
     }
@@ -827,6 +840,7 @@ public partial class ProjectionDialog : Window
             StartProgress.Text = "准备开始…";
         try
         {
+            RememberChoices();
             var result = await _host.StartProjectionAsync(
                 ReadTarget(), ReadMode(), ReadDisplayChoice(),
                 AudioSyncCheck.IsChecked == true,

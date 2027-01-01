@@ -526,6 +526,7 @@ public sealed class RelayClient : IAsyncDisposable
 
         lock (_stateGate)
         {
+            SignalingServerIdentity.RememberServerHost(_wsUrl);
             _serverCapabilities.Clear();
             if (msg!.Capabilities is { Count: > 0 })
             {
@@ -1188,7 +1189,9 @@ public sealed class RelayClient : IAsyncDisposable
         frame[0] = 0x01;
         session.TryWriteBytes(frame.AsSpan(1, 16));
         payload.Span.CopyTo(frame.AsSpan(17));
-        var media = payload.Length > 0 && MediaMessageTypes.IsMedia((MessageType)payload.Span[0]);
+        var media = payload.Length > 0
+                    && (MediaMessageTypes.IsMedia((MessageType)payload.Span[0])
+                        || AudioMessageTypes.IsAudio((MessageType)payload.Span[0]));
         if (media)
             Interlocked.Increment(ref _mediaBinaryWaiters);
         try

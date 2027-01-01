@@ -121,6 +121,7 @@ internal sealed class MacDesktopShellHost : IDesktopShellHost
         string previousLocalIp,
         string previousSecurityKey)
         => _host.ApplyNetworkingAsync(previousTcpPort, previousUdpPort, previousNicId, previousLocalIp, previousSecurityKey);
+    public Task ApplyBrowserGatewayPortAsync() => _host.BrowserGateway.ApplyConfiguredPortAsync();
     public Task BroadcastLayoutSyncAsync() => _host.BroadcastLayoutSyncAsync();
     public Task BroadcastLayoutMergeAsync() => _host.BroadcastLayoutMergeAsync();
     public Task BroadcastBehaviorSyncAsync() => _host.BroadcastBehaviorSyncAsync();

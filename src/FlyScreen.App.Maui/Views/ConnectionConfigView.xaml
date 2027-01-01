@@ -16,7 +16,7 @@
     </ContentView.Resources>
 
     <!-- 只做布局与绑定：文案、命令、集合全部来自 ConnectionConfigViewModel -->
-    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+    <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
 
         <HorizontalStackLayout Spacing="6">
             <ui:TextBlock Text="{Binding Title}" FontSize="15" FontAttributes="Bold" VerticalOptions="Center" />
@@ -31,8 +31,24 @@
                           TextColor="{DynamicResource Muted}" FontSize="12" LineBreakMode="WordWrap" />
         </HorizontalStackLayout>
 
+        <HorizontalStackLayout Grid.Row="1" Spacing="8">
+            <ui:TextBlock Text="{Binding TcpLabel}" VerticalOptions="Center" TextColor="{DynamicResource Muted}" />
+            <Entry Keyboard="Numeric" Text="{Binding TcpPortText, Mode=TwoWay}"
+                   WidthRequest="100" HeightRequest="34" Placeholder="15155" />
+            <ui:TextBlock Text="{Binding DiscoveryLabel}" VerticalOptions="Center"
+                          TextColor="{DynamicResource Muted}" Margin="12,0,0,0" />
+            <Entry Keyboard="Numeric" Text="{Binding UdpPortText, Mode=TwoWay}"
+                   WidthRequest="100" HeightRequest="34" Placeholder="15156" />
+            <ui:TextBlock Text="{Binding BrowserLabel}" VerticalOptions="Center"
+                          TextColor="{DynamicResource Muted}" Margin="12,0,0,0"
+                          IsVisible="{Binding ShowBrowserPort}" />
+            <Entry Keyboard="Numeric" Text="{Binding BrowserPortText, Mode=TwoWay}"
+                   WidthRequest="100" HeightRequest="34" Placeholder="15157"
+                   IsVisible="{Binding ShowBrowserPort}" />
+        </HorizontalStackLayout>
+
         <!-- 列表上方工具条：「添加」与「作为中继节点」（本机级开关，与是否配了服务/远程无关） -->
-        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="12">
             <!-- 控件库按钮：自带主题底色/边框/悬停，整块可命中，不再用裸 Grid 做热区 -->
             <ui:Button x:Name="AddEndpointBtn" Text="添加" Appearance="SoftPrimary"
                        Padding="10,0" VerticalOptions="Center"
@@ -53,7 +69,7 @@
             </Grid>
         </Grid>
 
-        <Border Grid.Row="2" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
+        <Border Grid.Row="3" BackgroundColor="{DynamicResource ListBg}" Stroke="{DynamicResource Line}"
                 StrokeThickness="1" StrokeShape="RoundRectangle 8">
             <Grid RowDefinitions="Auto,Auto,*">
                 <Grid x:Name="ListHeaderGrid" ColumnDefinitions="100,*,70" ColumnSpacing="8" Padding="12,8">
@@ -184,14 +200,5 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="3" ColumnDefinitions="Auto,100,Auto,100" ColumnSpacing="8">
-            <ui:TextBlock Text="{Binding TcpLabel}" VerticalOptions="Center" TextColor="{DynamicResource Muted}" />
-            <Entry Grid.Column="1" Keyboard="Numeric" Text="{Binding TcpPortText, Mode=TwoWay}"
-                   HeightRequest="34" />
-            <ui:TextBlock Grid.Column="2" Text="{Binding DiscoveryLabel}" VerticalOptions="Center"
-                          TextColor="{DynamicResource Muted}" />
-            <Entry Grid.Column="3" Keyboard="Numeric" Text="{Binding UdpPortText, Mode=TwoWay}"
-                   HeightRequest="34" />
-        </Grid>
     </Grid>
 </ContentView>

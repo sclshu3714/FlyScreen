@@ -111,7 +111,10 @@ public sealed class MauiConnectionDiagnostics
 
 #if WINDOWS
         progress?.Report("防火墙…");
-        var fw = await EnsureListenRulesAsync(s.TcpPort, s.UdpPort).ConfigureAwait(false);
+        var fw = await EnsureListenRulesAsync(
+            s.TcpPort,
+            s.UdpPort,
+            FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(s)).ConfigureAwait(false);
         Log("防火墙", fw.Message, fw.Ok ? MauiDiagnosticLevel.Ok : MauiDiagnosticLevel.Warn);
 #endif
 
@@ -164,7 +167,7 @@ public sealed class MauiConnectionDiagnostics
         }
     }
 
-    public static async Task<(bool Ok, string Message)> EnsureListenRulesAsync(int tcp, int udp)
+    public static async Task<(bool Ok, string Message)> EnsureListenRulesAsync(int tcp, int udp, int browserPort = 0)
     {
         try
         {
@@ -191,7 +194,7 @@ public sealed class MauiConnectionDiagnostics
             var udpIn = await Run($"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=UDP localport={udp} profile=any").ConfigureAwait(false);
             await Run($"advfirewall firewall add rule name=\"{name}\" dir=out action=allow protocol=TCP localport={tcp} profile=any").ConfigureAwait(false);
             await Run($"advfirewall firewall add rule name=\"{name}\" dir=out action=allow protocol=UDP localport={udp} profile=any").ConfigureAwait(false);
-            await EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
+            await EnsureBrowserGatewayRuleAsync(browserPort).ConfigureAwait(false);
             if (tcpIn == 0 && udpIn == 0)
                 return (true, FlyScreen.Helpers.Localization.Loc.T("Status.FirewallAllowed", tcp, udp));
             return (false, "写入防火墙失败（需要管理员权限），对端将无法连入本机");
@@ -203,7 +206,7 @@ public sealed class MauiConnectionDiagnostics
     }
 
     /// <summary>放行浏览器投影 HTTP/WebSocket 入站。</summary>
-    public static async Task<(bool Ok, string Message)> EnsureBrowserGatewayRuleAsync()
+    public static async Task<(bool Ok, string Message)> EnsureBrowserGatewayRuleAsync(int port = 0)
     {
         try
         {
@@ -225,7 +228,8 @@ public sealed class MauiConnectionDiagnostics
             }
 
             const string name = "FlyScreen-XuanNiao-Http";
-            var port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.DefaultPort;
+            if (port is <= 0 or > 65535)
+                port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.DefaultPort;
             await Run($"advfirewall firewall delete rule name=\"{name}\"").ConfigureAwait(false);
             var code = await Run($"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=TCP localport={port} profile=any").ConfigureAwait(false);
             if (code == 0)

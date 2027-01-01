@@ -700,6 +700,8 @@ public sealed class DiscoveryService : IAsyncDisposable
             var origin = originRaw is DiscoveryOrigin.Remote or DiscoveryOrigin.Service or DiscoveryOrigin.Virtual
                 ? originRaw
                 : DiscoveryOrigin.Remote;
+            if (origin == DiscoveryOrigin.Service)
+                SignalingServerIdentity.RememberServerHost(host);
             if (!map.ContainsKey(host))
                 list.Add(host);
             map[host] = DiscoveryOrigin.Prefer(
@@ -936,6 +938,9 @@ public sealed class DiscoveryService : IAsyncDisposable
                 return;
 
             var origin = ResolvePacketOrigin(pkt.Origin, senderIp, arrival);
+            // 信令桥转发的发现包 Origin=service，来源地址就是服务端，先记下来再判本地到达
+            if (origin == DiscoveryOrigin.Service)
+                SignalingServerIdentity.RememberServerHost(senderIp ?? observedIp);
             var localArrival = ResolveLocalArrival(arrival, senderIp ?? observedIp);
             // 哪块物理口收到对端发现，本机当前 IP 就是该口单播地址
             RememberHeardLocalArrival(interfaceIndex, destinationIp, arrival);

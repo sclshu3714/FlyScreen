@@ -267,6 +267,13 @@ public sealed class AppHost : IAsyncDisposable
             EdgeFileDragCue.Show(cue.Count, cue.Names, WindowsDropFolder.Resolve);
     }
 
+    private Action<string> ReportProjectionStatus(IProgress<string>? progress)
+        => message =>
+        {
+            PublishStatus(message);
+            progress?.Report(message);
+        };
+
     private void PublishStatus(string message)
     {
         AppLog.RecordStatus(message);
@@ -525,8 +532,9 @@ public sealed class AppHost : IAsyncDisposable
                 return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
             try
             {
-                await ConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
-                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                await ConnectionDiagnostics.EnsureBrowserGatewayRuleAsync(
+                    FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(Settings)).ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, ReportProjectionStatus(progress))
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -569,8 +577,9 @@ public sealed class AppHost : IAsyncDisposable
                 return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
             try
             {
-                await ConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
-                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                await ConnectionDiagnostics.EnsureBrowserGatewayRuleAsync(
+                    FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(Settings)).ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, ReportProjectionStatus(progress))
                     .ConfigureAwait(false);
             }
             catch (Exception ex)

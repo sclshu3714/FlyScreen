@@ -29,12 +29,26 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
     private Thread? _playThread;
     private volatile bool _playRun;
     private volatile bool _playPrimed;
+    private volatile bool _needFadeIn;
     private int _playQueuedBytes;
+    private int _joinLogs;
+    private int _dropLogs;
+    private short _lastSampleL;
+    private short _lastSampleR;
+    private bool _haveLastSample;
+    private int _recvPackets;
+    private int _recvBytes;
+    private long _rateTick;
+    private int _ratePackets;
+    private int _rateBytes;
+    private int _rateLogs;
     private const uint WhdrDone = 0x1;
     private const uint WhdrPrepared = 0x2;
     private const uint WhdrInQueue = 0x10;
-    /// <summary>起播前蓄水，吸收画面大帧把声音挤成一团的抖动。</summary>
-    private const int PrefillMs = 100;
+    /// <summary>起播前蓄水，吸收网络抖动。</summary>
+    private const int PrefillMs = 120;
+    /// <summary>设备缓冲播空后继续等这么久，短空档不重新蓄水。</summary>
+    private const int UnderrunWaitMs = 180;
     /// <summary>队列过深丢最旧，避免延迟越积越大。</summary>
     private const int MaxQueueMs = 400;
     /// <summary>同时挂在 waveOut 上的缓冲上限。</summary>
@@ -93,6 +107,15 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
         error = null;
         _loggedPlayOk = false;
         _loggedPlayFail = false;
+        _joinLogs = 0;
+        _dropLogs = 0;
+        _haveLastSample = false;
+        _recvPackets = 0;
+        _recvBytes = 0;
+        _rateTick = 0;
+        _ratePackets = 0;
+        _rateBytes = 0;
+        _rateLogs = 0;
         EnsurePlayThread();
         return true;
     }
@@ -107,14 +130,11 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
         var length = pcm.Length - (pcm.Length % align);
         if (length <= 0) return;
 
-        byte[] packet;
-        if (length == pcm.Length)
-            packet = pcm;
-        else
-        {
-            packet = new byte[length];
-            Buffer.BlockCopy(pcm, 0, packet, 0, length);
-        }
+        // 入队后播放线程可能淡入改写样本，必须自持一份，避免调用方复用缓冲把队列里的包改掉。
+        var packet = new byte[length];
+        Buffer.BlockCopy(pcm, 0, packet, 0, length);
+
+        NoteIncomingJoin(packet, channels);
 
         lock (_playGate)
         {
@@ -123,15 +143,21 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
                 ClearPlayQueue();
                 CloseWave();
                 _playPrimed = false;
+                _haveLastSample = false;
             }
 
             _playRate = sampleRate;
             _playChannels = channels;
             EnsurePlayThread_NoLock();
 
-            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
-            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
-                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
+            var queuedMs = sampleRate > 0 && channels > 0
+                ? Volatile.Read(ref _playQueuedBytes) * 1000 / (sampleRate * channels * 2)
+                : 0;
+            if (queuedMs > MaxQueueMs && _dropLogs < 8)
+            {
+                _dropLogs++;
+                AppLog.Warn(L($"播放队列 {queuedMs}ms，继续收包不丢 PCM"));
+            }
 
             _playQ.Enqueue(packet);
             Interlocked.Add(ref _playQueuedBytes, packet.Length);
@@ -144,6 +170,7 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
     {
         _playRun = false;
         _playPrimed = false;
+        _haveLastSample = false;
         try { _playSignal.Set(); } catch { /* ignore */ }
         try { _playThread?.Join(800); } catch { /* ignore */ }
         _playThread = null;
@@ -199,6 +226,7 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
                 }
 
                 _playPrimed = true;
+                _needFadeIn = true;
             }
 
             var wrote = false;
@@ -215,12 +243,22 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
 
                 if (_wave != IntPtr.Zero)
                 {
-                    while (_playRun && CountBusyWaveBufs() < MaxWaveBufs && _playQ.TryPeek(out var packet))
+                    while (_playRun && CountBusyWaveBufs() < MaxWaveBufs
+                           && TryTakePlayChunk(rate, channels, out var chunk))
                     {
-                        if (!WriteWavePacket(packet))
+                        if (_needFadeIn)
+                        {
+                            FadeInPcm16(chunk, channels);
+                            _needFadeIn = false;
+                        }
+
+                        if (!WriteWavePacket(chunk))
+                        {
+                            _playQ.Enqueue(chunk);
+                            Interlocked.Add(ref _playQueuedBytes, chunk.Length);
                             break;
-                        _playQ.TryDequeue(out _);
-                        Interlocked.Add(ref _playQueuedBytes, -packet.Length);
+                        }
+
                         wrote = true;
                     }
                 }
@@ -231,8 +269,136 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
                 var busy = 0;
                 lock (_playGate) busy = CountBusyWaveBufs();
                 if (_playQ.IsEmpty && busy == 0)
-                    _playPrimed = false;
-                try { _playSignal.WaitOne(8); } catch { /* ignore */ }
+                {
+                    // 短空档继续等，避免一欠载就重新蓄水，把空洞拉长并在恢复时咔一声。
+                    var waited = 0;
+                    while (_playRun && waited < UnderrunWaitMs && _playQ.IsEmpty)
+                    {
+                        try { _playSignal.WaitOne(20); } catch { /* ignore */ }
+                        waited += 20;
+                    }
+
+                    lock (_playGate) busy = CountBusyWaveBufs();
+                    if (_playQ.IsEmpty && busy == 0)
+                    {
+                        _playPrimed = false;
+                        _needFadeIn = true;
+                    }
+                }
+                else
+                {
+                    try { _playSignal.WaitOne(8); } catch { /* ignore */ }
+                }
+            }
+        }
+    }
+
+    /// <summary>收到的相邻包如果已经对不齐，问题在采集或传输，不在 waveOut。</summary>
+    private void NoteIncomingJoin(byte[] packet, int channels)
+    {
+        if (packet.Length < channels * 2) return;
+        var firstL = (short)(packet[0] | (packet[1] << 8));
+        var firstR = channels > 1 ? (short)(packet[2] | (packet[3] << 8)) : firstL;
+        _recvPackets++;
+        _recvBytes += packet.Length;
+        NoteReceiveRate(packet.Length);
+        if (_haveLastSample)
+        {
+            var jumpL = Math.Abs(firstL - _lastSampleL);
+            var jumpR = Math.Abs(firstR - _lastSampleR);
+            var jump = Math.Max(jumpL, jumpR);
+            if (jump >= 8000 && _joinLogs < 12)
+            {
+                _joinLogs++;
+                AppLog.Warn(L($"收包边界跳变 {jump}（包 {_recvPackets}，{packet.Length} 字节，累计 {_recvBytes}）"));
+            }
+        }
+
+        var last = packet.Length - channels * 2;
+        _lastSampleL = (short)(packet[last] | (packet[last + 1] << 8));
+        _lastSampleR = channels > 1 ? (short)(packet[last + 2] | (packet[last + 3] << 8)) : _lastSampleL;
+        _haveLastSample = true;
+    }
+
+    /// <summary>对照墙钟看到达是否接近标称码率。约两倍通常是对端开了两路采集。</summary>
+    private void NoteReceiveRate(int packetBytes)
+    {
+        var now = Environment.TickCount64;
+        if (_rateTick == 0)
+        {
+            _rateTick = now;
+            _ratePackets = 0;
+            _rateBytes = 0;
+        }
+
+        _ratePackets++;
+        _rateBytes += packetBytes;
+        var elapsed = now - _rateTick;
+        if (elapsed < 2000 || _rateLogs >= 6) return;
+
+        var rate = _playRate > 0 ? _playRate : 48000;
+        var ch = _playChannels > 0 ? _playChannels : 2;
+        var expect = rate * ch * 2 * elapsed / 1000.0;
+        var ratio = expect > 0 ? _rateBytes / expect : 0;
+        AppLog.Info(L($"到达 {_ratePackets} 包/{elapsed}ms {_rateBytes} 字节，相对实时 {ratio:0.00}x"));
+        _rateLogs++;
+        _rateTick = now;
+        _ratePackets = 0;
+        _rateBytes = 0;
+    }
+
+    /// <summary>把相邻小包拼成约 40ms 再交给 waveOut，减少包边界咔嗒。</summary>
+    private bool TryTakePlayChunk(int rate, int channels, out byte[] chunk)
+    {
+        chunk = [];
+        if (!_playQ.TryPeek(out _)) return false;
+
+        var target = BytesForMs(rate, channels, 40);
+        var parts = new List<byte[]>(4);
+        var total = 0;
+        while (_playQ.TryPeek(out var packet) && (total == 0 || total + packet.Length <= target))
+        {
+            if (!_playQ.TryDequeue(out packet!)) break;
+            Interlocked.Add(ref _playQueuedBytes, -packet.Length);
+            parts.Add(packet);
+            total += packet.Length;
+            if (total >= target) break;
+        }
+
+        if (total <= 0) return false;
+        if (parts.Count == 1)
+        {
+            chunk = parts[0];
+            return true;
+        }
+
+        chunk = new byte[total];
+        var offset = 0;
+        foreach (var part in parts)
+        {
+            Buffer.BlockCopy(part, 0, chunk, offset, part.Length);
+            offset += part.Length;
+        }
+
+        return true;
+    }
+
+    /// <summary>欠载后第一段从静音淡入，避免波形突然接上时的噗声。</summary>
+    private static void FadeInPcm16(byte[] pcm, int channels)
+    {
+        var align = Math.Max(1, channels) * 2;
+        var frames = pcm.Length / align;
+        var fade = Math.Min(frames, 240);
+        for (var i = 0; i < fade; i++)
+        {
+            var gain = (i + 1) / (float)fade;
+            for (var c = 0; c < channels; c++)
+            {
+                var o = i * align + c * 2;
+                var sample = (short)(pcm[o] | (pcm[o + 1] << 8));
+                var faded = (short)Math.Clamp((int)(sample * gain), short.MinValue, short.MaxValue);
+                pcm[o] = (byte)faded;
+                pcm[o + 1] = (byte)(faded >> 8);
             }
         }
     }

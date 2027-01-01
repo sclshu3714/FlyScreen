@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "Ontdekkingspoort"),
             ("Net.UdpPortShort", "Ontdekking"),
+            ("Net.BrowserPortShort", "Browser"),
             ("Net.UnbindConfirm", "Duidelijke projectie link van de lay-out PC? {0}"),
             ("Net.UnbindDone", "Ontruimde projectielink voor {0}"),
             ("Opt.A11yInject", "Toegankelijke injectie (input / scripts)"),

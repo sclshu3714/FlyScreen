@@ -57,17 +57,18 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 | `8443` | TCP / WebSocket | 信令服务 | 注册、信令、中继、`/v1/*` |
 | `8443` | UDP | 信令服务 | STUN |
 | `9080` | HTTP | 信令服务 | 管理页与 REST |
-| `15157` | HTTP / WebSocket | 开启浏览器投影的主机或中继节点 | 安全密码页与观看通道。未开启不监听 |
+| `15157`（默认可改） | HTTP / WebSocket | 开启浏览器投影的主机或中继节点 | 安全密码页与观看通道。连接配置可改浏览器端口。未开启不监听。可选 Cloudflare 快速隧道只反向代理本机该口 |
 
-两台已连通设备之间最多三条同端口 TCP：
+两台已连通设备之间最多四条同端口 TCP：
 
 | 通道 | 握手 | 承载 |
 |------|------|------|
 | 控制 | `Channel=0` | 键鼠、心跳、布局、剪贴板/拖放信令、投影开始停止与回控 |
 | 大块 | `Channel=1` | 文件分块、剪贴板正文、工具数据 |
-| 投影媒体 | `Channel=2` | 画面与声音。旧端无此通道时，画面和声音回退大块通道 |
+| 投影画面 | `Channel=2` | 画面。旧端无此通道时，画面回退大块通道 |
+| 投影声音 | `Channel=3` | 声音。须对端宣告 `AudioChannel`；未宣告时声音仍走画面通道，不走控制面 |
 
-直连失败时，上述字节可改走信令 WebSocket 中继，或经布局内的中继节点回拨。控制面走中继时，大块通道和投影通道也走中继。
+直连失败时，上述字节可改走信令 WebSocket 中继，或经布局内的中继节点回拨。控制面走中继时，大块通道、投影画面通道和投影声音通道也走中继。
 
 路径优先级：局域网或 overlay 直连 → 信令后的 P2P → 信令服务中继 → 中继节点。对等 TCP 用安全密钥校验，会话本身不是 TLS；跨网是否加密取决于是否使用 `wss`。
 
@@ -77,7 +78,7 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 | 短连接 | 一次请求或握手后关闭，如探测、STUN、检查更新 |
 | 临时连接 | 回拨、唤醒、中继等待配对 |
 
-发现大约每 2 秒宣告一次；约 8 秒未见则剔除。控制面大约 12 秒无收包则拆；大块和投影通道大约 90 秒无收发则拆。心跳走已有 TCP，不新开端口。
+发现大约每 2 秒宣告一次；约 8 秒未见则剔除。控制面大约 12 秒无收包则拆；大块、投影画面和投影声音通道大约 90 秒无收发则拆。心跳走已有 TCP，不新开端口。
 
 ## 5. 协议与能力位
 
@@ -88,7 +89,7 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 1. 新增字段必须可选。
 2. 不得复用旧字段含义；破坏性变更须升 `ProtocolVersion`。
 3. 对端发来未知 `MessageType` 时忽略，不断开。
-4. 实际能力取双方 `Caps` 交集。旧端 `Caps` 为空时，按本机能力兼容处理。建立大块或投影通道时，必须对端显式宣告对应能力。
+4. 实际能力取双方 `Caps` 交集。旧端 `Caps` 为空时，按本机能力兼容处理。建立大块、投影画面或投影声音通道时，必须对端显式宣告对应能力。
 
 握手扩展字段：`Platform`、`DeviceClass`、`Caps`、`AppVersion`、`Channel`。
 
@@ -100,7 +101,7 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 | `DirectTransfer` | 直传到对端目录或收件箱 |
 | `LayoutSync` | 布局槽位同步 |
 | `InjectInput` / `CaptureInput` | 接受对端注入 / 本机可当主机捕获 |
-| `BulkTransfer` / `MediaChannel` / `FileResume` | 大块通道 / 投影通道 / 文件续传 |
+| `BulkTransfer` / `MediaChannel` / `AudioChannel` / `FileResume` | 大块通道 / 投影画面通道 / 投影声音通道 / 文件续传 |
 | `ScreenExtendHost` / `ScreenExtendSink` | 投影主机 / 从机 |
 | `LockScreenInput` | 锁屏、登录界面、UAC 下仍可注入 |
 

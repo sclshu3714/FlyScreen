@@ -349,6 +349,7 @@ public partial class MainWindow : FluentWindow
         var s = _host.Settings;
         var prevTcp = s.TcpPort;
         var prevUdp = s.UdpPort;
+        var prevBrowser = s.BrowserPort;
         var prevNic = s.PreferredNicId ?? "";
         var prevIp = s.PreferredLocalIp ?? "";
         var prevKey = s.SecurityKey ?? "";
@@ -358,11 +359,20 @@ public partial class MainWindow : FluentWindow
         var change = ApplySettingsFromUi();
         AppLog.Info($"[Apply] UI 提交 {applyWatch.ElapsedMilliseconds} ms，变化：{change}");
 
-        if (change == SettingsChange.None)
+        if (change == SettingsChange.None && s.BrowserPort == prevBrowser)
         {
             // 连接配置行（含「作为中继节点」）等控件是即时生效并即时落盘，走到这里说明确实没有待应用的改动
             StatusText.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
             AppLog.Info($"[Apply] 无变化，耗时 {applyWatch.ElapsedMilliseconds} ms");
+            return;
+        }
+
+        await ApplyBrowserGatewayPortIfChangedAsync(prevBrowser);
+        if (change == SettingsChange.None)
+        {
+            _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
+            StatusText.Text = Loc.T("Sys.Applied");
+            AppLog.Info($"[Apply] 仅浏览器端口变化，耗时 {applyWatch.ElapsedMilliseconds} ms");
             return;
         }
 
@@ -499,7 +509,7 @@ public partial class MainWindow : FluentWindow
         // 若等到点应用才取基线，这些改动会被判成「无变化」而漏掉。
         var snapshot = _settingsBaseline ?? SettingsSnapshot.Capture(s);
         using var batch = s.BeginBatchSave();
-        s.SecurityKey = GetSecurityKey().Trim();
+        ApplySecurityKeyFromUi(s);
         s.TwoRow = _layoutSegIndex == 1;
         s.WrapMouse = PageOptions.WrapMouseCheck.IsChecked == true;
         s.ShareClipboard = PageOptions.ShareClipboardCheck.IsChecked == true;
@@ -529,6 +539,11 @@ public partial class MainWindow : FluentWindow
         s.HotkeyLock = PageSettings.HkLock.Text.Trim();
         if (int.TryParse(PageNetwork.TcpPortBox.Text, out var tcp)) s.TcpPort = tcp;
         if (int.TryParse(PageNetwork.UdpPortBox.Text, out var udp)) s.UdpPort = udp;
+        if (int.TryParse(PageNetwork.BrowserPortBox?.Text, out var browser)
+            && browser is > 0 and <= 65535
+            && browser != s.TcpPort
+            && browser != s.UdpPort)
+            s.BrowserPort = browser;
 
         if (PageNetwork.NicCombo.SelectedItem is NicInfo nic)
         {
@@ -536,8 +551,9 @@ public partial class MainWindow : FluentWindow
             s.PreferredLocalIp = nic.IPv4;
         }
 
-        // 附加连接配置：仅本机；缺省空列表，旧端忽略
-        s.ConnectionEndpoints = _endpoints.ToList();
+        // 附加连接配置：仅本机。界面行尚未装载时不要把已保存端点写没
+        if (_endpoints.Count > 0 || s.ConnectionEndpoints.Count == 0)
+            s.ConnectionEndpoints = _endpoints.ToList();
 
         if (PageSettings.LanguageCombo.SelectedItem is LanguageOption lang)
             s.UiLanguage = lang.Code;
@@ -829,6 +845,16 @@ internal async void TestEndpoint_Click(object sender, RoutedEventArgs e)
             if (string.IsNullOrWhiteSpace(ep.Address)) continue;
             await TestEndpointAsync(ep, updateStatusBar: false).ConfigureAwait(true);
         }
+    }
+
+    private async Task ApplyBrowserGatewayPortIfChangedAsync(int previousBrowserPort)
+    {
+        if (_host.Settings.BrowserPort == previousBrowserPort) return;
+        var port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(_host.Settings);
+        try { await ConnectionDiagnostics.EnsureBrowserGatewayRuleAsync(port).ConfigureAwait(true); }
+        catch { /* ignore */ }
+        try { await _host.BrowserGateway.ApplyConfiguredPortAsync().ConfigureAwait(true); }
+        catch (Exception ex) { StatusText.Text = "浏览器端口未能重绑：" + ex.Message; }
     }
 
     private int ReadUiTcpPort()
@@ -1667,6 +1693,8 @@ internal async void ToolsImport_Click(object sender, RoutedEventArgs e)
 
         PageNetwork.TcpPortBox.Text = s.TcpPort.ToString();
         PageNetwork.UdpPortBox.Text = s.UdpPort.ToString();
+        if (PageNetwork.BrowserPortBox != null)
+            PageNetwork.BrowserPortBox.Text = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(s).ToString();
         if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
             s.Save();
         ReloadEndpointListFromSettings();
@@ -2135,6 +2163,8 @@ internal void LayoutSegTwo_Click(object sender, RoutedEventArgs e) => SetLayoutS
         PageNetwork.RefreshNicsBtn.ToolTip = Loc.T("Net.RefreshNics");
         PageNetwork.TcpPortLabel.Text = Loc.T("Net.TcpPortShort");
         PageNetwork.UdpPortLabel.Text = Loc.T("Net.UdpPortShort");
+        if (PageNetwork.BrowserPortLabel != null)
+            PageNetwork.BrowserPortLabel.Text = Loc.T("Net.BrowserPortShort");
         if (PageNetwork.ConnConfigTitleText != null) PageNetwork.ConnConfigTitleText.Text = Loc.T("Net.ConnConfigTitle");
         if (PageNetwork.ConnConfigHintText != null) PageNetwork.ConnConfigHintText.Text = Loc.T("Net.ConnConfigHint");
         if (PageNetwork.ConnColType != null) PageNetwork.ConnColType.Text = Loc.T("Net.Col.Type");
@@ -5413,6 +5443,15 @@ internal void CopyKey_Click(object sender, RoutedEventArgs e)
 
     private string GetSecurityKey() => PageSecurity.SecurityKeyBox.Password;
 
+    /// <summary>界面未装入密钥时保留已保存值。只有首次安装和用户点「生成新密钥」才换密钥。</summary>
+    private void ApplySecurityKeyFromUi(AppSettings s)
+    {
+        var uiKey = (GetSecurityKey() ?? "").Trim();
+        if (uiKey.Length == 0 && !string.IsNullOrWhiteSpace(s.SecurityKey))
+            return;
+        s.SecurityKey = uiKey;
+    }
+
     private void SetSecurityKey(string key) => PageSecurity.SecurityKeyBox.Password = key ?? "";
 internal async void Reconnect_Click(object sender, RoutedEventArgs e)
     {
@@ -5422,8 +5461,10 @@ internal async void Reconnect_Click(object sender, RoutedEventArgs e)
         var prevNic = s.PreferredNicId ?? "";
         var prevIp = s.PreferredLocalIp ?? "";
         var prevKey = s.SecurityKey ?? "";
+        var prevBrowser = s.BrowserPort;
         ApplySettingsFromUi();
         await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+        await ApplyBrowserGatewayPortIfChangedAsync(prevBrowser);
         StatusText.Text = "正在重新连接…";
     }
 internal void RefreshNics_Click(object sender, RoutedEventArgs e) => RefreshNics();

@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "डिस्कवरी बंदरगाह"),
             ("Net.UdpPortShort", "डिस्कवरी"),
+            ("Net.BrowserPortShort", "ब्राउज़र"),
             ("Net.UnbindConfirm", "इसके लेआउट पीसी से \"P 0\" के प्रक्षेपण लिंक को साफ़ करें? {0}"),
             ("Net.UnbindDone", "A link of the \"P0\" {0}"),
             ("Opt.A11yInject", "अभिगम्यता इंजेक्शन (इनपुट / स्क्रिप्ट)"),

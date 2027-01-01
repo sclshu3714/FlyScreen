@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "Cổng Khám phá"),
             ("Net.UdpPortShort", "Khám phá"),
+            ("Net.BrowserPortShort", "Trình duyệt"),
             ("Net.UnbindConfirm", "Đã xóa liên kết hình chiếu từ máy tính bố trí của nó chưa? {0}"),
             ("Net.UnbindDone", "Liên kết chiếu ảnh đã được xóa cho “GP0 {0}"),
             ("Opt.A11yInject", "Tiêm khả năng truy cập (input/ scripts)"),

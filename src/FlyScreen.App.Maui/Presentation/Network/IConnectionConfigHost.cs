@@ -35,7 +35,7 @@ public interface IConnectionConfigHost
 
     int ReadTcpPort();
 
-    void ApplyPorts(int tcpPort, int udpPort);
+    void ApplyPorts(int tcpPort, int udpPort, int browserPort);
 
     void SetStatus(string text);
 

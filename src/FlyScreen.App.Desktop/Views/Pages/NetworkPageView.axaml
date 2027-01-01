@@ -14,7 +14,7 @@
 <StackPanel x:Name="NetworkBreadcrumbHost" x:FieldModifier="public" Orientation="Horizontal" Margin="0,0,0,10"/>
 <Grid Grid.Row="1">
   <Border x:Name="PanelConnConfig" x:FieldModifier="public" Classes="card">
-    <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
       <StackPanel Margin="0,0,0,8">
         <StackPanel Orientation="Horizontal">
           <ui:TextBlock x:Name="ConnConfigTitleText" x:FieldModifier="public" Text="连接配置" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
@@ -38,8 +38,19 @@
           </Border>
         </Popup>
       </StackPanel>
+      <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="Auto,100,Auto,100,Auto,100,*">
+        <ui:TextBlock x:Name="TcpPortLabel" x:FieldModifier="public" Text="TCP" VerticalAlignment="Center" Margin="0,0,8,0"
+                   Foreground="{DynamicResource Muted}"/>
+        <ui:TextBox x:Name="TcpPortBox" x:FieldModifier="public" Grid.Column="1" Text="15155" VerticalAlignment="Center"/>
+        <ui:TextBlock x:Name="UdpPortLabel" x:FieldModifier="public" Grid.Column="2" Text="发现" VerticalAlignment="Center" Margin="20,0,8,0"
+                   Foreground="{DynamicResource Muted}"/>
+        <ui:TextBox x:Name="UdpPortBox" x:FieldModifier="public" Grid.Column="3" Text="15156" VerticalAlignment="Center"/>
+        <ui:TextBlock x:Name="BrowserPortLabel" x:FieldModifier="public" Grid.Column="4" Text="浏览器" VerticalAlignment="Center" Margin="20,0,8,0"
+                   Foreground="{DynamicResource Muted}"/>
+        <ui:TextBox x:Name="BrowserPortBox" x:FieldModifier="public" Grid.Column="5" Text="15157" VerticalAlignment="Center"/>
+      </Grid>
       <!-- 列表上方工具条：「添加」与「作为中继节点」本机级开关 -->
-      <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,0,0,8">
+      <Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="0,0,0,8">
         <ui:Button x:Name="AddEndpointBtn" x:FieldModifier="public" Content="添加" Height="28" Padding="14,0"
                 Click="AddEndpoint_Click" VerticalAlignment="Center"
                 Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource Blue}" BorderThickness="1"
@@ -51,7 +62,7 @@
           <ui:TextBlock x:Name="ConnRelayNodeText" x:FieldModifier="public" Text="作为中继节点" FontSize="12" VerticalAlignment="Center"/>
         </ui:CheckBox>
       </Grid>
-      <Border Grid.Row="2" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
+      <Border Grid.Row="3" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
               BorderThickness="1" CornerRadius="8" Margin="0,0,0,8">
         <DockPanel LastChildFill="True">
           <Grid DockPanel.Dock="Top" Margin="12,8" ColumnDefinitions="140,*,Auto">
@@ -157,14 +168,6 @@
           </ScrollViewer>
         </DockPanel>
       </Border>
-      <Grid Grid.Row="3" Margin="0,4,0,0" ColumnDefinitions="Auto,100,Auto,100,*">
-        <ui:TextBlock x:Name="TcpPortLabel" x:FieldModifier="public" Text="TCP" VerticalAlignment="Center" Margin="0,0,8,0"
-                   Foreground="{DynamicResource Muted}"/>
-        <ui:TextBox x:Name="TcpPortBox" x:FieldModifier="public" Grid.Column="1" Text="15155" VerticalAlignment="Center"/>
-        <ui:TextBlock x:Name="UdpPortLabel" x:FieldModifier="public" Grid.Column="2" Text="发现" VerticalAlignment="Center" Margin="20,0,8,0"
-                   Foreground="{DynamicResource Muted}"/>
-        <ui:TextBox x:Name="UdpPortBox" x:FieldModifier="public" Grid.Column="3" Text="15156" VerticalAlignment="Center"/>
-      </Grid>
     </Grid>
   </Border>
   <Border x:Name="PanelDeviceMgmt" x:FieldModifier="public" Classes="card" IsVisible="False">

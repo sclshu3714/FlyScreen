@@ -6,7 +6,8 @@ namespace FlyScreen.Models;
 
 public sealed class AppSettings
 {
-    public string SecurityKey { get; set; } = GenerateKey();
+    /// <summary>安全密钥。禁止在属性初始化时生成：反序列化缺字段或读盘失败时会悄悄换成新密钥。</summary>
+    public string SecurityKey { get; set; } = "";
     /// <summary>中转边缘 WebSocket 注册用的稳定设备 Id（首次连接时生成并持久化）。</summary>
     public string RelayDeviceId { get; set; } = "";
     /// <summary>
@@ -92,6 +93,10 @@ public sealed class AppSettings
     public bool ScreenExtendRemoteControl { get; set; }
     /// <summary>上次是否开启去黑边。</summary>
     public bool ScreenExtendCropBlackBars { get; set; }
+    /// <summary>浏览器投影是否同时开 Cloudflare 快速隧道外网入口。默认关，避免密码页直接挂到公网。</summary>
+    public bool BrowserProjectionCloudflareWan { get; set; }
+    /// <summary>外网入口可选邮箱限制，对应 cloudflared --allowed-mail。空则仅靠安全密码。</summary>
+    public string BrowserProjectionCloudflareMail { get; set; } = "";
     /// <summary>
     /// 上次采集屏键：primary / monitor:… / bounds:… / virtual-new；空=按模式默认。
     /// 仅本机记忆，不进 BehaviorSync。
@@ -142,6 +147,8 @@ public sealed class AppSettings
     public string UiLanguage { get; set; } = "zh-CN";
     public int TcpPort { get; set; } = 15155;
     public int UdpPort { get; set; } = 15156;
+    /// <summary>浏览器投影 HTTP / WebSocket 端口，默认 15157。旧配置缺字段时保持默认。</summary>
+    public int BrowserPort { get; set; } = 15157;
     /// <summary>绑定的本地 IPv4；空表示自动选择。</summary>
     public string PreferredLocalIp { get; set; } = "";
     public string PreferredNicId { get; set; } = "";
@@ -184,29 +191,71 @@ public sealed class AppSettings
 
     public static string SettingsPath => FlyScreen.Services.FlyScreenDataPaths.SettingsFile;
 
+    /// <summary>读盘失败时禁止落盘，避免把仍在磁盘上的旧配置覆盖成默认值（含新密钥）。</summary>
+    [JsonIgnore]
+    public bool PersistBlocked { get; private set; }
+
     public static AppSettings Load()
     {
-        try
+        var path = SettingsPath;
+        if (!File.Exists(path))
+            return CreateFirstInstallSettings();
+
+        if (TryReadSettings(path, out var loaded))
+            return loaded;
+
+        var bak = path + ".bak";
+        if (File.Exists(bak) && TryReadSettings(bak, out loaded))
         {
-            var path = SettingsPath;
-            if (File.Exists(path))
-            {
-                var json = File.ReadAllText(path);
-                var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-                loaded.EnsureCollections();
-                loaded.MarkRelayKnownDevicesOfflineUntilSnapshot();
-                return loaded;
-            }
-        }
-        catch
-        {
-            // ignore corrupt settings
+            FlyScreen.Services.AppLog.Warn("设置文件损坏，已从备份恢复");
+            return loaded;
         }
 
+        FlyScreen.Services.AppLog.Error("设置文件无法读取，本次不覆盖磁盘上的原文件，也不重新生成安全密钥");
+        var blocked = new AppSettings { PersistBlocked = true };
+        blocked.EnsureCollections();
+        blocked.EnsureLocalMachineSlot();
+        return blocked;
+    }
+
+    /// <summary>仅在没有任何设置文件时视为首次安装，生成并落盘安全密钥。</summary>
+    private static AppSettings CreateFirstInstallSettings()
+    {
         var s = new AppSettings();
+        s.SecurityKey = GenerateKey();
         s.EnsureCollections();
         s.EnsureLocalMachineSlot();
+        try { s.SaveNow(); } catch { /* 首次落盘失败时内存里仍保留本次密钥 */ }
         return s;
+    }
+
+    private static bool TryReadSettings(string path, out AppSettings loaded)
+    {
+        loaded = null!;
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                var json = File.ReadAllText(path);
+                var parsed = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+                if (parsed == null)
+                    return false;
+                parsed.EnsureCollections();
+                parsed.MarkRelayKnownDevicesOfflineUntilSnapshot();
+                loaded = parsed;
+                return true;
+            }
+            catch (IOException) when (attempt < 4)
+            {
+                Thread.Sleep(40);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>落盘的 KnownDevices.Online 可能是上次在线残留；进房间快照前不得当成当前「服务」。</summary>
@@ -236,6 +285,8 @@ public sealed class AppSettings
         LanEpochByNicId ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         GameModeAllowList ??= [];
         GameModeDenyList ??= [];
+        if (BrowserPort is <= 0 or > 65535)
+            BrowserPort = 15157;
     }
 
     private int _saveSuspend;
@@ -282,9 +333,30 @@ public sealed class AppSettings
     public void SaveNow()
     {
         Volatile.Write(ref _savePending, 0);
-        var dir = Path.GetDirectoryName(SettingsPath)!;
+        if (PersistBlocked)
+        {
+            FlyScreen.Services.AppLog.Warn("设置未成功载入，跳过落盘以免覆盖原配置");
+            return;
+        }
+
+        var path = SettingsPath;
+        var dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
+        var json = JsonSerializer.Serialize(this, JsonOptions);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, json);
+        try
+        {
+            if (File.Exists(path))
+                File.Copy(path, path + ".bak", overwrite: true);
+        }
+        catch
+        {
+            // 备份失败不阻断落盘
+        }
+
+        File.Copy(tmp, path, overwrite: true);
+        try { File.Delete(tmp); } catch { /* ignore */ }
         try { Saved?.Invoke(this); } catch { /* ignore */ }
     }
 

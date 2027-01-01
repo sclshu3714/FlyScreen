@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "Discovery 포트"),
             ("Net.UdpPortShort", "팟캐스트"),
+            ("Net.BrowserPortShort", "브라우저"),
             ("Net.UnbindConfirm", "PC에서 \" ClearP00\"의 명확한 투사 링크? {0}"),
             ("Net.UnbindDone", "\" forP0”\"에 대한 명확한 투상 링크 {0}"),
             ("Opt.A11yInject", "Accessibility inject (입력 / 스크립트)"),

@@ -1043,6 +1043,15 @@ public partial class MainWindow : Window
     }
     private string GetSecurityKey() => PageSecurity.SecurityKeyBox.Password ?? "";
 
+    /// <summary>界面未装入密钥时保留已保存值。只有首次安装和用户点「生成新密钥」才换密钥。</summary>
+    private void ApplySecurityKeyFromUi(FlyScreen.Models.AppSettings s)
+    {
+        var uiKey = GetSecurityKey().Trim();
+        if (uiKey.Length == 0 && !string.IsNullOrWhiteSpace(s.SecurityKey))
+            return;
+        s.SecurityKey = uiKey;
+    }
+
     private void SetSecurityKey(string key) => PageSecurity.SecurityKeyBox.Password = key ?? "";
 
     internal void NewKey_Click(object? sender, RoutedEventArgs e)
@@ -1097,8 +1106,11 @@ public partial class MainWindow : Window
         var prevNic = s.PreferredNicId ?? "";
         var prevIp = s.PreferredLocalIp ?? "";
         var prevKey = s.SecurityKey ?? "";
+        var prevBrowser = s.BrowserPort;
         ApplySettingsFromUi();
         await _host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
+        if (s.BrowserPort != prevBrowser)
+            await _host.ApplyBrowserGatewayPortAsync();
         StatusText.Text = "正在重新连接…";
     }
 
@@ -1249,6 +1261,7 @@ public partial class MainWindow : Window
         if (PageNetwork.RefreshNicsBtn != null) ToolTip.SetTip(PageNetwork.RefreshNicsBtn, Loc.T("Net.RefreshNics"));
         if (PageNetwork.TcpPortLabel != null) PageNetwork.TcpPortLabel.Text = Loc.T("Net.TcpPortShort");
         if (PageNetwork.UdpPortLabel != null) PageNetwork.UdpPortLabel.Text = Loc.T("Net.UdpPortShort");
+        if (PageNetwork.BrowserPortLabel != null) PageNetwork.BrowserPortLabel.Text = Loc.T("Net.BrowserPortShort");
         if (PageNetwork.ConnConfigTitleText != null) PageNetwork.ConnConfigTitleText.Text = Loc.T("Net.ConnConfigTitle");
         if (PageNetwork.ConnConfigHintText != null) PageNetwork.ConnConfigHintText.Text = Loc.T("Net.ConnConfigHint");
         if (PageNetwork.ConnColType != null) PageNetwork.ConnColType.Text = Loc.T("Net.Col.Type");
@@ -1523,7 +1536,7 @@ public partial class MainWindow : Window
         // 基线在「界面加载时」取（控件可能直接改设置对象），否则这些改动会被判成「无变化」
         var snapshot = _settingsBaseline ?? SettingsSnapshot.Capture(s);
         using var batch = s.BeginBatchSave();
-        s.SecurityKey = GetSecurityKey().Trim();
+        ApplySecurityKeyFromUi(s);
         s.TwoRow = _twoRowLayout;
         s.WrapMouse = PageOptions.WrapMouseCheck.IsChecked == true;
         s.ShareClipboard = PageOptions.ShareClipboardCheck.IsChecked == true;
@@ -1557,6 +1570,11 @@ public partial class MainWindow : Window
         s.HotkeyLock = PageSettings.HkLock.Text?.Trim() ?? "";
         if (int.TryParse(PageNetwork.TcpPortBox.Text, out var tcp)) s.TcpPort = tcp;
         if (int.TryParse(PageNetwork.UdpPortBox.Text, out var udp)) s.UdpPort = udp;
+        if (int.TryParse(PageNetwork.BrowserPortBox?.Text, out var browser)
+            && browser is > 0 and <= 65535
+            && browser != s.TcpPort
+            && browser != s.UdpPort)
+            s.BrowserPort = browser;
 
         if (PageNetwork.NicCombo.SelectedItem is NicInfo nic)
         {
@@ -1564,7 +1582,8 @@ public partial class MainWindow : Window
             s.PreferredLocalIp = nic.IPv4;
         }
 
-        s.ConnectionEndpoints = _endpoints.ToList();
+        if (_endpoints.Count > 0 || s.ConnectionEndpoints.Count == 0)
+            s.ConnectionEndpoints = _endpoints.ToList();
 
         if (PageSettings.LanguageCombo.SelectedItem is LanguageOption lang)
             s.UiLanguage = lang.Code;
@@ -1608,14 +1627,24 @@ public partial class MainWindow : Window
         var s = _host.Settings;
         var prevTcp = s.TcpPort;
         var prevUdp = s.UdpPort;
+        var prevBrowser = s.BrowserPort;
         var prevNic = s.PreferredNicId ?? "";
         var prevIp = s.PreferredLocalIp ?? "";
         var prevKey = s.SecurityKey ?? "";
 
         var change = ApplySettingsFromUi();
-        if (change == SettingsChange.None)
+        if (change == SettingsChange.None && s.BrowserPort == prevBrowser)
         {
             StatusText.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
+            return;
+        }
+
+        if (s.BrowserPort != prevBrowser)
+            await _host.ApplyBrowserGatewayPortAsync();
+        if (change == SettingsChange.None)
+        {
+            _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
+            StatusText.Text = Loc.T("Sys.Applied");
             return;
         }
 
@@ -4193,6 +4222,8 @@ public partial class MainWindow : Window
 
         PageNetwork.TcpPortBox.Text = s.TcpPort.ToString();
         PageNetwork.UdpPortBox.Text = s.UdpPort.ToString();
+        if (PageNetwork.BrowserPortBox != null)
+            PageNetwork.BrowserPortBox.Text = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(s).ToString();
         if (ConnectionEndpointStore.EnsureFromBindings(s) > 0)
             s.Save();
         ReloadEndpointListFromSettings();

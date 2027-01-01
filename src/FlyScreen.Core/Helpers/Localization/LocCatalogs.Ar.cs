@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "موانئ سرية"),
             ("Net.UdpPortShort", "الكشف"),
+            ("Net.BrowserPortShort", "المتصفح"),
             ("Net.UnbindConfirm", "وصلة عرض واضحة لـ &quot; ⟧P0 &quot; من مخططها PC؟ {0}"),
             ("Net.UnbindDone", "وصلة الإسقاط الواضحة &quot; ⟦ P0” &quot; {0}"),
             ("Opt.A11yInject", "الحقن (المدخل/النص)"),

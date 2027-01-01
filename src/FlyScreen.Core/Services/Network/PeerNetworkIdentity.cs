@@ -125,8 +125,10 @@ public static class PeerNetworkPaths
         // 共享 epoch 只证明「对端自称在某个广播域」；还必须是物理口邻居，
         // 否则蒲公英转发的 UDP / 重叠网段会把跨网设备误标成本地。
         if (SharesHeardEpoch(peer, locallyHeardEpochs)
-            && (IsPeerDirectPhysicalLanHost(peer.ObservedIp) || IsPeerDirectPhysicalLanHost(peer.Ip)
-                || IsPeerDirectPhysicalLanHost(peer.AlternateObservedIp) || IsPeerDirectPhysicalLanHost(peer.AlternateIp)))
+            && (IsPeerOwnDirectLanObservation(peer.ObservedIp, peer.Ip)
+                || IsPeerOwnDirectLanObservation(peer.Ip, peer.Ip)
+                || IsPeerOwnDirectLanObservation(peer.AlternateObservedIp, peer.AlternateIp)
+                || IsPeerOwnDirectLanObservation(peer.AlternateIp, peer.AlternateIp)))
             return true;
 
         // UDP 局域网发现：必须是物理口直达或已解析邻居，不能只看网段数字
@@ -138,8 +140,10 @@ public static class PeerNetworkPaths
             && HasPhysicalLanObservation(peer.AlternateIp, peer.AlternateObservedIp))
             return true;
 
-        return IsPeerDirectPhysicalLanHost(peer.ObservedIp) || IsPeerDirectPhysicalLanHost(peer.Ip)
-               || IsPeerDirectPhysicalLanHost(peer.AlternateObservedIp) || IsPeerDirectPhysicalLanHost(peer.AlternateIp);
+        return IsPeerOwnDirectLanObservation(peer.ObservedIp, peer.Ip)
+               || IsPeerOwnDirectLanObservation(peer.Ip, peer.Ip)
+               || IsPeerOwnDirectLanObservation(peer.AlternateObservedIp, peer.AlternateIp)
+               || IsPeerOwnDirectLanObservation(peer.AlternateIp, peer.AlternateIp);
     }
 
     public static bool HasVirtualOverlayEvidence(DiscoveredPeer? peer)
@@ -191,7 +195,8 @@ public static class PeerNetworkPaths
         if (peer is not { HasRecentPhysicalArrival: true } || IsOverlayOnlyPeer(peer))
             return false;
 
-        if (IsPeerPhysicalLanHost(peer.ObservedIp) || IsPeerPhysicalLanHost(peer.AlternateObservedIp))
+        if (IsPeerOwnLanObservation(peer.ObservedIp, peer.Ip)
+            || IsPeerOwnLanObservation(peer.AlternateObservedIp, peer.AlternateIp))
             return true;
 
         if (string.IsNullOrWhiteSpace(peer.ObservedIp) && IsPeerPhysicalLanHost(peer.Ip))
@@ -200,6 +205,38 @@ public static class PeerNetworkPaths
             return true;
 
         return false;
+    }
+
+    /// <summary>
+    /// 观测地址是对端自己，而不是同网信令把远端宣告转过来。
+    /// 宣告地址不在本机网段、观测地址却在本机网段且两者不同：转发源，不能当本地。
+    /// </summary>
+    public static bool IsPeerOwnLanObservation(string? observedIp, string? advertisedIp)
+    {
+        if (IsForwardedLanObservation(observedIp, advertisedIp))
+            return false;
+        return IsPeerPhysicalLanHost(observedIp);
+    }
+
+    /// <summary>UDP 来源落在本机网段，但对端宣告的是另一处地址：来源是转发节点。</summary>
+    public static bool IsForwardedLanObservation(string? observedIp, string? advertisedIp)
+    {
+        var observed = (observedIp ?? "").Trim();
+        var advertised = (advertisedIp ?? "").Trim();
+        if (observed.Length == 0 || advertised.Length == 0)
+            return false;
+        if (string.Equals(observed, advertised, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (SignalingServerIdentity.IsServerHost(observed))
+            return true;
+        if (!IsPhysicalLanHost(observed))
+            return false;
+        if (IsOverlayIp(advertised) || NicService.IsTailscaleCgNat(advertised))
+            return false;
+        // 对端自己也在本机网段（多网卡）时，观测地址仍可能是它的另一块物理网卡
+        if (IsPhysicalLanHost(advertised))
+            return false;
+        return true;
     }
 
     /// <summary>
@@ -259,10 +296,10 @@ public static class PeerNetworkPaths
     {
         if (peer is not { HasRecentPhysicalArrival: true })
             return false;
-        return IsPeerDirectPhysicalLanHost(peer.ObservedIp)
-               || IsPeerDirectPhysicalLanHost(peer.Ip)
-               || IsPeerDirectPhysicalLanHost(peer.AlternateObservedIp)
-               || IsPeerDirectPhysicalLanHost(peer.AlternateIp);
+        return IsPeerOwnDirectLanObservation(peer.ObservedIp, peer.Ip)
+               || IsPeerOwnDirectLanObservation(peer.Ip, peer.Ip)
+               || IsPeerOwnDirectLanObservation(peer.AlternateObservedIp, peer.AlternateIp)
+               || IsPeerOwnDirectLanObservation(peer.AlternateIp, peer.AlternateIp);
     }
 
     /// <summary>
@@ -386,7 +423,14 @@ public static class PeerNetworkPaths
     private static bool HasPhysicalLanObservation(string? ip, string? observed)
     {
         var host = !string.IsNullOrWhiteSpace(observed) ? observed : ip;
-        return IsPeerDirectPhysicalLanHost(host);
+        return IsPeerOwnDirectLanObservation(host, ip);
+    }
+
+    private static bool IsPeerOwnDirectLanObservation(string? observedIp, string? advertisedIp)
+    {
+        if (IsForwardedLanObservation(observedIp, advertisedIp))
+            return false;
+        return IsPeerDirectPhysicalLanHost(observedIp);
     }
 
     private static bool IsCrossNetworkLike(DiscoveredPeer peer)

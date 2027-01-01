@@ -12,6 +12,13 @@ public sealed class BrowserProjectionHub
     public const string PeerName = "浏览器";
     public const int DefaultPort = 15157;
 
+    /// <summary>解析本机浏览器投影监听口；无效值回退默认口。</summary>
+    public static int ResolvePort(FlyScreen.Models.AppSettings? settings)
+    {
+        var port = settings?.BrowserPort ?? 0;
+        return port is > 0 and <= 65535 ? port : DefaultPort;
+    }
+
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<string, Viewer> _viewers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, long> _tokens = new(StringComparer.Ordinal);
@@ -27,6 +34,9 @@ public sealed class BrowserProjectionHub
     private int _lastH;
     private ScreenExtendVideoCodec _lastCodec;
     private long _lastTs;
+    private long _statTick;
+    private long _statBytes;
+    private int _statFrames;
 
     public bool IsPublishing
     {
@@ -49,6 +59,8 @@ public sealed class BrowserProjectionHub
     /// <summary>已打包的 FSV1 帧或声音，供中继节点转发。</summary>
     public event Action<byte[]>? PackedMedia;
     public event Action<string>? ClipboardText;
+    /// <summary>状态 / 统计 / hello 等控制 JSON，供中继节点转发。旧观众忽略。</summary>
+    public event Action<string>? ControlJson;
 
     public bool PreferJpeg { get; private set; }
 
@@ -68,6 +80,21 @@ public sealed class BrowserProjectionHub
             _clipboardAllowed = clipboardAllowed && remoteControl;
             _publish = true;
             PreferJpeg = false;
+            _statTick = 0;
+            _statBytes = 0;
+            _statFrames = 0;
+        }
+    }
+
+    /// <summary>会话中途开关声音 / 回控 / 剪贴板，不重置 token。</summary>
+    public void SetFeatures(bool remoteControl, bool audioSync, bool clipboardAllowed)
+    {
+        lock (_gate)
+        {
+            if (!_publish) return;
+            _remoteControl = remoteControl;
+            _audioSync = audioSync;
+            _clipboardAllowed = clipboardAllowed && remoteControl;
         }
     }
 
@@ -181,6 +208,7 @@ public sealed class BrowserProjectionHub
 
         foreach (var v in _viewers.Values)
             v.Offer(packed);
+        NoteFrameStats(packed.Length, width, height, codec);
         try { PackedMedia?.Invoke(packed); } catch { /* ignore */ }
     }
 
@@ -225,10 +253,49 @@ public sealed class BrowserProjectionHub
     {
         var remote = RemoteControl ? "true" : "false";
         var audio = AudioSync ? "true" : "false";
-        var clip = _clipboardAllowed ? "true" : "false";
+        bool clip;
+        lock (_gate) clip = _clipboardAllowed;
         return "{\"type\":\"hello\",\"remoteControl\":" + remote
                + ",\"audio\":" + audio
-               + ",\"clipboard\":" + clip + "}";
+               + ",\"clipboard\":" + (clip ? "true" : "false") + "}";
+    }
+
+    public void OfferJson(string json)
+    {
+        if (!IsPublishing || string.IsNullOrWhiteSpace(json)) return;
+        foreach (var v in _viewers.Values)
+            v.OfferJson(json);
+        try { ControlJson?.Invoke(json); } catch { /* ignore */ }
+    }
+
+    /// <summary>按窗口折算当前送流码率与帧率，供网页信号面板。</summary>
+    public (double Kbps, double Fps, int Width, int Height, string Codec) SnapshotSendStats()
+    {
+        lock (_gate)
+        {
+            var now = Environment.TickCount64;
+            if (_statTick == 0) _statTick = now;
+            var dt = Math.Max(1, now - _statTick);
+            var kbps = _statBytes * 8.0 / dt;
+            var fps = _statFrames * 1000.0 / dt;
+            _statTick = now;
+            _statBytes = 0;
+            _statFrames = 0;
+            return (kbps, fps, _lastW, _lastH, _lastCodec.ToString());
+        }
+    }
+
+    private void NoteFrameStats(int packedBytes, int width, int height, ScreenExtendVideoCodec codec)
+    {
+        lock (_gate)
+        {
+            if (_statTick == 0) _statTick = Environment.TickCount64;
+            _statBytes += packedBytes;
+            _statFrames++;
+            _lastW = width;
+            _lastH = height;
+            _lastCodec = codec;
+        }
     }
 
     private bool PasswordMatches(string? password)
@@ -255,9 +322,13 @@ public sealed class BrowserProjectionHub
     public sealed class Viewer
     {
         private readonly object _gate = new();
-        private byte[]? _latest;
+        private byte[]? _latestVideo;
+        private readonly Queue<byte[]> _audio = new();
         private string? _text;
+        private readonly Queue<string> _json = new();
         private TaskCompletionSource _pulse = NewPulse();
+        /// <summary>约 400ms、每包 20ms，对齐本机投影播放队列上限。</summary>
+        private const int MaxAudioPackets = 20;
 
         public Viewer(string id, string remote)
         {
@@ -275,7 +346,17 @@ public sealed class BrowserProjectionHub
             lock (_gate)
             {
                 if (Closed) return;
-                _latest = packet;
+                if (IsAudioPacket(packet))
+                {
+                    _audio.Enqueue(packet);
+                    while (_audio.Count > MaxAudioPackets)
+                        _audio.Dequeue();
+                }
+                else
+                {
+                    _latestVideo = packet;
+                }
+
                 _pulse.TrySetResult();
             }
         }
@@ -290,6 +371,16 @@ public sealed class BrowserProjectionHub
             }
         }
 
+        public void OfferJson(string json)
+        {
+            lock (_gate)
+            {
+                if (Closed) return;
+                _json.Enqueue(json);
+                _pulse.TrySetResult();
+            }
+        }
+
         public void Close(string reason)
         {
             lock (_gate)
@@ -300,31 +391,43 @@ public sealed class BrowserProjectionHub
             }
         }
 
-        public async Task<(byte[]? Binary, string? Text, bool Closed, string Reason)> WaitAsync(CancellationToken ct)
+        public async Task<(byte[]? Binary, string? Text, string[] Json, bool Closed, string Reason)> WaitAsync(CancellationToken ct)
         {
             Task wait;
             lock (_gate)
             {
-                if (_latest != null || _text != null || Closed)
+                if (_latestVideo != null || _audio.Count > 0 || _text != null || _json.Count > 0 || Closed)
                     return Take_NoLock();
                 wait = _pulse.Task;
             }
 
             try { await wait.WaitAsync(ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return (null, null, true, "cancelled"); }
+            catch (OperationCanceledException) { return (null, null, [], true, "cancelled"); }
 
             lock (_gate) return Take_NoLock();
         }
 
-        private (byte[]? Binary, string? Text, bool Closed, string Reason) Take_NoLock()
+        private (byte[]? Binary, string? Text, string[] Json, bool Closed, string Reason) Take_NoLock()
         {
-            var bin = _latest;
+            byte[]? bin;
+            if (_audio.Count > 0)
+                bin = _audio.Dequeue();
+            else
+            {
+                bin = _latestVideo;
+                _latestVideo = null;
+            }
+
             var text = _text;
-            _latest = null;
+            var json = _json.Count == 0 ? [] : _json.ToArray();
             _text = null;
+            _json.Clear();
             _pulse = NewPulse();
-            return (bin, text, Closed, CloseReason);
+            return (bin, text, json, Closed, CloseReason);
         }
+
+        private static bool IsAudioPacket(byte[] packet)
+            => packet.Length > 4 && packet[4] == BrowserProjectionWire.KindAudio;
 
         private static TaskCompletionSource NewPulse()
             => new(TaskCreationOptions.RunContinuationsAsynchronously);

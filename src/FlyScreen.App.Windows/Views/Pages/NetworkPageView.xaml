@@ -24,8 +24,8 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
                 <StackPanel Margin="0,0,0,8">
                     <StackPanel Orientation="Horizontal">
@@ -51,8 +51,28 @@
                         </Border>
                     </Popup>
                 </StackPanel>
-                <!-- 列表上方工具条：「添加」与「作为中继节点」本机级开关，与是否配了服务/远程无关 -->
                 <Grid Grid.Row="1" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="100"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="100"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="100"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <ui:TextBlock x:Name="TcpPortLabel" x:FieldModifier="public" Text="TCP" VerticalAlignment="Center" Margin="0,0,8,0"
+                               Foreground="{DynamicResource Muted}"/>
+                    <ui:TextBox x:Name="TcpPortBox" x:FieldModifier="public" Grid.Column="1" Text="15155"/>
+                    <ui:TextBlock x:Name="UdpPortLabel" x:FieldModifier="public" Grid.Column="2" Text="发现" VerticalAlignment="Center" Margin="20,0,8,0"
+                               Foreground="{DynamicResource Muted}"/>
+                    <ui:TextBox x:Name="UdpPortBox" x:FieldModifier="public" Grid.Column="3" Text="15156"/>
+                    <ui:TextBlock x:Name="BrowserPortLabel" x:FieldModifier="public" Grid.Column="4" Text="浏览器" VerticalAlignment="Center" Margin="20,0,8,0"
+                               Foreground="{DynamicResource Muted}"/>
+                    <ui:TextBox x:Name="BrowserPortBox" x:FieldModifier="public" Grid.Column="5" Text="15157"/>
+                </Grid>
+                <!-- 列表上方工具条：「添加」与「作为中继节点」本机级开关，与是否配了服务/远程无关 -->
+                <Grid Grid.Row="2" Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -70,7 +90,7 @@
                     </ui:CheckBox>
                 </Grid>
                 <!-- 列表区 *：卡片剩余高度由列表边框占满 -->
-                <Border Grid.Row="2" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
+                <Border Grid.Row="3" Background="{DynamicResource ListBg}" BorderBrush="{DynamicResource Line}"
                         BorderThickness="1" CornerRadius="8" Margin="0,0,0,8">
                     <DockPanel LastChildFill="True">
                         <Grid DockPanel.Dock="Top" Margin="12,8">
@@ -188,21 +208,6 @@
                         </ScrollViewer>
                     </DockPanel>
                 </Border>
-                <Grid Grid.Row="3" Margin="0,4,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="100"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="100"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <ui:TextBlock x:Name="TcpPortLabel" x:FieldModifier="public" Text="TCP" VerticalAlignment="Center" Margin="0,0,8,0"
-                               Foreground="{DynamicResource Muted}"/>
-                    <ui:TextBox x:Name="TcpPortBox" x:FieldModifier="public" Grid.Column="1" Text="15155"/>
-                    <ui:TextBlock x:Name="UdpPortLabel" x:FieldModifier="public" Grid.Column="2" Text="发现" VerticalAlignment="Center" Margin="20,0,8,0"
-                               Foreground="{DynamicResource Muted}"/>
-                    <ui:TextBox x:Name="UdpPortBox" x:FieldModifier="public" Grid.Column="3" Text="15156"/>
-                </Grid>
             </Grid>
         </ui:Card>
         <!-- 设备管理 -->

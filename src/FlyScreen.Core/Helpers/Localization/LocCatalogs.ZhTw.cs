@@ -245,6 +245,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "測試成功"),
             ("Net.UdpPort", "發現端口"),
             ("Net.UdpPortShort", "發現"),
+            ("Net.BrowserPortShort", "瀏覽器"),
             ("Net.UnbindConfirm", "解除「{0}」與佈局電腦的投影關聯？"),
             ("Net.UnbindDone", "已解除「{0}」的投影關聯"),
             ("Opt.A11yInject", "無障礙注入（鍵鼠/程序控機）"),

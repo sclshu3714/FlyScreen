@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "พอร์ตดิสคัเฟอรี"),
             ("Net.UdpPortShort", "ดิสคัเฟอรี"),
+            ("Net.BrowserPortShort", "เบราว์เซอร์"),
             ("Net.UnbindConfirm", "ล้างการเชื่อมต่อการฉายภาพของ \"\" จาก PC ของมัน? {0}"),
             ("Net.UnbindDone", "ล้างลิงก์การฉายภาพสําหรับ \"XP0\" {0}"),
             ("Opt.A11yInject", "การฉีดข้อมูลการช่วยใช้งาน (input / สคริปต์)"),

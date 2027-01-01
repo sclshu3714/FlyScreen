@@ -40,10 +40,12 @@ public sealed class PeerSession : IAsyncDisposable
     public bool Authenticated { get; private set; }
     /// <summary>是否为大块传输通道（与控制面键鼠分离）。</summary>
     public bool IsBulkChannel { get; private set; }
-    /// <summary>是否为投影媒体通道（画面/声音）。</summary>
+    /// <summary>是否为投影画面通道。</summary>
     public bool IsMediaChannel { get; private set; }
-    /// <summary>大块或媒体通道：发送要等队列空位，避免整文件堆进内存。</summary>
-    public bool IsPacedChannel => IsBulkChannel || IsMediaChannel;
+    /// <summary>是否为投影声音通道。</summary>
+    public bool IsAudioChannel { get; private set; }
+    /// <summary>大块、画面或声音通道：发送要等队列空位，避免整段数据堆进内存。</summary>
+    public bool IsPacedChannel => IsBulkChannel || IsMediaChannel || IsAudioChannel;
     private SemaphoreSlim? _queueSlots;
     private readonly Channel<OutItem> _interactiveQueue = Channel.CreateUnbounded<OutItem>(new UnboundedChannelOptions
     {
@@ -56,7 +58,11 @@ public sealed class PeerSession : IAsyncDisposable
     public PeerRemoteInfo RemoteInfo { get; private set; } = new();
     public DateTime LastRecvUtc => _lastRecvUtc;
     public DateTime LastSendUtc => _lastSendUtc;
-    public bool IsAlive => Volatile.Read(ref _disposed) == 0 && _client.Connected;
+    /// <summary>
+    /// 以收发循环是否已收尾为准。<see cref="TcpClient.Connected"/> 在仍能收发时也可能为 false，
+    /// 拿它判断会把正在投影的通道当成掉线并被新连接顶掉。
+    /// </summary>
+    public bool IsAlive => Volatile.Read(ref _disposed) == 0;
 
     public event Action<PeerSession, NetMessage>? MessageReceived;
     public event Action<PeerSession, Exception?>? Disconnected;
@@ -75,13 +81,15 @@ public sealed class PeerSession : IAsyncDisposable
         _recvLoop = Task.Run(RecvLoopAsync);
     }
 
-    public void SetPeerIdentity(string name, PeerRemoteInfo? remote = null, bool isBulkChannel = false, bool isMediaChannel = false)
+    public void SetPeerIdentity(string name, PeerRemoteInfo? remote = null, bool isBulkChannel = false,
+        bool isMediaChannel = false, bool isAudioChannel = false)
     {
         PeerName = name;
         PeerIdKey = PeerId.For(remote?.DeviceId, name);
         Authenticated = true;
         IsBulkChannel = isBulkChannel;
         IsMediaChannel = isMediaChannel;
+        IsAudioChannel = isAudioChannel;
         if (remote != null)
             RemoteInfo = remote;
         if (isMediaChannel)
@@ -93,6 +101,10 @@ public sealed class PeerSession : IAsyncDisposable
             }
             catch { /* 已连接时部分系统不允许再改缓冲 */ }
             _queueSlots ??= new SemaphoreSlim(FileTransferLimits.MediaQueueFrames, FileTransferLimits.MediaQueueFrames);
+        }
+        else if (isAudioChannel)
+        {
+            _queueSlots ??= new SemaphoreSlim(FileTransferLimits.AudioQueueFrames, FileTransferLimits.AudioQueueFrames);
         }
         else if (isBulkChannel)
         {
@@ -106,7 +118,11 @@ public sealed class PeerSession : IAsyncDisposable
             return;
 
         var frame = MessageCodec.Encode(type, payload ?? []);
-        await EnqueueAsync(OutItem.Raw(frame), interactive: IsInteractiveFrame(type)).ConfigureAwait(false);
+        var keepalive = type is MessageType.Heartbeat or MessageType.HeartbeatAck;
+        await EnqueueAsync(
+            OutItem.Raw(frame),
+            interactive: keepalive || IsInteractiveFrame(type),
+            waitSlot: !keepalive).ConfigureAwait(false);
     }
 
     private static bool IsInteractiveFrame(MessageType type)
@@ -116,12 +132,13 @@ public sealed class PeerSession : IAsyncDisposable
         return type is MessageType.ClipboardInlineChunk or MessageType.ClipboardInlineComplete
             or MessageType.ClipboardImageChunk or MessageType.ClipboardImageComplete
             or MessageType.FileAccept or MessageType.FileProgressAck or MessageType.FileCompleteAck
-            or MessageType.FileAbort;
+            or MessageType.FileAbort
+            or MessageType.ScreenExtendAudio;
     }
 
-    private async Task EnqueueAsync(OutItem item, bool interactive)
+    private async Task EnqueueAsync(OutItem item, bool interactive, bool waitSlot = true)
     {
-        var slots = _queueSlots;
+        var slots = waitSlot ? _queueSlots : null;
         if (slots != null)
         {
             try { await slots.WaitAsync(_cts.Token).ConfigureAwait(false); }
@@ -132,16 +149,20 @@ public sealed class PeerSession : IAsyncDisposable
                 try { slots.Release(); } catch { /* ignore */ }
                 return;
             }
+
+            item.HoldsSlot = true;
         }
 
-        var queue = IsBulkChannel && interactive ? _interactiveQueue : _sendQueue;
+        var preferInteractive = interactive && IsPacedChannel;
+        var queue = preferInteractive ? _interactiveQueue : _sendQueue;
         if (!queue.Writer.TryWrite(item))
         {
-            slots?.Release();
+            if (item.HoldsSlot)
+                slots?.Release();
             return;
         }
 
-        if (IsBulkChannel && interactive)
+        if (preferInteractive)
             Interlocked.Increment(ref _interactiveQueued);
     }
 
@@ -382,7 +403,7 @@ public sealed class PeerSession : IAsyncDisposable
 
     private bool TryDequeueOutbound(out OutItem item)
     {
-        if (IsBulkChannel && _interactiveQueue.Reader.TryRead(out item!))
+        if (IsPacedChannel && _interactiveQueue.Reader.TryRead(out item!))
         {
             Interlocked.Decrement(ref _interactiveQueued);
             return true;
@@ -393,7 +414,7 @@ public sealed class PeerSession : IAsyncDisposable
 
     private void ReleaseQueueSlot(OutItem item)
     {
-        if (item.Latest) return;
+        if (item.Latest || !item.HoldsSlot) return;
         try { _queueSlots?.Release(); } catch { /* ignore */ }
     }
 
@@ -414,6 +435,7 @@ public sealed class PeerSession : IAsyncDisposable
     {
         public byte[]? Frame { get; private init; }
         public bool Latest { get; private init; }
+        public bool HoldsSlot { get; set; }
         public static OutItem LatestMark { get; } = new() { Latest = true };
         public static OutItem Raw(byte[] frame) => new() { Frame = frame };
     }

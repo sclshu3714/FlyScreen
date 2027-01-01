@@ -56,6 +56,7 @@ public sealed class SettingsSnapshot
         ["MachineNameOverride"] = SettingsChange.Layout,
         ["TcpPort"] = SettingsChange.Networking,
         ["UdpPort"] = SettingsChange.Networking,
+        ["BrowserPort"] = SettingsChange.None,
         ["PreferredNicId"] = SettingsChange.Networking,
         ["PreferredLocalIp"] = SettingsChange.Networking,
         ["SameSubnetOnly"] = SettingsChange.Networking | SettingsChange.Behavior,

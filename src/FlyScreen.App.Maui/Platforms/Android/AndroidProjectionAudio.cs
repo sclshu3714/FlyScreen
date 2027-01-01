@@ -14,8 +14,7 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
 {
     /// <summary>起播前目标水位，吸收 Wi‑Fi/Bulk 抖动。</summary>
     private const int PrefillMs = 120;
-    /// <summary>队列过深时丢最旧，约对齐 Win waveOut 池深度。</summary>
-    private const int MaxQueueMs = 360;
+    private const int UnderrunWaitMs = 180;
     /// <summary>AudioTrack 硬件缓冲（偏稳定，非低延迟）。</summary>
     private const int TrackBufferMs = 300;
 
@@ -26,10 +25,12 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
     private AudioRecord? _record;
     private AudioTrack? _track;
     private Thread? _thread;
+    private Thread? _duckThread;
     private Thread? _playThread;
     private volatile bool _run;
     private volatile bool _playRun;
     private volatile bool _playPrimed;
+    private volatile bool _needFadeIn;
     private int _savedMusic = -1;
     private int _playRate;
     private int _playChannels;
@@ -37,16 +38,24 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
     private int _trackChannels;
     private int _playQueuedBytes;
     private int _applyingDuck;
-    private int _readTick;
     private volatile bool _holdDuck;
     private MusicVolumeObserver? _volumeObserver;
     private VolumeChangedReceiver? _volumeRx;
 
     public static void StopAny() => _current?.StopCapture();
 
+    /// <summary>同一进程只允许一路播放采集。Host/Sink 若各建引擎，后启动的必须先停掉前一路。</summary>
+    private static void StopOtherCapture(AndroidProjectionAudio self)
+    {
+        var other = _current;
+        if (other != null && !ReferenceEquals(other, self))
+            other.StopCapture();
+    }
+
     public bool TryStartCapture(Action<byte[], int, int> onPcm, out string? error)
     {
         StopCapture();
+        StopOtherCapture(this);
         if (!OperatingSystem.IsAndroidVersionAtLeast(29))
         {
             error = "需要 Android 10 或更高版本才能同步声音";
@@ -79,10 +88,12 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
             }
 
             var min = AudioRecord.GetMinBufferSize(48000, ChannelIn.Stereo, Encoding.Pcm16bit);
+            // 文档要求实际缓冲明显大于每次 read。1 秒缓冲扛得住 GC / 组帧，避免 40ms 周期被覆盖后拼接咔嗒。
+            var captureBytes = Math.Max(min * 8, 48000 * 2 * 2);
             _record = new AudioRecord.Builder()
                 .SetAudioPlaybackCaptureConfig(config)!
                 .SetAudioFormat(format)!
-                .SetBufferSizeInBytes(Math.Max(min, 8192))!
+                .SetBufferSizeInBytes(captureBytes)!
                 .Build();
             if (_record == null || _record.State != State.Initialized)
             {
@@ -97,8 +108,15 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
             _run = true;
             _current = this;
             var rec = _record;
-            _thread = new Thread(() => ReadLoop(rec, onPcm)) { IsBackground = true, Name = "FlyScreen.ProjAudio" };
+            _thread = new Thread(() => ReadLoop(rec, onPcm))
+            {
+                IsBackground = true,
+                Name = "FlyScreen.ProjAudio",
+                Priority = System.Threading.ThreadPriority.Highest
+            };
             _thread.Start();
+            _duckThread = new Thread(DuckLoop) { IsBackground = true, Name = "FlyScreen.ProjAudio.Duck" };
+            _duckThread.Start();
             error = null;
             return true;
         }
@@ -116,9 +134,11 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
         _holdDuck = false;
         try { _record?.Stop(); } catch { /* ignore */ }
         try { _thread?.Join(800); } catch { /* ignore */ }
+        try { _duckThread?.Join(400); } catch { /* ignore */ }
         try { _record?.Release(); } catch { /* ignore */ }
         _record = null;
         _thread = null;
+        _duckThread = null;
         RestoreMusic();
         if (ReferenceEquals(_current, this)) _current = null;
     }
@@ -162,10 +182,7 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
             _playChannels = channels;
             EnsurePlayThreadUnlocked();
 
-            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
-            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
-                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
-
+            // 丢最旧 PCM 会在包边界制造咔嗒。积压只说明采集或到达快过播放，应让队列把抖动吃掉。
             _playQ.Enqueue(packet);
             Interlocked.Add(ref _playQueuedBytes, packet.Length);
         }
@@ -241,14 +258,30 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
                 }
 
                 _playPrimed = true;
+                _needFadeIn = true;
             }
 
             if (!_playQ.TryDequeue(out var packet))
             {
-                // underrun：重新蓄水，避免硬撕裂爆音
-                _playPrimed = false;
-                try { _playSignal.WaitOne(20); } catch { /* ignore */ }
-                continue;
+                var waited = 0;
+                while (_playRun && waited < UnderrunWaitMs && !_playQ.TryDequeue(out packet))
+                {
+                    try { _playSignal.WaitOne(20); } catch { /* ignore */ }
+                    waited += 20;
+                }
+
+                if (packet == null)
+                {
+                    _playPrimed = false;
+                    _needFadeIn = true;
+                    continue;
+                }
+            }
+
+            if (_needFadeIn)
+            {
+                FadeInPcm16(packet, channels);
+                _needFadeIn = false;
             }
 
             Interlocked.Add(ref _playQueuedBytes, -packet.Length);
@@ -357,21 +390,67 @@ public sealed class AndroidProjectionAudio : IProjectionAudioEngine
     private static int BytesForMs(int sampleRate, int channels, int ms)
         => Math.Max(channels * 2, sampleRate * channels * 2 * Math.Max(1, ms) / 1000);
 
+    private static void FadeInPcm16(byte[] pcm, int channels)
+    {
+        var align = Math.Max(1, channels) * 2;
+        var frames = pcm.Length / align;
+        var fade = Math.Min(frames, 240);
+        for (var i = 0; i < fade; i++)
+        {
+            var gain = (i + 1) / (float)fade;
+            for (var c = 0; c < channels; c++)
+            {
+                var o = i * align + c * 2;
+                var sample = (short)(pcm[o] | (pcm[o + 1] << 8));
+                var faded = (short)Math.Clamp((int)(sample * gain), short.MinValue, short.MaxValue);
+                pcm[o] = (byte)faded;
+                pcm[o + 1] = (byte)(faded >> 8);
+            }
+        }
+    }
+
+    private void DuckLoop()
+    {
+        while (_run && _holdDuck)
+        {
+            KeepMusicSilent();
+            try { Thread.Sleep(200); } catch { /* ignore */ }
+        }
+    }
+
     private void ReadLoop(AudioRecord record, Action<byte[], int, int> onPcm)
     {
-        var buf = new byte[3840];
+        const int frameBytes = 4;
+        const int readBytes = 1920; // 10ms，小于内部缓冲，按文档勤读
+        const int emitBytes = 3840; // 20ms 连续帧再送出
+        var buf = new byte[readBytes];
+        var acc = new byte[emitBytes + readBytes];
+        var accLen = 0;
         while (_run)
         {
             int n;
             try { n = record.Read(buf, 0, buf.Length); }
             catch { break; }
-            if (n <= 0) { Thread.Sleep(10); continue; }
-            n -= n % 4; // 48kHz stereo s16le，半帧会让对端按错位采样出电流声
-            if (n <= 0) continue;
-            if ((++_readTick & 7) == 0) KeepMusicSilent();
-            var copy = new byte[n];
-            Buffer.BlockCopy(buf, 0, copy, 0, n);
-            try { onPcm(copy, 48000, 2); } catch { /* ignore */ }
+            if (n <= 0) { Thread.Sleep(4); continue; }
+            if (accLen + n > acc.Length)
+            {
+                var bigger = new byte[Math.Max(acc.Length * 2, accLen + n)];
+                Buffer.BlockCopy(acc, 0, bigger, 0, accLen);
+                acc = bigger;
+            }
+
+            Buffer.BlockCopy(buf, 0, acc, accLen, n);
+            accLen += n;
+            while (accLen >= emitBytes)
+            {
+                var take = emitBytes - (emitBytes % frameBytes);
+                var copy = new byte[take];
+                Buffer.BlockCopy(acc, 0, copy, 0, take);
+                var remain = accLen - take;
+                if (remain > 0) Buffer.BlockCopy(acc, take, acc, 0, remain);
+                accLen = remain;
+                try { onPcm(copy, 48000, 2); } catch { /* ignore */ }
+            }
         }
     }
 

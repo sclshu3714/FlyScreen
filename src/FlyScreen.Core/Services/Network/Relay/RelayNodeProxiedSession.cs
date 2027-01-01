@@ -630,7 +630,9 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         frame[0] = 0x01;
         session.TryWriteBytes(frame.AsSpan(1, 16));
         payload.Span.CopyTo(frame.AsSpan(17));
-        var media = payload.Length > 0 && MediaMessageTypes.IsMedia((MessageType)payload.Span[0]);
+        var media = payload.Length > 0
+                    && (MediaMessageTypes.IsMedia((MessageType)payload.Span[0])
+                        || AudioMessageTypes.IsAudio((MessageType)payload.Span[0]));
         if (media)
             Interlocked.Increment(ref _mediaBinaryWaiters);
         try

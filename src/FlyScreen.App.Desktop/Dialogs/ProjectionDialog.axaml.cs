@@ -56,9 +56,12 @@ public partial class ProjectionDialog : Window
             AudioSyncCheck.IsChecked = _host.Settings.ScreenExtendAudioSync;
             RemoteControlCheck.IsChecked = _host.Settings.ScreenExtendRemoteControl;
             CropBlackBarsCheck.IsChecked = _host.Settings.ScreenExtendCropBlackBars;
+            WanCheck.IsChecked = _host.Settings.BrowserProjectionCloudflareWan;
+            WanMailBox.Text = _host.Settings.BrowserProjectionCloudflareMail ?? "";
             AudioSyncCheck.IsCheckedChanged += (_, _) => UpdateOptionsSummary();
             RemoteControlCheck.IsCheckedChanged += (_, _) => UpdateOptionsSummary();
             CropBlackBarsCheck.IsCheckedChanged += (_, _) => UpdateOptionsSummary();
+            WanCheck.IsCheckedChanged += (_, _) => { UpdateOptionsSummary(); UpdateHints(); };
             ResolutionCombo.SelectionChanged += (_, _) => UpdateOptionsSummary();
             ScaleCombo.SelectionChanged += (_, _) => UpdateOptionsSummary();
             FpsCombo.SelectionChanged += (_, _) => UpdateOptionsSummary();
@@ -176,6 +179,8 @@ public partial class ProjectionDialog : Window
             _host.Settings, choice,
             AudioSyncCheck.IsChecked == true,
             RemoteControlCheck.IsChecked == true);
+        _host.Settings.BrowserProjectionCloudflareWan = WanCheck.IsChecked == true;
+        _host.Settings.BrowserProjectionCloudflareMail = WanMailBox.Text?.Trim() ?? "";
         _host.Settings.Save();
     }
 
@@ -309,6 +314,11 @@ public partial class ProjectionDialog : Window
 
         TargetHint.Text = warn ?? "";
         TargetHint.IsVisible = !string.IsNullOrEmpty(warn);
+
+        var browser = t?.Kind == ProjectionTargetKind.Browser;
+        if (WanCheck != null) WanCheck.IsVisible = browser;
+        if (WanMailBox != null) WanMailBox.IsVisible = browser && WanCheck?.IsChecked == true;
+        if (WanHint != null) WanHint.IsVisible = browser;
     }
 
     private void UpdateStartEnabled()
@@ -340,6 +350,7 @@ public partial class ProjectionDialog : Window
         if (textWidth < 1) return;
         if (DisplayHint != null) DisplayHint.MaxWidth = textWidth;
         if (FeatureHint != null) FeatureHint.MaxWidth = textWidth;
+        if (WanHint != null) WanHint.MaxWidth = textWidth;
         if (EnvHint != null) EnvHint.MaxWidth = textWidth;
         if (EnvStatus != null) EnvStatus.MaxWidth = textWidth;
     }
@@ -377,6 +388,7 @@ public partial class ProjectionDialog : Window
             if (AudioSyncCheck?.IsChecked == true) parts.Add("声音同步");
             if (RemoteControlCheck?.IsChecked == true) parts.Add("远程控制");
             if (CropBlackBarsCheck?.IsChecked == true) parts.Add("去黑边");
+            if (WanCheck?.IsChecked == true) parts.Add("外网");
             OptionsSummary.Text = string.Join(" · ", parts);
         }
         catch

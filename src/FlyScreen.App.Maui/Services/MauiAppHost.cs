@@ -469,6 +469,13 @@ public sealed class MauiAppHost : IAsyncDisposable
 #endif
     }
 
+    private Action<string> ReportProjectionStatus(IProgress<string>? progress)
+        => message =>
+        {
+            PublishStatus(message);
+            progress?.Report(message);
+        };
+
     private void PublishStatus(string message)
     {
         AppLog.RecordStatus(message);
@@ -511,7 +518,10 @@ public sealed class MauiAppHost : IAsyncDisposable
 #if WINDOWS
         try
         {
-            var fw = await MauiConnectionDiagnostics.EnsureListenRulesAsync(Settings.TcpPort, Settings.UdpPort)
+            var fw = await MauiConnectionDiagnostics.EnsureListenRulesAsync(
+                    Settings.TcpPort,
+                    Settings.UdpPort,
+                    FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(Settings))
                 .ConfigureAwait(false);
             PublishStatus(fw.Message);
         }
@@ -567,7 +577,10 @@ public sealed class MauiAppHost : IAsyncDisposable
 #if WINDOWS
         try
         {
-            var fw = await MauiConnectionDiagnostics.EnsureListenRulesAsync(Settings.TcpPort, Settings.UdpPort)
+            var fw = await MauiConnectionDiagnostics.EnsureListenRulesAsync(
+                    Settings.TcpPort,
+                    Settings.UdpPort,
+                    FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(Settings))
                 .ConfigureAwait(false);
             PublishStatus(fw.Message);
         }
@@ -822,8 +835,9 @@ public sealed class MauiAppHost : IAsyncDisposable
                 return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
             try
             {
-                await MauiConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
-                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                await MauiConnectionDiagnostics.EnsureBrowserGatewayRuleAsync(
+                    FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(Settings)).ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, ReportProjectionStatus(progress))
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -868,8 +882,9 @@ public sealed class MauiAppHost : IAsyncDisposable
                 return ProjectionStartResult.Fail(berr ?? "发起浏览器投影失败");
             try
             {
-                await MauiConnectionDiagnostics.EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
-                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, PublishStatus)
+                await MauiConnectionDiagnostics.EnsureBrowserGatewayRuleAsync(
+                    FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(Settings)).ConfigureAwait(false);
+                await BrowserGateway.StartHostAsync(ScreenExtend, Connections, Settings, ReportProjectionStatus(progress))
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -1171,7 +1186,10 @@ public sealed class MauiAppHost : IAsyncDisposable
         int edgeCrossMode = 0,
         IReadOnlyList<string>? slotIds = null)
     {
-        Settings.SecurityKey = securityKey.Trim();
+        var uiKey = (securityKey ?? "").Trim();
+        // 界面未装入时保留已保存密钥；空串不得覆盖，更不得因此重新生成
+        if (uiKey.Length > 0 || string.IsNullOrWhiteSpace(Settings.SecurityKey))
+            Settings.SecurityKey = uiKey;
         var newSlotNames = slots.Select(s => s.Trim()).ToList();
         while (newSlotNames.Count < 4) newSlotNames.Add("");
         // 身份列跟着重算：同名两台各自绑定各自的设备 Id，交换格位也不会串

@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "Discovery port"),
             ("Net.UdpPortShort", "Discovery Discovery"),
+            ("Net.BrowserPortShort", "Tarayıcı"),
             ("Net.UnbindConfirm", "Kurulum PC'sinden “{0}” nin açık projeksiyon linki?"),
             ("Net.UnbindDone", "\"{0}\" için kapalı projeksiyon linki"),
             ("Opt.A11yInject", "Erişilebilirlik enjekte (input / scripts)"),

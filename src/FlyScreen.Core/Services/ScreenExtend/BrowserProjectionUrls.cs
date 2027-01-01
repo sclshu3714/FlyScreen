@@ -75,25 +75,30 @@ public static class BrowserProjectionUrls
         return list;
     }
 
-    public static string Describe(IReadOnlyList<string> lan, IReadOnlyList<string> signaling)
+    public static string Describe(IReadOnlyList<string> lan, IReadOnlyList<string> signaling, string? wan = null)
     {
         var parts = new List<string>();
         if (lan.Count > 0) parts.Add("局域网 " + string.Join(" 、 ", lan));
         if (signaling.Count > 0) parts.Add("信令 " + string.Join(" 、 ", signaling));
+        if (!string.IsNullOrWhiteSpace(wan)) parts.Add("外网 " + wan);
         return parts.Count == 0 ? "浏览器投影已开启，请在本机网关地址打开并输入安全密码" : string.Join("；", parts);
     }
 
     public const string StartedHint = "浏览器投影已开启。打开后须输入安全密码。";
 
     /// <summary>结果列表：局域网地址在前，信令地址在后。</summary>
-    public static IReadOnlyList<BrowserProjectionUrlItem> ListItems(AppSettings settings, int port = BrowserProjectionHub.DefaultPort)
+    public static IReadOnlyList<BrowserProjectionUrlItem> ListItems(AppSettings settings, int port = 0)
     {
+        if (port <= 0)
+            port = BrowserProjectionHub.ResolvePort(settings);
         var list = new List<BrowserProjectionUrlItem>();
         foreach (var url in ListLanHttp(port))
             list.Add(new BrowserProjectionUrlItem("局域网", url));
         var deviceId = settings.EnsureRelayDeviceId();
         foreach (var url in ListSignalingView(settings, deviceId))
             list.Add(new BrowserProjectionUrlItem("信令", url));
+        if (!string.IsNullOrWhiteSpace(BrowserProjectionWan.PublicUrl))
+            list.Add(new BrowserProjectionUrlItem("外网", BrowserProjectionWan.PublicUrl!));
         return list;
     }
 }

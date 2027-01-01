@@ -16,6 +16,7 @@ public class PeerNetworkIdentityTests : IDisposable
         LanNeighborScanner.NeighborProbeForTests = null;
         LanNeighborScanner.NeighborMediumProbeForTests = null;
         LanNeighborScanner.NeighborMediaProbeForTests = null;
+        SignalingServerIdentity.ResetForTests();
     }
 
     [Fact]
@@ -295,6 +296,48 @@ public class PeerNetworkIdentityTests : IDisposable
                     VirtualOverlayPeers = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                     LocallyHeardEpochs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 }.Resolve("SCLSHU3714", peer, appearsInServiceDeviceList: true));
+        }
+        finally
+        {
+            SignalingServerIdentity.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public void Signaling_forwarded_lan_observation_is_not_local_even_without_endpoint_config()
+    {
+        var local = LocalPhysicalIp();
+        if (string.IsNullOrWhiteSpace(local))
+            return;
+
+        SignalingServerIdentity.ResetForTests();
+        LanNeighborScanner.NeighborProbeForTests = ip =>
+            string.Equals(ip, local, StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            var peer = new DiscoveredPeer
+            {
+                MachineName = "SCLSHU3714",
+                Ip = "198.51.100.20",
+                ObservedIp = local,
+                Origin = DiscoveryOrigin.Service,
+                WiredLastSeenUtc = DateTime.UtcNow
+            };
+
+            Assert.True(PeerNetworkPaths.IsForwardedLanObservation(local, "198.51.100.20"));
+            Assert.False(PeerNetworkPaths.HasRecentPeerLanArrival(peer));
+            Assert.False(PeerNetworkPaths.HasPhysicalLanEvidence(peer, null));
+            Assert.Equal(PeerPathKind.Signaling,
+                new PeerPathContext
+                {
+                    PhysicalLanPeers = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                    VirtualOverlayPeers = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                    LocallyHeardEpochs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                }.Resolve("SCLSHU3714", peer, appearsInServiceDeviceList: true));
+
+            SignalingServerIdentity.RememberServerHost(local);
+            Assert.True(SignalingServerIdentity.IsServerHost(local));
+            Assert.False(PeerNetworkPaths.IsPeerPhysicalLanHost(local));
         }
         finally
         {

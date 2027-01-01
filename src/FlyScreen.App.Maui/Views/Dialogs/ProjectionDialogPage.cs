@@ -71,6 +71,11 @@ public sealed class ProjectionDialogPage : ContentPage
     private Label _remoteControlTitle = null!;
     private CheckBox _cropBlackBarsCheck = null!;
     private Label _cropTitle = null!;
+    private CheckBox _wanCheck = null!;
+    private Label _wanTitle = null!;
+    private Entry _wanMail = null!;
+    private Label _wanHint = null!;
+    private View _wanRow = null!;
     private Label _optionsHint = null!;
     private Border _envInner = null!;
     private Label _envTitleStatus = null!;
@@ -319,6 +324,42 @@ public sealed class ProjectionDialogPage : ContentPage
             FontSize = 11,
             LineBreakMode = LineBreakMode.WordWrap
         };
+        _wanCheck = new CheckBox
+        {
+            IsChecked = host.Settings.BrowserProjectionCloudflareWan,
+            VerticalOptions = LayoutOptions.Center
+        };
+        _wanCheck.CheckedChanged += (_, _) =>
+        {
+            UpdateOptionsSummary();
+            UpdateHints();
+        };
+        _wanTitle = new Label
+        {
+            Text = "外网访问（Cloudflare 临时地址）",
+            FontAttributes = FontAttributes.Bold,
+            VerticalOptions = LayoutOptions.Center
+        };
+        _wanMail = new Entry
+        {
+            Placeholder = "可选：观众邮箱，多个用逗号分隔",
+            Text = host.Settings.BrowserProjectionCloudflareMail ?? "",
+            FontSize = 13,
+            IsVisible = false
+        };
+        _wanHint = new Label
+        {
+            Text = "默认关闭。开启后首次可能下载 cloudflared。打开外网地址后仍须输入安全密码。地址每次启动都会变化。",
+            FontSize = 11,
+            LineBreakMode = LineBreakMode.WordWrap,
+            IsVisible = false
+        };
+        _wanRow = new HorizontalStackLayout
+        {
+            Spacing = 8,
+            IsVisible = false,
+            Children = { _wanCheck, _wanTitle }
+        };
         _displayHint.FontSize = 11;
         var optionsGrid = new Grid
         {
@@ -407,7 +448,10 @@ public sealed class ProjectionDialogPage : ContentPage
             {
                 new Label { Text = "功能", FontAttributes = FontAttributes.Bold },
                 optionsGrid,
-                _optionsHint
+                _optionsHint,
+                _wanRow,
+                _wanMail,
+                _wanHint
             }
         });
         _optionsBody = new VerticalStackLayout
@@ -772,6 +816,7 @@ public sealed class ProjectionDialogPage : ContentPage
             if (_audioSyncCheck.IsChecked == true) parts.Add("声音同步");
             if (_remoteControlCheck.IsChecked == true) parts.Add("远程控制");
             if (_cropBlackBarsCheck.IsChecked == true) parts.Add("去黑边");
+            if (_wanCheck?.IsChecked == true) parts.Add("外网");
             _optionsSummary.Text = string.Join(" · ", parts);
         }
         catch
@@ -1120,6 +1165,8 @@ public sealed class ProjectionDialogPage : ContentPage
             _host.Settings, choice,
             _audioSyncCheck.IsChecked == true,
             _remoteControlCheck.IsChecked == true);
+        _host.Settings.BrowserProjectionCloudflareWan = _wanCheck.IsChecked == true;
+        _host.Settings.BrowserProjectionCloudflareMail = _wanMail.Text?.Trim() ?? "";
         _host.Settings.Save();
     }
 
@@ -1200,6 +1247,13 @@ public sealed class ProjectionDialogPage : ContentPage
 
         _targetHint.Text = warn ?? "";
         _targetHint.IsVisible = !string.IsNullOrEmpty(warn);
+        if (_wanRow != null)
+        {
+            var browser = !_phoneOnlyClone && t?.Kind == ProjectionTargetKind.Browser;
+            _wanRow.IsVisible = browser;
+            _wanMail.IsVisible = browser && _wanCheck.IsChecked == true;
+            _wanHint.IsVisible = browser;
+        }
         UpdateDisplayHint();
     }
 
@@ -1342,6 +1396,7 @@ public sealed class ProjectionDialogPage : ContentPage
         UpdateRepairActionButtons();
         try
         {
+            RememberChoices();
             var result = await _host.StartProjectionAsync(
                 ReadTarget(), ReadMode(), ReadDisplayChoice(),
                 _audioSyncCheck.IsChecked == true,

@@ -18,8 +18,10 @@ public sealed class MacProjectionAudio : IProjectionAudioEngine
     private Thread? _playThread;
     private volatile bool _playRun;
     private volatile bool _playPrimed;
+    private volatile bool _needFadeIn;
     private int _playQueuedBytes;
-    private const int PrefillMs = 100;
+    private const int PrefillMs = 120;
+    private const int UnderrunWaitMs = 180;
     private const int MaxQueueMs = 400;
 
     public bool TryStartCapture(Action<byte[], int, int> onPcm, out string? error)
@@ -155,13 +157,30 @@ public sealed class MacProjectionAudio : IProjectionAudioEngine
                 }
 
                 _playPrimed = true;
+                _needFadeIn = true;
             }
 
             if (!_playQ.TryDequeue(out var packet))
             {
-                _playPrimed = false;
-                try { _playSignal.WaitOne(15); } catch { /* ignore */ }
-                continue;
+                var waited = 0;
+                while (_playRun && waited < UnderrunWaitMs && !_playQ.TryDequeue(out packet))
+                {
+                    try { _playSignal.WaitOne(20); } catch { /* ignore */ }
+                    waited += 20;
+                }
+
+                if (packet == null)
+                {
+                    _playPrimed = false;
+                    _needFadeIn = true;
+                    continue;
+                }
+            }
+
+            if (_needFadeIn)
+            {
+                FadeInPcm16(packet, channels);
+                _needFadeIn = false;
             }
 
             Interlocked.Add(ref _playQueuedBytes, -packet.Length);
@@ -209,6 +228,25 @@ public sealed class MacProjectionAudio : IProjectionAudioEngine
 
     private static int BytesForMs(int sampleRate, int channels, int ms)
         => Math.Max(channels * 2, sampleRate * channels * 2 * Math.Max(1, ms) / 1000);
+
+    private static void FadeInPcm16(byte[] pcm, int channels)
+    {
+        var align = Math.Max(1, channels) * 2;
+        var frames = pcm.Length / align;
+        var fade = Math.Min(frames, 240);
+        for (var i = 0; i < fade; i++)
+        {
+            var gain = (i + 1) / (float)fade;
+            for (var c = 0; c < channels; c++)
+            {
+                var o = i * align + c * 2;
+                var sample = (short)(pcm[o] | (pcm[o + 1] << 8));
+                var faded = (short)Math.Clamp((int)(sample * gain), short.MinValue, short.MaxValue);
+                pcm[o] = (byte)faded;
+                pcm[o + 1] = (byte)(faded >> 8);
+            }
+        }
+    }
 
     private bool OpenQueue(int sampleRate, int channels)
     {

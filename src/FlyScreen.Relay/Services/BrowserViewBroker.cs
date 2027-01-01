@@ -193,6 +193,12 @@ public sealed class BrowserViewBroker
             return;
         }
 
+        if (type == "ping")
+        {
+            await SendTextAsync(viewer.Socket, "{\"type\":\"pong\"}", ct).ConfigureAwait(false);
+            return;
+        }
+
         if (!viewer.Authed) return;
         await uplink.SendTextAsync(json, ct).ConfigureAwait(false);
     }
@@ -215,9 +221,6 @@ public sealed class BrowserViewBroker
                     v.Authed = ok;
                     v.Token = token;
                     await SendTextAsync(v.Socket, json, ct).ConfigureAwait(false);
-                    if (ok)
-                        await SendTextAsync(v.Socket, "{\"type\":\"hello\",\"remoteControl\":true,\"audio\":true,\"clipboard\":true}", ct)
-                            .ConfigureAwait(false);
                 }
 
                 return;

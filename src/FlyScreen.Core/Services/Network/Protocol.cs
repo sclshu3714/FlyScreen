@@ -99,7 +99,7 @@ public enum MessageType : byte
     /// <summary>穿边拖文件：放下目录（接收端绝对路径）。</summary>
     EdgeDragPlace = 86,
 
-    /// <summary>投影声音：PCM s16le 分块（Bulk）。</summary>
+    /// <summary>投影声音：PCM s16le 分块。新端走独立声音通道，旧端仍走媒体通道。</summary>
     ScreenExtendAudio = 87,
 
     /// <summary>穿边拖文件：光标所在机器显示或收起拖拽提示。</summary>
@@ -180,7 +180,9 @@ public enum MessageType : byte
     /// <summary>主机推给中继节点的浏览器画面/声音。走媒体通道。旧端忽略。</summary>
     BrowserProjectionMedia = 119,
     /// <summary>中继节点转发浏览器剪贴板文本。旧端忽略。</summary>
-    BrowserProjectionClipboard = 120
+    BrowserProjectionClipboard = 120,
+    /// <summary>浏览器投影控制 JSON（状态、统计、智能热更）。旧端忽略。</summary>
+    BrowserProjectionControl = 121
 }
 
 public readonly struct NetMessage
@@ -248,7 +250,8 @@ public sealed class HandshakePayload
     /// <summary>
     /// 连接通道：0=<see cref="PeerChannel.Control"/> 键鼠/信令；
     /// 1=<see cref="PeerChannel.Bulk"/> 文件与剪贴板分块；
-    /// 2=<see cref="PeerChannel.Media"/> 投影画面与声音。旧端忽略则按控制面处理。
+    /// 2=<see cref="PeerChannel.Media"/> 投影画面；
+    /// 3=<see cref="PeerChannel.Audio"/> 投影声音。旧端忽略则按控制面处理，因此新端只在对端宣告对应能力后才拨这条通道。
     /// </summary>
     public int Channel { get; set; }
 
@@ -378,8 +381,10 @@ public static class PeerCaps
     public const string CaptureInput = "CaptureInput";
     /// <summary>支持独立大块传输连接（文件/剪贴板分块），与键鼠控制面分离。</summary>
     public const string BulkTransfer = "BulkTransfer";
-    /// <summary>支持独立投影媒体连接（画面/声音），与文件大块通道分离。</summary>
+    /// <summary>支持独立投影画面连接，与文件大块通道、声音通道分离。</summary>
     public const string MediaChannel = "MediaChannel";
+    /// <summary>支持独立投影声音连接。未宣告时声音仍走媒体通道，不走控制面。</summary>
+    public const string AudioChannel = "AudioChannel";
     /// <summary>支持文件断点续传、落盘进度和完成确认。</summary>
     public const string FileResume = "FileResume";
     /// <summary>可作为扩展屏主机（占用第二输出并推流）。</summary>
@@ -412,7 +417,7 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
-        MediaChannel, FileResume,
+        MediaChannel, AudioChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -421,7 +426,7 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
-        MediaChannel, FileResume,
+        MediaChannel, AudioChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -430,7 +435,7 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
-        MediaChannel, FileResume,
+        MediaChannel, AudioChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -438,7 +443,7 @@ public static class PeerCaps
     public static readonly string[] LinuxDesktopWayland =
     [
         AbsPointer, ClipboardText, ClipboardFiles, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
-        MediaChannel, FileResume,
+        MediaChannel, AudioChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -458,7 +463,7 @@ public static class PeerCaps
     public static readonly string[] AndroidMobile =
     [
         EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
-        MediaChannel, FileResume,
+        MediaChannel, AudioChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -466,7 +471,7 @@ public static class PeerCaps
     public static readonly string[] HarmonyMobile =
     [
         EdgeMouse, AbsPointer, ClipboardText, DirectTransfer, LayoutSync, InjectInput, BulkTransfer,
-        MediaChannel, FileResume,
+        MediaChannel, AudioChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 
@@ -475,17 +480,18 @@ public static class PeerCaps
     [
         EdgeMouse, AbsPointer, ClipboardText, ClipboardFiles,
         DirectTransfer, LayoutSync, InjectInput, CaptureInput, BulkTransfer,
-        MediaChannel, FileResume,
+        MediaChannel, AudioChannel, FileResume,
         ScreenExtendHost, ScreenExtendSink
     ];
 }
 
-/// <summary>握手通道类型：控制面 / 大块传输面 / 投影媒体面。</summary>
+/// <summary>握手通道类型：控制面 / 大块传输面 / 投影画面面 / 投影声音面。</summary>
 public static class PeerChannel
 {
     public const int Control = 0;
     public const int Bulk = 1;
     public const int Media = 2;
+    public const int Audio = 3;
 }
 
 /// <summary>大块通道内的发送级别。数值越小越先发。</summary>
@@ -500,7 +506,13 @@ public static class FileTransferLimits
 {
     public const long SmallFileBytes = 64L * 1024 * 1024;
     public const int BulkQueueFrames = 24;
-    public const int MediaQueueFrames = 4;
+    /// <summary>
+    /// 媒体通道上 <see cref="PeerSession.SendAsync"/> 的在途上限。
+    /// 画面走 <see cref="PeerSession.SendLatest"/>，不占槽。
+    /// </summary>
+    public const int MediaQueueFrames = 48;
+    /// <summary>声音通道在途上限。约 20ms 一包时接近 1 秒，只约束声音自己的发送循环。</summary>
+    public const int AudioQueueFrames = 48;
     public const int DiskQueueJobs = 32;
     public const int ReceiveIdleSeconds = 45;
     public const int AutoRetryLimit = 5;
@@ -523,15 +535,20 @@ public static class BulkMessageTypes
     };
 }
 
-/// <summary>投影画面和声音。有独立媒体通道时不走文件大块通道。</summary>
+/// <summary>投影画面。有独立媒体通道时不走文件大块通道，也不走声音通道。</summary>
 public static class MediaMessageTypes
 {
     public static bool IsMedia(MessageType type) => type switch
     {
-        MessageType.ScreenExtendFrame or MessageType.ScreenExtendAudio
-            or MessageType.BrowserProjectionMedia => true,
+        MessageType.ScreenExtendFrame or MessageType.BrowserProjectionMedia => true,
         _ => false
     };
+}
+
+/// <summary>投影声音。新端走独立声音通道，不占用控制面。</summary>
+public static class AudioMessageTypes
+{
+    public static bool IsAudio(MessageType type) => type == MessageType.ScreenExtendAudio;
 }
 
 /// <summary>通用工具信封（ToolSignal / ToolData）。</summary>
@@ -1057,6 +1074,12 @@ public sealed class BrowserProjectionClipboardPayload
     public string? Text { get; set; }
 }
 
+/// <summary>浏览器投影控制通道：网页与主机之间的 JSON 原文。旧端忽略。</summary>
+public sealed class BrowserProjectionControlPayload
+{
+    public string? Json { get; set; }
+}
+
 public sealed class ScreenExtendAcceptPayload
 {
     public string SessionId { get; set; } = "";
@@ -1471,35 +1494,77 @@ public static class ScreenExtendFrameCodec
 
 /// <summary>
 /// ScreenExtendAudio 二进制：16 字节 SessionId + int32 采样率 + int16 声道 + int16 保留 + int32 序号 + PCM s16le。
+/// 保留字段为 <see cref="TimedFlag"/> 时，序号后追加 int64 采集 UTC 毫秒，头长 <see cref="TimedHeaderSize"/>。
+/// 旧端按 28 字节头把后续字节当 PCM，因此带时间戳的包只发到已宣告 <see cref="PeerCaps.AudioChannel"/> 的对端。
 /// </summary>
 public static class ScreenExtendAudioCodec
 {
     public const int HeaderSize = 28;
+    public const int TimedHeaderSize = 36;
+    public const short TimedFlag = 1;
 
     public static byte[] Encode(Guid sessionId, int sampleRate, int channels, int seq, ReadOnlySpan<byte> pcm)
+        => Encode(sessionId, sampleRate, channels, seq, pcm, capturedUnixMs: 0);
+
+    public static byte[] Encode(Guid sessionId, int sampleRate, int channels, int seq, ReadOnlySpan<byte> pcm,
+        long capturedUnixMs)
     {
-        var buf = new byte[HeaderSize + pcm.Length];
+        var timed = capturedUnixMs > 0;
+        var header = timed ? TimedHeaderSize : HeaderSize;
+        var buf = new byte[header + pcm.Length];
         sessionId.TryWriteBytes(buf.AsSpan(0, 16));
         BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(16, 4), sampleRate);
         BinaryPrimitives.WriteInt16LittleEndian(buf.AsSpan(20, 2), (short)channels);
+        if (timed)
+            BinaryPrimitives.WriteInt16LittleEndian(buf.AsSpan(22, 2), TimedFlag);
         BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(24, 4), seq);
-        pcm.CopyTo(buf.AsSpan(HeaderSize));
+        if (timed)
+            BinaryPrimitives.WriteInt64LittleEndian(buf.AsSpan(28, 8), capturedUnixMs);
+        pcm.CopyTo(buf.AsSpan(header));
         return buf;
     }
 
     public static bool TryDecode(ReadOnlySpan<byte> payload,
         out Guid sessionId, out int sampleRate, out int channels, out int seq, out ReadOnlySpan<byte> pcm)
+        => TryDecode(payload, out sessionId, out sampleRate, out channels, out seq, out pcm, out _);
+
+    public static bool TryDecode(ReadOnlySpan<byte> payload,
+        out Guid sessionId, out int sampleRate, out int channels, out int seq, out ReadOnlySpan<byte> pcm,
+        out long capturedUnixMs)
     {
         sessionId = default;
         sampleRate = channels = seq = 0;
         pcm = default;
+        capturedUnixMs = 0;
         if (payload.Length < HeaderSize) return false;
         sessionId = new Guid(payload[..16]);
         sampleRate = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(16, 4));
         channels = BinaryPrimitives.ReadInt16LittleEndian(payload.Slice(20, 2));
+        var reserved = BinaryPrimitives.ReadInt16LittleEndian(payload.Slice(22, 2));
         seq = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(24, 4));
-        pcm = payload[HeaderSize..];
+        if (reserved == TimedFlag)
+        {
+            if (payload.Length < TimedHeaderSize) return false;
+            capturedUnixMs = BinaryPrimitives.ReadInt64LittleEndian(payload.Slice(28, 8));
+            if (capturedUnixMs < 0) capturedUnixMs = 0;
+            pcm = payload[TimedHeaderSize..];
+        }
+        else
+        {
+            pcm = payload[HeaderSize..];
+        }
+
         return sampleRate > 0 && channels is > 0 and <= 8;
+    }
+
+    /// <summary>
+    /// 丢掉重复或回退的序号。Host 重开会话后序号从 1 再起，回退幅度很大时当作新流。
+    /// </summary>
+    public static bool IsStaleOrDuplicate(int lastSeq, int seq)
+    {
+        if (seq <= 0 || lastSeq <= 0) return false;
+        if (seq > lastSeq) return false;
+        return lastSeq - seq < 10_000;
     }
 }
 

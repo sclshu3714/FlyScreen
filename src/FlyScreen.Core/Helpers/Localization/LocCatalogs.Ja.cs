@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "ディスカバリーポート"),
             ("Net.UdpPortShort", "ディスカバリー"),
+            ("Net.BrowserPortShort", "ブラウザ"),
             ("Net.UnbindConfirm", "レイアウトPCから「0P00」の明確な投影リンク? {0}"),
             ("Net.UnbindDone", "「0P00」の明確な投影リンク {0}"),
             ("Opt.A11yInject", "アクセシビリティインジェクト(入力/スクリプト)"),

@@ -36,7 +36,8 @@ public sealed class AndroidScreenExtendHostController : IDisposable
         _armReverse = armReverse;
         _disarmReverse = disarmReverse;
         _applyReverse = applyReverse;
-        _audio = new ProjectionAudioBridge(service, new AndroidProjectionAudio());
+        _audio = new ProjectionAudioBridge(service, new AndroidProjectionAudio(),
+            ProjectionAudioBridgeMode.CaptureOnly);
         // Host 暂 JPEG：OpenH264 在 Android 上会崩；MediaCodec 编码后续补。
         _service.GetHostVideoCodecs = () => ScreenExtendVideoCodecFlags.Jpeg;
         _service.HostSessionReady += OnHostReady;

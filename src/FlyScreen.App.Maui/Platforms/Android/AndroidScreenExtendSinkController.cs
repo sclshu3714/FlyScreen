@@ -23,7 +23,8 @@ public sealed class AndroidScreenExtendSinkController : IDisposable
     public AndroidScreenExtendSinkController(ScreenExtendService service)
     {
         _service = service;
-        _audio = new ProjectionAudioBridge(service, new AndroidProjectionAudio());
+        _audio = new ProjectionAudioBridge(service, new AndroidProjectionAudio(),
+            ProjectionAudioBridgeMode.PlaybackOnly);
         _service.ShouldAcceptOffer = (_, _) => true;
         // 暂仅 JPEG：MediaCodec YUV 色度/stride 易花屏；OpenH264 会崩。稳画优先。
         _service.GetSinkVideoCodecs = () => ScreenExtendVideoCodecFlags.Jpeg;

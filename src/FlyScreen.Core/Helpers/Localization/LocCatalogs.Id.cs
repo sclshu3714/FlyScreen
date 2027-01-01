@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "Port discovery"),
             ("Net.UdpPortShort", "Discovery"),
+            ("Net.BrowserPortShort", "Browser"),
             ("Net.UnbindConfirm", "Hapus link proyeksi dari \"AboP0\" dari tata letak PC? {0}"),
             ("Net.UnbindDone", "Tautan proyeksi bersih untuk \"AffP0:\" {0}"),
             ("Opt.A11yInject", "Aksesibilitas injeksi (input / script)"),

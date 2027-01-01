@@ -112,7 +112,10 @@ public sealed class ConnectionDiagnostics
         {
             // 1) 防火墙放行
             progress?.Report("配置防火墙…");
-            var fw = await EnsureFirewallRulesAsync(s.TcpPort, s.UdpPort).ConfigureAwait(false);
+            var fw = await EnsureFirewallRulesAsync(
+                s.TcpPort,
+                s.UdpPort,
+                FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(s)).ConfigureAwait(false);
             Log("防火墙", fw.Message, fw.Ok ? DiagnosticLevel.Ok : DiagnosticLevel.Warn);
 
             // 2) 若布局无对端，尝试从发现列表自动填入空槽
@@ -209,14 +212,18 @@ public sealed class ConnectionDiagnostics
     }
 
     public Task<(bool Ok, string Message)> EnsureListenRulesAsync()
-        => EnsureFirewallRulesAsync(_host.Settings.TcpPort, _host.Settings.UdpPort);
+        => EnsureFirewallRulesAsync(
+            _host.Settings.TcpPort,
+            _host.Settings.UdpPort,
+            FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(_host.Settings));
 
     /// <summary>放行浏览器投影 HTTP/WebSocket 入站。调试目录运行时，程序规则仍指向已安装路径。</summary>
-    public static async Task<(bool Ok, string Message)> EnsureBrowserGatewayRuleAsync()
+    public static async Task<(bool Ok, string Message)> EnsureBrowserGatewayRuleAsync(int port = 0)
     {
         try
         {
-            var port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.DefaultPort;
+            if (port is <= 0 or > 65535)
+                port = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.DefaultPort;
             await RunNetshAsync("advfirewall firewall delete rule name=\"玄鸟 HTTP\"").ConfigureAwait(false);
             var r = await RunNetshAsync(
                 $"advfirewall firewall add rule name=\"玄鸟 HTTP\" dir=in action=allow protocol=TCP localport={port} profile=any").ConfigureAwait(false);
@@ -230,7 +237,7 @@ public sealed class ConnectionDiagnostics
         }
     }
 
-    private static async Task<(bool Ok, string Message)> EnsureFirewallRulesAsync(int tcpPort, int udpPort)
+    private static async Task<(bool Ok, string Message)> EnsureFirewallRulesAsync(int tcpPort, int udpPort, int browserPort)
     {
         try
         {
@@ -245,7 +252,7 @@ public sealed class ConnectionDiagnostics
                 $"advfirewall firewall add rule name=\"玄鸟 TCP\" dir=in action=allow protocol=TCP localport={tcpPort} profile=any").ConfigureAwait(false);
             var r2 = await RunNetshAsync(
                 $"advfirewall firewall add rule name=\"玄鸟 UDP\" dir=in action=allow protocol=UDP localport={udpPort} profile=any").ConfigureAwait(false);
-            await EnsureBrowserGatewayRuleAsync().ConfigureAwait(false);
+            await EnsureBrowserGatewayRuleAsync(browserPort).ConfigureAwait(false);
 
             if (!string.IsNullOrEmpty(exe))
             {

@@ -76,6 +76,8 @@ public interface IDesktopShellHost
         string previousNicId,
         string previousLocalIp,
         string previousSecurityKey);
+    /// <summary>浏览器投影端口变更后，若网关已在听则按新口重绑。</summary>
+    Task ApplyBrowserGatewayPortAsync() => Task.CompletedTask;
     Task BroadcastLayoutSyncAsync();
     Task BroadcastLayoutMergeAsync();
     Task BroadcastBehaviorSyncAsync();

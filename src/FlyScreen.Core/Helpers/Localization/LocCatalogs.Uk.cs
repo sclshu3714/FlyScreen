@@ -240,6 +240,7 @@ internal static partial class LocCatalogs
             ("Net.TestOk", "OK"),
             ("Net.UdpPort", "Портфоліо"),
             ("Net.UdpPortShort", "Головна"),
+            ("Net.BrowserPortShort", "Браузер"),
             ("Net.UnbindConfirm", "Чітке посилання проекції \"P0\" від його макета ПК? {0}"),
             ("Net.UnbindDone", "Очищений проекційний зв'язок для \"\" {0}"),
             ("Opt.A11yInject", "Доступність ін'єкцій (вхід / скрипти)"),

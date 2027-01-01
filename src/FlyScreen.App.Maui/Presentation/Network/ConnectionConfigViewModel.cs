@@ -18,6 +18,7 @@ public sealed class ConnectionConfigViewModel : ObservableObject
     private NicInfo? _selectedNic;
     private string _tcpPortText = "";
     private string _udpPortText = "";
+    private string _browserPortText = "";
     private bool _loading;
 
     public ConnectionConfigViewModel(IConnectionConfigHost host)
@@ -59,6 +60,10 @@ public sealed class ConnectionConfigViewModel : ObservableObject
     public string TcpLabel => "TCP";
 
     public string DiscoveryLabel => "发现";
+
+    public string BrowserLabel => Loc.T("Net.BrowserPortShort");
+
+    public bool ShowBrowserPort => DeviceInfo.Platform != DevicePlatform.Android;
 
     /// <summary>本机级中继开关：与是否配置服务/远程无关。</summary>
     public bool RelayNodeEnabled
@@ -113,6 +118,17 @@ public sealed class ConnectionConfigViewModel : ObservableObject
         }
     }
 
+    public string BrowserPortText
+    {
+        get => _browserPortText;
+        set
+        {
+            if (!SetProperty(ref _browserPortText, value)) return;
+            if (_loading) return;
+            CommitPorts();
+        }
+    }
+
     /// <summary>从设置装载：行、中继开关、网卡、端口。可重复调用（外部改了设置后重载）。</summary>
     public void Load()
     {
@@ -131,8 +147,10 @@ public sealed class ConnectionConfigViewModel : ObservableObject
 
             _tcpPortText = settings.TcpPort > 0 ? settings.TcpPort.ToString() : "15155";
             _udpPortText = settings.UdpPort > 0 ? settings.UdpPort.ToString() : "15156";
+            _browserPortText = FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(settings).ToString();
             OnPropertyChanged(nameof(TcpPortText));
             OnPropertyChanged(nameof(UdpPortText));
+            OnPropertyChanged(nameof(BrowserPortText));
         }
         finally
         {
@@ -163,6 +181,7 @@ public sealed class ConnectionConfigViewModel : ObservableObject
         OnPropertyChanged(nameof(ColumnAction));
         OnPropertyChanged(nameof(NicTitle));
         OnPropertyChanged(nameof(RelayText));
+        OnPropertyChanged(nameof(BrowserLabel));
     }
 
     public void RefreshNics()
@@ -351,10 +370,25 @@ public sealed class ConnectionConfigViewModel : ObservableObject
         var settings = _host.Settings;
         var tcp = int.TryParse(_tcpPortText, out var t) && t is > 0 and <= 65535 ? t : settings.TcpPort;
         var udp = int.TryParse(_udpPortText, out var u) && u is > 0 and <= 65535 ? u : settings.UdpPort;
-        if (tcp == settings.TcpPort && udp == settings.UdpPort) return;
+        var browser = settings.BrowserPort;
+        if (ShowBrowserPort)
+        {
+            browser = int.TryParse(_browserPortText, out var b) && b is > 0 and <= 65535
+                ? b
+                : FlyScreen.Services.ScreenExtend.BrowserProjectionHub.ResolvePort(settings);
+            if (browser == tcp || browser == udp)
+            {
+                _host.SetStatus("浏览器端口不能与 TCP / 发现端口相同");
+                return;
+            }
+        }
 
-        _host.ApplyPorts(tcp, udp);
-        _host.SetStatus($"端口已保存：TCP {tcp} / 发现 {udp}");
+        if (tcp == settings.TcpPort && udp == settings.UdpPort && browser == settings.BrowserPort) return;
+
+        _host.ApplyPorts(tcp, udp, browser);
+        _host.SetStatus(ShowBrowserPort
+            ? $"端口已保存：TCP {tcp} / 发现 {udp} / 浏览器 {browser}"
+            : $"端口已保存：TCP {tcp} / 发现 {udp}");
     }
 
 
