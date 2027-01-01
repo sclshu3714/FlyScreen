@@ -388,8 +388,9 @@ public partial class MainWindow : FluentWindow
 
         SyncSlotLocalFlags();
 
+        string? autoStatus = null;
         if (_pendingAutoStart is { } wantAuto)
-            await ApplyAutoStartAsync(wantAuto).ConfigureAwait(true);
+            autoStatus = await ApplyAutoStartAsync(wantAuto, change.Has(SettingsChange.AutoStart)).ConfigureAwait(true);
 
         if (change.Has(SettingsChange.Behavior))
             await _host.BroadcastBehaviorSyncAsync();
@@ -397,7 +398,7 @@ public partial class MainWindow : FluentWindow
         // 广播过程会补写修订号等字段，重新取基线，避免下次误判为「有变化」
         _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
 
-        StatusText.Text = Loc.T("Sys.Applied");
+        StatusText.Text = autoStatus ?? Loc.T("Sys.Applied");
         AppLog.Info($"[Apply] 总耗时 {applyWatch.ElapsedMilliseconds} ms（变化：{change}）");
     }
 
@@ -599,7 +600,7 @@ public partial class MainWindow : FluentWindow
 
     private bool? _pendingAutoStart;
 
-    private async Task ApplyAutoStartAsync(bool wantAutoStart)
+    private async Task<string?> ApplyAutoStartAsync(bool wantAutoStart, bool autoChanged)
     {
         var error = "";
         var ok = await Task.Run(() =>
@@ -618,15 +619,22 @@ public partial class MainWindow : FluentWindow
         }
 
         PageOptions.AutoStartCheck.IsChecked = actual;
+        var reason = string.IsNullOrWhiteSpace(error) ? "" : "：" + error;
         if (!ok || actual != wantAutoStart)
         {
-            var reason = string.IsNullOrWhiteSpace(error) ? "" : $"：{error}";
-            StatusText.Text = wantAutoStart
-                ? $"开机自启设置失败{reason}"
-                : $"关闭开机自启失败{reason}";
+            var fail = wantAutoStart
+                ? Loc.T("AutoStart.EnableFail", reason)
+                : Loc.T("AutoStart.DisableFail", reason);
+            StatusText.Text = fail;
+            return fail;
         }
-        else if (wantAutoStart)
-            StatusText.Text = "已启用：登录前可远程连接，登录后启动用户主程序";
+
+        if (!autoChanged)
+            return null;
+
+        var done = wantAutoStart ? Loc.T("AutoStart.Enabled") : Loc.T("AutoStart.Disabled");
+        StatusText.Text = done;
+        return done;
     }
     private void ReloadEndpointListFromSettings()
     {

@@ -174,7 +174,7 @@ public static class GuardRuntimeState
     /// 登录前启动登记：<c>1</c> 表示由守护服务在开机时把主程序拉进控制台会话（--prelogon）。
     /// 服务以 SYSTEM 读取，所以落在 <see cref="GuardDirectory"/>（ProgramData），不能用用户 AppData。
     /// </summary>
-    public static void SetPrelogonLaunch(bool enabled, string? exePath)
+    public static bool SetPrelogonLaunch(bool enabled, string? exePath)
     {
         try
         {
@@ -183,8 +183,13 @@ public static class GuardRuntimeState
                 PrelogonPath,
                 (enabled ? "1" : "0") + "\n" + (exePath ?? "").Trim() + "\n",
                 Encoding.UTF8);
+            return true;
         }
-        catch { /* ignore */ }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"登录前启动登记写入失败：{ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>读取登录前启动登记；文件缺失视为未开启。</summary>

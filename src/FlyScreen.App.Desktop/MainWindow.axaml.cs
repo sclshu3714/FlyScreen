@@ -87,6 +87,7 @@ public partial class MainWindow : Window
     private TrayIcon? _trayIcon;
     private readonly ObservableCollection<ConnectionEndpoint> _endpoints = [];
     private SettingsSnapshot? _settingsBaseline;
+    private bool? _autoStartWant;
     private readonly ObservableCollection<DeviceInventoryItem> _deviceInventory = [];
     /// <summary>历史设备页的行（全部发现过、已合并去重）。</summary>
     private readonly ObservableCollection<DeviceInventoryItem> _deviceHistory = [];
@@ -1554,9 +1555,11 @@ public partial class MainWindow : Window
         _host.RefreshScreenSaverBlock();
         s.EdgeCrossMode = ReadEdgeCrossModeUi();
 
+        _autoStartWant = null;
         if (_host.SupportsAutoStart)
         {
             var wantAuto = PageOptions.AutoStartCheck.IsChecked == true;
+            _autoStartWant = wantAuto;
             _host.SetAutoStartEnabled(wantAuto);
             // 以实际写入结果为准（关闭失败时不要把设置落成 false）
             s.AutoStart = _host.GetAutoStartEnabled();
@@ -1633,7 +1636,10 @@ public partial class MainWindow : Window
         var prevKey = s.SecurityKey ?? "";
 
         var change = ApplySettingsFromUi();
-        if (change == SettingsChange.None && s.BrowserPort == prevBrowser)
+        var autoMismatch = _host.SupportsAutoStart
+            && _autoStartWant is { } wantAutoCheck
+            && _host.GetAutoStartEnabled() != wantAutoCheck;
+        if (change == SettingsChange.None && s.BrowserPort == prevBrowser && !autoMismatch)
         {
             StatusText.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
             return;
@@ -1644,6 +1650,14 @@ public partial class MainWindow : Window
         if (change == SettingsChange.None)
         {
             _settingsBaseline = SettingsSnapshot.Capture(_host.Settings);
+            if (autoMismatch && _autoStartWant is { } wantFail)
+            {
+                StatusText.Text = wantFail
+                    ? Loc.T("AutoStart.EnableFail", "")
+                    : Loc.T("AutoStart.DisableFail", "");
+                return;
+            }
+
             StatusText.Text = Loc.T("Sys.Applied");
             return;
         }
@@ -1660,6 +1674,25 @@ public partial class MainWindow : Window
 
         if (change.Has(SettingsChange.Behavior))
             await _host.BroadcastBehaviorSyncAsync();
+
+        if (_host.SupportsAutoStart && _autoStartWant is { } wantAuto)
+        {
+            var actual = _host.GetAutoStartEnabled();
+            PageOptions.AutoStartCheck.IsChecked = actual;
+            if (actual != wantAuto)
+            {
+                StatusText.Text = wantAuto
+                    ? Loc.T("AutoStart.EnableFail", "")
+                    : Loc.T("AutoStart.DisableFail", "");
+                return;
+            }
+
+            if (change.Has(SettingsChange.AutoStart))
+            {
+                StatusText.Text = wantAuto ? Loc.T("AutoStart.Enabled") : Loc.T("AutoStart.Disabled");
+                return;
+            }
+        }
 
         StatusText.Text = Loc.T("Sys.Applied");
     }

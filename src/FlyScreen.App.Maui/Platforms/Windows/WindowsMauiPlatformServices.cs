@@ -190,7 +190,11 @@ public sealed class WindowsMauiPlatformServices : IMauiPlatformServices
     public bool GetAutoStartEnabled() => AutoStartHelper.IsEnabled();
 
     public bool SetAutoStartEnabled(bool enabled)
-        => AutoStartHelper.SetEnabled(enabled);
+        => AutoStartHelper.TrySetEnabled(enabled, out _);
+
+    public string GetAutoStartLastError() => AutoStartHelper.LastError;
+
+    public void ClearAutoStartLastError() => AutoStartHelper.ClearLastError();
 
     /// <summary>登录后把托盘窗口重建到用户桌面（登录前实例的图标挂在登录界面外壳上）。</summary>
     public void RefreshTrayAfterLogon()

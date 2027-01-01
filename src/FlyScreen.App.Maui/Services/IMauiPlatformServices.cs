@@ -49,6 +49,9 @@ public interface IMauiPlatformServices
     bool GetAutoStartEnabled();
     /// <summary>写入/清除开机自启；失败返回 false（调用方应回滚设置并提示）。</summary>
     bool SetAutoStartEnabled(bool enabled);
+    /// <summary>最近一次自启开关失败原因；成功或未操作时为空。</summary>
+    string GetAutoStartLastError() => "";
+    void ClearAutoStartLastError() { }
 
     /// <summary>
     /// 用户登录后重新挂一次托盘图标：登录前由守护拉起的实例，托盘图标挂在登录界面的外壳上，

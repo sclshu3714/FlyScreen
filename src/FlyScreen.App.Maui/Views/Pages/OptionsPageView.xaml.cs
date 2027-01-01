@@ -180,7 +180,19 @@ public partial class OptionsPageView : ScrollView
 
         // 差异检测：只重刷真正变化的部分，避免每次「应用」都把主线程铺满
         var change = snapshot.Diff(Host!._host.Settings);
-        if (change == SettingsChange.None)
+        // 关闭失败时 ApplyFromUi 会把 AutoStart 写回真实的「仍开启」，Diff 会看成无变化。
+        // 必须先对真实开关，不能走「设置已是最新」把失败吞掉。
+        var autoActual = Host!._host.Platform.SupportsAutoStart
+            ? Host!._host.Platform.GetAutoStartEnabled()
+            : wantAutoStart;
+        var autoError = Host!._host.Platform.SupportsAutoStart
+            ? Host!._host.Platform.GetAutoStartLastError()
+            : "";
+        var autoMismatch = Host!._host.Platform.SupportsAutoStart
+            && (autoActual != wantAutoStart || !string.IsNullOrWhiteSpace(autoError));
+        if (Host!._host.Platform.SupportsAutoStart)
+            AutoStartCheck.IsChecked = autoActual;
+        if (change == SettingsChange.None && !autoMismatch)
         {
             Host!.StatusMarquee.Text = "设置已是最新：即时生效项（如作为中继节点）在勾选时已自动保存并生效，无需再应用";
             return;
@@ -229,15 +241,28 @@ public partial class OptionsPageView : ScrollView
             || change.Has(SettingsChange.SecurityKey)
             || change.Has(SettingsChange.Endpoints))
             await Host!._host.ApplyNetworkingAsync(prevTcp, prevUdp, prevNic, prevIp, prevKey);
-        if (Host!._host.Platform.SupportsAutoStart
-            && Host!._host.Platform.GetAutoStartEnabled() != wantAutoStart)
+        string? autoStatus = null;
+        if (Host!._host.Platform.SupportsAutoStart)
         {
-            Host!.StatusMarquee.Text = wantAutoStart
-                ? "开机自启设置失败（需权限创建登录启动任务）"
-                : "关闭开机自启失败";
+            autoActual = Host!._host.Platform.GetAutoStartEnabled();
+            AutoStartCheck.IsChecked = autoActual;
+            autoError = Host!._host.Platform.GetAutoStartLastError();
+            var reasonSuffix = string.IsNullOrWhiteSpace(autoError) ? "" : "：" + autoError;
+            if (autoActual != wantAutoStart || !string.IsNullOrWhiteSpace(autoError))
+            {
+                autoStatus = wantAutoStart
+                    ? Loc.T("AutoStart.EnableFail", reasonSuffix)
+                    : Loc.T("AutoStart.DisableFail", reasonSuffix);
+            }
+            else if (change.Has(SettingsChange.AutoStart))
+            {
+                autoStatus = wantAutoStart
+                    ? Loc.T("AutoStart.Enabled")
+                    : Loc.T("AutoStart.Disabled");
+            }
         }
-        else
-            Host!.StatusMarquee.Text = Loc.T("Sys.Applied");
+
+        Host!.StatusMarquee.Text = autoStatus ?? Loc.T("Sys.Applied");
 
         if (change.Has(SettingsChange.Behavior))
             await Host!._host.BroadcastBehaviorSyncAsync();

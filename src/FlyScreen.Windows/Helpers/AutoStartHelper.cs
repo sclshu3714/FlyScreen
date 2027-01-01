@@ -24,6 +24,11 @@ public static class AutoStartHelper
 
     private static bool _legacyMigrated;
 
+    /// <summary>最近一次 TrySetEnabled 失败原因；成功时为空。</summary>
+    public static string LastError { get; private set; } = "";
+
+    public static void ClearLastError() => LastError = "";
+
     public static bool IsEnabled()
     {
         try
@@ -58,7 +63,12 @@ public static class AutoStartHelper
             MigrateLegacyOnce();
 
             if (!enabled)
+            {
+                // 已经关掉就不要每次启动都再跑一遍删除，避免日志里反复出现「已关闭」
+                if (!IsEnabled())
+                    return true;
                 return TrySetEnabled(false, out _);
+            }
 
             var taskOn = TaskExists() && !IsTaskDisabled();
             var prelogonOn = GuardRuntimeState.TryReadPrelogonLaunch(out var on, out var exe) && on
@@ -84,6 +94,7 @@ public static class AutoStartHelper
     public static bool TrySetEnabled(bool enabled, out string error)
     {
         error = "";
+        LastError = "";
 
         try
         {
@@ -93,8 +104,20 @@ public static class AutoStartHelper
 
             if (!enabled)
             {
-                GuardRuntimeState.SetPrelogonLaunch(false, null);
-                DisableAndDeleteTask(out _);
+                var preOk = GuardRuntimeState.SetPrelogonLaunch(false, null);
+                var taskOk = DisableAndDeleteTask(out var taskError);
+                var preStillOn = GuardRuntimeState.TryReadPrelogonLaunch(out var preOn, out _) && preOn;
+                var taskStillOn = TaskExists() && !IsTaskDisabled();
+                if (!preOk || preStillOn || !taskOk || taskStillOn)
+                {
+                    error = !preOk || preStillOn
+                        ? "登录前启动登记未能清除"
+                        : (string.IsNullOrWhiteSpace(taskError) ? "登录计划任务仍在启用" : taskError);
+                    LastError = error;
+                    AppLog.Warn($"开机自启：关闭失败 → {error}");
+                    return false;
+                }
+
                 AppLog.Info("开机自启：已关闭");
                 return true;
             }
@@ -103,23 +126,37 @@ public static class AutoStartHelper
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
             {
                 error = $"找不到当前程序文件（{exe}）";
+                LastError = error;
                 AppLog.Warn($"开机自启：{error}");
                 return false;
             }
 
             // 登录前必须在线：远程重启/唤醒后要能投影登录界面
-            GuardRuntimeState.SetPrelogonLaunch(true, exe);
+            if (!GuardRuntimeState.SetPrelogonLaunch(true, exe))
+            {
+                error = "无法写入登录前启动登记";
+                LastError = error;
+                AppLog.Warn($"开机自启：{error}");
+                return false;
+            }
+
             AppLog.Info($"开机自启：已登记登录前会话宿主 → {exe} {PrelogonArg}");
 
             if (!TryCreateLogonTask(exe, out error))
             {
-                // 任务失败不撤回登录前登记：登录后仍只走计划任务独立启动，守护不代为拉起。
+                // 登录后必须走计划任务；只写登录前登记不算开启成功
+                LastError = error;
                 AppLog.Warn($"开机自启：创建登录计划任务失败（{error}），登录后无法独立启动主程序");
-                error = "";
+                return false;
             }
-            else
+
+            AppLog.Info($"开机自启：已登记登录后启动主程序 → {exe} {AutostartArg}");
+            if (!IsEnabled())
             {
-                AppLog.Info($"开机自启：已登记登录后启动主程序 → {exe} {AutostartArg}");
+                error = "登记后回读仍为关闭";
+                LastError = error;
+                AppLog.Warn($"开机自启：{error}");
+                return false;
             }
 
             return true;
@@ -127,6 +164,7 @@ public static class AutoStartHelper
         catch (Exception ex)
         {
             error = ex.Message;
+            LastError = error;
             AppLog.Error(ex, "开机自启设置异常");
             return false;
         }
@@ -278,6 +316,17 @@ public static class AutoStartHelper
 
     private static bool IsTaskDisabled()
     {
+        // XML 不依赖系统语言：缺省 Enabled 视为启用；显式 false 才算禁用
+        var (xmlOk, xml) = RunSchTasks($"/Query /TN \"{TaskName}\" /XML");
+        if (xmlOk && !string.IsNullOrWhiteSpace(xml))
+        {
+            if (xml.Contains("<Enabled>false</Enabled>", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (xml.Contains("<Enabled>true</Enabled>", StringComparison.OrdinalIgnoreCase)
+                || xml.Contains("<Settings>", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
         if (!TryReadTaskListVerbose(out var output))
             return false;
 
@@ -293,6 +342,7 @@ public static class AutoStartHelper
             if (!isStateLine) continue;
 
             var idx = t.IndexOf(':');
+            if (idx < 0) idx = t.IndexOf('：');
             var value = idx >= 0 ? t[(idx + 1)..].Trim() : t;
             return value.Contains("Disabled", StringComparison.OrdinalIgnoreCase)
                    || value.Contains("已禁用", StringComparison.Ordinal)
@@ -355,8 +405,8 @@ public static class AutoStartHelper
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     CreateNoWindow = true,
-                    StandardOutputEncoding = Encoding.Default,
-                    StandardErrorEncoding = Encoding.Default
+                    StandardOutputEncoding = SchtasksEncoding,
+                    StandardErrorEncoding = SchtasksEncoding
                 }
             };
             p.Start();
@@ -416,6 +466,41 @@ public static class AutoStartHelper
         catch
         {
             return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// schtasks 走控制台代码页。NET 的 Encoding.Default 是 UTF-8，中文系统下列表会乱码，
+    /// 「计划任务状态」解析失败就会把已禁用任务仍判成开启。
+    /// </summary>
+    private static Encoding SchtasksEncoding
+    {
+        get
+        {
+            try
+            {
+                Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+                var oem = System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage;
+                if (oem > 0)
+                    return Encoding.GetEncoding(oem);
+            }
+            catch
+            {
+                // 无代码页包时退回系统 ANSI
+            }
+
+            try
+            {
+                var ansi = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ANSICodePage;
+                if (ansi > 0 && ansi != 65001)
+                    return Encoding.GetEncoding(ansi);
+            }
+            catch
+            {
+                // ignore
+            }
+
+            return Encoding.Default;
         }
     }
 

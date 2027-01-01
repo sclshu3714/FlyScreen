@@ -1207,7 +1207,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         Settings.HideMouseAtEdge = hideMouseAtEdge;
         Settings.DrawMouseCursor = drawMouseCursor;
         Settings.ShowStatusMessages = showStatusMessages;
-        Settings.AutoStart = autoStart;
+        // 开机自启以计划任务/登录前登记的真实状态为准，不能先把 Settings.AutoStart 写成勾选值。
+        // 先写再比较会让「Settings.AutoStart != autoStart」永远为假，开关根本不会落到 schtasks。
         Settings.BlockScreenSaver = blockScreenSaver;
         Settings.ReleaseWhenAllIdle = releaseWhenAllIdle;
         Settings.IdleActiveSeconds = FlyScreen.Services.Idle.IdleBlockPolicy.ClampActiveIdleSeconds(idleActiveSeconds);
@@ -1222,15 +1223,22 @@ public sealed class MauiAppHost : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(uiLanguage)) Settings.UiLanguage = uiLanguage;
         Settings.EnsureLocalMachineSlot();
 
-        if (_platform.SupportsAutoStart && Settings.AutoStart != autoStart)
+        if (_platform.SupportsAutoStart)
         {
-            if (_platform.SetAutoStartEnabled(autoStart))
-                Settings.AutoStart = autoStart;
-            else
+            _platform.ClearAutoStartLastError();
+            var actual = _platform.GetAutoStartEnabled();
+            if (actual != autoStart)
             {
-                // 写计划任务失败则与真实状态对齐，避免「取消了但下次又被 OR 写回」
-                Settings.AutoStart = _platform.GetAutoStartEnabled();
+                if (!_platform.SetAutoStartEnabled(autoStart))
+                    AppLog.Warn($"开机自启：界面请求{(autoStart ? "开启" : "关闭")}未成功（{_platform.GetAutoStartLastError()}）");
             }
+
+            // 写失败或成功都以真实状态落盘，避免「取消了但下次又被写回」
+            Settings.AutoStart = _platform.GetAutoStartEnabled();
+        }
+        else
+        {
+            Settings.AutoStart = autoStart;
         }
 
         Settings.Save();
