@@ -1163,8 +1163,7 @@ public partial class TransferPageView : Grid
     {
 #if ANDROID
         if (!string.IsNullOrWhiteSpace(item.FullPath)
-            && item.FullPath.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)
-            && File.Exists(item.FullPath))
+            && item.FullPath.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
         {
             var installError = Platforms.Android.AndroidReceivedFiles.TryStartInstall(item.FullPath);
             Host!.StatusMarquee.Text = string.IsNullOrWhiteSpace(installError)

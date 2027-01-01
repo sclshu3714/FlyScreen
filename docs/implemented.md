@@ -108,6 +108,7 @@ Android：手机 `PhoneTouchpadPage` 发出相对移动、左右键、中键和�
 - 独立大块通道，旧端回退控制通道。
 - 发送/接收队列有上限，发送端等待对端 `FileProgressAck` / `FileCompleteAck`，避免假完成和内存膨胀。
 - 两端都支持 `FileResume` 时，接收写 `.flypart`，可从已落盘位置续传。
+- `FileOffer.Sha256` 携带源文件哈希。接收按顺序落盘，完成时核对哈希；同尺寸但哈希不同则重新接收，避免把空洞文件当成已完成。
 - 自动重试最多 5 次，失败后可手动重试。文件夹任务依赖内存中的发送计划。
 - 不超过 64 MB 的文件走大块通道的交互级别；更大的文件走大文件级别。剪贴板内联也走交互级别。
 - 投影画面和声音走独立媒体通道；旧端回退大块通道。
@@ -115,7 +116,7 @@ Android：手机 `PhoneTouchpadPage` 发出相对移动、左右键、中键和�
 
 传输列表在共享页：方向、文件名、对端、大小、进度、状态。打开收件箱只打开本机 Inbox；清除已完成只删接收方缓存。
 
-Android 直传落到 `下载/XuanNiao/Inbox` 后会 fsync、放开读权限并扫进 MediaStore。点列表里的 `.apk` 用 FileProvider 拉起系统安装；微信能装而直传后点不开，按这条路径修。
+Android 直传落到 `下载/XuanNiao/Inbox` 后，会把 File 直写的文件改经 MediaStore 重新发布，并回读校验哈希。Download 里直写文件权限是 660，安装器读不到就会报 `packageInfo is null`。收到 `.apk` 后拷到应用缓存，哈希一致才用 FileProvider 打开系统安装界面。
 
 Linux CLI 提供 `send`、`inbox`、`clip`。
 

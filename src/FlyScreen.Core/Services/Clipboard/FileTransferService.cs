@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
@@ -1000,6 +1001,7 @@ public sealed class FileTransferService
             using var scope = BulkSendScope.Enter(sendClass);
             var info = new FileInfo(fullPath);
             var resume = _connections.PeerSupportsFileResume(peer);
+            var sha256 = info.Exists ? ComputeFileSha256Hex(fullPath) : null;
             var offer = MessageCodec.JsonBytes(new FileOfferPayload
             {
                 TransferId = transferId,
@@ -1017,7 +1019,8 @@ public sealed class FileTransferService
                 TransferKey = BuildTransferKey(fullPath, totalBytes, info.Exists ? info.LastWriteTimeUtc.Ticks : 0),
                 Resume = resume,
                 SourceSize = totalBytes,
-                SourceWriteUtc = info.Exists ? info.LastWriteTimeUtc.Ticks : 0
+                SourceWriteUtc = info.Exists ? info.LastWriteTimeUtc.Ticks : 0,
+                Sha256 = sha256
             });
             if (!await _connections.SendToAsync(peer, MessageType.FileOffer, offer).ConfigureAwait(false))
                 throw new IOException($"对端未连接: {peer}");
@@ -1135,6 +1138,73 @@ public sealed class FileTransferService
 
     private static string BuildTransferKey(string fullPath, long size, long writeUtc)
         => $"{fullPath}|{size}|{writeUtc}";
+
+    internal static string ComputeFileSha256Hex(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, 1024 * 128, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+    }
+
+    /// <summary>跳过已存在文件必须核对内容哈希。无哈希的旧发送端不能按“同尺寸”跳过。</summary>
+    /// <summary>按声明 offset 写入；超前块先缓存，等前面补齐再落盘，避免 Length 先撑满留下空洞。</summary>
+    private static bool TryWriteReceiveChunk(ReceiveState state, long offset, byte[] data)
+    {
+        if (data.Length == 0) return offset == state.ContiguousBytes;
+        if (offset < 0) return false;
+        if (state.TotalBytes >= 0 && offset + data.Length > state.TotalBytes)
+            return false;
+
+        if (offset + data.Length <= state.ContiguousBytes)
+            return true;
+
+        if (offset < state.ContiguousBytes)
+            return false;
+
+        if (offset > state.ContiguousBytes)
+        {
+            state.PendingChunks[offset] = data;
+            return true;
+        }
+
+        WriteReceiveBytes(state, data);
+        while (state.PendingChunks.Count > 0)
+        {
+            var next = state.PendingChunks.First();
+            if (next.Key > state.ContiguousBytes)
+                break;
+            state.PendingChunks.Remove(next.Key);
+            if (next.Key + next.Value.Length <= state.ContiguousBytes)
+                continue;
+            if (next.Key < state.ContiguousBytes)
+                return false;
+            WriteReceiveBytes(state, next.Value);
+        }
+
+        return true;
+    }
+
+    private static void WriteReceiveBytes(ReceiveState state, byte[] data)
+    {
+        state.Stream.Position = state.ContiguousBytes;
+        state.Stream.Write(data, 0, data.Length);
+        state.ContiguousBytes += data.Length;
+    }
+
+    private static bool DestMatchesOfferHash(string dest, string? expectedSha256)
+    {
+        if (string.IsNullOrWhiteSpace(expectedSha256) || !File.Exists(dest))
+            return false;
+        try
+        {
+            var actual = ComputeFileSha256Hex(dest);
+            return string.Equals(actual, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private TaskCompletionSource<(string? Abort, long ResumeOffset)> CreateAcceptWaiter(Guid transferId)
     {
@@ -1976,6 +2046,23 @@ public sealed class FileTransferService
         var offer = MessageCodec.DecodeJson<FileOfferPayload>(payload);
         if (offer == null || !_settings.TransferFile) return;
 
+        ReceiveState? existing;
+        lock (_gate) _receiving.TryGetValue(offer.TransferId, out existing);
+        if (existing != null)
+        {
+            try
+            {
+                var acceptDup = MessageCodec.JsonBytes(new FileControlPayload
+                {
+                    TransferId = offer.TransferId,
+                    ResumeOffset = existing.Stream.Length
+                });
+                await _connections.SendToAsync(peer, MessageType.FileAccept, acceptDup).ConfigureAwait(false);
+            }
+            catch { /* ignore */ }
+            return;
+        }
+
         string dest;
         var displayName = offer.FileName;
         try
@@ -2084,7 +2171,8 @@ public sealed class FileTransferService
             try
             {
                 if (File.Exists(dest) && offer.TotalBytes >= 0
-                    && new FileInfo(dest).Length == offer.TotalBytes)
+                    && new FileInfo(dest).Length == offer.TotalBytes
+                    && DestMatchesOfferHash(dest, offer.Sha256))
                 {
                     var skip = MessageCodec.JsonBytes(new FileControlPayload
                     {
@@ -2146,7 +2234,8 @@ public sealed class FileTransferService
         {
             _receiving[offer.TransferId] = new ReceiveState(
                 offer.TransferId, item, fs, offer.Sequence, offer.DirectToPath, dest, isFolderBatch,
-                partPath, sidecarPath, peer, offer.TotalBytes, offer.TransferKey ?? "", offer.SourceWriteUtc);
+                partPath, sidecarPath, peer, offer.TotalBytes, offer.TransferKey ?? "", offer.SourceWriteUtc,
+                offer.Sha256);
             if (resumeOffset > 0)
                 item.BytesTransferred = resumeOffset;
             if (!_batches.TryGetValue(offer.Sequence, out var batch))
@@ -2522,18 +2611,11 @@ public sealed class FileTransferService
 
         try
         {
-            if (offset == state.Stream.Length)
-            {
-                state.Stream.Write(data, 0, data.Length);
-            }
-            else
-            {
-                state.Stream.Position = offset;
-                state.Stream.Write(data, 0, data.Length);
-            }
+            if (!TryWriteReceiveChunk(state, offset, data))
+                throw new IOException($"分块无法落盘（offset {offset} / 已连续 {state.ContiguousBytes}）");
 
             state.LastChunkUtc = DateTime.UtcNow;
-            var transferred = state.Stream.Length;
+            var transferred = state.ContiguousBytes;
             if ((DateTime.UtcNow - state.LastUiUtc).TotalMilliseconds >= 80
                 || transferred >= state.TotalBytes)
             {
@@ -2645,10 +2727,29 @@ public sealed class FileTransferService
         {
             await state.Stream.FlushAsync().ConfigureAwait(false);
             FlushReceiveStreamToDisk(state.Stream);
-            var written = state.Stream.Length;
-            await state.Stream.DisposeAsync().ConfigureAwait(false);
+            var written = state.ContiguousBytes;
             if (state.TotalBytes >= 0 && written != state.TotalBytes)
+            {
+                // FileComplete 可能比末尾分块先到。先把状态放回，等迟到块写完再验收。
+                if (state.CompleteDeferrals < 50)
+                {
+                    state.CompleteDeferrals++;
+                    lock (_gate) _receiving[ctrl.TransferId] = state;
+                    var delayed = payload;
+                    _ = Task.Run(async () =>
+                    {
+                        try { await Task.Delay(200).ConfigureAwait(false); }
+                        catch { /* ignore */ }
+                        EnqueueFileComplete(delayed);
+                    });
+                    return;
+                }
+
+                await state.Stream.DisposeAsync().ConfigureAwait(false);
                 throw new IOException($"文件不完整（已落盘 {written} / {state.TotalBytes}）");
+            }
+
+            await state.Stream.DisposeAsync().ConfigureAwait(false);
 
             if (!string.Equals(state.PartPath, state.DestPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -2663,6 +2764,13 @@ public sealed class FileTransferService
                 var destLen = File.Exists(state.DestPath) ? new FileInfo(state.DestPath).Length : -1;
                 if (destLen != state.TotalBytes)
                     throw new IOException($"文件不完整（目标 {destLen} / {state.TotalBytes}）");
+            }
+
+            if (!string.IsNullOrWhiteSpace(state.ExpectedSha256)
+                && !DestMatchesOfferHash(state.DestPath, state.ExpectedSha256))
+            {
+                try { if (File.Exists(state.DestPath)) File.Delete(state.DestPath); } catch { /* ignore */ }
+                throw new IOException("文件校验失败（内容与源文件不一致）");
             }
 
             TryMakeReceivedFileReadable(state.DestPath);
@@ -3914,7 +4022,8 @@ public sealed class FileTransferService
         string peerName,
         long totalBytes,
         string transferKey,
-        long sourceWriteUtc)
+        long sourceWriteUtc,
+        string? expectedSha256)
     {
         public Guid TransferId { get; } = transferId;
         public TransferItem Item { get; } = item;
@@ -3929,6 +4038,10 @@ public sealed class FileTransferService
         public long TotalBytes { get; } = totalBytes;
         public string TransferKey { get; } = transferKey;
         public long SourceWriteUtc { get; } = sourceWriteUtc;
+        public string? ExpectedSha256 { get; } = expectedSha256;
+        public int CompleteDeferrals { get; set; }
+        public long ContiguousBytes { get; set; } = stream.Length;
+        public SortedDictionary<long, byte[]> PendingChunks { get; } = new();
         public DateTime LastUiUtc { get; set; } = DateTime.UtcNow;
         public DateTime LastChunkUtc { get; set; } = DateTime.UtcNow;
         public DateTime LastAckUtc { get; set; } = DateTime.MinValue;

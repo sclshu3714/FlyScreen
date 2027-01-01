@@ -168,10 +168,60 @@ public static class AndroidXuanniaoDownloads
         return false;
     }
 
+    /// <summary>把已落盘文件经 MediaStore 发布到下载目录，返回 content Uri；失败返回 null。</summary>
+    public static MediaUri? PublishExistingToMediaStore(string localPath, string subDir, string displayName, string mimeType)
+    {
+        if (string.IsNullOrEmpty(localPath) || !File.Exists(localPath))
+            return null;
+        if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+            return null;
+
+        var ctx = global::Android.App.Application.Context;
+        var resolver = ctx?.ContentResolver;
+        if (resolver == null) return null;
+
+        var relative = MediaRelative(subDir);
+        var downloads = MediaStore.Downloads.ExternalContentUri;
+        if (downloads == null) return null;
+
+        var uri = TryInsertMediaStoreStream(resolver, downloads, localPath, displayName, mimeType, relative);
+        if (uri != null)
+            AppLog.Info($"MediaStore 已写入 {relative}/{displayName}");
+        return uri;
+    }
+
+    /// <summary>查询 MediaStore 项的物理路径（部分机型可能为空）。</summary>
+    public static string? TryResolveMediaStorePath(MediaUri uri)
+    {
+        try
+        {
+            var resolver = global::Android.App.Application.Context?.ContentResolver;
+            if (resolver == null) return null;
+            using var cursor = resolver.Query(uri, ["_data"], null, null, null);
+            if (cursor == null || !cursor.MoveToFirst()) return null;
+            var idx = cursor.GetColumnIndex("_data");
+            if (idx < 0) return null;
+            var path = cursor.GetString(idx);
+            return string.IsNullOrWhiteSpace(path) ? null : path;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static string? PublishViaMediaStore(string localPath, string subDir, string displayName, string mimeType)
     {
         try
         {
+            var uri = PublishExistingToMediaStore(localPath, subDir, displayName, mimeType);
+            if (uri != null)
+                return $"{MediaRelative(subDir)}/{displayName}";
+
+            var len = new FileInfo(localPath).Length;
+            if (len <= 0 || len > 8L * 1024 * 1024)
+                return null;
+
             var bytes = File.ReadAllBytes(localPath);
             if (bytes.Length == 0) return null;
             if (!PublishBytesViaMediaStore(bytes, subDir, displayName, mimeType))
@@ -201,27 +251,56 @@ public static class AndroidXuanniaoDownloads
         // 先 Downloads（用户在「下载/XuanNiao」可见）；图片再试 Images 集合作兜底
         var downloads = MediaStore.Downloads.ExternalContentUri;
         if (downloads != null
-            && TryInsertMediaStore(resolver, downloads, bytes, displayName, mimeType, relative))
+            && TryInsertMediaStoreBytes(resolver, downloads, bytes, displayName, mimeType, relative))
             return true;
 
         if (isImage)
         {
             var images = MediaStore.Images.Media.ExternalContentUri;
             if (images != null
-                && TryInsertMediaStore(resolver, images, bytes, displayName, mimeType, relative))
+                && TryInsertMediaStoreBytes(resolver, images, bytes, displayName, mimeType, relative))
                 return true;
         }
 
         return false;
     }
 
-    private static bool TryInsertMediaStore(
+    private static bool TryInsertMediaStoreBytes(
         ContentResolver resolver,
         MediaUri collection,
         byte[] bytes,
         string displayName,
         string mimeType,
         string relativePath)
+    {
+        return TryInsertMediaStoreCore(resolver, collection, displayName, mimeType, relativePath, output =>
+        {
+            output.Write(bytes, 0, bytes.Length);
+        }) != null;
+    }
+
+    private static MediaUri? TryInsertMediaStoreStream(
+        ContentResolver resolver,
+        MediaUri collection,
+        string localPath,
+        string displayName,
+        string mimeType,
+        string relativePath)
+    {
+        return TryInsertMediaStoreCore(resolver, collection, displayName, mimeType, relativePath, output =>
+        {
+            using var input = File.OpenRead(localPath);
+            input.CopyTo(output);
+        });
+    }
+
+    private static MediaUri? TryInsertMediaStoreCore(
+        ContentResolver resolver,
+        MediaUri collection,
+        string displayName,
+        string mimeType,
+        string relativePath,
+        Action<System.IO.Stream> write)
     {
         MediaUri? uri = null;
         try
@@ -239,7 +318,7 @@ public static class AndroidXuanniaoDownloads
             if (uri == null)
             {
                 Log.Warn("FlyDl", $"MediaStore Insert null collection={collection} mime={mimeType}");
-                return false;
+                return null;
             }
 
             using (var output = resolver.OpenOutputStream(uri))
@@ -247,10 +326,10 @@ public static class AndroidXuanniaoDownloads
                 if (output == null)
                 {
                     try { resolver.Delete(uri, null, null); } catch { /* ignore */ }
-                    return false;
+                    return null;
                 }
 
-                output.Write(bytes, 0, bytes.Length);
+                write(output);
                 output.Flush();
             }
 
@@ -261,7 +340,7 @@ public static class AndroidXuanniaoDownloads
                 resolver.Update(uri, done, null, null);
             }
 
-            return true;
+            return uri;
         }
         catch (Exception ex)
         {
@@ -271,7 +350,7 @@ public static class AndroidXuanniaoDownloads
             {
                 try { resolver.Delete(uri, null, null); } catch { /* ignore */ }
             }
-            return false;
+            return null;
         }
     }
 }

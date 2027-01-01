@@ -1,6 +1,8 @@
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using FlyScreen.Setup.Models;
@@ -226,7 +228,7 @@ public sealed class PublishService
             if (TryDeleteDirectory(dir, retries: 4))
                 log($"已清理残留工作区: {dir}");
             else
-                log($"清理残留工作区失败: {dir}");
+                log($"警告: 残留工作区仍被占用，下次再清: {dir}");
         }
 
         // 空 setup-work 可保留；有残留子目录则留给下次再清
@@ -1528,10 +1530,10 @@ public sealed class PublishService
 
         foreach (var file in Directory.EnumerateFiles(dir, "FlyScreen*.dll"))
         {
-            AssemblyName[] refs;
+            List<(string Name, Version Version)> refs;
             try
             {
-                refs = Assembly.LoadFile(file).GetReferencedAssemblies();
+                refs = ReadFlyScreenReferences(file);
             }
             catch
             {
@@ -1540,9 +1542,7 @@ public sealed class PublishService
 
             foreach (var reference in refs)
             {
-                if (reference.Name == null
-                    || !reference.Name.StartsWith("FlyScreen.", StringComparison.OrdinalIgnoreCase)
-                    || reference.Version == null)
+                if (!reference.Name.StartsWith("FlyScreen.", StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (!versions.TryGetValue(reference.Name, out var actual))
                     throw new InvalidOperationException(
@@ -1554,5 +1554,27 @@ public sealed class PublishService
         }
 
         log("已核对 FlyScreen 程序集引用版本");
+    }
+
+    /// <summary>只读 PE 元数据，避免 Assembly.LoadFile 锁住 setup-work 里的 DLL 导致无法清理。</summary>
+    private static List<(string Name, Version Version)> ReadFlyScreenReferences(string file)
+    {
+        var list = new List<(string Name, Version Version)>();
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var pe = new PEReader(stream);
+        if (!pe.HasMetadata)
+            return list;
+
+        var md = pe.GetMetadataReader();
+        foreach (var handle in md.AssemblyReferences)
+        {
+            var reference = md.GetAssemblyReference(handle);
+            var name = md.GetString(reference.Name);
+            if (string.IsNullOrEmpty(name) || reference.Version == null)
+                continue;
+            list.Add((name, reference.Version));
+        }
+
+        return list;
     }
 }

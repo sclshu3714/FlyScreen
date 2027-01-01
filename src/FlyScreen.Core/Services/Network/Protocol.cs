@@ -752,6 +752,8 @@ public sealed class FileOfferPayload
     public bool Resume { get; set; }
     public long SourceSize { get; set; }
     public long SourceWriteUtc { get; set; }
+    /// <summary>源文件 SHA-256（小写 hex）。旧端忽略；有值时接收端按内容跳过/验收。</summary>
+    public string? Sha256 { get; set; }
 }
 
 public sealed class RemoteFoldersPayload
