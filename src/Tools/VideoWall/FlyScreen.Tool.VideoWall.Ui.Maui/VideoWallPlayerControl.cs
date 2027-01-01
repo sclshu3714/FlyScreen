@@ -1369,7 +1369,10 @@ public sealed class VideoWallPlayerControl : ContentView
             => it.MinWidth + it.View.Margin.Left + it.View.Margin.Right;
 
         var widths = _chromeOverflowItems.Select(Est).ToArray();
-        var total = widths.Sum() + gap * Math.Max(0, _chromeOverflowItems.Count - 1);
+        var widthSum = 0d;
+        foreach (var w in widths)
+            widthSum += w;
+        var total = widthSum + gap * Math.Max(0, _chromeOverflowItems.Count - 1);
 
         _chromeOverflowed.Clear();
         var needMore = total > budget + 0.5;

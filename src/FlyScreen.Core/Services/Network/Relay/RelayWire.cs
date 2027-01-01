@@ -54,6 +54,9 @@ public sealed class RelayWireMessage
     /// <summary>welcome 下发的 STUN 提示；有它才能确认本机的反射地址（老服务无此字段）。</summary>
     public RelayStunHint? Stun { get; set; }
 
+    /// <summary>welcome 下发的浏览器投影观看入口。旧服务无此字段。</summary>
+    public List<string>? ViewUrls { get; set; }
+
     /// <summary>本机物理/无线 LanEpoch；旧信令忽略。</summary>
     public List<string>? LanEpochIds { get; set; }
 

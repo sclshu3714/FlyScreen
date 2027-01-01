@@ -32,12 +32,10 @@ public sealed class ProjectionAudioBridge : IDisposable
     private readonly ScreenExtendService _session;
     private readonly IProjectionAudioEngine _engine;
     private readonly ProjectionAudioBridgeMode _mode;
-    private readonly ProjectionAvAligner _aligner = new();
-    private readonly object _flushGate = new();
+    private readonly object _playGate = new();
     private int _disposed;
     private int _playbackStarted;
     private int _captureStarted;
-    private int _flushScheduled;
 
     public ProjectionAudioBridge(ScreenExtendService session, IProjectionAudioEngine engine,
         ProjectionAudioBridgeMode mode = ProjectionAudioBridgeMode.Both)
@@ -48,7 +46,6 @@ public sealed class ProjectionAudioBridge : IDisposable
         _session.HostSessionReady += OnHostReady;
         _session.SinkSessionReady += OnSinkReady;
         _session.SessionEnded += OnSessionEnded;
-        _session.FrameReceived += OnFrame;
         _session.AudioReceived += OnAudio;
         _session.AudioSyncChanged += OnAudioSyncChanged;
     }
@@ -62,10 +59,8 @@ public sealed class ProjectionAudioBridge : IDisposable
         _session.HostSessionReady -= OnHostReady;
         _session.SinkSessionReady -= OnSinkReady;
         _session.SessionEnded -= OnSessionEnded;
-        _session.FrameReceived -= OnFrame;
         _session.AudioReceived -= OnAudio;
         _session.AudioSyncChanged -= OnAudioSyncChanged;
-        _aligner.Clear(null);
         StopBoth();
     }
 
@@ -98,7 +93,6 @@ public sealed class ProjectionAudioBridge : IDisposable
             {
                 try { _engine.StopPlayback(); } catch { /* ignore */ }
                 Interlocked.Exchange(ref _playbackStarted, 0);
-                _aligner.Clear(peer);
                 AppLog.Info("投影声音：已停止播放（中途关闭同步）");
             }
         }
@@ -157,79 +151,22 @@ public sealed class ProjectionAudioBridge : IDisposable
         }
     }
 
-    private void OnFrame(ReadOnlyMemory<byte> _, int __, int ___, long capturedUnixMs, string peer,
-        ScreenExtendVideoCodec ____)
-    {
-        if (!CanPlay || capturedUnixMs <= 0) return;
-        _aligner.NoteVideo(peer, capturedUnixMs);
-        FlushReady(peer);
-    }
-
     private void OnAudio(byte[] pcm, int sampleRate, int channels, string peer, long capturedUnixMs)
     {
         if (!CanPlay) return;
-        // 多 Tab：各路声音按自己的画面时间对齐；只把当前激活从机送进播放器。
+        // 声音按到达节奏直接进播放器，不跟画面时间戳互相卡住。
         if (!_session.TryGetSinkSession(peer, out var audio, out _) || !audio) return;
-        _aligner.Enqueue(peer, pcm, sampleRate, channels, capturedUnixMs, Environment.TickCount64);
-        FlushReady(peer);
-        if (_aligner.HasPending)
-            ScheduleFlush();
-    }
-
-    private void FlushReady(string peer)
-    {
-        // 画面回调和声音回调会并发 TakeReady；必须连同 Submit 一起串行，否则后包先入播放队列。
-        lock (_flushGate)
+        lock (_playGate)
         {
             if (!string.Equals(peer, _session.Peer, StringComparison.OrdinalIgnoreCase))
-            {
-                _ = _aligner.TakeReady(peer, Environment.TickCount64);
                 return;
-            }
-
-            foreach (var packet in _aligner.TakeReady(peer, Environment.TickCount64))
-            {
-                try { _engine.SubmitPlayback(packet.Pcm, packet.SampleRate, packet.Channels); }
-                catch { /* ignore */ }
-            }
+            try { _engine.SubmitPlayback(pcm, sampleRate, channels); }
+            catch { /* ignore */ }
         }
-    }
-
-    private void ScheduleFlush()
-    {
-        if (Interlocked.CompareExchange(ref _flushScheduled, 1, 0) != 0) return;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                while (Volatile.Read(ref _disposed) == 0 && _aligner.HasPending)
-                {
-                    await Task.Delay(20).ConfigureAwait(false);
-                    var peer = _session.Peer;
-                    lock (_flushGate)
-                    {
-                        foreach (var (readyPeer, packet) in _aligner.TakeReadyAll(Environment.TickCount64))
-                        {
-                            if (!string.Equals(readyPeer, peer, StringComparison.OrdinalIgnoreCase))
-                                continue;
-                            try { _engine.SubmitPlayback(packet.Pcm, packet.SampleRate, packet.Channels); }
-                            catch { /* ignore */ }
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _flushScheduled, 0);
-                if (Volatile.Read(ref _disposed) == 0 && _aligner.HasPending)
-                    ScheduleFlush();
-            }
-        });
     }
 
     private void OnSessionEnded(string? peer)
     {
-        _aligner.Clear(peer);
         if (peer == null)
         {
             StopBoth();

@@ -100,9 +100,8 @@ public sealed class ScreenExtendService : IDisposable
     private int _audioSeq;
     private int _audioSendLoop;
     private readonly Channel<(byte[] Pcm, int SampleRate, int Channels, long CapturedUnixMs)> _audioOut =
-        Channel.CreateBounded<(byte[] Pcm, int SampleRate, int Channels, long CapturedUnixMs)>(new BoundedChannelOptions(96)
+        Channel.CreateUnbounded<(byte[] Pcm, int SampleRate, int Channels, long CapturedUnixMs)>(new UnboundedChannelOptions
         {
-            FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
             SingleWriter = false
         });
@@ -1535,8 +1534,15 @@ public sealed class ScreenExtendService : IDisposable
                 ? (capturedUnixMs > 0 ? capturedUnixMs : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
                 : 0;
             var payload = ScreenExtendAudioCodec.Encode(sid, sampleRate, channels, seq, pcm, captured);
-            for (var i = 0; i < 20; i++)
+            while (true)
             {
+                lock (_gate)
+                {
+                    if (_hostPeer == null || !_hostAudioSync) return;
+                    if (!string.Equals(_hostPeer, peer, StringComparison.OrdinalIgnoreCase)) return;
+                    if (_hostSessionId != sid) return;
+                }
+
                 if (await _connections.SendToAsync(peer!, MessageType.ScreenExtendAudio, payload)
                         .ConfigureAwait(false))
                     return;

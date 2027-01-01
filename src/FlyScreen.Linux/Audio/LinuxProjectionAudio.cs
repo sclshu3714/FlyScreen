@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using FlyScreen.Services;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.Linux.Audio;
@@ -23,7 +24,8 @@ public sealed class LinuxProjectionAudio : IProjectionAudioEngine
     private int _playQueuedBytes;
     private const int PrefillMs = 120;
     private const int UnderrunWaitMs = 180;
-    private const int MaxQueueMs = 400;
+    private const int WarnQueueMs = 400;
+    private int _queueWarns;
     private string? _savedSink;
     private string? _moduleId;
     private Thread? _readThread;
@@ -144,9 +146,15 @@ public sealed class LinuxProjectionAudio : IProjectionAudioEngine
             _playRate = sampleRate;
             _playChannels = channels;
             EnsurePlayThread_NoLock();
-            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
-            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
-                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
+            var queuedMs = sampleRate > 0 && channels > 0
+                ? Volatile.Read(ref _playQueuedBytes) * 1000 / (sampleRate * channels * 2)
+                : 0;
+            if (queuedMs > WarnQueueMs && _queueWarns < 8)
+            {
+                _queueWarns++;
+                AppLog.Warn($"播放队列 {queuedMs}ms，继续收包不丢 PCM");
+            }
+
             _playQ.Enqueue(packet);
             Interlocked.Add(ref _playQueuedBytes, packet.Length);
         }

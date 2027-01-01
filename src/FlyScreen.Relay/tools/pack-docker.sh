@@ -23,8 +23,9 @@ LOAD_PATH=""
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RELAY_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-# 上下文为 src/：需同时包含 FlyScreen.Relay 与 Theme/FlyScreen.Ui.Theme
+# 上下文为 src/：需同时包含 Relay 引用工程、nuget-local 与版本 targets
 SRC_ROOT="$(cd "$RELAY_ROOT/.." && pwd)"
+REPO_ROOT="$(cd "$SRC_ROOT/.." && pwd)"
 cd "$SRC_ROOT"
 cd "$RELAY_ROOT"
 
@@ -102,12 +103,28 @@ fi
 DOCKERFILE="$RELAY_ROOT/Dockerfile"
 IGNOREFILE="$RELAY_ROOT/.dockerignore"
 echo "==> 工程目录: $RELAY_ROOT"
-echo "==> 构建上下文: $SRC_ROOT（含 Theme）"
+echo "==> 构建上下文: $SRC_ROOT（Relay + Core/WebGateway/ToolSdk/Assets + nuget-local）"
 echo "==> 镜像标签: ${REFS[*]}"
 
 [[ -f "$DOCKERFILE" ]] || { echo "未找到 Dockerfile" >&2; exit 1; }
-[[ -f "$SRC_ROOT/Theme/FlyScreen.Ui.Theme/FlyScreen.Ui.Theme.csproj" ]] || {
-  echo "未找到 Theme 工程（Docker 构建需要）: $SRC_ROOT/Theme/FlyScreen.Ui.Theme" >&2
+for proj in \
+  FlyScreen.Core/FlyScreen.Core.csproj \
+  FlyScreen.WebGateway/FlyScreen.WebGateway.csproj \
+  FlyScreen.ToolSdk/FlyScreen.ToolSdk.csproj \
+  FlyScreen.Assets/FlyScreen.Assets.csproj; do
+  [[ -f "$SRC_ROOT/$proj" ]] || { echo "未找到 Docker 构建依赖工程: $SRC_ROOT/$proj" >&2; exit 1; }
+done
+compgen -G "$SRC_ROOT/nuget-local/FlyScreen.Ui*.nupkg" >/dev/null || {
+  echo "未找到控件库 NuGet 包（Docker 构建需要）: $SRC_ROOT/nuget-local" >&2
+  exit 1
+}
+[[ -f "$SRC_ROOT/NuGet.docker.config" ]] || {
+  echo "未找到 NuGet.docker.config（Docker 构建需要）: $SRC_ROOT/NuGet.docker.config" >&2
+  exit 1
+}
+VERSION_TARGETS="$REPO_ROOT/build/FlyScreen.Version.targets"
+[[ -f "$VERSION_TARGETS" ]] || {
+  echo "未找到版本 targets（Docker 构建需要）: $VERSION_TARGETS" >&2
   exit 1
 }
 
@@ -129,6 +146,12 @@ fi
 for ref in "${REFS[@]}"; do
   BUILD_ARGS+=(-t "$ref")
 done
+ASM_VERSION="${RESOLVED_TAG#v}"
+ASM_VERSION="${ASM_VERSION#V}"
+if [[ "$ASM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+  BUILD_ARGS+=(--build-arg "RELAY_VERSION=$ASM_VERSION")
+  echo "==> RELAY_VERSION=$ASM_VERSION"
+fi
 BUILD_ARGS+=(-f "$DOCKERFILE")
 BUILD_ARGS+=("$SRC_ROOT")
 
@@ -145,6 +168,23 @@ if [[ -f "$IGNOREFILE" ]]; then
   echo "==> 已放置上下文 .dockerignore（排除 bin/obj 与其它工程）"
 fi
 
+# csproj Import ../../build/...；上下文为 src/ 时需把仓库 Version.targets 放到 src/build/
+STAGED_BUILD_DIR="$SRC_ROOT/build"
+STAGED_VERSION_TARGETS="$STAGED_BUILD_DIR/FlyScreen.Version.targets"
+CREATED_BUILD_DIR=0
+HAD_VERSION_TARGETS=0
+PREV_VERSION_TARGETS=""
+if [[ ! -d "$STAGED_BUILD_DIR" ]]; then
+  mkdir -p "$STAGED_BUILD_DIR"
+  CREATED_BUILD_DIR=1
+fi
+if [[ -f "$STAGED_VERSION_TARGETS" ]]; then
+  HAD_VERSION_TARGETS=1
+  PREV_VERSION_TARGETS="$(cat "$STAGED_VERSION_TARGETS")"
+fi
+cp -f "$VERSION_TARGETS" "$STAGED_VERSION_TARGETS"
+echo "==> 已放置上下文 build/FlyScreen.Version.targets"
+
 cleanup_ignore() {
   if [[ "$STAGED_IGNORE" -eq 1 ]]; then
     if [[ -n "$PREV_IGNORE" ]]; then
@@ -152,6 +192,13 @@ cleanup_ignore() {
     else
       rm -f "$CONTEXT_IGNORE"
     fi
+  fi
+  if [[ "$CREATED_BUILD_DIR" -eq 1 ]]; then
+    rm -rf "$STAGED_BUILD_DIR"
+  elif [[ "$HAD_VERSION_TARGETS" -eq 1 ]]; then
+    printf '%s' "$PREV_VERSION_TARGETS" > "$STAGED_VERSION_TARGETS"
+  else
+    rm -f "$STAGED_VERSION_TARGETS"
   fi
 }
 trap cleanup_ignore EXIT

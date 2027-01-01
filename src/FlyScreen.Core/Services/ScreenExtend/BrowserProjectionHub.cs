@@ -327,8 +327,6 @@ public sealed class BrowserProjectionHub
         private string? _text;
         private readonly Queue<string> _json = new();
         private TaskCompletionSource _pulse = NewPulse();
-        /// <summary>约 400ms、每包 20ms，对齐本机投影播放队列上限。</summary>
-        private const int MaxAudioPackets = 20;
 
         public Viewer(string id, string remote)
         {
@@ -349,8 +347,6 @@ public sealed class BrowserProjectionHub
                 if (IsAudioPacket(packet))
                 {
                     _audio.Enqueue(packet);
-                    while (_audio.Count > MaxAudioPackets)
-                        _audio.Dequeue();
                 }
                 else
                 {

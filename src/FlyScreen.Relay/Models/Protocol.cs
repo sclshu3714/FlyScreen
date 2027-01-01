@@ -47,6 +47,9 @@ public sealed class WireMessage
     // welcome：服务端能力（老客户端忽略）
     public List<string>? Capabilities { get; set; }
 
+    /// <summary>welcome：观众可打开 /view 的入口（局域网 / overlay / 公网）。老客户端忽略。</summary>
+    public List<string>? ViewUrls { get; set; }
+
     // ping / pong
     public long? Ts { get; set; }
 

@@ -1640,15 +1640,17 @@ public sealed class ConnectionManager : IAsyncDisposable
             {
                 if (RemoteAdvertisesAudio(link.RemoteInfo))
                 {
-                    if (link.AudioAlive)
+                    if (!link.AudioAlive)
                     {
-                        await link.SendAudioAsync(type, payload).ConfigureAwait(false);
-                        return true;
+                        var audioCt = _cts?.Token ?? CancellationToken.None;
+                        await EnsureOutboundAudioAsync(peerName, audioCt).ConfigureAwait(false);
                     }
 
-                    var audioCt = _cts?.Token ?? CancellationToken.None;
-                    _ = EnsureOutboundAudioAsync(peerName, audioCt);
-                    // 声音通道尚未接通时先走媒体通道。直接丢包会在播放端变成杂音和咔嗒。
+                    if (!link.AudioAlive)
+                        return false;
+
+                    await link.SendAudioAsync(type, payload).ConfigureAwait(false);
+                    return true;
                 }
 
                 if (link.MediaAlive)
@@ -1794,6 +1796,32 @@ public sealed class ConnectionManager : IAsyncDisposable
     private static bool RemoteAdvertisesAudio(PeerRemoteInfo info)
         => info.Caps.Length > 0
            && info.Caps.Contains(PeerCaps.AudioChannel, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 对端已宣告独立通道且该通道已接通时，丢掉走错轨的画面/声音。
+    /// 声音通道尚未接通时，仍收媒体通道上的声音，兼容尚未封死回退的旧发送端。
+    /// </summary>
+    private bool DropCrossTrackAv(PeerSession session, MessageType type)
+    {
+        var isAudio = AudioMessageTypes.IsAudio(type);
+        var isMedia = MediaMessageTypes.IsMedia(type);
+        if (!isAudio && !isMedia) return false;
+
+        TryGetLink(session.PeerName, out var link);
+        var info = link?.RemoteInfo ?? session.RemoteInfo;
+
+        if (isAudio)
+        {
+            if (session.IsAudioChannel) return false;
+            if (RemoteAdvertisesAudio(info) && link is { AudioAlive: true })
+                return true;
+            return false;
+        }
+
+        if (session.IsMediaChannel) return false;
+        if (session.IsAudioChannel) return true;
+        return RemoteAdvertisesMedia(info) && link is { MediaAlive: true };
+    }
 
     /// <summary>对端已宣告独立声音通道时，声音包可带采集时间戳。</summary>
     public bool PeerAdvertisesAudioChannel(string peerName)
@@ -3622,6 +3650,9 @@ public sealed class ConnectionManager : IAsyncDisposable
             if (!session.Authenticated || string.IsNullOrEmpty(session.PeerName))
                 return;
 
+            if (DropCrossTrackAv(session, msg.Type))
+                return;
+
             if (msg.Type == MessageType.PeerInfo)
             {
                 ApplyPeerInfoUpdate(session.PeerName, msg);
@@ -5410,39 +5441,54 @@ public sealed class ConnectionManager : IAsyncDisposable
             }
         }
 
+        /// <summary>
+        /// 声音写到所有已认证声音套接字。只写入站时，入站假活会把包吞掉；对端按序号丢掉重复包。
+        /// </summary>
         public async Task SendAudioAsync(MessageType type, byte[]? payload)
         {
             await _gate.WaitAsync().ConfigureAwait(false);
-            PeerSession? primary;
-            PeerSession? secondary;
+            PeerSession? outbound;
+            PeerSession? inbound;
             try
             {
-                var a = OutboundAudio is { IsAlive: true } ? OutboundAudio : null;
-                var b = InboundAudio is { IsAlive: true } ? InboundAudio : null;
-                if (a != null && b != null)
-                {
-                    if (a.LastRecvUtc >= b.LastRecvUtc) { primary = a; secondary = b; }
-                    else { primary = b; secondary = a; }
-                }
-                else
-                {
-                    primary = a ?? b;
-                    secondary = null;
-                }
+                outbound = OutboundAudio is { IsAlive: true, Authenticated: true } ? OutboundAudio : null;
+                inbound = InboundAudio is { IsAlive: true, Authenticated: true } ? InboundAudio : null;
             }
             finally { _gate.Release(); }
 
-            if (primary == null)
+            if (outbound == null && inbound == null)
                 throw new IOException("无可用投影声音通道");
 
-            try
+            var sent = false;
+            Exception? last = null;
+            if (outbound != null)
             {
-                await primary.SendAsync(type, payload).ConfigureAwait(false);
+                try
+                {
+                    await outbound.SendAsync(type, payload).ConfigureAwait(false);
+                    sent = true;
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                }
             }
-            catch (Exception) when (secondary != null)
+
+            if (inbound != null && !ReferenceEquals(outbound, inbound))
             {
-                await secondary.SendAsync(type, payload).ConfigureAwait(false);
+                try
+                {
+                    await inbound.SendAsync(type, payload).ConfigureAwait(false);
+                    sent = true;
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                }
             }
+
+            if (!sent)
+                throw last ?? new IOException("无可用投影声音通道");
         }
 
         public void SendLatest(MessageType type, byte[]? payload)

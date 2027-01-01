@@ -19,6 +19,13 @@ html,body{margin:0;height:100%;background:#111;color:#eee;font-family:Segoe UI,s
 #go{width:100%;padding:10px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:15px}
 #err{color:#f87171;min-height:1.2em;font-size:13px}
 #stage{display:none;position:relative;height:100%;background:#000;overflow:hidden}
+#viewport{position:absolute;inset:0;overflow:hidden;background:#000}
+#viewport.zoomed{overflow:scroll;scrollbar-width:auto;scrollbar-color:#9ca3af #1a1a1a}
+#viewport::-webkit-scrollbar{width:14px;height:14px}
+#viewport::-webkit-scrollbar-thumb{background:#9ca3af;border-radius:7px;border:3px solid #1a1a1a}
+#viewport::-webkit-scrollbar-track{background:#1a1a1a}
+#viewport::-webkit-scrollbar-corner{background:#1a1a1a}
+#sizer{position:relative;min-width:100%;min-height:100%}
 #view{position:absolute;left:50%;top:50%;transform-origin:center center;display:block;touch-action:none;background:#000}
 #ime{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 #dock{position:absolute;z-index:20;display:flex;align-items:center;gap:4px;padding:4px 6px;background:rgba(26,26,30,.92);border:1px solid rgba(255,255,255,.18);border-radius:10px;user-select:none;touch-action:none}
@@ -69,7 +76,11 @@ html,body{margin:0;height:100%;background:#111;color:#eee;font-family:Segoe UI,s
   <div id="err"></div>
 </div>
 <div id="stage">
-  <canvas id="view"></canvas>
+  <div id="viewport">
+    <div id="sizer">
+      <canvas id="view"></canvas>
+    </div>
+  </div>
   <input id="ime" autocomplete="off"/>
   <div id="hint">连接中…</div>
   <div id="dock">
@@ -121,6 +132,8 @@ const gate = document.getElementById('gate');
 const stage = document.getElementById('stage');
 const err = document.getElementById('err');
 const canvas = document.getElementById('view');
+const viewport = document.getElementById('viewport');
+const sizer = document.getElementById('sizer');
 const hint = document.getElementById('hint');
 const dock = document.getElementById('dock');
 const ime = document.getElementById('ime');
@@ -138,7 +151,8 @@ let needKey = true;
 let audioCtx = null;
 let audioNext = 0;
 let lastNx = 0, lastNy = 0;
-let viewScale = 1, panX = 0, panY = 0;
+let viewScale = 1;
+let panDrag = null;
 let fitW = 0, fitH = 0;
 let frameW = 0, frameH = 0, codecName = '';
 let hostState = {};
@@ -423,7 +437,6 @@ function playPcm(buf, rate, ch){
   }
   const now = ctx.currentTime;
   if (audioNext < now + 0.02) audioNext = now + 0.06;
-  if (audioNext - now > 0.4) return;
   const src = ctx.createBufferSource();
   src.buffer = audio;
   src.connect(ctx.destination);
@@ -432,46 +445,58 @@ function playPcm(buf, rate, ch){
 }
 
 function layoutCanvas(){
-  const sw = stage.clientWidth || 1, sh = stage.clientHeight || 1;
+  const sw = viewport.clientWidth || stage.clientWidth || 1;
+  const sh = viewport.clientHeight || stage.clientHeight || 1;
   const cw = canvas.width || 1, ch = canvas.height || 1;
   const fit = Math.min(sw / cw, sh / ch);
   fitW = cw * fit; fitH = ch * fit;
   canvas.style.width = fitW + 'px';
   canvas.style.height = fitH + 'px';
-  clampPan();
-  applyTransform();
+  applyView();
 }
 
-function clampPan(){
-  if (viewScale <= 1.001){ panX = 0; panY = 0; viewScale = 1; return; }
-  const sw = stage.clientWidth, sh = stage.clientHeight;
-  const maxX = Math.max(0, (fitW * viewScale - sw) / 2 + 24);
-  const maxY = Math.max(0, (fitH * viewScale - sh) / 2 + 24);
-  panX = Math.min(maxX, Math.max(-maxX, panX));
-  panY = Math.min(maxY, Math.max(-maxY, panY));
-}
-
-function applyTransform(){
-  canvas.style.transform = 'translate(-50%,-50%) translate(' + panX + 'px,' + panY + 'px) scale(' + viewScale + ')';
+function applyView(){
+  const zoomed = viewScale > 1.001;
+  viewport.classList.toggle('zoomed', zoomed);
+  const sw = viewport.clientWidth || 1, sh = viewport.clientHeight || 1;
+  sizer.style.width = Math.max(sw, fitW * viewScale) + 'px';
+  sizer.style.height = Math.max(sh, fitH * viewScale) + 'px';
+  canvas.style.transform = 'translate(-50%,-50%) scale(' + viewScale + ')';
   document.getElementById('zoomPct').textContent = Math.round(viewScale * 100) + '%';
+  if (!zoomed){ viewport.scrollLeft = 0; viewport.scrollTop = 0; }
+}
+
+function canvasAnchor(cx, cy){
+  const r = canvas.getBoundingClientRect();
+  return {
+    nx: (cx - r.left) / Math.max(1, r.width),
+    ny: (cy - r.top) / Math.max(1, r.height)
+  };
+}
+
+function keepAnchor(nx, ny, cx, cy){
+  const r = canvas.getBoundingClientRect();
+  viewport.scrollLeft += r.left + nx * r.width - cx;
+  viewport.scrollTop += r.top + ny * r.height - cy;
 }
 
 function setScale(next, cx, cy){
-  const old = viewScale;
+  const rect = viewport.getBoundingClientRect();
+  const ax = cx != null ? cx : rect.left + rect.width / 2;
+  const ay = cy != null ? cy : rect.top + rect.height / 2;
+  const anchor = canvasAnchor(ax, ay);
   viewScale = Math.min(5, Math.max(1, next));
-  if (cx != null && cy != null && old > 0){
-    const rect = stage.getBoundingClientRect();
-    const ox = cx - rect.left - rect.width / 2;
-    const oy = cy - rect.top - rect.height / 2;
-    panX = ox - (ox - panX) * (viewScale / old);
-    panY = oy - (oy - panY) * (viewScale / old);
-  }
-  clampPan();
-  applyTransform();
+  applyView();
+  if (viewScale > 1.001) keepAnchor(anchor.nx, anchor.ny, ax, ay);
 }
 
 function resetZoom(){
-  viewScale = 1; panX = 0; panY = 0; applyTransform();
+  viewScale = 1;
+  applyView();
+}
+
+function onScrollbar(ev){
+  return ev.target === viewport && (ev.offsetX >= viewport.clientWidth || ev.offsetY >= viewport.clientHeight);
 }
 
 function contentPos(ev){
@@ -492,8 +517,8 @@ function sendSettings(payload){
 }
 
 function refreshHint(){
-  if (!remote) hint.textContent = viewScale > 1 ? '仅观看 · 双指缩放/平移' : '仅观看 · 可缩放';
-  else hint.textContent = '单指远程控制 · 双指缩放/平移';
+  if (!remote) hint.textContent = viewScale > 1 ? '仅观看 · 滚动条或拖动查看放大区域' : '仅观看 · 可缩放';
+  else hint.textContent = viewScale > 1 ? '远程控制 · 用滚动条查看放大区域' : '单指远程控制 · 双指缩放/平移';
 }
 
 function qualityOf(ms){
@@ -680,17 +705,18 @@ function overlayHit(ev){
   return t.closest && (t.closest('#dock') || t.closest('#sigPanel') || t.closest('#smartPanel') || t.closest('#smartSub') || t.closest('#resetZoom'));
 }
 
-stage.addEventListener('pointerdown', ev => {
-  if (overlayHit(ev)) return;
-  stage.setPointerCapture(ev.pointerId);
+viewport.addEventListener('pointerdown', ev => {
+  if (overlayHit(ev) || onScrollbar(ev)) return;
+  viewport.setPointerCapture(ev.pointerId);
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (pointers.size === 2){
     if (controlling){
       sendInput({ kind:1, nx:lastNx, ny:lastNy, button:0, down:false });
       controlling = false;
     }
+    panDrag = null;
     const pts = [...pointers.values()];
-    pinch = { dist: Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y), scale: viewScale, cx:(pts[0].x+pts[1].x)/2, cy:(pts[0].y+pts[1].y)/2, panX, panY };
+    pinch = { dist: Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y), scale: viewScale, cx:(pts[0].x+pts[1].x)/2, cy:(pts[0].y+pts[1].y)/2 };
     return;
   }
   if (pointers.size === 1){
@@ -698,12 +724,14 @@ stage.addEventListener('pointerdown', ev => {
     if (remote && p.inside){
       controlling = true;
       sendInput({ kind:1, nx:p.nx, ny:p.ny, button: ev.pointerType === 'mouse' ? ev.button : 0, down:true });
+    } else if (!remote && viewScale > 1.001){
+      panDrag = { x: ev.clientX, y: ev.clientY, sl: viewport.scrollLeft, st: viewport.scrollTop };
     }
     canvas.focus();
     if (ev.pointerType !== 'mouse') ime.focus();
   }
 });
-stage.addEventListener('pointermove', ev => {
+viewport.addEventListener('pointermove', ev => {
   if (!pointers.has(ev.pointerId)) return;
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (pointers.size >= 2 && pinch){
@@ -711,9 +739,14 @@ stage.addEventListener('pointermove', ev => {
     const dist = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y);
     const cx = (pts[0].x+pts[1].x)/2, cy = (pts[0].y+pts[1].y)/2;
     if (pinch.dist > 0) setScale(pinch.scale * (dist / pinch.dist), pinch.cx, pinch.cy);
-    panX += cx - pinch.cx; panY += cy - pinch.cy;
+    viewport.scrollLeft -= cx - pinch.cx;
+    viewport.scrollTop -= cy - pinch.cy;
     pinch.cx = cx; pinch.cy = cy;
-    clampPan(); applyTransform();
+    return;
+  }
+  if (panDrag && pointers.size <= 1){
+    viewport.scrollLeft = panDrag.sl - (ev.clientX - panDrag.x);
+    viewport.scrollTop = panDrag.st - (ev.clientY - panDrag.y);
     return;
   }
   if (pointers.size <= 1){
@@ -725,24 +758,32 @@ function endPointer(ev){
   if (!pointers.has(ev.pointerId)) return;
   pointers.delete(ev.pointerId);
   if (pointers.size < 2) pinch = null;
+  if (pointers.size === 0) panDrag = null;
   if (controlling && pointers.size === 0){
     const p = contentPos(ev);
     sendInput({ kind:1, nx:p.nx, ny:p.ny, button: ev.pointerType === 'mouse' ? ev.button : 0, down:false });
     controlling = false;
   }
 }
-stage.addEventListener('pointerup', endPointer);
-stage.addEventListener('pointercancel', endPointer);
-stage.addEventListener('wheel', ev => {
+viewport.addEventListener('pointerup', endPointer);
+viewport.addEventListener('pointercancel', endPointer);
+viewport.addEventListener('wheel', ev => {
   if (overlayHit(ev)) return;
-  ev.preventDefault();
   if (ev.ctrlKey || ev.metaKey){
+    ev.preventDefault();
     setScale(viewScale * (ev.deltaY > 0 ? 0.9 : 1.1), ev.clientX, ev.clientY);
     return;
   }
+  if (viewScale > 1.001 && !remote){
+    ev.preventDefault();
+    viewport.scrollLeft += ev.deltaX;
+    viewport.scrollTop += ev.deltaY;
+    return;
+  }
+  ev.preventDefault();
   sendInput({ kind:2, nx:lastNx, ny:lastNy, delta: ev.deltaY > 0 ? -120 : 120, horizontal: Math.abs(ev.deltaX) > Math.abs(ev.deltaY) });
 }, {passive:false});
-stage.addEventListener('contextmenu', ev => ev.preventDefault());
+viewport.addEventListener('contextmenu', ev => ev.preventDefault());
 canvas.tabIndex = 0;
 function onKey(ev, down){
   if (overlayHit(ev) || document.activeElement === ime && ev.key.length !== 1 && ev.key !== 'Backspace' && ev.key !== 'Enter') {

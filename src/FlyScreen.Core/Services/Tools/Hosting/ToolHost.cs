@@ -1,5 +1,7 @@
+using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using FlyScreen.Helpers.Localization;
 using FlyScreen.ToolSdk;
@@ -19,6 +21,23 @@ public sealed class ToolHost
 
     /// <summary>当前运行时是否支持可回收 ALC（移动端 Mono 为 false）。</summary>
     public static bool SupportsCollectibleLoadContext => ToolLoadContext.SupportsCollectible;
+
+    /// <summary>
+    /// Release 移动端会裁掉宿主未引用的 BCL 成员。插件在独立 ALC 里仍可能调用这些 API，
+    /// 宿主启动时保住一份引用，避免 MissingMethodException。
+    /// </summary>
+    public static void PreservePluginRuntimeApis()
+    {
+        _ = JavaScriptEncoder.Default;
+        _ = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+        _ = new[] { 1d }.Sum();
+        _ = new[] { 1 }.Sum();
+        _ = new[] { 1L }.Sum();
+        _ = new[] { 1f }.Sum();
+        _ = new[] { 1 }.Sum(x => x);
+        _ = new[] { 1d }.Sum(x => x);
+        _ = new[] { 1L }.Sum(x => (long)x);
+    }
 
     public IToolHostServices? Services
     {

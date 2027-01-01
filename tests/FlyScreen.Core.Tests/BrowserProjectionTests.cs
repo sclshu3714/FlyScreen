@@ -62,12 +62,62 @@ public class BrowserProjectionTests
         Assert.Equal(
             "https://abc-def.trycloudflare.com/",
             BrowserProjectionWan.TryParseQuickTunnelUrl("INF |  https://ABC-DEF.trycloudflare.com"));
+        Assert.Null(BrowserProjectionWan.TryParseFallbackTunnelUrl("https://admin.localhost.run/"));
+        Assert.Equal(
+            "https://b44b0bffd28992.app.lhr.life/",
+            BrowserProjectionWan.TryParseFallbackTunnelUrl(
+                "b44b0bffd28992.app.lhr.life tunneled with tls termination, https://b44b0bffd28992.app.lhr.life"));
+        Assert.Equal(
+            "https://abcd1234.lhr.life/",
+            BrowserProjectionWan.TryParseFallbackTunnelUrl("https://ABCD1234.lhr.life"));
         BrowserProjectionWan.PublicUrl = "https://abc-def.trycloudflare.com/";
         var items = BrowserProjectionUrls.ListItems(new FlyScreen.Models.AppSettings());
-        Assert.Contains(items, i => i.Group == "外网" && i.Url == BrowserProjectionWan.PublicUrl);
-        BrowserProjectionWan.PublicUrl = null;
+        Assert.Contains(items, i => i.Group == "外网" && i.Url == BrowserProjectionWan.PublicUrl && i.CanCopy);
+        BrowserProjectionWan.Reset();
         items = BrowserProjectionUrls.ListItems(new FlyScreen.Models.AppSettings());
         Assert.DoesNotContain(items, i => i.Group == "外网");
+        var wanOn = new FlyScreen.Models.AppSettings { BrowserProjectionCloudflareWan = true };
+        items = BrowserProjectionUrls.ListItems(wanOn);
+        Assert.Contains(items, i => i.Group == "外网" && i.Url == "正在建立外网地址…" && !i.CanCopy);
+        BrowserProjectionWan.PublicUrl = "https://b44b0bffd28992.app.lhr.life/";
+        items = BrowserProjectionUrls.ListItems(wanOn);
+        Assert.Contains(items, i => i.Group == "外网" && i.Url == "https://b44b0bffd28992.app.lhr.life/" && i.CanCopy);
+        BrowserProjectionWan.MarkFailed("429");
+        items = BrowserProjectionUrls.ListItems(wanOn);
+        Assert.Contains(items, i => i.Group == "外网" && i.Url == "外网未建立，局域网仍可用" && !i.CanCopy);
+        BrowserProjectionWan.Reset();
+        BrowserProjectionRelayViews.Reset();
+    }
+
+    [Fact]
+    public void Signaling_view_urls_include_advertised_lan_and_overlay_endpoint()
+    {
+        BrowserProjectionRelayViews.Reset();
+        var settings = new FlyScreen.Models.AppSettings
+        {
+            ConnectionEndpoints =
+            [
+                new FlyScreen.Models.ConnectionEndpoint
+                {
+                    Kind = FlyScreen.Models.ConnectionEndpoint.KindRelay,
+                    Address = "172.16.2.84:8443"
+                }
+            ]
+        };
+        var deviceId = settings.EnsureRelayDeviceId();
+        var overlayOnly = BrowserProjectionUrls.ListSignalingView(settings, deviceId);
+        Assert.Contains("http://172.16.2.84:8443/view?device=" + deviceId, overlayOnly);
+
+        BrowserProjectionRelayViews.Remember(
+        [
+            "http://192.168.31.10:8443",
+            "http://172.16.2.84:8443"
+        ]);
+        var mixed = BrowserProjectionUrls.ListSignalingView(settings, deviceId);
+        Assert.Contains("http://192.168.31.10:8443/view?device=" + deviceId, mixed);
+        Assert.Contains("http://172.16.2.84:8443/view?device=" + deviceId, mixed);
+        Assert.Equal(2, mixed.Count);
+        BrowserProjectionRelayViews.Reset();
     }
 
     [Fact]

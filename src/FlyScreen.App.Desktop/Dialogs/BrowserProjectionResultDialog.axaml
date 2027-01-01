@@ -38,7 +38,7 @@
                   </StackPanel>
                   <ui:Button Grid.Column="1" Classes="dlgNormal" Content="复制"
                              Margin="12,0,0,0" VerticalAlignment="Center"
-                             Tag="{Binding Url}" Click="Copy_Click"/>
+                             Tag="{Binding Url}" IsEnabled="{Binding CanCopy}" Click="Copy_Click"/>
                 </Grid>
               </Border>
             </DataTemplate>

@@ -9,6 +9,11 @@ namespace FlyScreen.Services.ScreenExtend;
 /// <summary>浏览器投影入口地址。只列 IPv4，不把安全密码写进 URL。</summary>
 public static class BrowserProjectionUrls
 {
+    /// <summary>外网地址或信令公布入口变化时通知复制列表刷新。</summary>
+    public static event Action? Changed;
+
+    public static void NotifyChanged() => Changed?.Invoke();
+
     public static IReadOnlyList<string> ListLanHttp(int port = BrowserProjectionHub.DefaultPort)
     {
         var list = new List<string> { $"http://127.0.0.1:{port}/" };
@@ -42,6 +47,14 @@ public static class BrowserProjectionUrls
     {
         var list = new List<string>();
         if (settings.ConnectionEndpoints == null) return list;
+        foreach (var origin in BrowserProjectionRelayViews.Snapshot())
+        {
+            var view = BrowserProjectionRelayViews.ToViewUrl(origin, deviceId);
+            if (view == null) continue;
+            if (!list.Contains(view, StringComparer.OrdinalIgnoreCase))
+                list.Add(view);
+        }
+
         foreach (var ep in settings.ConnectionEndpoints)
         {
             if (ep == null || ep.Kind != ConnectionEndpoint.KindRelay) continue;
@@ -86,7 +99,7 @@ public static class BrowserProjectionUrls
 
     public const string StartedHint = "浏览器投影已开启。打开后须输入安全密码。";
 
-    /// <summary>结果列表：局域网地址在前，信令地址在后。</summary>
+    /// <summary>结果列表：局域网地址在前，信令地址在后。勾选外网时即使地址尚未就绪也占一行。</summary>
     public static IReadOnlyList<BrowserProjectionUrlItem> ListItems(AppSettings settings, int port = 0)
     {
         if (port <= 0)
@@ -99,9 +112,17 @@ public static class BrowserProjectionUrls
             list.Add(new BrowserProjectionUrlItem("信令", url));
         if (!string.IsNullOrWhiteSpace(BrowserProjectionWan.PublicUrl))
             list.Add(new BrowserProjectionUrlItem("外网", BrowserProjectionWan.PublicUrl!));
+        else if (settings.BrowserProjectionCloudflareWan)
+        {
+            if (!string.IsNullOrWhiteSpace(BrowserProjectionWan.LastError))
+                list.Add(new BrowserProjectionUrlItem("外网", "外网未建立，局域网仍可用", CanCopy: false));
+            else
+                list.Add(new BrowserProjectionUrlItem("外网", "正在建立外网地址…", CanCopy: false));
+        }
+
         return list;
     }
 }
 
 /// <summary>浏览器投影结果里的一条可复制地址。</summary>
-public sealed record BrowserProjectionUrlItem(string Group, string Url);
+public sealed record BrowserProjectionUrlItem(string Group, string Url, bool CanCopy = true);

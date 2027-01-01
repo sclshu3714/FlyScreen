@@ -22,6 +22,7 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
     private readonly object _gate = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private int _textSendWaiters;
+    private int _audioBinaryWaiters;
     private int _mediaBinaryWaiters;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _readyWaits =
         new(StringComparer.OrdinalIgnoreCase);
@@ -630,24 +631,21 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         frame[0] = 0x01;
         session.TryWriteBytes(frame.AsSpan(1, 16));
         payload.Span.CopyTo(frame.AsSpan(17));
-        var media = payload.Length > 0
-                    && (MediaMessageTypes.IsMedia((MessageType)payload.Span[0])
-                        || AudioMessageTypes.IsAudio((MessageType)payload.Span[0]));
-        if (media)
+        var audio = payload.Length > 0 && AudioMessageTypes.IsAudio((MessageType)payload.Span[0]);
+        var video = payload.Length > 0 && MediaMessageTypes.IsMedia((MessageType)payload.Span[0]);
+        if (audio)
+            Interlocked.Increment(ref _audioBinaryWaiters);
+        else if (video)
             Interlocked.Increment(ref _mediaBinaryWaiters);
         try
         {
             while (true)
             {
-                while (Volatile.Read(ref _textSendWaiters) > 0
-                       || (!media && Volatile.Read(ref _mediaBinaryWaiters) > 0))
-                {
+                while (ShouldYieldRelaySend(audio, video))
                     await Task.Delay(1, ct).ConfigureAwait(false);
-                }
 
                 await _sendLock.WaitAsync(ct).ConfigureAwait(false);
-                if (Volatile.Read(ref _textSendWaiters) > 0
-                    || (!media && Volatile.Read(ref _mediaBinaryWaiters) > 0))
+                if (ShouldYieldRelaySend(audio, video))
                 {
                     _sendLock.Release();
                     continue;
@@ -667,9 +665,20 @@ public sealed class RelayNodeProxiedSession : IAsyncDisposable
         }
         finally
         {
-            if (media)
+            if (audio)
+                Interlocked.Decrement(ref _audioBinaryWaiters);
+            else if (video)
                 Interlocked.Decrement(ref _mediaBinaryWaiters);
         }
+    }
+
+    /// <summary>信令优先，其次声音，再画面，最后其余二进制。</summary>
+    private bool ShouldYieldRelaySend(bool audio, bool video)
+    {
+        if (Volatile.Read(ref _textSendWaiters) > 0) return true;
+        if (!audio && Volatile.Read(ref _audioBinaryWaiters) > 0) return true;
+        if (!audio && !video && Volatile.Read(ref _mediaBinaryWaiters) > 0) return true;
+        return false;
     }
 
     private async Task SendCloseAsync(string sessionId, CancellationToken ct)

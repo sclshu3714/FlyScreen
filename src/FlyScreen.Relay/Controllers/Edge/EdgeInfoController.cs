@@ -32,6 +32,7 @@ public sealed class EdgeInfoController(
             server = o.ServerName,
             version = typeof(EdgeInfoController).Assembly.GetName().Version?.ToString() ?? "1.0.0",
             edgeUrl = publicUrl,
+            viewUrls = EdgeViewUrlCollector.Collect(o, Request.Scheme, Request.Host),
             wsPath = "/ws",
             stunUdpPort = o.StunUdpPort,
             peerTcpPort = o.PeerTcpPort,

@@ -1,4 +1,5 @@
 using FlyScreen.AppMaui.Helpers;
+using FlyScreen.Models;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.AppMaui.Views.Dialogs;
@@ -7,6 +8,8 @@ namespace FlyScreen.AppMaui.Views.Dialogs;
 public sealed class BrowserProjectionResultPage : ContentPage
 {
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly AppSettings _settings;
+    private readonly VerticalStackLayout _items = new() { Spacing = 8 };
     private readonly MauiDialogShell _shell = new()
     {
         SizeMode = MauiDialogSize.Fixed,
@@ -15,16 +18,13 @@ public sealed class BrowserProjectionResultPage : ContentPage
         ShowClose = true
     };
 
-    public BrowserProjectionResultPage(IReadOnlyList<BrowserProjectionUrlItem> urls)
+    public BrowserProjectionResultPage(AppSettings settings)
     {
+        _settings = settings;
         Title = "投影";
         MauiThemeService.PrepareOverlayPage(this);
         _shell.Title = Title;
         _shell.CloseRequested += async (_, _) => await CloseAsync();
-
-        var items = new VerticalStackLayout { Spacing = 8 };
-        foreach (var item in urls)
-            items.Add(BuildRow(item));
 
         _shell.Body = new ScrollView
         {
@@ -36,11 +36,11 @@ public sealed class BrowserProjectionResultPage : ContentPage
                 {
                     new Label
                     {
-                        Text = "浏览器投影已开启。打开下列地址后须输入安全密码。点复制可单独拷贝一条。",
+                        Text = "浏览器投影已开启。打开下列地址后须输入安全密码。点复制可单独拷贝一条。外网地址就绪后会出现在列表里。",
                         FontSize = 13,
                         LineBreakMode = LineBreakMode.WordWrap
                     },
-                    items
+                    _items
                 }
             }
         };
@@ -50,14 +50,45 @@ public sealed class BrowserProjectionResultPage : ContentPage
             Children = { MakePrimary("确定", CloseAsync) }
         };
         Content = _shell;
+        Reload();
     }
 
     public Task WaitClosedAsync() => _closed.Task;
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        BrowserProjectionUrls.Changed -= OnWanChanged;
+        BrowserProjectionUrls.Changed += OnWanChanged;
+        Reload();
+    }
+
+    protected override void OnDisappearing()
+    {
+        BrowserProjectionUrls.Changed -= OnWanChanged;
+        base.OnDisappearing();
+    }
+
+    private void OnWanChanged()
+    {
+        if (MainThread.IsMainThread)
+            Reload();
+        else
+            MainThread.BeginInvokeOnMainThread(Reload);
+    }
+
+    private void Reload()
+    {
+        _items.Clear();
+        foreach (var item in BrowserProjectionUrls.ListItems(_settings))
+            _items.Add(BuildRow(item));
+    }
 
     private View BuildRow(BrowserProjectionUrlItem item)
     {
         var copy = MakeNormal("复制", async () =>
         {
+            if (!item.CanCopy) return;
             try
             {
                 await Clipboard.Default.SetTextAsync(item.Url);
@@ -67,7 +98,11 @@ public sealed class BrowserProjectionResultPage : ContentPage
                 /* ignore */
             }
         });
-        copy.Clicked += (_, _) => copy.Text = "已复制";
+        copy.IsEnabled = item.CanCopy;
+        copy.Clicked += (_, _) =>
+        {
+            if (item.CanCopy) copy.Text = "已复制";
+        };
 
         var text = new VerticalStackLayout
         {

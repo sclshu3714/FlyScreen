@@ -60,7 +60,8 @@ public sealed class EdgeWebSocketHandler
                     : null,
                 ConnectAdvice = new ConnectAdvice(),
                 // 拓扑上报 + 代发 WOL 能力（老客户端忽略）
-                Capabilities = [WireCapabilities.TopologyV1, WireCapabilities.WolV1]
+                Capabilities = [WireCapabilities.TopologyV1, WireCapabilities.WolV1],
+                ViewUrls = EdgeViewUrlCollector.Collect(opts, ctx.Request.Scheme, ctx.Request.Host)
             }).ConfigureAwait(false);
 
             var buffer = new byte[Math.Max(64 * 1024, opts.MaxRelayFrameBytes + 64)];

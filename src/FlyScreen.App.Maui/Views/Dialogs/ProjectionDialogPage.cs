@@ -336,7 +336,7 @@ public sealed class ProjectionDialogPage : ContentPage
         };
         _wanTitle = new Label
         {
-            Text = "外网访问（Cloudflare 临时地址）",
+            Text = "外网访问（临时 HTTPS 地址）",
             FontAttributes = FontAttributes.Bold,
             VerticalOptions = LayoutOptions.Center
         };
@@ -349,7 +349,7 @@ public sealed class ProjectionDialogPage : ContentPage
         };
         _wanHint = new Label
         {
-            Text = "默认关闭。开启后首次可能下载 cloudflared。打开外网地址后仍须输入安全密码。地址每次启动都会变化。",
+            Text = "默认关闭。开启后首次可能下载 cloudflared。Cloudflare 返回 429 时改走备用入口。打开外网地址后仍须输入安全密码。地址每次启动都会变化。",
             FontSize = 11,
             LineBreakMode = LineBreakMode.WordWrap,
             IsVisible = false
@@ -1421,7 +1421,7 @@ public sealed class ProjectionDialogPage : ContentPage
 #endif
             if (result.BrowserUrls is { Count: > 0 })
             {
-                var urlsPage = new BrowserProjectionResultPage(result.BrowserUrls);
+                var urlsPage = new BrowserProjectionResultPage(_host.Settings);
                 await Navigation.PushModalAsync(urlsPage);
                 await urlsPage.WaitClosedAsync();
             }

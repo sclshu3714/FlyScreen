@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using FlyScreen.Relay.Models;
 using FlyScreen.Relay.Options;
+using FlyScreen.Services.Network;
 using Microsoft.Extensions.Options;
 
 namespace FlyScreen.Relay.Services;
@@ -45,6 +46,8 @@ public sealed class DeviceConnection
 
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private int _textSendWaiters;
+    private int _audioBinaryWaiters;
+    private int _mediaBinaryWaiters;
 
     public async Task SendTextAsync(string json, CancellationToken ct = default)
     {
@@ -72,30 +75,56 @@ public sealed class DeviceConnection
 
     public async Task SendBinaryAsync(ReadOnlyMemory<byte> payload, CancellationToken ct = default)
     {
-        while (true)
+        var inner = payload.Length > 17 ? payload.Span[17] : (byte)0;
+        var audio = payload.Length > 17 && AudioMessageTypes.IsAudio((MessageType)inner);
+        var video = payload.Length > 17 && MediaMessageTypes.IsMedia((MessageType)inner);
+        if (audio)
+            Interlocked.Increment(ref _audioBinaryWaiters);
+        else if (video)
+            Interlocked.Increment(ref _mediaBinaryWaiters);
+        try
         {
-            while (Volatile.Read(ref _textSendWaiters) > 0)
-                await Task.Delay(1, ct).ConfigureAwait(false);
+            while (true)
+            {
+                while (ShouldYieldRelaySend(audio, video))
+                    await Task.Delay(1, ct).ConfigureAwait(false);
 
-            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
-            if (Volatile.Read(ref _textSendWaiters) > 0)
-            {
-                _sendLock.Release();
-                continue;
-            }
+                await _sendLock.WaitAsync(ct).ConfigureAwait(false);
+                if (ShouldYieldRelaySend(audio, video))
+                {
+                    _sendLock.Release();
+                    continue;
+                }
 
-            try
-            {
-                if (Socket.State != WebSocketState.Open) return;
-                await Socket.SendAsync(payload, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
-                BytesSent += payload.Length;
-                return;
-            }
-            finally
-            {
-                _sendLock.Release();
+                try
+                {
+                    if (Socket.State != WebSocketState.Open) return;
+                    await Socket.SendAsync(payload, WebSocketMessageType.Binary, true, ct).ConfigureAwait(false);
+                    BytesSent += payload.Length;
+                    return;
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
             }
         }
+        finally
+        {
+            if (audio)
+                Interlocked.Decrement(ref _audioBinaryWaiters);
+            else if (video)
+                Interlocked.Decrement(ref _mediaBinaryWaiters);
+        }
+    }
+
+    /// <summary>信令优先，其次声音，再画面，最后其余二进制。</summary>
+    private bool ShouldYieldRelaySend(bool audio, bool video)
+    {
+        if (Volatile.Read(ref _textSendWaiters) > 0) return true;
+        if (!audio && Volatile.Read(ref _audioBinaryWaiters) > 0) return true;
+        if (!audio && !video && Volatile.Read(ref _mediaBinaryWaiters) > 0) return true;
+        return false;
     }
 
     public DeviceDto ToDto() => new()

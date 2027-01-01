@@ -867,7 +867,7 @@ public partial class ProjectionDialog : Window
             if (StartProgress != null)
                 StartProgress.Text = "成功";
             if (result.BrowserUrls is { Count: > 0 })
-                BrowserProjectionResultDialog.Show(this, result.BrowserUrls);
+                BrowserProjectionResultDialog.Show(this, _host.Settings);
             else if (!string.IsNullOrWhiteSpace(result.Message))
                 MessageBox.Show(this, result.Message, "投影", MessageBoxButton.OK, MessageBoxImage.Information);
             DialogResult = true;

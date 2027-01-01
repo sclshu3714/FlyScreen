@@ -349,6 +349,15 @@ public partial class LogPageView : Grid
                && ReferenceEquals(_logItems[^1].Entry, items[^1]);
     }
 
+    internal bool LogItemsSameContent(IReadOnlyList<AppLogEntry> items)
+    {
+        if (_logItems.Count != items.Count) return false;
+        var current = new AppLogEntry[_logItems.Count];
+        for (var i = 0; i < _logItems.Count; i++)
+            current[i] = _logItems[i].Entry;
+        return AppLog.SamePage(current, items);
+    }
+
     internal void RefreshLogPageLive()
     {
         if (!IsLogLiveMode()) return;
@@ -361,12 +370,19 @@ public partial class LogPageView : Grid
 
         if (delta.Reset)
         {
-            uiChanged = !LogItemsSameTail(delta.Items);
+            // 水印掉出内存环时回读磁盘最新页，避免只剩当前进程尾巴、中间缺页
+            var page = AppLog.GetPage(
+                0, AppLog.DefaultPageSize, level, _logProgramId, _logProgramName, _logFrom, _logTo);
+            uiChanged = !LogItemsSameContent(page.Items);
             if (uiChanged)
-                ReplaceLogItems(delta.Items);
+            {
+                ReplaceLogItems(page.Items);
+                ApplyLogPageChrome(page);
+            }
+
             _logWatermark = _logItems.Count > 0 ? _logItems[^1].Entry : null;
             if (uiChanged)
-                _logKnownTotal = Math.Max(_logKnownTotal, _logItems.Count);
+                _logKnownTotal = page.TotalCount;
         }
         else if (delta.Items.Count > 0)
         {
@@ -406,12 +422,7 @@ public partial class LogPageView : Grid
         ApplyLogPageChrome(page);
         if (page.PageFromLatest == 0 && IsLogLiveMode())
         {
-            var delta = AppLog.DeltaSince(
-                null, level, _logProgramId, _logProgramName, AppLog.DefaultPageSize, _logFrom, _logTo);
-            if (delta.Items.Count > 0)
-                ReplaceLogItems(delta.Items);
-            else
-                ReplaceLogItems(page.Items);
+            ReplaceLogItems(page.Items);
             // 始终记下尾部水印；DeltaSince 用 SameEntry 兜底，避免每条日志 Reset 整表
             _logWatermark = _logItems.Count > 0 ? _logItems[^1].Entry : null;
             _logStickToBottom = true;

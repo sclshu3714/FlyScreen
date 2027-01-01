@@ -179,6 +179,9 @@ public sealed class VlcMediaBackend : IMediaBackend, IDisposable
             if (_libVlc is not null)
                 return _libVlc;
 
+            if (OperatingSystem.IsAndroid())
+                VlcNativeBootstrap.EnsureAndroidJniAttached();
+
             // Android：软帧出画；禁视频标题；略提高日志便于排查卡住
             _libVlc = OperatingSystem.IsAndroid()
                 ? new LibVLC(
@@ -260,6 +263,8 @@ public sealed class VlcMediaBackend : IMediaBackend, IDisposable
     {
         try
         {
+            if (OperatingSystem.IsAndroid())
+                VlcNativeBootstrap.EnsureAndroidJniAttached();
             return new LibVLC(
                 "--intf=dummy",
                 "--extraintf=",
@@ -290,6 +295,8 @@ public sealed class VlcMediaBackend : IMediaBackend, IDisposable
                 Message = "LibVLC 原生库不可用（缺少 libvlc/plugins）"
             };
         }
+        if (OperatingSystem.IsAndroid())
+            VlcNativeBootstrap.EnsureAndroidJniAttached();
         using var player = new MediaPlayer(libVlc);
         using var media = VlcMrlHelper.CreateMedia(libVlc, endpoint, new MediaPlayerOptions
         {

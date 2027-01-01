@@ -14,17 +14,64 @@ internal static partial class VlcNativeBootstrap
     private const string HostReadyDataKey = "FlyScreen.LibVLC.AndroidReady";
     private static bool _resolverInstalled;
 
+    /// <summary>
+    /// 工具加载走线程池；Android 上 <c>libvlc_new</c> 要求当前线程已附着 JVM，
+    /// 未附着时原生层会直接把进程打死，托管 catch 拦不住。
+    /// </summary>
+    internal static void EnsureAndroidJniAttached()
+    {
+        if (!OperatingSystem.IsAndroid()) return;
+        try
+        {
+            var env = Type.GetType("Java.Interop.JniEnvironment, Java.Interop")
+                      ?? Type.GetType("Java.Interop.JniEnvironment, Java.Interop.dll");
+            var threads = env?.GetNestedType("Threads", BindingFlags.Public | BindingFlags.NonPublic);
+            if (threads != null)
+            {
+                foreach (var m in threads.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                {
+                    if (!string.Equals(m.Name, "AttachCurrentThread", StringComparison.Ordinal))
+                        continue;
+                    var ps = m.GetParameters();
+                    if (ps.Length == 0)
+                    {
+                        m.Invoke(null, null);
+                        return;
+                    }
+
+                    if (ps.Length == 1 && ps[0].ParameterType == typeof(bool))
+                    {
+                        m.Invoke(null, [false]);
+                        return;
+                    }
+                }
+            }
+
+            var jniEnv = Type.GetType("Android.Runtime.JNIEnv, Mono.Android")
+                         ?? Type.GetType("Android.Runtime.JNIEnv, Mono.Android.dll");
+            var attach = jniEnv?.GetMethod("AttachCurrentThread", BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes);
+            attach?.Invoke(null, null);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"视频墙：JNI 附着失败：{ex.InnerException?.Message ?? ex.Message}");
+        }
+    }
+
     private static bool TryInitializeAndroid()
     {
         // 部署探针：若仍看到「强制标记已加载」说明设备在跑旧 .flytool
-        AppLog.Info("视频墙：Android 引导 v0.1.12（需宿主 Java Load + JNI_OnLoad）");
+        AppLog.Info("视频墙：Android 引导 v0.1.20（需宿主 Java Load + JNI_OnLoad）");
+        EnsureAndroidJniAttached();
+        AppLog.Flush();
 
         if (AppContext.GetData(HostReadyDataKey) is true
             || string.Equals(AppContext.GetData(HostReadyDataKey)?.ToString(), "True", StringComparison.OrdinalIgnoreCase))
         {
-            AppLog.Info("视频墙：宿主已声明 LibVLC Android 就绪，跳过工具侧装库");
+            AppLog.Info("视频墙：宿主已声明 LibVLC Android 就绪，沿用宿主探测结果");
             LastResolvedDirectory = TryGetAndroidNativeLibraryDir();
-            return ProbeLibVlc();
+            AppLog.Flush();
+            return true;
         }
 
         var dir = TryGetAndroidNativeLibraryDir();
@@ -62,6 +109,9 @@ internal static partial class VlcNativeBootstrap
     {
         try
         {
+            EnsureAndroidJniAttached();
+            AppLog.Info("视频墙：开始 LibVLC 探测实例");
+            AppLog.Flush();
             using var probe = new LibVLC("--quiet");
             AppLog.Info("视频墙：LibVLC 探测实例 OK");
             return true;

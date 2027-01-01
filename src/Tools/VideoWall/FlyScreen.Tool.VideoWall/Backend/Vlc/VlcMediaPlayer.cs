@@ -93,6 +93,8 @@ public sealed class VlcMediaPlayer : IMediaPlayer, IDisposable
         _activeEndpoint = endpoint;
         _options = options;
         _credentials = credentials;
+        if (OperatingSystem.IsAndroid())
+            VlcNativeBootstrap.EnsureAndroidJniAttached();
         _player = new MediaPlayer(libVlc);
 
         _player.Opening += (_, _) => SetState(TilePlayState.Connecting);

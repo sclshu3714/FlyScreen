@@ -78,6 +78,44 @@ internal static class AppLogFileStore
         }
     }
 
+    /// <summary>把队列与写缓冲刷到磁盘。崩溃前与原生探测前调用，避免末几条日志丢失。</summary>
+    public static void Flush()
+    {
+        for (var spin = 0; spin < 80; spin++)
+        {
+            // 只允许 Pump 出队写盘，避免与后台 Pump 并发写导致行序错乱
+            if (!_pending.IsEmpty
+                && Interlocked.CompareExchange(ref _pumpRunning, 1, 0) == 0)
+            {
+                Pump();
+                continue;
+            }
+
+            if (!_pending.IsEmpty || Volatile.Read(ref _pumpRunning) != 0)
+            {
+                Thread.Sleep(5);
+                continue;
+            }
+
+            try
+            {
+                lock (Gate)
+                    _writer?.Flush();
+            }
+            catch { /* ignore */ }
+
+            if (_pending.IsEmpty && Volatile.Read(ref _pumpRunning) == 0)
+                return;
+        }
+
+        try
+        {
+            lock (Gate)
+                _writer?.Flush();
+        }
+        catch { /* ignore */ }
+    }
+
     private static void WriteNoFlush(AppLogEntry entry)
     {
         lock (Gate)
@@ -169,12 +207,24 @@ internal static class AppLogFileStore
         var need = (pageFromLatest + 1) * pageSize;
         var ring = new LinkedList<AppLogEntry>();
         var total = 0;
+        var seen = memoryTail == null ? null : new HashSet<string>(StringComparer.Ordinal);
         DateOnly? fromDay = from.HasValue ? DateOnly.FromDateTime(from.Value) : null;
         DateOnly? toDay = to.HasValue ? DateOnly.FromDateTime(to.Value) : null;
 
-        void Push(AppLogEntry e)
+        void Push(AppLogEntry e, bool fromMemory)
         {
             if (!Matches(e, level, programId, programName, from, to)) return;
+            if (seen != null)
+            {
+                var key = EntryKey(e);
+                if (fromMemory)
+                {
+                    if (!seen.Add(key)) return;
+                }
+                else
+                    seen.Add(key);
+            }
+
             total++;
             ring.AddLast(e);
             while (ring.Count > need)
@@ -191,7 +241,7 @@ internal static class AppLogFileStore
                     if (toDay.HasValue && day > toDay.Value) continue;
                 }
                 foreach (var e in ReadFile(path))
-                    Push(e);
+                    Push(e, fromMemory: false);
             }
         }
         catch
@@ -202,7 +252,7 @@ internal static class AppLogFileStore
         if (memoryTail != null)
         {
             foreach (var e in memoryTail)
-                Push(e);
+                Push(e, fromMemory: true);
         }
 
         var all = ring.ToList();
@@ -422,6 +472,9 @@ internal static class AppLogFileStore
         var msg = (e.Message ?? "").Replace('\r', ' ').Replace('\n', ' ');
         return $"[{e.Time:yyyy-MM-dd HH:mm:ss.fff}] {lv} progId={pid} progName={pn} | {msg}";
     }
+
+    private static string EntryKey(AppLogEntry e)
+        => $"{e.Time:yyyy-MM-dd HH:mm:ss.fff}|{(int)e.Level}|{e.ProgramId}|{e.ProgramName}|{e.Message}";
 
     private static string SanitizeToken(string? s)
     {

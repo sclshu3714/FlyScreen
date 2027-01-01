@@ -1,0 +1,9 @@
+<linker>
+  <!-- 插件在运行时 ALC 加载，裁剪器看不到其引用。保住视频墙等工具会用到的 JSON 编码器与 LINQ。 -->
+  <assembly fullname="System.Text.Encodings.Web">
+    <type fullname="System.Text.Encodings.Web.JavaScriptEncoder" preserve="all" />
+  </assembly>
+  <assembly fullname="System.Linq">
+    <type fullname="System.Linq.Enumerable" preserve="all" />
+  </assembly>
+</linker>

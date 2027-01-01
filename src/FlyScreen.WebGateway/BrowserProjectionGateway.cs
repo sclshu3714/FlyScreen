@@ -73,6 +73,7 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
         _settings = settings;
         _status = status;
         _hosting = true;
+        await BrowserProjectionRelayViews.RefreshAsync(settings).ConfigureAwait(false);
         await EnsureListeningAsync().ConfigureAwait(false);
         service.BrowserHub.PackedMedia -= OnPackedMedia;
         service.BrowserHub.PackedMedia += OnPackedMedia;
@@ -102,7 +103,7 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
                 try { await _tunnel.StopAsync().ConfigureAwait(false); } catch { /* ignore */ }
             }
 
-            BrowserProjectionWan.PublicUrl = null;
+            BrowserProjectionWan.Reset();
         }
     }
 
@@ -117,6 +118,8 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
         {
             try { await _tunnel.StopAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
+
+        BrowserProjectionWan.Reset();
         if (_service != null)
         {
             _service.BrowserHub.PackedMedia -= OnPackedMedia;
@@ -189,6 +192,7 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
         await AnnounceAsync(true).ConfigureAwait(false);
         if (_settings != null)
         {
+            await BrowserProjectionRelayViews.RefreshAsync(_settings).ConfigureAwait(false);
             var deviceId = _settings.EnsureRelayDeviceId();
             var lan = BrowserProjectionUrls.ListLanHttp(port);
             var sig = BrowserProjectionUrls.ListSignalingView(_settings, deviceId);
@@ -205,6 +209,7 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
         IReadOnlyList<string> sig)
     {
         StopWanTunnel();
+        BrowserProjectionWan.Reset();
         var cts = new CancellationTokenSource();
         _wanCts = cts;
         _ = Task.Run(async () =>
@@ -221,7 +226,10 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
                 if (tok)
                     _status?.Invoke("浏览器投影：" + BrowserProjectionUrls.Describe(lan, sig, url) + "。打开后须输入安全密码。");
                 else
+                {
+                    BrowserProjectionWan.MarkFailed(terr);
                     _status?.Invoke("外网隧道未建立：" + (terr ?? "未知错误") + "。局域网观看仍可用。");
+                }
             }
             catch (OperationCanceledException)
             {
@@ -230,7 +238,10 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
             catch (Exception ex)
             {
                 if (_hosting)
+                {
+                    BrowserProjectionWan.MarkFailed(ex.Message);
                     _status?.Invoke("外网隧道未建立：" + ex.Message + "。局域网观看仍可用。");
+                }
             }
         }, cts.Token);
     }
@@ -1177,7 +1188,6 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
         private readonly Queue<string> _json = new();
         private bool _closed;
         private TaskCompletionSource _pulse = NewPulse();
-        private const int MaxAudioPackets = 20;
         public Guid Id { get; } = Guid.NewGuid();
 
         public void Offer(byte[]? packet)
@@ -1189,8 +1199,6 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
                 if (packet.Length > 4 && packet[4] == BrowserProjectionWire.KindAudio)
                 {
                     _audio.Enqueue(packet);
-                    while (_audio.Count > MaxAudioPackets)
-                        _audio.Dequeue();
                 }
                 else
                 {

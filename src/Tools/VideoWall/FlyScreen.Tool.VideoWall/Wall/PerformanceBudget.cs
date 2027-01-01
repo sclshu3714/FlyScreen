@@ -31,7 +31,12 @@ public static class PerformanceBudget
     }
 
     public static int TotalWeight(IEnumerable<MediaStats> activeStats)
-        => activeStats.Sum(s => EstimateWeight(s.Width, s.Height, s.Fps, null));
+    {
+        var total = 0;
+        foreach (var s in activeStats)
+            total += EstimateWeight(s.Width, s.Height, s.Fps, null);
+        return total;
+    }
 
     public static bool IsOverBudget(WallLayout layout, IEnumerable<MediaStats> activeStats)
     {

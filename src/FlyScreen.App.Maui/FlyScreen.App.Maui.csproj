@@ -253,6 +253,10 @@
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
   </ItemGroup>
 
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+    <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)TrimmerRoots.xml" />
+  </ItemGroup>
+
   <Import Project="..\..\build\FlyScreen.Version.targets" />
   <Import Project="..\..\build\FlyScreen.BundleFlyTools.targets" />
   <!-- Windows：TopologyGuard / VddOffline（zip 在 VddOffline\ 下）打进包 -->

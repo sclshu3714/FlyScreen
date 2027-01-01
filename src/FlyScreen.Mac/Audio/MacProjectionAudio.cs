@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using FlyScreen.Services;
 using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.Mac.Audio;
@@ -22,7 +23,8 @@ public sealed class MacProjectionAudio : IProjectionAudioEngine
     private int _playQueuedBytes;
     private const int PrefillMs = 120;
     private const int UnderrunWaitMs = 180;
-    private const int MaxQueueMs = 400;
+    private const int WarnQueueMs = 400;
+    private int _queueWarns;
 
     public bool TryStartCapture(Action<byte[], int, int> onPcm, out string? error)
     {
@@ -86,9 +88,15 @@ public sealed class MacProjectionAudio : IProjectionAudioEngine
             _rate = sampleRate;
             _channels = channels;
             EnsurePlayThread_NoLock();
-            var maxBytes = BytesForMs(sampleRate, channels, MaxQueueMs);
-            while (Volatile.Read(ref _playQueuedBytes) > maxBytes && _playQ.TryDequeue(out var drop))
-                Interlocked.Add(ref _playQueuedBytes, -drop.Length);
+            var queuedMs = sampleRate > 0 && channels > 0
+                ? Volatile.Read(ref _playQueuedBytes) * 1000 / (sampleRate * channels * 2)
+                : 0;
+            if (queuedMs > WarnQueueMs && _queueWarns < 8)
+            {
+                _queueWarns++;
+                AppLog.Warn($"播放队列 {queuedMs}ms，继续收包不丢 PCM");
+            }
+
             _playQ.Enqueue(packet);
             Interlocked.Add(ref _playQueuedBytes, packet.Length);
         }

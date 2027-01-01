@@ -50,6 +50,7 @@ public static class CrashGuard
                 AppLog.Error(ex, source);
             else
                 AppLog.Error(summary);
+            AppLog.Flush();
         }
         catch
         {

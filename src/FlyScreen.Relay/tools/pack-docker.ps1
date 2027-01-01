@@ -78,8 +78,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RelayRoot = Split-Path -Parent $PSScriptRoot
-# 上下文为 src/：需同时包含 FlyScreen.Relay 与 Theme/FlyScreen.Ui.Theme
+# 上下文为 src/：需同时包含 Relay 引用工程、nuget-local 与版本 targets
 $SrcRoot = Split-Path -Parent $RelayRoot
+$RepoRoot = Split-Path -Parent $SrcRoot
 Set-Location $SrcRoot
 $script:_sshTmpDir = $null
 
@@ -456,14 +457,34 @@ try {
   $dockerfile = Join-Path $RelayRoot "Dockerfile"
   $ignoreFile = Join-Path $RelayRoot ".dockerignore"
   Write-Host "==> 工程目录: $RelayRoot"
-  Write-Host "==> 构建上下文: $SrcRoot（含 Theme）"
+  Write-Host "==> 构建上下文: $SrcRoot（Relay + Core/WebGateway/ToolSdk/Assets + nuget-local）"
   Write-Host "==> 镜像标签: $($imageRefs -join ', ')"
 
   if (-not (Test-Path -LiteralPath $dockerfile)) {
     throw "未找到 Dockerfile: $dockerfile"
   }
-  if (-not (Test-Path -LiteralPath (Join-Path $SrcRoot "Theme\FlyScreen.Ui.Theme\FlyScreen.Ui.Theme.csproj"))) {
-    throw "未找到 Theme 工程（Docker 构建需要）: $SrcRoot\Theme\FlyScreen.Ui.Theme"
+  foreach ($proj in @(
+      "FlyScreen.Core\FlyScreen.Core.csproj",
+      "FlyScreen.WebGateway\FlyScreen.WebGateway.csproj",
+      "FlyScreen.ToolSdk\FlyScreen.ToolSdk.csproj",
+      "FlyScreen.Assets\FlyScreen.Assets.csproj"
+    )) {
+    $projPath = Join-Path $SrcRoot $proj
+    if (-not (Test-Path -LiteralPath $projPath)) {
+      throw "未找到 Docker 构建依赖工程: $projPath"
+    }
+  }
+  $nugetLocal = Join-Path $SrcRoot "nuget-local"
+  if (-not (Test-Path -LiteralPath $nugetLocal) -or
+      -not (Get-ChildItem -LiteralPath $nugetLocal -Filter "FlyScreen.Ui*.nupkg" -ErrorAction SilentlyContinue)) {
+    throw "未找到控件库 NuGet 包（Docker 构建需要）: $nugetLocal"
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $SrcRoot "NuGet.docker.config"))) {
+    throw "未找到 NuGet.docker.config（Docker 构建需要）: $SrcRoot\NuGet.docker.config"
+  }
+  $versionTargets = Join-Path $RepoRoot "build\FlyScreen.Version.targets"
+  if (-not (Test-Path -LiteralPath $versionTargets)) {
+    throw "未找到版本 targets（Docker 构建需要）: $versionTargets"
   }
 
   if ($Mirror) {
@@ -484,6 +505,14 @@ try {
   foreach ($ref in $imageRefs) {
     $buildArgs += @("-t", $ref)
   }
+  $asmVersion = $resolvedTag.Trim()
+  if ($asmVersion.StartsWith("v", [StringComparison]::OrdinalIgnoreCase)) {
+    $asmVersion = $asmVersion.Substring(1)
+  }
+  if ($asmVersion -match '^\d+\.\d+\.\d+') {
+    $buildArgs += @("--build-arg", "RELAY_VERSION=$asmVersion")
+    Write-Host "==> RELAY_VERSION=$asmVersion"
+  }
   $buildArgs += @("-f", $dockerfile)
   # Docker 只读「上下文根」的 .dockerignore；--ignorefile 在部分远端/旧引擎不可用。
   # 将 Relay 的忽略规则暂拷到 src/.dockerignore，避免把整个 src（含 Windows obj）打进上下文。
@@ -498,6 +527,20 @@ try {
     $stagedIgnore = $true
     Write-Host "==> 已放置上下文 .dockerignore（排除 bin/obj 与其它工程）"
   }
+  # csproj Import ../../build/...；上下文为 src/ 时需把仓库 Version.targets 放到 src/build/
+  $stagedBuildDir = Join-Path $SrcRoot "build"
+  $stagedVersionTargets = Join-Path $stagedBuildDir "FlyScreen.Version.targets"
+  $createdBuildDir = -not (Test-Path -LiteralPath $stagedBuildDir)
+  $prevVersionTargets = $null
+  $hadVersionTargets = Test-Path -LiteralPath $stagedVersionTargets
+  if ($hadVersionTargets) {
+    $prevVersionTargets = Get-Content -LiteralPath $stagedVersionTargets -Raw -ErrorAction SilentlyContinue
+  }
+  if ($createdBuildDir) {
+    New-Item -ItemType Directory -Path $stagedBuildDir | Out-Null
+  }
+  Copy-Item -LiteralPath $versionTargets -Destination $stagedVersionTargets -Force
+  Write-Host "==> 已放置上下文 build/FlyScreen.Version.targets"
   $buildArgs += $SrcRoot
 
   try {
@@ -511,6 +554,15 @@ try {
       else {
         Remove-Item -LiteralPath $contextIgnore -Force -ErrorAction SilentlyContinue
       }
+    }
+    if ($createdBuildDir) {
+      Remove-Item -LiteralPath $stagedBuildDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    elseif ($hadVersionTargets -and $null -ne $prevVersionTargets) {
+      Set-Content -LiteralPath $stagedVersionTargets -Value $prevVersionTargets -NoNewline -Encoding utf8
+    }
+    elseif (-not $hadVersionTargets) {
+      Remove-Item -LiteralPath $stagedVersionTargets -Force -ErrorAction SilentlyContinue
     }
   }
 

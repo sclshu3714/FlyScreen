@@ -479,7 +479,7 @@ public partial class ProjectionDialog : Window
             }
 
             if (ok && string.Equals(msg, BrowserProjectionUrls.StartedHint, StringComparison.Ordinal))
-                await BrowserProjectionResultDialog.ShowAsync(this, BrowserProjectionUrls.ListItems(_host.Settings));
+                await BrowserProjectionResultDialog.ShowAsync(this, _host.Settings);
             else if (!string.IsNullOrWhiteSpace(msg))
                 await ConfirmDialog.ShowAsync(this, "投影", msg, primaryText: "确定", cancelText: null);
             Close(true);

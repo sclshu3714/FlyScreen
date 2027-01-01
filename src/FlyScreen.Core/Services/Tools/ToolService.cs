@@ -30,6 +30,7 @@ public sealed class ToolService
 
     private ToolService()
     {
+        ToolHost.PreservePluginRuntimeApis();
         FlyScreenDataPaths.EnsureToolsLayout();
         Catalog = new ToolCatalog();
         InstallProgress = new ToolInstallProgress();

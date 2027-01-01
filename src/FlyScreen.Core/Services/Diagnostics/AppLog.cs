@@ -241,7 +241,7 @@ public static class AppLog
 
     /// <summary>
     /// 分页查询：<paramref name="pageFromLatest"/>=0 为最新一页（默认）。
-    /// 读磁盘历史，供翻页；最新页实时追加请用内存 <see cref="Snapshot"/> + <see cref="SyncTo"/>。
+    /// 读磁盘历史并合并尚未落盘的内存尾部，供翻页与最新页展示。
     /// <paramref name="from"/>/<paramref name="to"/> 限定时间区间（含端点）。
     /// </summary>
     public static AppLogPage GetPage(
@@ -254,7 +254,7 @@ public static class AppLog
         DateTime? to = null)
     {
         var page = AppLogFileStore.QueryPage(
-            pageFromLatest, pageSize, level, programId, programName, memoryTail: null, from, to);
+            pageFromLatest, pageSize, level, programId, programName, Snapshot(), from, to);
         if (page.TotalCount > 0)
             return page;
 
@@ -316,6 +316,23 @@ public static class AppLog
             return true;
         return entry.Message.Contains($"「{programName}」", StringComparison.Ordinal)
                || entry.Message.Contains($"[{programName}]", StringComparison.Ordinal);
+    }
+
+    /// <summary>把内存日志刷到磁盘。崩溃或原生探测前调用。</summary>
+    public static void Flush()
+        => AppLogFileStore.Flush();
+
+    /// <summary>两页日志是否逐条同内容（磁盘克隆与内存对象引用不同）。</summary>
+    public static bool SamePage(IReadOnlyList<AppLogEntry> a, IReadOnlyList<AppLogEntry> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (!SameEntry(a[i], b[i]))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>清空内存环并删除全部本地日志文件。</summary>

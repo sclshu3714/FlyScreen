@@ -49,7 +49,7 @@ public sealed class WindowsProjectionAudio : IProjectionAudioEngine
     private const int PrefillMs = 120;
     /// <summary>设备缓冲播空后继续等这么久，短空档不重新蓄水。</summary>
     private const int UnderrunWaitMs = 180;
-    /// <summary>队列过深丢最旧，避免延迟越积越大。</summary>
+    /// <summary>队列过深只告警，继续收包不丢 PCM。</summary>
     private const int MaxQueueMs = 400;
     /// <summary>同时挂在 waveOut 上的缓冲上限。</summary>
     private const int MaxWaveBufs = 16;
