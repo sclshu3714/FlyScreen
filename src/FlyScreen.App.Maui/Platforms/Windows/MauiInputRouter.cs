@@ -92,6 +92,14 @@ public sealed class MauiInputRouter : IDisposable
     private int _wkY;
     /// <summary>下一帧鼠标样本是否作为「首帧」处理（无上一帧可比，别拿旧坐标判外推）。</summary>
     private bool _wkFirst = true;
+    /// <summary>控远端时钩子只累计位移；出边判定、组包、写日志放到工作线程，避免 LL 钩子超时被摘掉。</summary>
+    private readonly object _remoteCursorGate = new();
+    private int _remoteMoveSeq;
+    private int _wkRemoteSeq;
+    private int _remoteNavDx;
+    private int _remoteNavDy;
+    private int _remoteRelDx;
+    private int _remoteRelDy;
     /// <summary>最近一次布局快照（4 格）；仅在设置变更时重建，回调/处理路径直接读。</summary>
     private string?[] _slots = new string?[4];
     private int _slotsDirty = 1;
@@ -377,6 +385,7 @@ public sealed class MauiInputRouter : IDisposable
         _focusOnLocal = true;
         _activePeer = null;
         _peerSide = 0;
+        ResetRemoteMoveState();
         _activePeerMobile = false;
         _remoteCursor.RelaxedExit = false;
         FlushForwardedKeysTo(peerToFlush);
@@ -459,7 +468,7 @@ public sealed class MauiInputRouter : IDisposable
         _focusOnLocal = true;
         ArmSwitchCooldown();
         BecomeCursorOwner(broadcast: false);
-        MauiInputInjector.MoveAbsoluteNormalized(entryX, entryY);
+        RemoteInjectPump.PostAbsoluteMove(() => MauiInputInjector.MoveAbsoluteNormalized(entryX, entryY));
         ControlTargetChanged?.Invoke(null);
     }
 
@@ -579,6 +588,7 @@ public sealed class MauiInputRouter : IDisposable
         _remoteCursor.RelaxedExit = _activePeerMobile;
         _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky && !_activePeerMobile;
         _remoteCursor.BeginRemote(entryX, entryY, peerSide);
+        ResetRemoteMoveState();
         ArmSwitchCooldown();
         _isCursorOwner = false;
         PinLocalCursorForRemoteControl();
@@ -717,27 +727,34 @@ public sealed class MauiInputRouter : IDisposable
                 _lastX = info.pt.X;
                 _lastY = info.pt.Y;
 
-                if (!_remoteCursor.TryApplyPixelDelta(dx, dy, screenW, screenH))
+                // 钉中心自己产生的回声：不再转发，避免钩子被空事件占满
+                if (dx == 0 && dy == 0)
+                    return (IntPtr)1;
+
+                bool applied;
+                lock (_remoteCursorGate)
+                {
+                    applied = _remoteCursor.TryApplyPixelDelta(dx, dy, screenW, screenH);
+                    if (applied)
+                    {
+                        _remoteNavDx = dx;
+                        _remoteNavDy = dy;
+                        if (_settings.MoveMouseRelatively)
+                        {
+                            _remoteRelDx += dx;
+                            _remoteRelDy += dy;
+                        }
+                    }
+                }
+
+                if (!applied)
                 {
                     // 钉中心失败导致巨位移：忽略本帧，重新钉住，避免虚拟坐标冲出界甩回本机
                     PinLocalCursorForRemoteControl();
                     return (IntPtr)1;
                 }
 
-                if (_settings.MoveMouseRelatively)
-                {
-                    EnqueueMove(_activePeer, MessageCodec.JsonBytes(
-                        new MouseMovePayload { Relative = true, Dx = dx, Dy = dy }));
-                }
-                else
-                {
-                    var (nx, ny) = _remoteCursor.Clamped01();
-                    EnqueueMove(_activePeer, MessageCodec.JsonBytes(new MouseMovePayload { Nx = nx, Ny = ny }));
-                }
-
-                if (!InSwitchCooldown() && TryNavigateFromRemoteVirtual(dx, dy))
-                    return (IntPtr)1;
-
+                PublishRemoteMove();
                 NativeMethods.SetCursorPos(centerX, centerY);
                 return (IntPtr)1;
             }
@@ -998,13 +1015,11 @@ public sealed class MauiInputRouter : IDisposable
     /// <summary>远端出边（跨屏后回到本机）失败原因：同一原因 1.2 秒只记一次。</summary>
     private void LogRemoteExit(string stage, string detail)
     {
-        // 只按失败阶段节流：detail 含逐帧 nx/dx，拼进 key 会让节流失效、日志被刷爆
-        var key = stage;
+        // 按时间节流：出边失败阶段会在「未达阈值 / 没有邻居」之间交替，只按 stage 会每帧刷屏
         var now = Environment.TickCount64;
-        if (string.Equals(key, _remoteExitLogKey, StringComparison.Ordinal)
-            && now - _remoteExitLogTick < 1200)
+        if (now - _remoteExitLogTick < 1200)
             return;
-        _remoteExitLogKey = key;
+        _remoteExitLogKey = stage;
         _remoteExitLogTick = now;
         AppLog.Info($"远端出边未通过：{stage}；{detail} activePeer={_activePeer} peerSide={_peerSide}");
     }
@@ -1679,6 +1694,25 @@ public sealed class MauiInputRouter : IDisposable
         _workerSignal.Set();
     }
 
+    private void PublishRemoteMove()
+    {
+        Interlocked.Increment(ref _remoteMoveSeq);
+        _workerSignal.Set();
+    }
+
+    private void ResetRemoteMoveState()
+    {
+        lock (_remoteCursorGate)
+        {
+            _remoteNavDx = 0;
+            _remoteNavDy = 0;
+            _remoteRelDx = 0;
+            _remoteRelDy = 0;
+        }
+
+        Volatile.Write(ref _wkRemoteSeq, Volatile.Read(ref _remoteMoveSeq));
+    }
+
     private void StartWorker()
     {
         StopWorker();
@@ -1713,25 +1747,77 @@ public sealed class MauiInputRouter : IDisposable
             SampleGameModeIfDue();
 
             var seq = Volatile.Read(ref _moveSeq);
-            if (seq == _wkSeq) continue;
-            _wkSeq = seq;
-            var x = Volatile.Read(ref _moveX);
-            var y = Volatile.Read(ref _moveY);
-            var tick = Volatile.Read(ref _moveTick);
-            var first = _wkFirst;
-            _wkFirst = false;
+            if (seq != _wkSeq)
+            {
+                _wkSeq = seq;
+                var x = Volatile.Read(ref _moveX);
+                var y = Volatile.Read(ref _moveY);
+                var tick = Volatile.Read(ref _moveTick);
+                var first = _wkFirst;
+                _wkFirst = false;
+                try
+                {
+                    ProcessLocalMove(x, y, tick, first);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Debug("输入处理异常: " + ex.Message);
+                }
+
+                // 上限 ~250Hz：再快的回报率也只做这么多次判定
+                Thread.Sleep(2);
+            }
+
+            var remoteSeq = Volatile.Read(ref _remoteMoveSeq);
+            if (remoteSeq == _wkRemoteSeq) continue;
+            _wkRemoteSeq = remoteSeq;
             try
             {
-                ProcessLocalMove(x, y, tick, first);
+                ProcessRemoteMove();
             }
             catch (Exception ex)
             {
-                AppLog.Debug("输入处理异常: " + ex.Message);
+                AppLog.Debug("远端鼠标处理异常: " + ex.Message);
             }
-
-            // 上限 ~250Hz：再快的回报率也只做这么多次判定
-            Thread.Sleep(2);
         }
+    }
+
+    /// <summary>工作线程：把钩子累计的远端位移发出去，并做出边判定。</summary>
+    private void ProcessRemoteMove()
+    {
+        if (!_controllingRemote || string.IsNullOrEmpty(_activePeer)) return;
+
+        var peer = _activePeer;
+        int dx, dy, relDx, relDy;
+        double nx, ny;
+        var relative = _settings.MoveMouseRelatively;
+        lock (_remoteCursorGate)
+        {
+            dx = _remoteNavDx;
+            dy = _remoteNavDy;
+            relDx = _remoteRelDx;
+            relDy = _remoteRelDy;
+            _remoteRelDx = 0;
+            _remoteRelDy = 0;
+            (nx, ny) = _remoteCursor.Clamped01();
+        }
+
+        if (relative)
+        {
+            if (relDx != 0 || relDy != 0)
+            {
+                EnqueueMove(peer, MessageCodec.JsonBytes(
+                    new MouseMovePayload { Relative = true, Dx = relDx, Dy = relDy }));
+            }
+        }
+        else
+        {
+            EnqueueMove(peer, MessageCodec.JsonBytes(new MouseMovePayload { Nx = nx, Ny = ny }));
+        }
+
+        SyncEdgeCrossMode();
+        if (!InSwitchCooldown())
+            TryNavigateFromRemoteVirtual(dx, dy);
     }
 
     private void ProcessLocalMove(int x, int y, long tick, bool first)

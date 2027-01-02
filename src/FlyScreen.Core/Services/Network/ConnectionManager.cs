@@ -5005,6 +5005,14 @@ public sealed class ConnectionManager : IAsyncDisposable
 
     private async void OnSessionDisconnected(PeerSession session, Exception? ex)
     {
+        if (!session.IsBulkChannel && !session.IsMediaChannel && !session.IsAudioChannel)
+        {
+            var dir = session.IsOutbound ? "出站" : "入站";
+            var peer = string.IsNullOrWhiteSpace(session.PeerName) ? session.PeerIp : session.PeerName;
+            var reason = ex == null ? "对端关闭或正常收尾" : $"{ex.GetType().Name}: {ex.Message}";
+            AppLog.Info($"控制会话断开 {peer} {dir}：{reason}");
+        }
+
         UnwireSession(session);
         var sessionKey = !string.IsNullOrEmpty(session.PeerIdKey) ? session.PeerIdKey : session.PeerName;
         if (!TryGetLink(sessionKey, out var link) && !string.IsNullOrEmpty(session.PeerName))

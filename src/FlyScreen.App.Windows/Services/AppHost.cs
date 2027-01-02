@@ -854,8 +854,18 @@ public sealed class AppHost : IAsyncDisposable
                 var p = MessageCodec.DecodeJson<MouseMovePayload>(msg.Payload);
                 if (p == null) return;
                 // 键鼠注入优先，不在此路径做剪贴板/磁盘 I/O（避免卡鼠标）
-                if (p.Relative) InputInjector.MoveRelative(p.Dx, p.Dy);
-                else InputInjector.MoveAbsoluteNormalized(p.Nx, p.Ny);
+                if (p.Relative)
+                {
+                    var dx = p.Dx;
+                    var dy = p.Dy;
+                    RemoteInjectPump.PostRelativeMove(dx, dy, InputInjector.MoveRelative);
+                }
+                else
+                {
+                    var nx = p.Nx;
+                    var ny = p.Ny;
+                    RemoteInjectPump.PostAbsoluteMove(() => InputInjector.MoveAbsoluteNormalized(nx, ny));
+                }
                 break;
             }
             case MessageType.MouseButton:
@@ -863,7 +873,7 @@ public sealed class AppHost : IAsyncDisposable
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseButtonPayload>(msg.Payload);
                 if (p == null) return;
-                InputInjector.MouseButton(p);
+                RemoteInjectPump.PostOrdered(() => InputInjector.MouseButton(p));
                 break;
             }
             case MessageType.MouseWheel:
@@ -871,7 +881,7 @@ public sealed class AppHost : IAsyncDisposable
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseWheelPayload>(msg.Payload);
                 if (p == null) return;
-                InputInjector.MouseWheel(p);
+                RemoteInjectPump.PostOrdered(() => InputInjector.MouseWheel(p));
                 break;
             }
             case MessageType.KeyEvent:
@@ -882,16 +892,19 @@ public sealed class AppHost : IAsyncDisposable
                 if (!p.Down && string.IsNullOrEmpty(p.Text))
                 {
                     ObserveInjectedKey(peer, p);
-                    InputInjector.Key(p);
+                    RemoteInjectPump.PostOrdered(() => InputInjector.Key(p));
                     break;
                 }
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (!string.IsNullOrEmpty(p.Text))
-                    InputInjector.InsertText(p.Text);
+                {
+                    var text = p.Text;
+                    RemoteInjectPump.PostOrdered(() => InputInjector.InsertText(text));
+                }
                 else
                 {
                     ObserveInjectedKey(peer, p);
-                    InputInjector.Key(p);
+                    RemoteInjectPump.PostOrdered(() => InputInjector.Key(p));
                 }
                 break;
             }

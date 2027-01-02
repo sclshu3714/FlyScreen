@@ -421,16 +421,26 @@ public sealed class LinuxAppHost : IAsyncDisposable
                 if (TryInjectViaLockHelper(p))
                     break;
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                if (p.Relative) Injector.MoveRelative(p.Dx, p.Dy);
-                else Injector.MoveAbsoluteNormalized(p.Nx, p.Ny);
                 if (p.Relative)
                 {
-                    if (Injector.TryGetPointerNormalized(out var nx, out var ny))
-                        RemotePointerMoved?.Invoke(nx, ny);
+                    var dx = p.Dx;
+                    var dy = p.Dy;
+                    RemoteInjectPump.PostRelativeMove(dx, dy, (rdx, rdy) =>
+                    {
+                        Injector.MoveRelative(rdx, rdy);
+                        if (Injector.TryGetPointerNormalized(out var nx, out var ny))
+                            RemotePointerMoved?.Invoke(nx, ny);
+                    });
                 }
                 else
                 {
-                    RemotePointerMoved?.Invoke(p.Nx, p.Ny);
+                    var nx = p.Nx;
+                    var ny = p.Ny;
+                    RemoteInjectPump.PostAbsoluteMove(() =>
+                    {
+                        Injector.MoveAbsoluteNormalized(nx, ny);
+                        RemotePointerMoved?.Invoke(nx, ny);
+                    });
                 }
                 break;
             }
@@ -442,7 +452,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
                     && LinuxLockScreenInputBridge.TryMouseButton(p.Button, p.Down))
                     break;
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                Injector.MouseButton(p);
+                RemoteInjectPump.PostOrdered(() => Injector.MouseButton(p));
                 break;
             }
             case MessageType.MouseWheel:
@@ -453,7 +463,7 @@ public sealed class LinuxAppHost : IAsyncDisposable
                     && LinuxLockScreenInputBridge.TryMouseWheel(p.Delta, p.Horizontal))
                     break;
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                Injector.MouseWheel(p);
+                RemoteInjectPump.PostOrdered(() => Injector.MouseWheel(p));
                 break;
             }
             case MessageType.KeyEvent:
@@ -471,17 +481,17 @@ public sealed class LinuxAppHost : IAsyncDisposable
                 if (!p.Down && string.IsNullOrEmpty(p.Text))
                 {
                     ObserveInjectedKey(peer, p);
-                    Injector.Key(p);
+                    RemoteInjectPump.PostOrdered(() => Injector.Key(p));
                     break;
                 }
 
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (!string.IsNullOrEmpty(p.Text))
-                    Injector.Key(p);
+                    RemoteInjectPump.PostOrdered(() => Injector.Key(p));
                 else
                 {
                     ObserveInjectedKey(peer, p);
-                    Injector.Key(p);
+                    RemoteInjectPump.PostOrdered(() => Injector.Key(p));
                 }
                 break;
             }
@@ -492,8 +502,13 @@ public sealed class LinuxAppHost : IAsyncDisposable
                 if (!IsLocalTarget(p.TargetMachine)) return;
                 Injector.EnsureCursorVisible();
                 SetReceivingRemote(true);
-                Injector.MoveAbsoluteNormalized(p.EntryX, p.EntryY);
-                RemotePointerMoved?.Invoke(p.EntryX, p.EntryY);
+                var entryX = p.EntryX;
+                var entryY = p.EntryY;
+                RemoteInjectPump.PostAbsoluteMove(() =>
+                {
+                    Injector.MoveAbsoluteNormalized(entryX, entryY);
+                    RemotePointerMoved?.Invoke(entryX, entryY);
+                });
                 break;
             }
             case MessageType.CursorOwner:

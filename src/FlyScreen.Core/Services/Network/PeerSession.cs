@@ -1,11 +1,12 @@
 using System.IO;
 using System.Net.Sockets;
 using System.Threading.Channels;
+using FlyScreen.Services;
 
 namespace FlyScreen.Services.Network;
 
 /// <summary>
-/// 单个 TCP 连接上的双向会话。读写分离，发送队列避免阻塞输入线程。
+/// 单个 TCP 连接上的双向会话。读写分离，发送队列避免阻塞输入线程；收包只入队，处理另开派发循环。
 /// </summary>
 public sealed class PeerSession : IAsyncDisposable
 {
@@ -22,9 +23,16 @@ public sealed class PeerSession : IAsyncDisposable
     private byte[]? _latestPayload;
     private MessageType _latestType;
     private bool _latestQueued;
+    private readonly Channel<NetMessage> _recvDispatch = Channel.CreateUnbounded<NetMessage>(new UnboundedChannelOptions
+    {
+        SingleReader = true,
+        SingleWriter = true,
+        AllowSynchronousContinuations = false
+    });
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _sendLoop;
     private readonly Task _recvLoop;
+    private readonly Task _recvDispatchLoop;
     private DateTime _lastRecvUtc = DateTime.UtcNow;
     private DateTime _lastSendUtc = DateTime.UtcNow;
     private int _framesSent;
@@ -79,6 +87,7 @@ public sealed class PeerSession : IAsyncDisposable
         LocalIp = NicService.NormalizeIpv4((client.Client.LocalEndPoint as System.Net.IPEndPoint)?.Address.ToString());
         _sendLoop = Task.Run(SendLoopAsync);
         _recvLoop = Task.Run(RecvLoopAsync);
+        _recvDispatchLoop = Task.Run(RecvDispatchLoopAsync);
     }
 
     public void SetPeerIdentity(string name, PeerRemoteInfo? remote = null, bool isBulkChannel = false,
@@ -300,7 +309,10 @@ public sealed class PeerSession : IAsyncDisposable
                 var type = (MessageType)header[0];
                 var len = BitConverter.ToInt32(header, 1);
                 if (len < 0 || len > MessageCodec.MaxPayload)
+                {
+                    AppLog.Warn($"非法帧长度 {len} type={(byte)type} peer={PeerName}");
                     throw new InvalidDataException($"非法帧长度: {len}");
+                }
 
                 var payload = len == 0 ? [] : new byte[len];
                 if (len > 0 && !await TryReadExactAsync(_stream, payload).ConfigureAwait(false))
@@ -310,12 +322,15 @@ public sealed class PeerSession : IAsyncDisposable
                     break;
 
                 _lastRecvUtc = DateTime.UtcNow;
-                MessageReceived?.Invoke(this, new NetMessage(type, payload));
+                // 只入队：处理（含键鼠注入）放到派发循环，避免收包线程被 SendInput/钩子堵住后链路被拆
+                if (!_recvDispatch.Writer.TryWrite(new NetMessage(type, payload)))
+                    break;
             }
         }
         catch (Exception ex) when (IsBenignShutdown(ex))
         {
-            // 正常关闭
+            RaiseDisconnected(ex);
+            return;
         }
         catch (Exception ex)
         {
@@ -324,7 +339,36 @@ public sealed class PeerSession : IAsyncDisposable
         }
         finally
         {
+            try { _recvDispatch.Writer.TryComplete(); } catch { /* ignore */ }
             RaiseDisconnected(null);
+        }
+    }
+
+    private async Task RecvDispatchLoopAsync()
+    {
+        try
+        {
+            await foreach (var msg in _recvDispatch.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                if (Volatile.Read(ref _disposed) != 0)
+                    break;
+                try
+                {
+                    MessageReceived?.Invoke(this, msg);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"会话消息处理异常 peer={PeerName} type={msg.Type}: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex) when (IsBenignShutdown(ex))
+        {
+            // 正常关闭
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"会话派发循环异常 peer={PeerName}: {ex.Message}");
         }
     }
 
@@ -368,6 +412,7 @@ public sealed class PeerSession : IAsyncDisposable
 
         try { _sendQueue.Writer.TryComplete(); } catch { /* ignore */ }
         try { _interactiveQueue.Writer.TryComplete(); } catch { /* ignore */ }
+        try { _recvDispatch.Writer.TryComplete(); } catch { /* ignore */ }
         try { _queueSlots?.Release(); } catch { /* 唤醒等待空位的发送 */ }
 
         // 优雅停机：先 Shutdown 唤醒挂起的 ReadAsync，让它返回 0 走正常收尾。
@@ -390,7 +435,7 @@ public sealed class PeerSession : IAsyncDisposable
         RaiseDisconnected(null);
         try
         {
-            await Task.WhenAll(_sendLoop, _recvLoop).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            await Task.WhenAll(_sendLoop, _recvLoop, _recvDispatchLoop).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
         }
         catch { /* ignore timeout / faults */ }
 

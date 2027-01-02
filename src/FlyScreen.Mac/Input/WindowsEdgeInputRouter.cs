@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using FlyScreen.Models;
+using FlyScreen.Services;
 using FlyScreen.Services.Clipboard;
 using FlyScreen.Services.Input;
 using FlyScreen.Services.Network;
@@ -48,6 +49,17 @@ public sealed class WindowsEdgeInputRouter : IDisposable
     private bool _hookLeftDown;
     private bool _injectedLeftDown;
     private readonly RemoteKeyboardState _forwardedKeys = new();
+    /// <summary>控远端时钩子只累计位移；组包与出边判定放到工作线程，避免 LL 钩子超时被摘掉。</summary>
+    private Thread? _remoteWorker;
+    private volatile bool _remoteWorkerStop;
+    private readonly AutoResetEvent _remoteWorkerSignal = new(false);
+    private readonly object _remoteCursorGate = new();
+    private int _remoteMoveSeq;
+    private int _wkRemoteSeq;
+    private int _remoteNavDx;
+    private int _remoteNavDy;
+    private int _remoteRelDx;
+    private int _remoteRelDy;
 
     public EdgeFileDragService? EdgeFileDrag { get; set; }
     public bool EasyMouseEnabled { get; set; } = true;
@@ -75,6 +87,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         var hMod = Win32.GetModuleHandle(mod?.ModuleName);
         _mouseHook = Win32.SetWindowsHookEx(Win32.WhMouseLl, _mouseProc, hMod, 0);
         _keyHook = Win32.SetWindowsHookEx(Win32.WhKeyboardLl, _keyProc, hMod, 0);
+        StartRemoteWorker();
         ShowLocalCursor();
         return _mouseHook != IntPtr.Zero && _keyHook != IntPtr.Zero;
     }
@@ -84,6 +97,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         var peerToFlush = _controllingRemote ? _activePeer : null;
         _controllingRemote = false;
         FlushForwardedKeysTo(peerToFlush);
+        StopRemoteWorker();
         ShowLocalCursor();
         if (_mouseHook != IntPtr.Zero) Win32.UnhookWindowsHookEx(_mouseHook);
         if (_keyHook != IntPtr.Zero) Win32.UnhookWindowsHookEx(_keyHook);
@@ -104,7 +118,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         _receivingRemoteControl = true;
         ArmSwitchCooldown();
         BecomeCursorOwner(broadcast: false);
-        MoveAbsoluteNormalized(entryX, entryY);
+        RemoteInjectPump.PostAbsoluteMove(() => MoveAbsoluteNormalized(entryX, entryY));
     }
 
     public void OnCursorOwnerChanged(string ownerMachine)
@@ -247,6 +261,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         _switchedToRemoteAtTick = Environment.TickCount64;
         _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky;
         _remoteCursor.BeginRemote(entryX, entryY, peerSide);
+        ResetRemoteMoveState();
         ArmSwitchCooldown();
         _isCursorOwner = false;
         PinLocalCursorForRemoteControl();
@@ -268,6 +283,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         _receivingRemoteControl = false;
         _activePeer = null;
         _peerSide = 0;
+        ResetRemoteMoveState();
         FlushForwardedKeysTo(peerToFlush);
         _edgeGate.Reset();
         _switchedToRemoteAtTick = 0;
@@ -450,24 +466,32 @@ public sealed class WindowsEdgeInputRouter : IDisposable
                 var dy = info.pt.Y - centerY;
                 _lastX = info.pt.X;
                 _lastY = info.pt.Y;
-                if (!_remoteCursor.TryApplyPixelDelta(dx, dy, screenW, screenH))
+                if (dx == 0 && dy == 0)
+                    return (IntPtr)1;
+
+                bool applied;
+                lock (_remoteCursorGate)
+                {
+                    applied = _remoteCursor.TryApplyPixelDelta(dx, dy, screenW, screenH);
+                    if (applied)
+                    {
+                        _remoteNavDx = dx;
+                        _remoteNavDy = dy;
+                        if (_settings.MoveMouseRelatively)
+                        {
+                            _remoteRelDx += dx;
+                            _remoteRelDy += dy;
+                        }
+                    }
+                }
+
+                if (!applied)
                 {
                     PinLocalCursorForRemoteControl();
                     return (IntPtr)1;
                 }
 
-                if (_settings.MoveMouseRelatively)
-                    _ = SendMouseMoveRelAsync(_activePeer, dx, dy);
-                else
-                {
-                    var (nx, ny) = _remoteCursor.Clamped01();
-                    _ = SendMouseMoveAsync(_activePeer, nx, ny);
-                }
-
-                SyncEdgeCrossMode();
-                if (!InSwitchCooldown() && TryNavigateFromRemoteVirtual(dx, dy))
-                    return (IntPtr)1;
-
+                PublishRemoteMove();
                 Win32.SetCursorPos(centerX, centerY);
                 return (IntPtr)1;
             }
@@ -1046,6 +1070,105 @@ public sealed class WindowsEdgeInputRouter : IDisposable
                 Extended = ext
             });
         }
+    }
+
+    private void PublishRemoteMove()
+    {
+        Interlocked.Increment(ref _remoteMoveSeq);
+        _remoteWorkerSignal.Set();
+    }
+
+    private void ResetRemoteMoveState()
+    {
+        lock (_remoteCursorGate)
+        {
+            _remoteNavDx = 0;
+            _remoteNavDy = 0;
+            _remoteRelDx = 0;
+            _remoteRelDy = 0;
+        }
+
+        Volatile.Write(ref _wkRemoteSeq, Volatile.Read(ref _remoteMoveSeq));
+    }
+
+    private void StartRemoteWorker()
+    {
+        StopRemoteWorker();
+        _remoteWorkerStop = false;
+        var t = new Thread(RemoteWorkerMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Mac.RemoteInput",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _remoteWorker = t;
+        t.Start();
+    }
+
+    private void StopRemoteWorker()
+    {
+        _remoteWorkerStop = true;
+        _remoteWorkerSignal.Set();
+        var t = _remoteWorker;
+        _remoteWorker = null;
+        if (t != null && t.IsAlive && !t.Join(800))
+            AppLog.Warn("Mac 远端输入处理线程未能及时退出");
+        _remoteWorkerStop = false;
+    }
+
+    private void RemoteWorkerMain()
+    {
+        while (!_remoteWorkerStop)
+        {
+            _remoteWorkerSignal.WaitOne(4);
+            if (_remoteWorkerStop) break;
+
+            var seq = Volatile.Read(ref _remoteMoveSeq);
+            if (seq == _wkRemoteSeq) continue;
+            _wkRemoteSeq = seq;
+            try
+            {
+                ProcessRemoteMove();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("远端鼠标处理异常: " + ex.Message);
+            }
+        }
+    }
+
+    private void ProcessRemoteMove()
+    {
+        if (!_controllingRemote || string.IsNullOrEmpty(_activePeer)) return;
+
+        var peer = _activePeer;
+        int dx, dy, relDx, relDy;
+        double nx, ny;
+        var relative = _settings.MoveMouseRelatively;
+        lock (_remoteCursorGate)
+        {
+            dx = _remoteNavDx;
+            dy = _remoteNavDy;
+            relDx = _remoteRelDx;
+            relDy = _remoteRelDy;
+            _remoteRelDx = 0;
+            _remoteRelDy = 0;
+            (nx, ny) = _remoteCursor.Clamped01();
+        }
+
+        if (relative)
+        {
+            if (relDx != 0 || relDy != 0)
+                _ = SendMouseMoveRelAsync(peer, relDx, relDy);
+        }
+        else
+        {
+            _ = SendMouseMoveAsync(peer, nx, ny);
+        }
+
+        SyncEdgeCrossMode();
+        if (!InSwitchCooldown())
+            TryNavigateFromRemoteVirtual(dx, dy);
     }
 
     private static void SendMouse(uint flags, int dx, int dy, uint data)

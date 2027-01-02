@@ -1256,8 +1256,18 @@ public sealed class MauiAppHost : IAsyncDisposable
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseMovePayload>(msg.Payload);
                 if (p == null) return;
-                if (p.Relative) _platform.InjectMouseMoveRelative(p.Dx, p.Dy);
-                else _platform.InjectMouseMoveAbsolute(p.Nx, p.Ny);
+                if (p.Relative)
+                {
+                    var dx = p.Dx;
+                    var dy = p.Dy;
+                    RemoteInjectPump.PostRelativeMove(dx, dy, _platform.InjectMouseMoveRelative);
+                }
+                else
+                {
+                    var nx = p.Nx;
+                    var ny = p.Ny;
+                    RemoteInjectPump.PostAbsoluteMove(() => _platform.InjectMouseMoveAbsolute(nx, ny));
+                }
                 break;
             }
             case MessageType.MouseButton:
@@ -1265,7 +1275,7 @@ public sealed class MauiAppHost : IAsyncDisposable
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseButtonPayload>(msg.Payload);
                 if (p == null) return;
-                _platform.InjectMouseButton(p.Button, p.Down);
+                RemoteInjectPump.PostOrdered(() => _platform.InjectMouseButton(p.Button, p.Down));
                 break;
             }
             case MessageType.MouseWheel:
@@ -1273,7 +1283,7 @@ public sealed class MauiAppHost : IAsyncDisposable
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 var p = MessageCodec.DecodeJson<MouseWheelPayload>(msg.Payload);
                 if (p == null) return;
-                _platform.InjectMouseWheel(p.Delta, p.Horizontal);
+                RemoteInjectPump.PostOrdered(() => _platform.InjectMouseWheel(p.Delta, p.Horizontal));
                 break;
             }
             case MessageType.KeyEvent:
@@ -1283,7 +1293,8 @@ public sealed class MauiAppHost : IAsyncDisposable
                 if (!string.IsNullOrEmpty(p.Text))
                 {
                     if (!EnsureAcceptsRemoteInput(peer)) return;
-                    _platform.InjectText(p.Text);
+                    var text = p.Text;
+                    RemoteInjectPump.PostOrdered(() => _platform.InjectText(text));
                     break;
                 }
 
@@ -1292,14 +1303,20 @@ public sealed class MauiAppHost : IAsyncDisposable
                     // 按下被门闩拒：不记账，对应的抬起同样丢弃（两端对称，避免粘键/误松键）
                     if (!EnsureAcceptsRemoteInput(peer)) return;
                     ObserveInjectedKey(peer, p);
-                    _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
+                    var vk = p.VirtualKey;
+                    var extended = p.Extended;
+                    RemoteInjectPump.PostOrdered(() => _platform.InjectKey(vk, true, extended));
                     break;
                 }
 
                 // 抬起：只对确实注入过按下的键生效，避免把对端物理按住的键抬掉
                 if (!WasInjectedDown(peer, p.VirtualKey)) return;
                 ObserveInjectedKey(peer, p);
-                _platform.InjectKey(p.VirtualKey, p.Down, p.Extended);
+                {
+                    var vk = p.VirtualKey;
+                    var extended = p.Extended;
+                    RemoteInjectPump.PostOrdered(() => _platform.InjectKey(vk, false, extended));
+                }
                 break;
             }
             case MessageType.CompositionUpdate:

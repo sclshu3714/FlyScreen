@@ -431,13 +431,24 @@ public sealed class MacAppHost : IAsyncDisposable
                 if (TryInjectViaLockHelper(p))
                     break;
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                if (WindowsEdge != null)
+                if (p.Relative)
                 {
-                    if (p.Relative) WindowsEdge.MoveRelative(p.Dx, p.Dy);
-                    else WindowsEdge.MoveAbsoluteNormalized(p.Nx, p.Ny);
+                    var dx = p.Dx;
+                    var dy = p.Dy;
+                    if (WindowsEdge != null)
+                        RemoteInjectPump.PostRelativeMove(dx, dy, WindowsEdge.MoveRelative);
+                    else
+                        RemoteInjectPump.PostRelativeMove(dx, dy, Injector.MoveRelative);
                 }
-                else if (p.Relative) Injector.MoveRelative(p.Dx, p.Dy);
-                else Injector.MoveAbsoluteNormalized(p.Nx, p.Ny);
+                else
+                {
+                    var nx = p.Nx;
+                    var ny = p.Ny;
+                    if (WindowsEdge != null)
+                        RemoteInjectPump.PostAbsoluteMove(() => WindowsEdge.MoveAbsoluteNormalized(nx, ny));
+                    else
+                        RemoteInjectPump.PostAbsoluteMove(() => Injector.MoveAbsoluteNormalized(nx, ny));
+                }
                 break;
             }
             case MessageType.MouseButton:
@@ -448,8 +459,10 @@ public sealed class MacAppHost : IAsyncDisposable
                     && MacLockScreenInputBridge.TryMouseButton(p.Button, p.Down))
                     break;
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                if (WindowsEdge != null) WindowsEdge.MouseButton(p);
-                else Injector.MouseButton(p);
+                if (WindowsEdge != null)
+                    RemoteInjectPump.PostOrdered(() => WindowsEdge.MouseButton(p));
+                else
+                    RemoteInjectPump.PostOrdered(() => Injector.MouseButton(p));
                 break;
             }
             case MessageType.MouseWheel:
@@ -460,8 +473,10 @@ public sealed class MacAppHost : IAsyncDisposable
                     && MacLockScreenInputBridge.TryMouseWheel(p.Delta, p.Horizontal))
                     break;
                 if (!EnsureAcceptsRemoteInput(peer)) return;
-                if (WindowsEdge != null) WindowsEdge.MouseWheel(p);
-                else Injector.MouseWheel(p);
+                if (WindowsEdge != null)
+                    RemoteInjectPump.PostOrdered(() => WindowsEdge.MouseWheel(p));
+                else
+                    RemoteInjectPump.PostOrdered(() => Injector.MouseWheel(p));
                 break;
             }
             case MessageType.KeyEvent:
@@ -479,22 +494,28 @@ public sealed class MacAppHost : IAsyncDisposable
                 if (!p.Down && string.IsNullOrEmpty(p.Text))
                 {
                     ObserveInjectedKey(peer, p);
-                    if (WindowsEdge != null) WindowsEdge.Key(p);
-                    else Injector.Key(p);
+                    if (WindowsEdge != null)
+                        RemoteInjectPump.PostOrdered(() => WindowsEdge.Key(p));
+                    else
+                        RemoteInjectPump.PostOrdered(() => Injector.Key(p));
                     break;
                 }
 
                 if (!EnsureAcceptsRemoteInput(peer)) return;
                 if (!string.IsNullOrEmpty(p.Text))
                 {
-                    if (WindowsEdge != null) WindowsEdge.Key(p);
-                    else Injector.Key(p);
+                    if (WindowsEdge != null)
+                        RemoteInjectPump.PostOrdered(() => WindowsEdge.Key(p));
+                    else
+                        RemoteInjectPump.PostOrdered(() => Injector.Key(p));
                 }
                 else
                 {
                     ObserveInjectedKey(peer, p);
-                    if (WindowsEdge != null) WindowsEdge.Key(p);
-                    else Injector.Key(p);
+                    if (WindowsEdge != null)
+                        RemoteInjectPump.PostOrdered(() => WindowsEdge.Key(p));
+                    else
+                        RemoteInjectPump.PostOrdered(() => Injector.Key(p));
                 }
                 break;
             }
@@ -508,7 +529,9 @@ public sealed class MacAppHost : IAsyncDisposable
                 else
                 {
                     _receivingRemote = true;
-                    Injector.MoveAbsoluteNormalized(p.EntryX, p.EntryY);
+                    var entryX = p.EntryX;
+                    var entryY = p.EntryY;
+                    RemoteInjectPump.PostAbsoluteMove(() => Injector.MoveAbsoluteNormalized(entryX, entryY));
                 }
                 break;
             }

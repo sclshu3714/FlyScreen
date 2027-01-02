@@ -68,6 +68,17 @@ public sealed class InputRouter : IDisposable
     private readonly ConcurrentQueue<Action> _hookActions = new();
     private Thread? _watchdog;
     private readonly ManualResetEventSlim _watchdogExit = new(false);
+    /// <summary>控远端时钩子只累计位移；组包与出边判定放到工作线程，避免 LL 钩子超时被摘掉。</summary>
+    private Thread? _remoteWorker;
+    private volatile bool _remoteWorkerStop;
+    private readonly AutoResetEvent _remoteWorkerSignal = new(false);
+    private readonly object _remoteCursorGate = new();
+    private int _remoteMoveSeq;
+    private int _wkRemoteSeq;
+    private int _remoteNavDx;
+    private int _remoteNavDy;
+    private int _remoteRelDx;
+    private int _remoteRelDy;
     private RemoteCompositionHost? _composition;
     private long _edgeFileWaitStart;
     private bool _edgeDragSwallowLeftUp;
@@ -148,6 +159,7 @@ public sealed class InputRouter : IDisposable
         if (!_hookReady.Wait(5000))
             AppLog.Error("WPF 键鼠钩子线程启动超时；穿边可能不可用");
         StartGameModeTimer();
+        StartRemoteWorker();
         StartWatchdog();
     }
 
@@ -158,6 +170,7 @@ public sealed class InputRouter : IDisposable
         _gameModeActive = false;
         _lastGameModeState = GameModeState.Idle;
         StopWatchdog();
+        StopRemoteWorker();
         StopGameModeTimer();
         FlushForwardedKeysTo(peerToFlush);
         ShowLocalCursor();
@@ -329,6 +342,7 @@ public sealed class InputRouter : IDisposable
         _focusOnLocal = true;
         _activePeer = null;
         _peerSide = 0;
+        ResetRemoteMoveState();
         _activePeerMobile = false;
         _remoteCursor.RelaxedExit = false;
         FlushForwardedKeysTo(peerToFlush);
@@ -415,7 +429,7 @@ public sealed class InputRouter : IDisposable
         _focusOnLocal = true;
         ArmSwitchCooldown();
         BecomeCursorOwner(broadcast: false); // 发送方已广播 Owner=本机
-        InputInjector.MoveAbsoluteNormalized(entryX, entryY);
+        RemoteInjectPump.PostAbsoluteMove(() => InputInjector.MoveAbsoluteNormalized(entryX, entryY));
         RaiseControlTargetChanged(null);
     }
 
@@ -525,6 +539,7 @@ public sealed class InputRouter : IDisposable
         _remoteCursor.RelaxedExit = _activePeerMobile;
         _remoteCursor.EntryStickyEnabled = _edgeGate.UseEntrySticky && !_activePeerMobile;
         _remoteCursor.BeginRemote(entryX, entryY, peerSide);
+        ResetRemoteMoveState();
         ArmSwitchCooldown();
         // 控远端时本机光标钉在中部采集位移；活动面在对端
         _isCursorOwner = false;
@@ -779,28 +794,33 @@ public sealed class InputRouter : IDisposable
                 _lastX = info.pt.X;
                 _lastY = info.pt.Y;
 
-                if (!_remoteCursor.TryApplyPixelDelta(dx, dy, screenW, screenH))
+                if (dx == 0 && dy == 0)
+                    return (IntPtr)1;
+
+                bool applied;
+                lock (_remoteCursorGate)
+                {
+                    applied = _remoteCursor.TryApplyPixelDelta(dx, dy, screenW, screenH);
+                    if (applied)
+                    {
+                        _remoteNavDx = dx;
+                        _remoteNavDy = dy;
+                        if (_settings.MoveMouseRelatively)
+                        {
+                            _remoteRelDx += dx;
+                            _remoteRelDy += dy;
+                        }
+                    }
+                }
+
+                if (!applied)
                 {
                     // 钉中心失败导致巨位移：忽略本帧，重新钉住，避免虚拟坐标冲出界甩回本机
                     PinLocalCursorForRemoteControl();
                     return (IntPtr)1;
                 }
 
-                if (_settings.MoveMouseRelatively)
-                {
-                    _ = SendMouseMoveRelAsync(_activePeer, dx, dy);
-                }
-                else
-                {
-                    var (nx, ny) = _remoteCursor.Clamped01();
-                    _ = SendMouseMoveAsync(_activePeer, nx, ny);
-                }
-
-                // 远端出界：粘滞 + 过冲后，再经穿边门控，按布局找下一台（支持环形）
-                SyncEdgeCrossMode();
-                if (!InSwitchCooldown() && TryNavigateFromRemoteVirtual(dx, dy))
-                    return (IntPtr)1;
-
+                PublishRemoteMove();
                 NativeMethods.SetCursorPos(centerX, centerY);
                 return (IntPtr)1;
             }
@@ -1988,6 +2008,105 @@ public sealed class InputRouter : IDisposable
         catch { /* ignore */ }
     }
 
+    private void PublishRemoteMove()
+    {
+        Interlocked.Increment(ref _remoteMoveSeq);
+        _remoteWorkerSignal.Set();
+    }
+
+    private void ResetRemoteMoveState()
+    {
+        lock (_remoteCursorGate)
+        {
+            _remoteNavDx = 0;
+            _remoteNavDy = 0;
+            _remoteRelDx = 0;
+            _remoteRelDy = 0;
+        }
+
+        Volatile.Write(ref _wkRemoteSeq, Volatile.Read(ref _remoteMoveSeq));
+    }
+
+    private void StartRemoteWorker()
+    {
+        StopRemoteWorker();
+        _remoteWorkerStop = false;
+        var t = new Thread(RemoteWorkerMain)
+        {
+            IsBackground = true,
+            Name = "FlyScreen.Wpf.RemoteInput",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _remoteWorker = t;
+        t.Start();
+    }
+
+    private void StopRemoteWorker()
+    {
+        _remoteWorkerStop = true;
+        _remoteWorkerSignal.Set();
+        var t = _remoteWorker;
+        _remoteWorker = null;
+        if (t != null && t.IsAlive && !t.Join(800))
+            AppLog.Warn("WPF 远端输入处理线程未能及时退出");
+        _remoteWorkerStop = false;
+    }
+
+    private void RemoteWorkerMain()
+    {
+        while (!_remoteWorkerStop)
+        {
+            _remoteWorkerSignal.WaitOne(4);
+            if (_remoteWorkerStop) break;
+
+            var seq = Volatile.Read(ref _remoteMoveSeq);
+            if (seq == _wkRemoteSeq) continue;
+            _wkRemoteSeq = seq;
+            try
+            {
+                ProcessRemoteMove();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("远端鼠标处理异常: " + ex.Message);
+            }
+        }
+    }
+
+    private void ProcessRemoteMove()
+    {
+        if (!_controllingRemote || string.IsNullOrEmpty(_activePeer)) return;
+
+        var peer = _activePeer;
+        int dx, dy, relDx, relDy;
+        double nx, ny;
+        var relative = _settings.MoveMouseRelatively;
+        lock (_remoteCursorGate)
+        {
+            dx = _remoteNavDx;
+            dy = _remoteNavDy;
+            relDx = _remoteRelDx;
+            relDy = _remoteRelDy;
+            _remoteRelDx = 0;
+            _remoteRelDy = 0;
+            (nx, ny) = _remoteCursor.Clamped01();
+        }
+
+        if (relative)
+        {
+            if (relDx != 0 || relDy != 0)
+                _ = SendMouseMoveRelAsync(peer, relDx, relDy);
+        }
+        else
+        {
+            _ = SendMouseMoveAsync(peer, nx, ny);
+        }
+
+        SyncEdgeCrossMode();
+        if (!InSwitchCooldown())
+            TryNavigateFromRemoteVirtual(dx, dy);
+    }
+
     private void StartWatchdog()
     {
         StopWatchdog();
@@ -2060,5 +2179,6 @@ public sealed class InputRouter : IDisposable
         Stop();
         _hookReady.Dispose();
         _watchdogExit.Dispose();
+        _remoteWorkerSignal.Dispose();
     }
 }
