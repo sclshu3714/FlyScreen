@@ -112,14 +112,21 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         if (string.IsNullOrWhiteSpace(ownerMachine)) return;
         if (IsLocalMachine(ownerMachine))
         {
+            if (_controllingRemote)
+            {
+                TakeLocalControl();
+                return;
+            }
+
             _isCursorOwner = true;
             ShowLocalCursor();
             return;
         }
 
+        // 布局用 dev:{id}，对端 CursorOwner 可能是机器名
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
-            && string.Equals(ownerMachine, _activePeer, StringComparison.OrdinalIgnoreCase))
+            && _connections.SamePeerIdentity(ownerMachine, _activePeer))
         {
             _isCursorOwner = false;
             ApplyInactiveCursorPresentation();
@@ -145,7 +152,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
     {
         if (string.IsNullOrWhiteSpace(peer)) return;
         if (_controllingRemote
-            && string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            && _connections.SamePeerIdentity(_activePeer, peer))
         {
             _controllingRemote = false;
             _activePeer = null;
@@ -222,7 +229,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         if (!_connections.PeerSupports(peer, PeerCaps.InjectInput)) return;
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
-            && !string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            && !_connections.SamePeerIdentity(_activePeer, peer))
             FlushForwardedKeysTo(_activePeer);
         if (!_hasSavedLocalPos && _lastX != 0)
         {
@@ -562,7 +569,7 @@ public sealed class WindowsEdgeInputRouter : IDisposable
         _isCursorOwner = true;
         ShowLocalCursor();
         if (broadcast)
-            _ = BroadcastCursorOwnerAsync(LocalPeerIdentity.MachineName);
+            _ = BroadcastCursorOwnerAsync(LocalPeerIdentity.LocalOwnerKey());
     }
 
     private void ApplyInactiveCursorPresentation()

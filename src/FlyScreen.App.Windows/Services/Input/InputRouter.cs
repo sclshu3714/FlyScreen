@@ -429,15 +429,22 @@ public sealed class InputRouter : IDisposable
 
         if (IsLocalMachine(ownerMachine))
         {
+            // 活动权回到本机：若还控着远端，必须放下，否则光标已显示本机、钩子仍在吞输入
+            if (_controllingRemote)
+            {
+                TakeLocalControl();
+                return;
+            }
+
             _isCursorOwner = true;
             ShowLocalCursor();
             return;
         }
 
-        // 本机正在控该对端：Owner=对端是预期状态（SwitchToPeer 广播的），不得放弃控制
+        // 本机正在控该对端：Owner=对端是预期状态。布局用 dev:{id}，对端夺回时常广播机器名，必须按身份比。
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
-            && string.Equals(ownerMachine, _activePeer, StringComparison.OrdinalIgnoreCase))
+            && _connections.SamePeerIdentity(ownerMachine, _activePeer))
         {
             _isCursorOwner = false;
             _focusOnLocal = false;
@@ -459,6 +466,7 @@ public sealed class InputRouter : IDisposable
             _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peerToFlush);
             RaiseControlTargetChanged(null);
+            AppLog.Info($"活动权归 {ownerMachine}，已放下对 {_connections.DisplayNameOf(peerToFlush)} 的控制");
         }
 
         _receivingRemoteControl = false;
@@ -469,7 +477,7 @@ public sealed class InputRouter : IDisposable
     {
         if (string.IsNullOrWhiteSpace(peer)) return;
         if (_controllingRemote
-            && string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            && _connections.SamePeerIdentity(_activePeer, peer))
         {
             _controllingRemote = false;
             _activePeer = null;
@@ -495,7 +503,7 @@ public sealed class InputRouter : IDisposable
 
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
-            && !string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            && !_connections.SamePeerIdentity(_activePeer, peer))
             FlushForwardedKeysTo(_activePeer);
 
         if (_hasSavedLocalPos == false && _lastX != 0)
@@ -569,7 +577,7 @@ public sealed class InputRouter : IDisposable
     public void HandleCompositionSelect(string peer, CompositionSelectPayload? payload)
     {
         if (payload == null) return;
-        if (!string.Equals(peer, _activePeer, StringComparison.OrdinalIgnoreCase)) return;
+        if (!_connections.SamePeerIdentity(peer, _activePeer)) return;
         if (_composition == null || !_composition.IsActive) return;
         _composition.SelectCandidate(payload.Index, payload.Text);
     }
@@ -577,7 +585,7 @@ public sealed class InputRouter : IDisposable
     /// <summary>手机点空白 / 切应用：取消组字。</summary>
     public void HandleCompositionCancel(string peer)
     {
-        if (!string.Equals(peer, _activePeer, StringComparison.OrdinalIgnoreCase)) return;
+        if (!_connections.SamePeerIdentity(peer, _activePeer)) return;
         if (_composition == null || !_composition.IsActive) return;
         _composition.CancelComposition();
     }
@@ -1010,7 +1018,7 @@ public sealed class InputRouter : IDisposable
         _isCursorOwner = true;
         ShowLocalCursor();
         if (broadcast)
-            _ = BroadcastCursorOwnerAsync(LocalPeerIdentity.MachineName);
+            _ = BroadcastCursorOwnerAsync(LocalPeerIdentity.LocalOwnerKey());
     }
 
     /// <summary>

@@ -20,6 +20,8 @@ public sealed class LocalPeerIdentityMatchTests : IDisposable
         Assert.True(LocalPeerIdentity.MatchesLocal(Environment.MachineName));
         Assert.True(LocalPeerIdentity.MatchesLocal(id));
         Assert.True(LocalPeerIdentity.MatchesLocal(PeerId.For(id, LocalPeerIdentity.MachineName)));
+        Assert.Equal(PeerId.For(id, LocalPeerIdentity.MachineName), LocalPeerIdentity.LocalOwnerKey());
+        Assert.True(LocalPeerIdentity.MatchesLocal(LocalPeerIdentity.LocalOwnerKey()));
         Assert.False(LocalPeerIdentity.MatchesLocal("dev:138df565e9cf46878090dddfc5b74e79"));
         Assert.False(LocalPeerIdentity.MatchesLocal("DESKTOP-KQPS38S"));
         Assert.False(LocalPeerIdentity.MatchesLocal(""));

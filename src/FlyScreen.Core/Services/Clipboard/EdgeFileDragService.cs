@@ -1156,7 +1156,7 @@ public sealed class EdgeFileDragService : IDisposable
         if (string.IsNullOrWhiteSpace(next) || IsSelf(next))
         {
             if (!string.IsNullOrEmpty(current))
-                AnnounceOwner(LocalPeerIdentity.MachineName);
+                AnnounceOwner(LocalPeerIdentity.LocalOwnerKey());
             SetHover(null);
             current = "";
             cursor.ClampInside();

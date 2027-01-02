@@ -347,9 +347,7 @@ public sealed class AndroidMauiPlatformServices : IMauiPlatformServices
     {
         if (_screenExtendReverse) return; // 投影回控不走穿边 CursorOwner
         if (string.IsNullOrWhiteSpace(ownerMachine)) return;
-        var local = string.Equals(ownerMachine, LocalPeerIdentity.MachineName, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(ownerMachine, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
-        if (local) return;
+        if (LocalPeerIdentity.MatchesLocal(ownerMachine)) return;
         if (_receiving)
             EndRemoteCursor();
     }

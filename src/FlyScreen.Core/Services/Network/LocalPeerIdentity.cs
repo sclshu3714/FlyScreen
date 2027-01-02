@@ -208,6 +208,13 @@ public static class LocalPeerIdentity
     public static string? DeviceId => _deviceId;
 
     /// <summary>
+    /// 本机在 CursorOwner 等活动权宣告里使用的身份键：有设备 Id 时为 <c>dev:{id}</c>，否则机器名。
+    /// 与布局槽位 / SwitchToPeer 的 <c>_activePeer</c> 口径一致。
+    /// </summary>
+    public static string LocalOwnerKey()
+        => PeerId.For(_deviceId, MachineName);
+
+    /// <summary>
     /// 线路上的名字是不是本机：机器名，或布局/穿边使用的 <c>dev:{本机设备Id}</c>。
     /// 对端格已改存身份键，SwitchFocus / CursorOwner 会带 <c>dev:</c> 键；只比机器名会丢掉切入。
     /// </summary>

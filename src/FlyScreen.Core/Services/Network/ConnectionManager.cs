@@ -1011,6 +1011,63 @@ public sealed class ConnectionManager : IAsyncDisposable
         return key;
     }
 
+    /// <summary>
+    /// 机器名与 <c>dev:{id}</c> 是否同一对端。穿边控制态必须用这个比，不能只做字符串相等。
+    /// </summary>
+    public bool SamePeerIdentity(string? a, string? b)
+        => PeerIdentity.SameResolved(
+            a, b,
+            ResolveDeviceIdForIdentity(a),
+            ResolveDeviceIdForIdentity(b),
+            DisplayNameOf(a),
+            DisplayNameOf(b));
+
+    /// <summary>把机器名或身份键解析成设备 Id；解析不到返回空串。</summary>
+    public string ResolveDeviceIdForIdentity(string? peerIdOrName)
+    {
+        var key = (peerIdOrName ?? "").Trim();
+        if (key.Length == 0) return "";
+
+        if (LocalPeerIdentity.MatchesLocal(key))
+            return (LocalPeerIdentity.DeviceId ?? "").Trim().ToLowerInvariant();
+
+        if (PeerId.IsDeviceKey(key))
+            return PeerId.DeviceIdOf(key);
+
+        if (TryGetLink(key, out var link))
+        {
+            var fromHs = (link.RemoteInfo?.DeviceId ?? "").Trim().ToLowerInvariant();
+            if (fromHs.Length > 0) return fromHs;
+        }
+
+        foreach (var kv in _links)
+        {
+            if (!string.Equals(kv.Value.Name, key, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (PeerId.IsDeviceKey(kv.Key))
+                return PeerId.DeviceIdOf(kv.Key);
+            var id = (kv.Value.RemoteInfo?.DeviceId ?? "").Trim().ToLowerInvariant();
+            if (id.Length > 0) return id;
+        }
+
+        _settings.EnsureLocalMachineSlot();
+        var slot = _settings.FindSlotIndex(key);
+        if (slot >= 0)
+        {
+            var peerId = _settings.SlotPeerId(slot);
+            if (PeerId.IsDeviceKey(peerId))
+                return PeerId.DeviceIdOf(peerId);
+        }
+
+        var disc = _discovery.GetPeers().FirstOrDefault(p =>
+            string.Equals((p.MachineName ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(disc?.DeviceId))
+            return disc!.DeviceId!.Trim().ToLowerInvariant();
+
+        return "";
+    }
+
     /// <summary>电脑布局槽位中的对端（不含远程绑定 / 临时会话）。标题栏投影只用这些。</summary>
     public IEnumerable<string> LayoutPeers()
     {

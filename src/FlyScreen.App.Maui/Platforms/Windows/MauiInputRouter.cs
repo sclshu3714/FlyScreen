@@ -473,15 +473,22 @@ public sealed class MauiInputRouter : IDisposable
 
         if (IsLocalMachine(ownerMachine))
         {
+            // 活动权回到本机：若还控着远端，必须放下，否则光标已显示本机、钩子仍在吞输入
+            if (_controllingRemote)
+            {
+                TakeLocalControl();
+                return;
+            }
+
             _isCursorOwner = true;
             ShowLocalCursor();
             return;
         }
 
-        // 本机正在控该对端：Owner=对端是预期状态（SwitchToPeer 广播的），不得放弃控制
+        // 本机正在控该对端：Owner=对端是预期状态。布局用 dev:{id}，对端夺回时常广播机器名，必须按身份比。
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
-            && string.Equals(ownerMachine, _activePeer, StringComparison.OrdinalIgnoreCase))
+            && _connections.SamePeerIdentity(ownerMachine, _activePeer))
         {
             _isCursorOwner = false;
             _focusOnLocal = false;
@@ -503,6 +510,7 @@ public sealed class MauiInputRouter : IDisposable
             _remoteCursor.RelaxedExit = false;
             FlushForwardedKeysTo(peerToFlush);
             ControlTargetChanged?.Invoke(null);
+            AppLog.Info($"活动权归 {ownerMachine}，已放下对 {_connections.DisplayNameOf(peerToFlush)} 的控制");
         }
 
         _receivingRemoteControl = false;
@@ -513,7 +521,7 @@ public sealed class MauiInputRouter : IDisposable
     {
         if (string.IsNullOrWhiteSpace(peer)) return;
         if (_controllingRemote
-            && string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            && _connections.SamePeerIdentity(_activePeer, peer))
         {
             _controllingRemote = false;
             _activePeer = null;
@@ -549,7 +557,7 @@ public sealed class MauiInputRouter : IDisposable
         var wasControllingOther = _controllingRemote;
         if (_controllingRemote
             && !string.IsNullOrEmpty(_activePeer)
-            && !string.Equals(_activePeer, peer, StringComparison.OrdinalIgnoreCase))
+            && !_connections.SamePeerIdentity(_activePeer, peer))
             FlushForwardedKeysTo(_activePeer);
 
         if (_hasSavedLocalPos == false && _lastX != 0)
@@ -886,7 +894,7 @@ public sealed class MauiInputRouter : IDisposable
         _isCursorOwner = true;
         ShowLocalCursor();
         if (broadcast)
-            _ = BroadcastCursorOwnerAsync(LocalPeerIdentity.MachineName);
+            _ = BroadcastCursorOwnerAsync(LocalPeerIdentity.LocalOwnerKey());
     }
 
     /// <summary>
@@ -990,7 +998,8 @@ public sealed class MauiInputRouter : IDisposable
     /// <summary>远端出边（跨屏后回到本机）失败原因：同一原因 1.2 秒只记一次。</summary>
     private void LogRemoteExit(string stage, string detail)
     {
-        var key = stage + "|" + detail;
+        // 只按失败阶段节流：detail 含逐帧 nx/dx，拼进 key 会让节流失效、日志被刷爆
+        var key = stage;
         var now = Environment.TickCount64;
         if (string.Equals(key, _remoteExitLogKey, StringComparison.Ordinal)
             && now - _remoteExitLogTick < 1200)
