@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using FlyScreen.Native;
+using FlyScreen.Services.Input;
 
 namespace FlyScreen.ScreenExtend;
 
@@ -13,6 +15,38 @@ public static class DisplayTopologyGuard
     private static string? _primaryDevice;
     private static DEVMODE _primaryMode;
     private static bool _have;
+
+    public readonly record struct CursorSnap(bool Ok, int X, int Y);
+
+    public static CursorSnap CaptureCursor()
+    {
+        try
+        {
+            if (!NativeMethods.GetCursorPos(out var pt))
+                return default;
+            return new CursorSnap(true, pt.X, pt.Y);
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
+    public static void RestoreCursor(CursorSnap snap)
+    {
+        if (!snap.Ok) return;
+        try
+        {
+            VirtualScreen.GetBounds(out var left, out var top, out var width, out var height);
+            var x = Math.Clamp(snap.X, left, left + Math.Max(0, width - 1));
+            var y = Math.Clamp(snap.Y, top, top + Math.Max(0, height - 1));
+            NativeMethods.SetCursorPos(x, y);
+        }
+        catch
+        {
+            /* ignore */
+        }
+    }
 
     public static void CaptureIfEmpty()
     {
@@ -80,6 +114,8 @@ public static class DisplayTopologyGuard
         var protectPhysical = preservePhysicalSecondary
                               || DisplayTopologyDirty.HadPhysicalSecondary
                               || HasPhysicalSecondary();
+        EdgeCrossSuppress.SuppressFor();
+        var cursor = CaptureCursor();
         try
         {
             if (usedVirtualDriver || dirty)
@@ -87,6 +123,7 @@ public static class DisplayTopologyGuard
                 for (var i = 0; i < 20; i++)
                 {
                     ct.ThrowIfCancellationRequested();
+                    EdgeCrossSuppress.SuppressFor();
                     // 已无副屏，或只剩物理副屏：不必再等
                     if (!HasAnySecondary() || HasPhysicalSecondary())
                         break;
@@ -112,6 +149,8 @@ public static class DisplayTopologyGuard
         }
         finally
         {
+            RestoreCursor(cursor);
+            EdgeCrossSuppress.SuppressFor();
             if (usedVirtualDriver || DisplayTopologyDirty.IsMarked)
                 DisplayTopologyDirty.Clear();
             DisplayTopologyWatchdog.Disarm();

@@ -115,7 +115,7 @@ public static class BrowserProjectionUrls
         else if (settings.BrowserProjectionCloudflareWan)
         {
             if (!string.IsNullOrWhiteSpace(BrowserProjectionWan.LastError))
-                list.Add(new BrowserProjectionUrlItem("外网", "外网未建立，局域网仍可用", CanCopy: false));
+                list.Add(new BrowserProjectionUrlItem("外网", "外网未建立，请用信令或局域网地址", CanCopy: false));
             else
                 list.Add(new BrowserProjectionUrlItem("外网", "正在建立外网地址…", CanCopy: false));
         }

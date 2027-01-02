@@ -401,7 +401,9 @@ public sealed class LinuxAppHost : IAsyncDisposable
 
     public void ApplySettingsFrom(string securityKey, IReadOnlyList<string> slots)
     {
-        Settings.SecurityKey = securityKey.Trim();
+        var key = (securityKey ?? "").Trim();
+        if (key.Length > 0)
+            Settings.SecurityKey = key;
         Settings.MachineSlots = slots.Select(s => s.Trim()).ToList();
         while (Settings.MachineSlots.Count < 4)
             Settings.MachineSlots.Add("");

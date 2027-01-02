@@ -202,13 +202,13 @@ public sealed class AppSettings
             return CreateFirstInstallSettings();
 
         if (TryReadSettings(path, out var loaded))
-            return loaded;
+            return RecoverSecurityKey(loaded, path);
 
         var bak = path + ".bak";
         if (File.Exists(bak) && TryReadSettings(bak, out loaded))
         {
             FlyScreen.Services.AppLog.Warn("设置文件损坏，已从备份恢复");
-            return loaded;
+            return RecoverSecurityKey(loaded, path);
         }
 
         FlyScreen.Services.AppLog.Error("设置文件无法读取，本次不覆盖磁盘上的原文件，也不重新生成安全密钥");
@@ -227,6 +227,44 @@ public sealed class AppSettings
         s.EnsureLocalMachineSlot();
         try { s.SaveNow(); } catch { /* 首次落盘失败时内存里仍保留本次密钥 */ }
         return s;
+    }
+
+    /// <summary>安全密钥一旦生成就不得为空。空白视为无效，禁止当合法配置使用。</summary>
+    public static bool IsUsableSecurityKey(string? key)
+        => !string.IsNullOrWhiteSpace(key);
+
+    /// <summary>
+    /// 已有设置文件里密钥为空是损坏状态：优先从备份取回原密钥，不得当成首次安装重新生成。
+    /// </summary>
+    private static AppSettings RecoverSecurityKey(AppSettings loaded, string path)
+    {
+        if (IsUsableSecurityKey(loaded.SecurityKey))
+            return loaded;
+
+        var bak = path + ".bak";
+        if (File.Exists(bak)
+            && TryReadSettings(bak, out var bakLoaded)
+            && IsUsableSecurityKey(bakLoaded.SecurityKey))
+        {
+            loaded.SecurityKey = bakLoaded.SecurityKey.Trim();
+            FlyScreen.Services.AppLog.Warn("设置中的安全密钥为空，已从备份恢复");
+            try { loaded.SaveNow(); } catch { /* 恢复落盘失败时内存里仍保留备份密钥 */ }
+            return loaded;
+        }
+
+        FlyScreen.Services.AppLog.Error("设置中的安全密钥为空，本次不把空密钥写回磁盘");
+        return loaded;
+    }
+
+    private static bool TryReadPersistedSecurityKey(string path, out string key)
+    {
+        key = "";
+        if (!File.Exists(path) || !TryReadSettings(path, out var loaded))
+            return false;
+        if (!IsUsableSecurityKey(loaded.SecurityKey))
+            return false;
+        key = loaded.SecurityKey.Trim();
+        return true;
     }
 
     private static bool TryReadSettings(string path, out AppSettings loaded)
@@ -337,6 +375,25 @@ public sealed class AppSettings
         {
             FlyScreen.Services.AppLog.Warn("设置未成功载入，跳过落盘以免覆盖原配置");
             return;
+        }
+
+        if (!IsUsableSecurityKey(SecurityKey))
+        {
+            if (TryReadPersistedSecurityKey(SettingsPath, out var diskKey)
+                || TryReadPersistedSecurityKey(SettingsPath + ".bak", out diskKey))
+            {
+                SecurityKey = diskKey;
+                FlyScreen.Services.AppLog.Warn("内存中的安全密钥为空，已改用磁盘上的原密钥落盘");
+            }
+            else
+            {
+                FlyScreen.Services.AppLog.Error("拒绝把空安全密钥写入设置文件");
+                return;
+            }
+        }
+        else
+        {
+            SecurityKey = SecurityKey.Trim();
         }
 
         var path = SettingsPath;
@@ -745,7 +802,12 @@ public sealed class AppSettings
 
         id = Guid.NewGuid().ToString("N");
         RelayDeviceId = id;
-        try { Save(); } catch { /* ignore */ }
+        // 临时对象（测试、预览）没有安全密钥，禁止整份落盘覆盖用户配置
+        if (!PersistBlocked && IsUsableSecurityKey(SecurityKey))
+        {
+            try { Save(); } catch { /* ignore */ }
+        }
+
         return id;
     }
 

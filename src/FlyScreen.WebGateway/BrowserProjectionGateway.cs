@@ -228,7 +228,7 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
                 else
                 {
                     BrowserProjectionWan.MarkFailed(terr);
-                    _status?.Invoke("外网隧道未建立：" + (terr ?? "未知错误") + "。局域网观看仍可用。");
+                    _status?.Invoke("外网隧道未建立：" + (terr ?? "未知错误") + "。请改用信令或局域网地址观看。");
                 }
             }
             catch (OperationCanceledException)
@@ -240,7 +240,7 @@ public sealed class BrowserProjectionGateway : IAsyncDisposable
                 if (_hosting)
                 {
                     BrowserProjectionWan.MarkFailed(ex.Message);
-                    _status?.Invoke("外网隧道未建立：" + ex.Message + "。局域网观看仍可用。");
+                    _status?.Invoke("外网隧道未建立：" + ex.Message + "。请改用信令或局域网地址观看。");
                 }
             }
         }, cts.Token);

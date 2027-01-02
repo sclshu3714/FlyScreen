@@ -8,7 +8,10 @@ using FlyScreen.Services.ScreenExtend;
 
 namespace FlyScreen.WebGateway;
 
-/// <summary>把本机浏览器投影口暴露为临时 HTTPS 地址。先试 Cloudflare 快速隧道，429 或失败时改走 SSH 备用入口。</summary>
+/// <summary>
+/// 把本机浏览器投影口暴露为临时 HTTPS 地址。只走 Cloudflare 快速隧道。
+/// localhost.run 免费档会把流量限到几 KB/s，不能看桌面，也不走付费带宽。
+/// </summary>
 public sealed class CloudflareQuickTunnel : IAsyncDisposable
 {
     public const string Version = "2026.12.2";
@@ -31,24 +34,23 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
         lock (_log) _log.Clear();
         try
         {
-            var cloudflareUrl = await TryStartCloudflareAsync(localPort, allowedMail, status, ct)
+            // 国内线路上 QUIC/UDP 经常被干扰；http2 走 TCP 443，更适合持续推桌面帧。
+            var cloudflareUrl = await TryStartCloudflareWithRetryAsync(
+                    localPort, allowedMail, "http2", status, ct)
                 .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(cloudflareUrl))
+            {
+                status?.Invoke("Cloudflare HTTP/2 未就绪，改试默认线路…");
+                cloudflareUrl = await TryStartCloudflareWithRetryAsync(
+                        localPort, allowedMail, protocol: null, status, ct)
+                    .ConfigureAwait(false);
+            }
+
             if (!string.IsNullOrWhiteSpace(cloudflareUrl))
                 return Succeed(cloudflareUrl, status);
 
-            var cloudflareError = HumanizeCloudflareError(LastError);
-            KillProcess();
-            status?.Invoke(cloudflareError + "，改用备用外网入口…");
-            if (!string.IsNullOrWhiteSpace(allowedMail))
-                status?.Invoke("备用入口仍须安全密码；邮箱验证只在 Cloudflare 隧道上生效。");
-
-            var fallbackUrl = await TryStartSshFallbackAsync(localPort, status, ct).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(fallbackUrl))
-                return Succeed(fallbackUrl, status);
-
             await StopAsync().ConfigureAwait(false);
-            var fallbackError = LastError ?? "备用外网入口未给出地址";
-            return Fail(cloudflareError + "；" + fallbackError);
+            return Fail(HumanizeCloudflareError(LastError));
         }
         catch (OperationCanceledException)
         {
@@ -70,16 +72,52 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
         return (true, url, null);
     }
 
+    private async Task<string?> TryStartCloudflareWithRetryAsync(
+        int localPort,
+        string? allowedMail,
+        string? protocol,
+        Action<string>? status,
+        CancellationToken ct)
+    {
+        const int attempts = 3;
+        string? last = null;
+        for (var i = 1; i <= attempts; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (i > 1)
+            {
+                var wait = TimeSpan.FromSeconds(4 * (i - 1));
+                status?.Invoke($"Cloudflare 隧道未就绪，{wait.TotalSeconds:0} 秒后重试（{i}/{attempts}）…");
+                await Task.Delay(wait, ct).ConfigureAwait(false);
+            }
+
+            last = await TryStartCloudflareAsync(localPort, allowedMail, protocol, status, ct)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(last))
+                return last;
+
+            KillProcess();
+            if (!IsCloudflareRetryable(LastError))
+                break;
+        }
+
+        return last;
+    }
+
     private async Task<string?> TryStartCloudflareAsync(
         int localPort,
         string? allowedMail,
+        string? protocol,
         Action<string>? status,
         CancellationToken ct)
     {
         status?.Invoke("正在准备 cloudflared…");
         var exe = await EnsureBinaryAsync(status, ct).ConfigureAwait(false);
         var args = new StringBuilder();
-        args.Append("tunnel --no-autoupdate --url http://127.0.0.1:").Append(localPort);
+        args.Append("tunnel --no-autoupdate");
+        if (!string.IsNullOrWhiteSpace(protocol))
+            args.Append(" --protocol ").Append(protocol);
+        args.Append(" --url http://127.0.0.1:").Append(localPort);
         if (!string.IsNullOrWhiteSpace(allowedMail))
         {
             args.Append(" --allowed-mail \"");
@@ -116,64 +154,6 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
             .ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(url))
             LastError ??= "cloudflared 未给出 trycloudflare 地址";
-        return url;
-    }
-
-    private async Task<string?> TryStartSshFallbackAsync(
-        int localPort,
-        Action<string>? status,
-        CancellationToken ct)
-    {
-        var ssh = FindSsh();
-        if (ssh == null)
-        {
-            LastError = "本机没有 ssh，无法建立备用外网入口";
-            return null;
-        }
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = ssh,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-        psi.ArgumentList.Add("-T");
-        psi.ArgumentList.Add("-o");
-        psi.ArgumentList.Add("BatchMode=yes");
-        psi.ArgumentList.Add("-o");
-        psi.ArgumentList.Add("StrictHostKeyChecking=accept-new");
-        psi.ArgumentList.Add("-o");
-        psi.ArgumentList.Add("ServerAliveInterval=30");
-        psi.ArgumentList.Add("-o");
-        psi.ArgumentList.Add("ExitOnForwardFailure=yes");
-        psi.ArgumentList.Add("-R");
-        psi.ArgumentList.Add("80:127.0.0.1:" + localPort);
-        psi.ArgumentList.Add("nokey@localhost.run");
-
-        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        if (!proc.Start())
-        {
-            LastError = "无法启动 ssh 备用隧道";
-            return null;
-        }
-
-        _process = proc;
-        LastError = null;
-        lock (_log) _log.Clear();
-        status?.Invoke("正在建立备用外网隧道…");
-        var url = await WaitForUrlAsync(
-                proc,
-                TimeSpan.FromSeconds(25),
-                ct,
-                BrowserProjectionWan.TryParseFallbackTunnelUrl,
-                IsSshFatal)
-            .ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(url))
-            LastError ??= "备用外网入口未给出地址";
         return url;
     }
 
@@ -274,13 +254,15 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
            || line.Contains("1015", StringComparison.OrdinalIgnoreCase)
            || line.Contains("failed to request quick tunnel", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsSshFatal(string line)
-        => line.Contains("Permission denied (", StringComparison.OrdinalIgnoreCase)
-           || line.StartsWith("Permission denied", StringComparison.OrdinalIgnoreCase)
-           || line.Contains("Could not resolve hostname", StringComparison.OrdinalIgnoreCase)
-           || line.Contains("Connection timed out", StringComparison.OrdinalIgnoreCase)
-           || line.Contains("Connection refused", StringComparison.OrdinalIgnoreCase)
-           || line.Contains("REMOTE HOST IDENTIFICATION HAS CHANGED", StringComparison.OrdinalIgnoreCase);
+    private static bool IsCloudflareRetryable(string? error)
+    {
+        var text = error ?? "";
+        return text.Contains("429", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("1015", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("failed to request quick tunnel", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("超时", StringComparison.Ordinal)
+               || text.Contains("未给出 trycloudflare", StringComparison.Ordinal);
+    }
 
     private static async Task<string> EnsureBinaryAsync(Action<string>? status, CancellationToken ct)
     {
@@ -369,25 +351,6 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
             || text.Contains("1015", StringComparison.OrdinalIgnoreCase))
             return "Cloudflare 限制了本机申请快速隧道（429）";
         return string.IsNullOrWhiteSpace(text) ? "Cloudflare 外网隧道未建立" : text;
-    }
-
-    private static string? FindSsh()
-    {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            var bundled = Path.Combine(Environment.SystemDirectory, "OpenSSH", "ssh.exe");
-            if (File.Exists(bundled)) return bundled;
-        }
-
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        var name = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "ssh.exe" : "ssh";
-        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var candidate = Path.Combine(dir.Trim(), name);
-            if (File.Exists(candidate)) return candidate;
-        }
-
-        return RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? null : "ssh";
     }
 
     private static string DescribeError(Exception? ex)

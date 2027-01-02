@@ -55,7 +55,7 @@ public partial class OptionsPageView : ScrollView
     {
         var prevKey = Host!._host.Settings.SecurityKey ?? "";
         var uiKey = (Host!.PageSecurity.KeyEntry.Password ?? "").Trim();
-        if (uiKey.Length > 0 || string.IsNullOrWhiteSpace(Host!._host.Settings.SecurityKey))
+        if (uiKey.Length > 0)
             Host!._host.Settings.SecurityKey = uiKey;
         Host!._host.Settings.Save();
         var (ok, msg) = await Host!._host.SyncSecurityKeyAsync();

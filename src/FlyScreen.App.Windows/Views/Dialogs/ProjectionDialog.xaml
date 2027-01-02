@@ -140,13 +140,13 @@
                              Text="默认关闭。声音同步：目标播本地音；远程控制：全屏播放器内回控；去黑边：裁四周黑边。"/>
                   <ui:CheckBox x:Name="WanCheck" Content="外网访问（临时 HTTPS 地址）" FontWeight="SemiBold"
                             IsChecked="False" Margin="0,10,0,0" Visibility="Collapsed"
-                            ToolTip="生成临时 HTTPS 地址。Cloudflare 受限时改走备用入口。打开后仍须输入安全密码。"
+                            ToolTip="生成 Cloudflare 临时 HTTPS 地址。打开后仍须输入安全密码。失败时请用信令或局域网地址。"
                             Checked="FeatureCheck_Changed" Unchecked="FeatureCheck_Changed"/>
                   <ui:TextBox x:Name="WanMailBox" Margin="0,6,0,0" Visibility="Collapsed"
                            ToolTip="可选。填写后观众须先通过该邮箱验证码，再输入安全密码。多个邮箱用逗号分隔。仅 Cloudflare 隧道生效。"/>
                   <ui:TextBlock x:Name="WanHint" Foreground="{DynamicResource Muted}" FontSize="11"
                              TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
-                             Text="默认关闭。开启后首次可能下载 cloudflared。Cloudflare 返回 429 时改走备用入口。地址每次启动都会变化。"/>
+                             Text="默认关闭。开启后首次可能下载 cloudflared。失败时请用信令或局域网地址观看。地址每次启动都会变化。"/>
                 </StackPanel>
               </Border>
 

@@ -1048,7 +1048,7 @@ public partial class MainWindow : Window
     private void ApplySecurityKeyFromUi(FlyScreen.Models.AppSettings s)
     {
         var uiKey = GetSecurityKey().Trim();
-        if (uiKey.Length == 0 && !string.IsNullOrWhiteSpace(s.SecurityKey))
+        if (uiKey.Length == 0)
             return;
         s.SecurityKey = uiKey;
     }

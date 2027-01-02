@@ -33,6 +33,13 @@ public sealed class MauiInputRouter : IDisposable
     private int _savedLocalX;
     private int _savedLocalY;
     private bool _hasSavedLocalPos;
+    private int _pinScreenW;
+    private int _pinScreenH;
+    private string? _linkHoldPeer;
+    private int _linkHoldSide;
+    private double _linkHoldNx;
+    private double _linkHoldNy;
+    private int _linkHoldGen;
     private long _switchedToRemoteAtTick;
     private long _lastPhysicalInputTick;
     private readonly EdgeCrossGate _edgeGate = new();
@@ -375,6 +382,7 @@ public sealed class MauiInputRouter : IDisposable
 
     public void TakeLocalControl(double? localX = null, double? localY = null)
     {
+        ClearLinkHold();
         VirtualScreen.GetBounds(out var screenL, out var screenT, out var screenW, out var screenH);
         var side = _peerSide;
         var briefRemote = _switchedToRemoteAtTick > 0
@@ -445,6 +453,7 @@ public sealed class MauiInputRouter : IDisposable
     {
         // 已在被控：忽略重复 SwitchFocus，避免 AbsPointer 每次触控都把光标拽回入口点
         if (_receivingRemoteControl) return;
+        ClearLinkHold();
 
         // 游戏态：穿边跨屏已暂停，任何远端穿入都不接（否则会把正在玩的人的控制权抢走）
         if (_gameModeActive)
@@ -532,19 +541,97 @@ public sealed class MauiInputRouter : IDisposable
         if (_controllingRemote
             && _connections.SamePeerIdentity(_activePeer, peer))
         {
-            _controllingRemote = false;
-            _activePeer = null;
-            _peerSide = 0;
-            _activePeerMobile = false;
-            _remoteCursor.RelaxedExit = false;
-            FlushForwardedKeysTo(peer);
-            ControlTargetChanged?.Invoke(null);
-            BecomeCursorOwner(broadcast: true);
+            BeginLinkHold();
             return;
         }
 
         if (!_controllingRemote)
             _forwardedKeys.Clear();
+    }
+
+    private void BeginLinkHold()
+    {
+        var peer = _activePeer;
+        if (string.IsNullOrEmpty(peer)) return;
+        FlushForwardedKeysTo(peer);
+        var (nx, ny) = _remoteCursor.Clamped01();
+        _linkHoldPeer = peer;
+        _linkHoldSide = _peerSide;
+        _linkHoldNx = nx;
+        _linkHoldNy = ny;
+        var gen = Interlocked.Increment(ref _linkHoldGen);
+        AppLog.Info($"对端短暂断开，保持控屏等待重连 peer={peer}");
+        _ = ResumeOrDropLinkHoldAsync(gen);
+    }
+
+    private async Task ResumeOrDropLinkHoldAsync(int gen)
+    {
+        var deadline = Environment.TickCount64 + RemoteControlLinkHold.GraceMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (gen != Volatile.Read(ref _linkHoldGen)) return;
+            var peer = _linkHoldPeer;
+            if (string.IsNullOrEmpty(peer)) return;
+            if (_connections.IsPeerReachable(peer))
+            {
+                PostToHookThread(() => FinishLinkHoldResume(gen));
+                return;
+            }
+
+            try { await Task.Delay(RemoteControlLinkHold.PollMs).ConfigureAwait(false); }
+            catch { return; }
+        }
+
+        if (gen != Volatile.Read(ref _linkHoldGen)) return;
+        PostToHookThread(() => FinishLinkHoldDrop(gen));
+    }
+
+    private void FinishLinkHoldResume(int gen)
+    {
+        if (gen != _linkHoldGen) return;
+        var peer = _linkHoldPeer;
+        var side = _linkHoldSide;
+        var nx = _linkHoldNx;
+        var ny = _linkHoldNy;
+        ClearLinkHold();
+        if (string.IsNullOrEmpty(peer) || !_connections.IsPeerReachable(peer))
+        {
+            DropControlAfterLinkLoss(peer);
+            return;
+        }
+
+        AppLog.Info($"对端已重连，恢复控屏 peer={peer}");
+        SwitchToPeer(peer, nx, ny, side);
+    }
+
+    private void FinishLinkHoldDrop(int gen)
+    {
+        if (gen != _linkHoldGen) return;
+        var peer = _linkHoldPeer;
+        ClearLinkHold();
+        DropControlAfterLinkLoss(peer);
+    }
+
+    private void DropControlAfterLinkLoss(string? peer)
+    {
+        _controllingRemote = false;
+        _activePeer = null;
+        _peerSide = 0;
+        _activePeerMobile = false;
+        _remoteCursor.RelaxedExit = false;
+        if (!string.IsNullOrEmpty(peer))
+            FlushForwardedKeysTo(peer);
+        ControlTargetChanged?.Invoke(null);
+        BecomeCursorOwner(broadcast: true);
+    }
+
+    private void ClearLinkHold()
+    {
+        Interlocked.Increment(ref _linkHoldGen);
+        _linkHoldPeer = null;
+        _linkHoldSide = 0;
+        _linkHoldNx = 0;
+        _linkHoldNy = 0;
     }
 
     public void SwitchToPeer(string peer, double entryX, double entryY, int peerSide)
@@ -609,6 +696,7 @@ public sealed class MauiInputRouter : IDisposable
         NativeMethods.SetCursorPos(cx, cy);
         _lastX = cx;
         _lastY = cy;
+        VirtualScreen.GetBounds(out _, out _, out _pinScreenW, out _pinScreenH);
     }
 
     private void ArmSwitchCooldown()
@@ -678,6 +766,12 @@ public sealed class MauiInputRouter : IDisposable
         VirtualScreen.GetBounds(out var screenL, out var screenT, out var screenW, out var screenH);
         var centerX = screenL + screenW / 2;
         var centerY = screenT + screenH / 2;
+        if (_controllingRemote && _pinScreenW > 0
+            && (screenW != _pinScreenW || screenH != _pinScreenH))
+        {
+            PinLocalCursorForRemoteControl();
+            return (IntPtr)1;
+        }
 
         if (msg is NativeMethods.WM_MOUSEMOVE or NativeMethods.WM_LBUTTONDOWN or NativeMethods.WM_RBUTTONDOWN
                 or NativeMethods.WM_MBUTTONDOWN or NativeMethods.WM_MOUSEWHEEL or NativeMethods.WM_MOUSEHWHEEL)
@@ -901,6 +995,7 @@ public sealed class MauiInputRouter : IDisposable
         if (_controllingRemote) return; // 本机正在控远端：输入仍转发，活动面在对端
         if (_isCursorOwner && !_receivingRemoteControl) return; // 已是活动机
         if (InSwitchCooldown() && _receivingRemoteControl) return; // 刚切入被控，忽略切入瞬间误判
+        if (_receivingRemoteControl && EdgeCrossSuppress.IsActive) return;
 
         _receivingRemoteControl = false;
         BecomeCursorOwner(broadcast: true);
@@ -919,6 +1014,7 @@ public sealed class MauiInputRouter : IDisposable
     /// </summary>
     public void RestoreCursorWhenLeavingCluster()
     {
+        ClearLinkHold();
         var wasRemote = _controllingRemote || _receivingRemoteControl || !_isCursorOwner;
         _controllingRemote = false;
         _receivingRemoteControl = false;
@@ -1527,6 +1623,11 @@ public sealed class MauiInputRouter : IDisposable
     private bool TryNavigateFromRemoteVirtual(int dx, int dy)
     {
         if (string.IsNullOrEmpty(_activePeer)) return false;
+        if (EdgeCrossSuppress.IsActive)
+        {
+            _remoteCursor.ClampInside();
+            return false;
+        }
 
         var now = Environment.TickCount64;
         var (cx0, cy0) = _remoteCursor.Clamped01();
@@ -1871,7 +1972,8 @@ public sealed class MauiInputRouter : IDisposable
         }
 
         var pauseExtend = ShouldPauseEasyMouseForExtend?.Invoke() == true;
-        if (EasyMouseEnabled && _settings.EasyMouse && !pauseExtend && !InSwitchCooldown())
+        if (EasyMouseEnabled && _settings.EasyMouse && !pauseExtend && !InSwitchCooldown()
+            && !EdgeCrossSuppress.IsActive)
         {
             // 全屏游戏/全屏视频：贴边不抢焦点（热键切换仍然可用）
             if (onEdge && ForegroundFullscreen.IsActive())

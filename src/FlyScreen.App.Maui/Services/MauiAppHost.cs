@@ -1187,8 +1187,8 @@ public sealed class MauiAppHost : IAsyncDisposable
         IReadOnlyList<string>? slotIds = null)
     {
         var uiKey = (securityKey ?? "").Trim();
-        // 界面未装入时保留已保存密钥；空串不得覆盖，更不得因此重新生成
-        if (uiKey.Length > 0 || string.IsNullOrWhiteSpace(Settings.SecurityKey))
+        // 空串不得覆盖已保存密钥，更不得因此重新生成
+        if (uiKey.Length > 0)
             Settings.SecurityKey = uiKey;
         var newSlotNames = slots.Select(s => s.Trim()).ToList();
         while (newSlotNames.Count < 4) newSlotNames.Add("");

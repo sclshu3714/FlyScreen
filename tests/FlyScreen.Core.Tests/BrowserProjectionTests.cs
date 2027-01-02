@@ -1,11 +1,29 @@
+using FlyScreen.Services;
 using FlyScreen.Services.Network;
 using FlyScreen.Services.ScreenExtend;
 using Xunit;
 
 namespace FlyScreen.Core.Tests;
 
-public class BrowserProjectionTests
+[Collection("AppSettingsDataRoot")]
+public sealed class BrowserProjectionTests : IDisposable
 {
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "flyscreen-browser-test-" + Guid.NewGuid().ToString("N"));
+
+    public BrowserProjectionTests()
+    {
+        Directory.CreateDirectory(_root);
+        FlyScreenDataPaths.SetDataRoot(_root);
+    }
+
+    public void Dispose()
+    {
+        FlyScreenDataPaths.SetDataRoot(null);
+        try { Directory.Delete(_root, recursive: true); }
+        catch { /* ignore */ }
+    }
+
     [Fact]
     public void Wire_roundtrip_keeps_jpeg_payload()
     {
@@ -62,14 +80,6 @@ public class BrowserProjectionTests
         Assert.Equal(
             "https://abc-def.trycloudflare.com/",
             BrowserProjectionWan.TryParseQuickTunnelUrl("INF |  https://ABC-DEF.trycloudflare.com"));
-        Assert.Null(BrowserProjectionWan.TryParseFallbackTunnelUrl("https://admin.localhost.run/"));
-        Assert.Equal(
-            "https://b44b0bffd28992.app.lhr.life/",
-            BrowserProjectionWan.TryParseFallbackTunnelUrl(
-                "b44b0bffd28992.app.lhr.life tunneled with tls termination, https://b44b0bffd28992.app.lhr.life"));
-        Assert.Equal(
-            "https://abcd1234.lhr.life/",
-            BrowserProjectionWan.TryParseFallbackTunnelUrl("https://ABCD1234.lhr.life"));
         BrowserProjectionWan.PublicUrl = "https://abc-def.trycloudflare.com/";
         var items = BrowserProjectionUrls.ListItems(new FlyScreen.Models.AppSettings());
         Assert.Contains(items, i => i.Group == "外网" && i.Url == BrowserProjectionWan.PublicUrl && i.CanCopy);
@@ -79,12 +89,12 @@ public class BrowserProjectionTests
         var wanOn = new FlyScreen.Models.AppSettings { BrowserProjectionCloudflareWan = true };
         items = BrowserProjectionUrls.ListItems(wanOn);
         Assert.Contains(items, i => i.Group == "外网" && i.Url == "正在建立外网地址…" && !i.CanCopy);
-        BrowserProjectionWan.PublicUrl = "https://b44b0bffd28992.app.lhr.life/";
+        BrowserProjectionWan.PublicUrl = "https://abc-def.trycloudflare.com/";
         items = BrowserProjectionUrls.ListItems(wanOn);
-        Assert.Contains(items, i => i.Group == "外网" && i.Url == "https://b44b0bffd28992.app.lhr.life/" && i.CanCopy);
+        Assert.Contains(items, i => i.Group == "外网" && i.Url == "https://abc-def.trycloudflare.com/" && i.CanCopy);
         BrowserProjectionWan.MarkFailed("429");
         items = BrowserProjectionUrls.ListItems(wanOn);
-        Assert.Contains(items, i => i.Group == "外网" && i.Url == "外网未建立，局域网仍可用" && !i.CanCopy);
+        Assert.Contains(items, i => i.Group == "外网" && i.Url == "外网未建立，请用信令或局域网地址" && !i.CanCopy);
         BrowserProjectionWan.Reset();
         BrowserProjectionRelayViews.Reset();
     }

@@ -57,7 +57,7 @@ Win、MAUI、Mac、Linux 共用 `ConnectionManager`。对等 TCP / UDP 当前绑
 | `8443` | TCP / WebSocket | 信令服务 | 注册、信令、中继、`/v1/*`、浏览器 `/view`。`/v1/info` 的 `viewUrls` 列出局域网与 overlay 等观看入口 |
 | `8443` | UDP | 信令服务 | STUN |
 | `9080` | HTTP | 信令服务 | 管理页与 REST |
-| `15157`（默认可改） | HTTP / WebSocket | 开启浏览器投影的主机或中继节点 | 安全密码页与观看通道。连接配置可改浏览器端口。未开启不监听。可选外网访问先试 Cloudflare 快速隧道，受限时改走备用 HTTPS 入口，只反向代理本机该口 |
+| `15157`（默认可改） | HTTP / WebSocket | 开启浏览器投影的主机或中继节点 | 安全密码页与观看通道。连接配置可改浏览器端口。未开启不监听。可选外网访问走 Cloudflare 快速隧道，只反向代理本机该口；失败时改用信令或局域网地址 |
 
 两台已连通设备之间最多四条同端口 TCP：
 

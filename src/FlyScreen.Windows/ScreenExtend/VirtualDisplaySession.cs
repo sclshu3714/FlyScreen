@@ -1,3 +1,5 @@
+using FlyScreen.Services.Input;
+
 namespace FlyScreen.ScreenExtend;
 
 /// <summary>
@@ -72,23 +74,11 @@ public sealed class VirtualDisplaySession : IAsyncDisposable
                 + compete);
         }
 
-        // 扩展=虚拟新建：附加 VDD；已有物理副屏时不走 DisplaySwitch /extend
-        if (!await MttVddEnvironment.EnsureVirtualMonitorVisibleAsync(
-                    ct: ct,
-                    layoutSide: layoutSide,
-                    secondaryWidth: secondaryWidth,
-                    secondaryHeight: secondaryHeight,
-                    secondaryRefreshHz: secondaryRefreshHz,
-                    forceVirtualDriver: true)
-                .ConfigureAwait(false))
+        EdgeCrossSuppress.SuppressFor();
+        var cursor = DisplayTopologyGuard.CaptureCursor();
+        try
         {
-            try
-            {
-                await MttVddInstaller.TryEnsureConsoleAsync(ct, waitAttempts: 12, delayMs: 600)
-                    .ConfigureAwait(false);
-            }
-            catch { /* ignore */ }
-
+            // 扩展=虚拟新建：附加 VDD；已有物理副屏时不走 DisplaySwitch /extend
             if (!await MttVddEnvironment.EnsureVirtualMonitorVisibleAsync(
                         ct: ct,
                         layoutSide: layoutSide,
@@ -98,39 +88,62 @@ public sealed class VirtualDisplaySession : IAsyncDisposable
                         forceVirtualDriver: true)
                     .ConfigureAwait(false))
             {
-                // 可能已 Mark / SETDISPLAYCOUNT / 临时 /extend：失败也要收拢，避免 Win+P 残留扩展
-                await CollapseFailedEnsureAsync(ct).ConfigureAwait(false);
-                return (false,
-                    HadPhysicalSecondaryAtStart
-                        ? "已有物理副屏时未能附加虚拟屏（未改系统扩展以免打断真屏）。请检查虚拟显示驱动，或先在「设置→系统→显示」确认虚拟屏。"
-                        : "已连接虚拟显示驱动，但未能出现可采集的副屏（请在「设置→系统→显示」确认虚拟屏已启用）。"
-                          + InstallHint);
+                try
+                {
+                    await MttVddInstaller.TryEnsureConsoleAsync(ct, waitAttempts: 12, delayMs: 600)
+                        .ConfigureAwait(false);
+                }
+                catch { /* ignore */ }
+
+                if (!await MttVddEnvironment.EnsureVirtualMonitorVisibleAsync(
+                            ct: ct,
+                            layoutSide: layoutSide,
+                            secondaryWidth: secondaryWidth,
+                            secondaryHeight: secondaryHeight,
+                            secondaryRefreshHz: secondaryRefreshHz,
+                            forceVirtualDriver: true)
+                        .ConfigureAwait(false))
+                {
+                    // 可能已 Mark / SETDISPLAYCOUNT / 临时 /extend：失败也要收拢，避免 Win+P 残留扩展
+                    await CollapseFailedEnsureAsync(ct).ConfigureAwait(false);
+                    return (false,
+                        HadPhysicalSecondaryAtStart
+                            ? "已有物理副屏时未能附加虚拟屏（未改系统扩展以免打断真屏）。请检查虚拟显示驱动，或先在「设置→系统→显示」确认虚拟屏。"
+                            : "已连接虚拟显示驱动，但未能出现可采集的副屏（请在「设置→系统→显示」确认虚拟屏已启用）。"
+                              + InstallHint);
+                }
             }
-        }
 
-        _createdVirtual = true;
-        _manageVirtualCount = true;
-        DisplayTopologyDirty.Mark(HadPhysicalSecondaryAtStart);
+            _createdVirtual = true;
+            _manageVirtualCount = true;
+            DisplayTopologyDirty.Mark(HadPhysicalSecondaryAtStart);
 
-        for (var i = 0; i < 20; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var created = MttVddEnvironment.FindNewSecondary(beforeKeys)
-                          ?? (HadPhysicalSecondaryAtStart ? null : DisplayMonitorEnum.FindBestExtendTarget());
-            if (created != null)
+            for (var i = 0; i < 20; i++)
             {
-                _target = created;
-                return (true, null);
+                ct.ThrowIfCancellationRequested();
+                EdgeCrossSuppress.SuppressFor();
+                var created = MttVddEnvironment.FindNewSecondary(beforeKeys)
+                              ?? (HadPhysicalSecondaryAtStart ? null : DisplayMonitorEnum.FindBestExtendTarget());
+                if (created != null)
+                {
+                    _target = created;
+                    return (true, null);
+                }
+
+                await Task.Delay(200, ct).ConfigureAwait(false);
             }
 
-            await Task.Delay(200, ct).ConfigureAwait(false);
+            await CollapseFailedEnsureAsync(ct).ConfigureAwait(false);
+            return (false,
+                HadPhysicalSecondaryAtStart
+                    ? "已请求附加虚拟屏，但系统未枚举到新增显示器（物理副屏保持不变）。"
+                    : "已请求虚拟显示器，但系统仍未枚举到扩展屏（可打开「设置 → 系统 → 显示」检查）。" + InstallHint);
         }
-
-        await CollapseFailedEnsureAsync(ct).ConfigureAwait(false);
-        return (false,
-            HadPhysicalSecondaryAtStart
-                ? "已请求附加虚拟屏，但系统未枚举到新增显示器（物理副屏保持不变）。"
-                : "已请求虚拟显示器，但系统仍未枚举到扩展屏（可打开「设置 → 系统 → 显示」检查）。" + InstallHint);
+        finally
+        {
+            DisplayTopologyGuard.RestoreCursor(cursor);
+            EdgeCrossSuppress.SuppressFor();
+        }
     }
 
     /// <summary>Ensure 失败：若已 Mark/建屏，撤 VDD 并按软方案决定是否 /internal 收回仅电脑屏幕。</summary>

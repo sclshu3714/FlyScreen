@@ -9,10 +9,6 @@ public static class BrowserProjectionWan
         @"https://[a-z0-9-]+\.trycloudflare\.com/?",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    private static readonly Regex FallbackUrl = new(
-        @"https://(?!admin\.)(?:[a-z0-9-]+\.)+(?:lhr\.life|localhost\.run|lhr\.rocks)/?",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
-
     private static string? _publicUrl;
     private static string? _lastError;
 
@@ -65,9 +61,6 @@ public static class BrowserProjectionWan
 
     public static string? TryParseQuickTunnelUrl(string? text)
         => NormalizeUrl(QuickUrl, text);
-
-    public static string? TryParseFallbackTunnelUrl(string? text)
-        => NormalizeUrl(FallbackUrl, text);
 
     private static string? NormalizeUrl(Regex regex, string? text)
     {

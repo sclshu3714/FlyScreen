@@ -5456,7 +5456,7 @@ internal void CopyKey_Click(object sender, RoutedEventArgs e)
     private void ApplySecurityKeyFromUi(AppSettings s)
     {
         var uiKey = (GetSecurityKey() ?? "").Trim();
-        if (uiKey.Length == 0 && !string.IsNullOrWhiteSpace(s.SecurityKey))
+        if (uiKey.Length == 0)
             return;
         s.SecurityKey = uiKey;
     }

@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using FlyScreen.Native;
+using FlyScreen.Services.Input;
 using Microsoft.Win32;
 
 namespace FlyScreen.ScreenExtend;
@@ -74,6 +75,7 @@ public static class MttVddEnvironment
             for (var i = 0; i < 16; i++)
             {
                 ct.ThrowIfCancellationRequested();
+                EdgeCrossSuppress.SuppressFor();
                 await Task.Delay(200, ct).ConfigureAwait(false);
                 if (IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
                     break;
@@ -91,6 +93,7 @@ public static class MttVddEnvironment
                     for (var i = 0; i < 24; i++)
                     {
                         ct.ThrowIfCancellationRequested();
+                        EdgeCrossSuppress.SuppressFor();
                         await Task.Delay(250, ct).ConfigureAwait(false);
                         if (IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
                             break;
@@ -103,16 +106,19 @@ public static class MttVddEnvironment
                 {
                     progress?.Report("正在激活虚拟屏到桌面…");
                     var hadCursor = NativeMethods.GetCursorPos(out var cursorBefore);
+                    EdgeCrossSuppress.SuppressFor();
                     DisplayProjection.TryApply(Services.ScreenExtend.DisplayProjectionMode.Extend);
                     if (hadCursor)
                     {
                         try { NativeMethods.SetCursorPos(cursorBefore.X, cursorBefore.Y); }
                         catch { /* ignore */ }
                     }
+                    EdgeCrossSuppress.SuppressFor();
 
                     for (var i = 0; i < 24; i++)
                     {
                         ct.ThrowIfCancellationRequested();
+                        EdgeCrossSuppress.SuppressFor();
                         await Task.Delay(200, ct).ConfigureAwait(false);
                         if (IsVirtualTargetReady(beforeKeys, forceVirtualDriver))
                             break;

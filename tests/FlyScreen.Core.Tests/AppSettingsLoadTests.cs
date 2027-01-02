@@ -1,5 +1,6 @@
 using FlyScreen.Models;
 using FlyScreen.Services;
+using FlyScreen.Services.ScreenExtend;
 using Xunit;
 
 namespace FlyScreen.Core.Tests;
@@ -54,6 +55,59 @@ public sealed class AppSettingsLoadTests : IDisposable
         File.WriteAllText(AppSettings.SettingsPath, """{"RelayDeviceId":"abc"}""");
         var loaded = AppSettings.Load();
         Assert.True(string.IsNullOrWhiteSpace(loaded.SecurityKey));
+
+        loaded.MachineNameOverride = "SHOULD-NOT-WRITE-EMPTY-KEY";
+        loaded.SaveNow();
+        Assert.Equal("""{"RelayDeviceId":"abc"}""", File.ReadAllText(AppSettings.SettingsPath));
+    }
+
+    [Fact]
+    public void Empty_security_key_is_restored_from_backup()
+    {
+        var first = AppSettings.Load();
+        var key = first.SecurityKey;
+        first.SaveNow();
+        File.WriteAllText(AppSettings.SettingsPath, """{"SecurityKey":"","RelayDeviceId":"abc"}""");
+
+        var loaded = AppSettings.Load();
+        Assert.Equal(key, loaded.SecurityKey);
+
+        var disk = File.ReadAllText(AppSettings.SettingsPath);
+        Assert.Contains(key, disk, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Save_refuses_to_overwrite_disk_key_with_empty()
+    {
+        var first = AppSettings.Load();
+        var key = first.SecurityKey;
+        first.SaveNow();
+
+        first.SecurityKey = "";
+        first.MachineNameOverride = "KEEP-DISK-KEY";
+        first.SaveNow();
+
+        var loaded = AppSettings.Load();
+        Assert.Equal(key, loaded.SecurityKey);
+        Assert.Equal("KEEP-DISK-KEY", loaded.MachineNameOverride);
+    }
+
+    [Fact]
+    public void Throwaway_settings_must_not_overwrite_user_security_key()
+    {
+        var first = AppSettings.Load();
+        var key = first.SecurityKey;
+        first.MachineNameOverride = "KEEP-ME";
+        first.SaveNow();
+
+        var throwaway = new AppSettings { BrowserPort = 18000 };
+        _ = BrowserProjectionUrls.ListItems(throwaway);
+        _ = throwaway.EnsureRelayDeviceId();
+
+        var loaded = AppSettings.Load();
+        Assert.Equal(key, loaded.SecurityKey);
+        Assert.Equal("KEEP-ME", loaded.MachineNameOverride);
+        Assert.NotEqual(18000, loaded.BrowserPort);
     }
 
     [Fact]

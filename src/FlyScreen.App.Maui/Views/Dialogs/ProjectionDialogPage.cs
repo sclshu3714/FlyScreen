@@ -349,7 +349,7 @@ public sealed class ProjectionDialogPage : ContentPage
         };
         _wanHint = new Label
         {
-            Text = "默认关闭。开启后首次可能下载 cloudflared。Cloudflare 返回 429 时改走备用入口。打开外网地址后仍须输入安全密码。地址每次启动都会变化。",
+            Text = "默认关闭。开启后首次可能下载 cloudflared。失败时请用信令或局域网地址观看。打开外网地址后仍须输入安全密码。地址每次启动都会变化。",
             FontSize = 11,
             LineBreakMode = LineBreakMode.WordWrap,
             IsVisible = false
