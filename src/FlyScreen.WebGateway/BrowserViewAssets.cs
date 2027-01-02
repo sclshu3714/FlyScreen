@@ -257,10 +257,36 @@ function connect(password){
     if (sessionOn) scheduleReconnect();
     else hint.textContent = '已断开';
   };
-  ws.onmessage = async (ev) => {
+  ws.onmessage = (ev) => {
     if (typeof ev.data === 'string') { onText(ev.data); return; }
-    await onBinary(ev.data);
+    enqueueBinary(ev.data);
   };
+}
+
+let pendingJpeg = null;
+let jpegBusy = false;
+function enqueueBinary(buf){
+  const h = parseHeader(buf);
+  if (h && h.kind === 1){
+    pendingJpeg = buf;
+    pumpJpeg();
+    return;
+  }
+  onBinary(buf);
+}
+async function pumpJpeg(){
+  if (jpegBusy) return;
+  jpegBusy = true;
+  try {
+    while (pendingJpeg){
+      const buf = pendingJpeg;
+      pendingJpeg = null;
+      await onBinary(buf);
+    }
+  } finally {
+    jpegBusy = false;
+    if (pendingJpeg) pumpJpeg();
+  }
 }
 
 function onText(text){
@@ -392,7 +418,7 @@ async function onBinary(buf){
           noteFrame(0, frame.displayWidth, frame.displayHeight, 'H264', h.ts);
           frame.close();
         },
-        error: () => { needKey = true; ws.send(JSON.stringify({type:'needJpeg'})); }
+        error: () => { needKey = true; }
       });
     }
     if (decoder.state === 'unconfigured'){

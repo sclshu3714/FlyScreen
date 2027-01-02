@@ -44,6 +44,7 @@ public sealed class MauiScreenExtendController : IDisposable
     private int _presentLogged;
     private int _hostFrameSent;
     private int _hostCaptureMissLogged;
+    private readonly SemaphoreSlim _hostReadyGate = new(1, 1);
     private readonly RemoteKeyboardState _reverseInjectedKeys = new();
 
     public Func<IReadOnlyList<string>>? ListAddablePeers { get; set; }
@@ -168,20 +169,28 @@ public sealed class MauiScreenExtendController : IDisposable
 
     private async Task OnHostReadyAsync()
     {
-        if (ManagesVirtualDisplay)
+        await _hostReadyGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            try
+            if (ManagesVirtualDisplay)
             {
-                var (w, h, hz) = ResolveSecondaryMode();
-                var device = _vdd?.Target?.DeviceName;
-                if (!string.IsNullOrWhiteSpace(device))
-                    DisplayModeHelper.TrySetSecondaryMode(w, h, hz, _layoutSide, device);
-                await Task.Delay(250).ConfigureAwait(false);
+                try
+                {
+                    var (w, h, hz) = ResolveSecondaryMode();
+                    var device = _vdd?.Target?.DeviceName;
+                    if (!string.IsNullOrWhiteSpace(device))
+                        DisplayModeHelper.TrySetSecondaryMode(w, h, hz, _layoutSide, device);
+                    await Task.Delay(250).ConfigureAwait(false);
+                }
+                catch { /* ignore */ }
             }
-            catch { /* ignore */ }
-        }
 
-        await RunHostCaptureAsync().ConfigureAwait(false);
+            await RunHostCaptureAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _hostReadyGate.Release();
+        }
     }
 
     private async Task RunHostCaptureAsync()
@@ -249,6 +258,7 @@ public sealed class MauiScreenExtendController : IDisposable
                         maxEdge = Math.Min(maxEdge, picture.ExtraLongEdgeCap);
 
                     var sent = false;
+                    var h264Idle = false;
                     if (useH264 && _h264Capture != null && !display.CropBlackBars)
                     {
                         try
@@ -263,6 +273,12 @@ public sealed class MauiScreenExtendController : IDisposable
                                     .ConfigureAwait(false);
                                 sent = true;
                             }
+                            else
+                            {
+                                // DXGI 静止时 Capture 会返回空，等下一拍保活即可。
+                                // 这里再抓 JPEG 会让浏览器通道在 H.264 和整帧 JPEG 之间交替，外网立刻被大图堵住。
+                                h264Idle = true;
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -271,7 +287,7 @@ public sealed class MauiScreenExtendController : IDisposable
                         }
                     }
 
-                    if (!sent)
+                    if (!sent && !h264Idle)
                     {
                         var frame = ScreenCaptureJpeg.Capture(
                             target.Value, picture.EncodeQuality, maxEdge, _blackBorderCrop, display.CropBlackBars);
@@ -287,7 +303,7 @@ public sealed class MauiScreenExtendController : IDisposable
 
                     if (sent)
                         Interlocked.Exchange(ref _hostFrameSent, 1);
-                    else
+                    else if (!h264Idle)
                         NoteHostCaptureMiss("本帧采集为空");
                 }
                 catch (Exception ex)

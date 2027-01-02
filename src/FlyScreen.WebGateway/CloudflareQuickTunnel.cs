@@ -29,6 +29,7 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
         CancellationToken ct = default)
     {
         await StopAsync().ConfigureAwait(false);
+        KillOrphanCloudflared();
         LastError = null;
         PublicUrl = null;
         lock (_log) _log.Clear();
@@ -38,12 +39,25 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
             var cloudflareUrl = await TryStartCloudflareWithRetryAsync(
                     localPort, allowedMail, "http2", status, ct)
                 .ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(cloudflareUrl))
+            if (string.IsNullOrWhiteSpace(cloudflareUrl) && IsRateLimitedError(LastError))
+            {
+                // 申请快速隧道被 429 时，默认线路走同一申请接口，立刻改协议只会继续撞限流。
+                cloudflareUrl = await RetryAfterRateLimitAsync(
+                        localPort, allowedMail, status, ct)
+                    .ConfigureAwait(false);
+            }
+            else if (string.IsNullOrWhiteSpace(cloudflareUrl))
             {
                 status?.Invoke("Cloudflare HTTP/2 未就绪，改试默认线路…");
                 cloudflareUrl = await TryStartCloudflareWithRetryAsync(
                         localPort, allowedMail, protocol: null, status, ct)
                     .ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(cloudflareUrl) && IsRateLimitedError(LastError))
+                {
+                    cloudflareUrl = await RetryAfterRateLimitAsync(
+                            localPort, allowedMail, status, ct)
+                        .ConfigureAwait(false);
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(cloudflareUrl))
@@ -97,7 +111,35 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
                 return last;
 
             KillProcess();
-            if (!IsCloudflareRetryable(LastError))
+            // 429 交给外层长退避，避免几秒内连打申请接口。
+            if (IsRateLimitedError(LastError) || !IsCloudflareRetryable(LastError))
+                break;
+        }
+
+        return last;
+    }
+
+    private async Task<string?> RetryAfterRateLimitAsync(
+        int localPort,
+        string? allowedMail,
+        Action<string>? status,
+        CancellationToken ct)
+    {
+        int[] waits = [20, 40, 60, 90];
+        string? last = null;
+        for (var i = 0; i < waits.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var wait = waits[i];
+            status?.Invoke($"Cloudflare 暂时限制申请外网地址，{wait} 秒后重试（{i + 1}/{waits.Length}）…");
+            await Task.Delay(TimeSpan.FromSeconds(wait), ct).ConfigureAwait(false);
+            last = await TryStartCloudflareAsync(localPort, allowedMail, "http2", status, ct)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(last))
+                return last;
+
+            KillProcess();
+            if (!IsRateLimitedError(LastError) && !IsCloudflareRetryable(LastError))
                 break;
         }
 
@@ -180,6 +222,32 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
         try { proc.Dispose(); } catch { /* ignore */ }
     }
 
+    /// <summary>上次崩溃可能留下本程序缓存目录里的 cloudflared，占着快速隧道名额。</summary>
+    private static void KillOrphanCloudflared()
+    {
+        var cache = CachePath();
+        Process[] list;
+        try { list = Process.GetProcessesByName("cloudflared"); }
+        catch { return; }
+
+        foreach (var proc in list)
+        {
+            try
+            {
+                var path = proc.MainModule?.FileName;
+                if (!string.IsNullOrWhiteSpace(path)
+                    && path.Equals(cache, StringComparison.OrdinalIgnoreCase)
+                    && !proc.HasExited)
+                    proc.Kill(entireProcessTree: true);
+            }
+            catch { /* ignore */ }
+            finally
+            {
+                try { proc.Dispose(); } catch { /* ignore */ }
+            }
+        }
+    }
+
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
     private (bool Ok, string? Url, string? Error) Fail(string error)
@@ -212,8 +280,7 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
             if (url != null) found.TrySetResult(url);
             if (line.Contains("failed", StringComparison.OrdinalIgnoreCase)
                 || line.Contains("error", StringComparison.OrdinalIgnoreCase)
-                || line.Contains("429", StringComparison.OrdinalIgnoreCase)
-                || line.Contains("1015", StringComparison.OrdinalIgnoreCase)
+                || IsRateLimitedError(line)
                 || line.Contains("Permission denied", StringComparison.OrdinalIgnoreCase))
                 LastError = line.Trim();
             if (isFatal != null && isFatal(line))
@@ -250,18 +317,26 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
     }
 
     private static bool IsCloudflareFatal(string line)
-        => line.Contains("429", StringComparison.OrdinalIgnoreCase)
-           || line.Contains("1015", StringComparison.OrdinalIgnoreCase)
-           || line.Contains("failed to request quick tunnel", StringComparison.OrdinalIgnoreCase);
+        => IsRateLimitedError(line)
+           || line.Contains("failed to request quick tunnel", StringComparison.OrdinalIgnoreCase)
+           || line.Contains("quick tunnel provisioning failed", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsCloudflareRetryable(string? error)
     {
         var text = error ?? "";
-        return text.Contains("429", StringComparison.OrdinalIgnoreCase)
-               || text.Contains("1015", StringComparison.OrdinalIgnoreCase)
-               || text.Contains("failed to request quick tunnel", StringComparison.OrdinalIgnoreCase)
+        return text.Contains("failed to request quick tunnel", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("quick tunnel provisioning failed", StringComparison.OrdinalIgnoreCase)
                || text.Contains("超时", StringComparison.Ordinal)
                || text.Contains("未给出 trycloudflare", StringComparison.Ordinal);
+    }
+
+    internal static bool IsRateLimitedError(string? error)
+    {
+        var text = error ?? "";
+        return text.Contains("status 429", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("error 1015", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("429 Too Many", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("限制了本机申请快速隧道", StringComparison.Ordinal);
     }
 
     private static async Task<string> EnsureBinaryAsync(Action<string>? status, CancellationToken ct)
@@ -347,9 +422,8 @@ public sealed class CloudflareQuickTunnel : IAsyncDisposable
     private static string HumanizeCloudflareError(string? error)
     {
         var text = (error ?? "").Trim();
-        if (text.Contains("429", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("1015", StringComparison.OrdinalIgnoreCase))
-            return "Cloudflare 限制了本机申请快速隧道（429）";
+        if (IsRateLimitedError(text))
+            return "Cloudflare 限制了本机申请快速隧道（429）。请先用信令或局域网地址观看，稍后再重新开启外网";
         return string.IsNullOrWhiteSpace(text) ? "Cloudflare 外网隧道未建立" : text;
     }
 

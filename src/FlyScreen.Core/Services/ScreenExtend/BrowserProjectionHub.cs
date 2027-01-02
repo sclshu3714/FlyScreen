@@ -321,8 +321,13 @@ public sealed class BrowserProjectionHub
 
     public sealed class Viewer
     {
+        private const int MaxAudioPackets = 12;
+        private const int MaxH264Packets = 16;
+
         private readonly object _gate = new();
-        private byte[]? _latestVideo;
+        private byte[]? _latestJpeg;
+        private readonly Queue<byte[]> _h264 = new();
+        private bool _h264NeedKey;
         private readonly Queue<byte[]> _audio = new();
         private string? _text;
         private readonly Queue<string> _json = new();
@@ -347,14 +352,37 @@ public sealed class BrowserProjectionHub
                 if (IsAudioPacket(packet))
                 {
                     _audio.Enqueue(packet);
+                    while (_audio.Count > MaxAudioPackets)
+                        _audio.Dequeue();
+                }
+                else if (IsH264Packet(packet))
+                {
+                    OfferH264_NoLock(packet);
                 }
                 else
                 {
-                    _latestVideo = packet;
+                    _latestJpeg = packet;
                 }
 
                 _pulse.TrySetResult();
             }
+        }
+
+        private void OfferH264_NoLock(byte[] packet)
+        {
+            _latestJpeg = null;
+            _h264.Enqueue(packet);
+            while (_h264.Count > MaxH264Packets)
+            {
+                _h264.Dequeue();
+                _h264NeedKey = true;
+            }
+
+            if (!_h264NeedKey) return;
+            while (_h264.Count > 0 && !IsKeyPacket(_h264.Peek()))
+                _h264.Dequeue();
+            if (_h264.Count > 0)
+                _h264NeedKey = false;
         }
 
         public void OfferText(string text)
@@ -392,7 +420,7 @@ public sealed class BrowserProjectionHub
             Task wait;
             lock (_gate)
             {
-                if (_latestVideo != null || _audio.Count > 0 || _text != null || _json.Count > 0 || Closed)
+                if (HasPending_NoLock() || Closed)
                     return Take_NoLock();
                 wait = _pulse.Task;
             }
@@ -403,16 +431,22 @@ public sealed class BrowserProjectionHub
             lock (_gate) return Take_NoLock();
         }
 
+        private bool HasPending_NoLock()
+            => _h264.Count > 0 || _latestJpeg != null || _audio.Count > 0 || _text != null || _json.Count > 0;
+
         private (byte[]? Binary, string? Text, string[] Json, bool Closed, string Reason) Take_NoLock()
         {
-            byte[]? bin;
-            if (_audio.Count > 0)
-                bin = _audio.Dequeue();
-            else
+            byte[]? bin = null;
+            // 画面优先于声音。外网发送慢时若先抽 PCM，视频会被声音队列饿死。
+            if (_h264.Count > 0)
+                bin = _h264.Dequeue();
+            else if (_latestJpeg != null)
             {
-                bin = _latestVideo;
-                _latestVideo = null;
+                bin = _latestJpeg;
+                _latestJpeg = null;
             }
+            else if (_audio.Count > 0)
+                bin = _audio.Dequeue();
 
             var text = _text;
             var json = _json.Count == 0 ? [] : _json.ToArray();
@@ -424,6 +458,12 @@ public sealed class BrowserProjectionHub
 
         private static bool IsAudioPacket(byte[] packet)
             => packet.Length > 4 && packet[4] == BrowserProjectionWire.KindAudio;
+
+        private static bool IsH264Packet(byte[] packet)
+            => packet.Length > 4 && packet[4] == BrowserProjectionWire.KindH264;
+
+        private static bool IsKeyPacket(byte[] packet)
+            => packet.Length > 5 && (packet[5] & 1) != 0;
 
         private static TaskCompletionSource NewPulse()
             => new(TaskCreationOptions.RunContinuationsAsynchronously);

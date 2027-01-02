@@ -178,10 +178,58 @@ public sealed class BrowserProjectionTests : IDisposable
 
         Assert.Equal(new byte[]
         {
+            BrowserProjectionWire.KindJpeg,
             BrowserProjectionWire.KindAudio,
-            BrowserProjectionWire.KindAudio,
-            BrowserProjectionWire.KindJpeg
+            BrowserProjectionWire.KindAudio
         }, kinds);
+        hub.Stop();
+    }
+
+    [Fact]
+    public async Task Hub_sends_video_before_queued_audio()
+    {
+        var hub = new BrowserProjectionHub();
+        hub.Configure("secret-key", remoteControl: true, audioSync: true, clipboardAllowed: true);
+        var viewer = hub.AddViewer("test");
+        hub.OfferAudio(new byte[] { 0, 1, 2, 3 }, 48000, 2);
+        hub.OfferAudio(new byte[] { 4, 5, 6, 7 }, 48000, 2);
+        hub.OfferFrame(new byte[] { 9, 9, 9 }, 8, 8, 2, ScreenExtendVideoCodec.Jpeg);
+
+        var first = await viewer.WaitAsync(CancellationToken.None);
+        Assert.NotNull(first.Binary);
+        Assert.True(BrowserProjectionWire.TryUnpack(first.Binary, out var kind, out _,
+            out _, out _, out _, out _, out _, out _));
+        Assert.Equal(BrowserProjectionWire.KindJpeg, kind);
+        hub.Stop();
+    }
+
+    [Fact]
+    public async Task Hub_keeps_h264_frames_in_order_until_queue_overflows()
+    {
+        var hub = new BrowserProjectionHub();
+        hub.Configure("secret-key", remoteControl: false, audioSync: false, clipboardAllowed: false);
+        var viewer = hub.AddViewer("test");
+        var key = new byte[] { 0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x65, 0x88 };
+        var p1 = new byte[] { 0, 0, 0, 1, 0x41, 0x01 };
+        var p2 = new byte[] { 0, 0, 0, 1, 0x41, 0x02 };
+        hub.OfferFrame(key, 8, 8, 1, ScreenExtendVideoCodec.H264);
+        hub.OfferFrame(p1, 8, 8, 2, ScreenExtendVideoCodec.H264);
+        hub.OfferFrame(p2, 8, 8, 3, ScreenExtendVideoCodec.H264);
+
+        var bodies = new List<byte[]>();
+        for (var i = 0; i < 3; i++)
+        {
+            var packet = await viewer.WaitAsync(CancellationToken.None);
+            Assert.NotNull(packet.Binary);
+            Assert.True(BrowserProjectionWire.TryUnpack(packet.Binary, out var kind, out _,
+                out _, out _, out _, out _, out _, out var payload));
+            Assert.Equal(BrowserProjectionWire.KindH264, kind);
+            bodies.Add(payload.ToArray());
+        }
+
+        Assert.Equal(key, bodies[0]);
+        Assert.Equal(p1, bodies[1]);
+        Assert.Equal(p2, bodies[2]);
         hub.Stop();
     }
 }
